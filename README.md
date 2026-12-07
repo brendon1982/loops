@@ -199,7 +199,7 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
 | `PROGRESS.md` | Durable notes between iterations |
-| `test_ralph.py` | Deterministic duplicate-flow tests (all tool types) |
+| `tests/` | Loop-program tests, split by concern: duplicate flow, duplicate tools, progress phase, progress notes, `main`, normalisation, network guard |
 | `tools/intent.py` | Intent signatures for semantic duplicate detection |
 | `tools/test_intent.py` | Intent-signature unit tests |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |

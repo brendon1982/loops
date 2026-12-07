@@ -1,28 +1,22 @@
 # Progress
 
-## End-of-iteration phase COMPLETE fix (done)
+## Iteration: split loop-program tests into a tests/ folder
 
-Problem: during the end-of-iteration progress phase, the agent was instructed
-to output `<promise>COMPLETE</promise>` after updating PROGRESS.md. That
-promise was treated as goal completion by `run_iteration`, ending the whole
-loop instead of just finishing the iteration.
+- Split `test_ralph.py` (786 lines) into cohesive modules under `tests/`:
+  - `tests/network_guard.py` — shared fail-fast network blocking + its own test
+  - `tests/test_normalize.py` — tool-result normalisation
+  - `tests/test_duplicate_flow.py` — duplicate ladder with stubbed tool layer
+  - `tests/test_duplicate_tools.py` — duplicate ladder against real tools
+    (read_file, write_file, edit_file, run_command)
+  - `tests/test_progress_phase.py` — end-of-iteration progress phase + promise handling
+  - `tests/test_progress.py` — PROGRESS.md stuck notes
+  - `tests/test_main.py` — `ralph.main` exit codes
+- Each module imports the network guard via `setUpModule`/`tearDownModule`
+  and inserts the repo root on `sys.path` so it also runs standalone.
+- Updated README file table (`test_ralph.py` -> `tests/`).
 
-Fix (both suggested approaches applied):
-- `ralph.py` `progress_message()`: the phase instruction now tells the model
-  to reply with a short plain-text summary and explicitly forbids emitting
-  `<promise>COMPLETE</promise>` / `<promise>BLOCKED</promise>` in the phase.
-- `ralph.py` `run_iteration()`: defense in depth — if a COMPLETE or BLOCKED
-  promise arrives while `progress_phase` is active, it is ignored (logged as
-  `complete_ignored` / `blocked_ignored` events) and the iteration continues
-  to the step limit instead of returning. Promises during the work phase
-  still end the loop as before.
+## Verification
 
-Tests (`test_ralph.py`):
-- `ProgressPhasePromiseTests`: COMPLETE in phase ignored, BLOCKED in phase
-  ignored, COMPLETE in work phase still ends the loop.
-- `test_progress_message_forbids_promise_markers`: instruction text check.
-
-Verification: `python -m unittest test_ralph` — 21 tests, all pass.
-`python -m unittest test_ralph_feeder` — pass.
-
-Next step: none; goal achieved.
+- `python -m unittest discover -s tests -t .` -> 22 tests, OK (same count as before).
+- Each `tests/test_*.py` also passes when run directly.
+- `python -m unittest tools.test_tools tools.test_intent` -> 55 tests, OK.
