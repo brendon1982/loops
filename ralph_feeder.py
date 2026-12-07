@@ -35,6 +35,7 @@ os.environ.setdefault("PYTHONUNBUFFERED", "1")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GOALS_DIR = os.path.join(ROOT, "goals")
 GOAL_FILE = os.path.join(ROOT, "GOAL.md")
+PROGRESS_FILE = os.path.join(ROOT, "PROGRESS.md")
 RALPH_CMD = os.path.join(ROOT, "ralph.cmd")
 POLL_INTERVAL = 2.0  # seconds between checks when the goals folder is empty
 
@@ -56,13 +57,28 @@ def next_goal_file():
     return os.path.join(GOALS_DIR, entries[0])
 
 
+def clear_progress_file():
+    """Empty the progress file so a new loop starts with a clean slate."""
+    try:
+        with open(PROGRESS_FILE, "w", encoding="utf-8") as fh:
+            fh.write("")
+        log("Cleared PROGRESS.md for the new loop.")
+    except OSError as exc:
+        log("WARNING: could not clear PROGRESS.md: %s" % exc)
+
+
 def promote_goal_file():
-    """Move the next goal file into the root folder as GOAL.md."""
+    """Move the next goal file into the root folder as GOAL.md.
+
+    Before the new loop starts, the contents of PROGRESS.md are cleared so
+    the loop does not inherit progress notes from the previous goal.
+    """
     source = next_goal_file()
     if source is None:
         return False
     shutil.move(source, GOAL_FILE)
     log("Moved %s -> GOAL.md" % os.path.basename(source))
+    clear_progress_file()
     return True
 
 

@@ -1,6 +1,33 @@
 # Progress
 
-## Iteration update: Multi-instance parameterization investigation (this iteration)
+## Iteration update: Clear PROGRESS.md before each new loop (this iteration)
+
+New goal: "Before the feeder starts a new loop on a new goal markdown file,
+it should clear the contents of the progress markdown file."
+
+### Changes
+* `ralph_feeder.py`:
+  * New `PROGRESS_FILE` constant pointing at `PROGRESS.md` in the root.
+  * New `clear_progress_file()` - truncates `PROGRESS.md` to empty (logs a
+    warning instead of raising if the write fails).
+  * `promote_goal_file()` now calls `clear_progress_file()` right after
+    moving the goal file to `GOAL.md`, so every new loop starts with a
+    clean progress file.
+
+### Tests
+* New `test_ralph_feeder.py` with 6 unit tests:
+  * `clear_progress_file()` empties existing contents, creates the file
+    when missing, and does not raise on write failure.
+  * `promote_goal_file()` moves the goal and clears progress, clears
+    progress before each of two consecutive loops, and leaves progress
+    untouched when there is no goal file.
+
+### Verification
+* `python test_ralph_feeder.py` - **6 tests OK**.
+* `python test_ralph.py` - 9 tests OK (no regressions).
+* `node ralphman/tests/run-all.js` - 6/6 test files passed (no regressions).
+
+## Iteration update: Multi-instance parameterization investigation (previous iteration)
 
 New goal: "Investigate the work required to fully parameterize the loop
 program with all of the files it uses so that in theory multiple loop

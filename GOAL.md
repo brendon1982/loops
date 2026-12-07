@@ -1,6 +1,7 @@
 # Goal
 
-Investigate the work required to fully parameterize the loop program with all of the files it uses so that in theory multiple loop programs could be run at once.
+Before the feeder starts a new loop on a new goal markdown file, it should clear the contents of the progress markdown file.
 
 ## Acceptance criteria
-- The result of the investigation is written to a markdown file in the Investigations folder.
+- The functionality is unit tested.
+- The unit tests pass.
