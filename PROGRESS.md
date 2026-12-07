@@ -71,3 +71,11 @@ one: filtering the events under Logs.
 ## Next
 
 None - goal achieved.
+
+## Iteration update: git-ignore `.ralph`
+* New acceptance criterion: the `.ralph` folder should be git ignored.
+* `.gitignore`: added `.ralph/`.
+* `git rm -r --cached .ralph` - untracked the 71 previously committed
+  `.ralph` files (working copy left intact).
+* Verified: `git check-ignore -v .ralph` matches `.gitignore:5:.ralph/`,
+  and `git status` no longer shows any `.ralph` entries.

@@ -3,4 +3,4 @@
 Improve RalphMan
 
 ## Acceptance criteria
-- Add the ability to filter events under logs. The filter should do a contains search.
+- The `.ralph` folder should be git ignored.
