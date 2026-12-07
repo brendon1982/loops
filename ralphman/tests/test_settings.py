@@ -184,5 +184,42 @@ class BuildRalphArgsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--interval") + 1], "0.5")
 
 
+class InstanceSuffixTest(unittest.TestCase):
+    def test_none_gives_empty_suffix(self):
+        self.assertEqual(loop_settings.instance_suffix(None), "")
+
+    def test_blank_name_gives_empty_suffix(self):
+        self.assertEqual(loop_settings.instance_suffix("   "), "")
+
+    def test_name_is_prefixed_with_dash(self):
+        self.assertEqual(loop_settings.instance_suffix("beta"), "-beta")
+
+    def test_unsafe_characters_are_replaced(self):
+        self.assertEqual(loop_settings.instance_suffix("my inst/ance"),
+                         "-my-inst-ance")
+
+    def test_all_unsafe_name_falls_back(self):
+        self.assertEqual(loop_settings.instance_suffix("///"), "-instance")
+
+
+class SettingsPathTest(unittest.TestCase):
+    def test_default_path_is_settings_json(self):
+        path = loop_settings.settings_path()
+        self.assertTrue(path.endswith("settings.json"))
+        self.assertEqual(path, loop_settings.SETTINGS_FILE)
+
+    def test_instance_path_is_suffixed(self):
+        path = loop_settings.settings_path("beta")
+        self.assertTrue(path.endswith("settings-beta.json"))
+        self.assertNotEqual(path, loop_settings.SETTINGS_FILE)
+
+    def test_suffixed_file_roundtrip(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        path = os.path.join(tmp, "settings-beta.json")
+        loop_settings.save_settings({"maxSteps": 9}, path)
+        self.assertEqual(loop_settings.load_settings(path)["maxSteps"], 9)
+
+
 if __name__ == "__main__":
     unittest.main()

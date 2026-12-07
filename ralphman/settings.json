@@ -2,7 +2,7 @@
   "model": "",
   "baseUrl": "http://127.0.0.1:8080/v1",
   "maxIterations": 10,
-  "maxSteps": 250,
+  "maxSteps": 50,
   "progressSteps": 5,
   "commandTimeout": 120,
   "maxOutput": 102400,

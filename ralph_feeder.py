@@ -8,6 +8,7 @@ successfully and more files remain in the goals folder, the process
 repeats until the goals folder is empty.
 """
 
+import argparse
 import os
 import shutil
 import signal
@@ -38,6 +39,64 @@ GOAL_FILE = os.path.join(ROOT, "GOAL.md")
 PROGRESS_FILE = os.path.join(ROOT, "PROGRESS.md")
 RALPH_CMD = os.path.join(ROOT, "ralph.cmd")
 POLL_INTERVAL = 2.0  # seconds between checks when the goals folder is empty
+
+# Instance name: None means the default (unsuffixed) file names.
+INSTANCE = None
+
+
+def instance_suffix(instance=None):
+    """Return the file-name suffix for an instance, or '' for the default.
+
+    ``instance=None`` keeps the default instance (no suffix); an explicit
+    name is sanitised so it is safe to use inside a file name.
+    """
+    if instance is None:
+        return ""
+    name = str(instance).strip()
+    if not name:
+        return ""
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in name)
+    safe = safe.strip("-") or "instance"
+    return "-" + safe
+
+
+def configure(workspace=None, goals=None, instance=None):
+    """Point the feeder at a workspace (and optional goals dir / instance).
+
+    Recomputes the module-level path constants so a single feeder process
+    can be run against any workspace. With no arguments the defaults are
+    restored (script directory, unsuffixed file names).
+    """
+    global ROOT, GOALS_DIR, GOAL_FILE, PROGRESS_FILE, RALPH_CMD
+    global INSTANCE, LOOP_PID_FILE, SETTINGS_FILE
+    ROOT = os.path.abspath(workspace) if workspace else \
+        os.path.dirname(os.path.abspath(__file__))
+    GOALS_DIR = os.path.abspath(goals) if goals else os.path.join(ROOT, "goals")
+    GOAL_FILE = os.path.join(ROOT, "GOAL.md")
+    PROGRESS_FILE = os.path.join(ROOT, "PROGRESS.md")
+    RALPH_CMD = os.path.join(ROOT, "ralph.cmd")
+    INSTANCE = instance
+    suffix = instance_suffix(instance)
+    ralphman_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "ralphman")
+    LOOP_PID_FILE = os.path.join(ralphman_dir, "loop%s.pid" % suffix)
+    SETTINGS_FILE = os.path.join(ralphman_dir, "settings%s.json" % suffix)
+
+
+def parse_args(argv=None):
+    """Parse the feeder CLI. Returns the parsed arguments."""
+    parser = argparse.ArgumentParser(
+        description="Ralph Feeder: promotes goal files and runs Ralph loops.")
+    parser.add_argument("--workspace", default=None,
+                        help="Workspace root the loop runs in "
+                             "(default: the directory containing this script).")
+    parser.add_argument("--goals", default=None,
+                        help="Goals folder to monitor "
+                             "(default: <workspace>/goals).")
+    parser.add_argument("--instance", default=None,
+                        help="Instance name; suffixes the pid and settings "
+                             "files so multiple feeders can run side by side.")
+    return parser.parse_args(argv)
 
 
 def log(message):
@@ -82,8 +141,7 @@ def promote_goal_file():
     return True
 
 
-LOOP_PID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "ralphman", "loop.pid")
+configure()
 
 
 def _write_loop_pid(pid):
@@ -110,7 +168,7 @@ def load_loop_settings():
     loop is running apply to the next loop.
     """
     try:
-        return loop_settings.load_settings(), None
+        return loop_settings.load_settings(SETTINGS_FILE), None
     except ValueError as exc:
         return None, str(exc)
 
@@ -131,6 +189,7 @@ def run_ralph_loop():
             command = ["cmd", "/c", RALPH_CMD] + extra_args
         else:
             command = ["bash", os.path.join(ROOT, "ralph.sh")] + extra_args
+        command += ["--workspace", ROOT]
         process = subprocess.Popen(command, cwd=ROOT)
     except OSError as exc:
         log("ERROR: failed to run ralph.cmd: %s" % exc)
@@ -156,8 +215,13 @@ def process_queue():
     return True
 
 
-def main():
+def main(argv=None):
+    args = parse_args(argv)
+    configure(workspace=args.workspace, goals=args.goals, instance=args.instance)
     log("Monitoring goals folder: %s" % GOALS_DIR)
+    if INSTANCE:
+        log("Instance: %s (loop pid file: %s, settings: %s)"
+            % (INSTANCE, LOOP_PID_FILE, SETTINGS_FILE))
     if not os.path.isdir(GOALS_DIR):
         os.makedirs(GOALS_DIR)
         log("Created goals folder.")

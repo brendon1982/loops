@@ -20,6 +20,28 @@ from urllib.parse import urlparse
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "settings.json")
 
+
+def instance_suffix(instance) -> str:
+    """Return the file-name suffix for an instance, or '' for the default.
+
+    ``None`` (or a blank name) selects the default instance with no suffix;
+    an explicit name is sanitised so it is safe inside a file name.
+    """
+    if instance is None:
+        return ""
+    name = str(instance).strip()
+    if not name:
+        return ""
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in name)
+    safe = safe.strip("-") or "instance"
+    return "-" + safe
+
+
+def settings_path(instance=None) -> str:
+    """Return the settings file path for an instance."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "settings%s.json" % instance_suffix(instance))
+
 # Defaults: the values ralph.cmd used to hard-code.
 DEFAULTS = {
     "model": "",

@@ -1,6 +1,8 @@
 # Goal
 
-refactor the loop program into smaller files, these should be cohesive and meaningful files. This is a production code refactor, so there should be as fewer edits to the test files as possible, the test should still test what they used to test, don't change the nature of the tests.
+Implement option 1 from `multi-instance-parameterization.md`
 
 ## Acceptance criteria
-- The tests still pass.
+- All modifications are unit tested.
+- All new features are unit tested.
+- All tests pass.

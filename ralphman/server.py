@@ -39,6 +39,37 @@ RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
 FEEDER_LOG = os.path.join(APP_DIR, "feeder.log")
 FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder.pid")
+LOOP_PID_FILE = os.path.join(APP_DIR, "loop.pid")
+SETTINGS_FILE = loop_settings.SETTINGS_FILE
+GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
+PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
+
+# Instance name: None means the default (unsuffixed) file names.
+INSTANCE = None
+
+
+def configure(root=None, instance=None):
+    """Point RalphMan at a workspace root (and optional instance name).
+
+    Recomputes the module-level path constants. With no arguments the
+    defaults are restored (server's parent directory, unsuffixed files),
+    so running one server per instance needs no flags at all.
+    """
+    global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
+    global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
+    global GOAL_FILE, PROGRESS_FILE, SETTINGS_FILE
+    ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
+    GOALS_DIR = os.path.join(ROOT_DIR, "goals")
+    RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+    FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
+    GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
+    PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
+    INSTANCE = instance
+    suffix = loop_settings.instance_suffix(instance)
+    FEEDER_LOG = os.path.join(APP_DIR, "feeder%s.log" % suffix)
+    FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder%s.pid" % suffix)
+    LOOP_PID_FILE = os.path.join(APP_DIR, "loop%s.pid" % suffix)
+    SETTINGS_FILE = loop_settings.settings_path(instance)
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
@@ -85,8 +116,12 @@ def feeder_start() -> tuple[bool, str]:
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"
         try:
+            feeder_command = [sys.executable, "-u", FEEDER_SCRIPT,
+                              "--workspace", ROOT_DIR]
+            if INSTANCE:
+                feeder_command += ["--instance", INSTANCE]
             proc = subprocess.Popen(
-                [sys.executable, "-u", FEEDER_SCRIPT],
+                feeder_command,
                 cwd=ROOT_DIR,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
@@ -187,9 +222,6 @@ def _clear_pid() -> None:
         pass
 
 
-LOOP_PID_FILE = os.path.join(APP_DIR, "loop.pid")
-
-
 def _read_loop_pid():
     try:
         with open(LOOP_PID_FILE, "r", encoding="utf-8") as fh:
@@ -208,6 +240,9 @@ def _clear_loop_pid() -> None:
         os.remove(LOOP_PID_FILE)
     except OSError:
         pass
+
+
+# (LOOP_PID_FILE is defined in configure() above.)
 
 
 def loop_running() -> bool:
@@ -259,10 +294,6 @@ def shutdown_all() -> None:
 # Current loop helpers (GOAL.md / PROGRESS.md)
 # --------------------------------------------------------------------------
 
-GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
-PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
-
-
 def _read_text_file(path: str) -> dict:
     """Read a workspace file for display. Returns {name, size, content}."""
     name = os.path.basename(path)
@@ -296,16 +327,16 @@ def current_loop() -> dict:
 
 def get_settings() -> dict:
     """Return the current loop settings (defaults merged in)."""
-    return loop_settings.load_settings()
+    return loop_settings.load_settings(SETTINGS_FILE)
 
 
 def save_settings(data) -> dict:
     """Validate and save loop settings.
 
-    Changes apply to the next loop: the feeder re-reads settings.json
+    Changes apply to the next loop: the feeder re-reads the settings file
     before every loop it starts, so saving while a loop runs is allowed.
     """
-    return loop_settings.save_settings(data)
+    return loop_settings.save_settings(data, SETTINGS_FILE)
 
 
 def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
@@ -703,7 +734,14 @@ def main():
     parser = argparse.ArgumentParser(description="RalphMan web UI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--root", default=None,
+                        help="Workspace root to manage "
+                             "(default: the directory containing ralphman).")
+    parser.add_argument("--instance", default=None,
+                        help="Instance name; suffixes the pid/log/settings "
+                             "files so multiple servers can run side by side.")
     args = parser.parse_args()
+    configure(root=args.root, instance=args.instance)
 
     ensure_goals_dir()
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)

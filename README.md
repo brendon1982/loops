@@ -128,6 +128,37 @@ python ralph_feeder.py
 On Windows, `ralph_feeder.cmd` is equivalent; on Git Bash or
 Linux/macOS, `./ralph_feeder.sh` is equivalent.
 
+### Multiple concurrent instances
+
+The feeder can be pointed at any workspace so several loops can run side by
+side (one feeder per workspace):
+
+```bash
+python ralph_feeder.py --workspace C:/path/to/workspace --instance alpha
+```
+
+* `--workspace <dir>` - the workspace root the loop runs in (the feeder
+  passes `--workspace <dir>` through to `ralph.cmd`). Defaults to the
+  directory containing `ralph_feeder.py`.
+* `--goals <dir>` - the goals folder to monitor. Defaults to
+  `<workspace>/goals`.
+* `--instance <name>` - suffixes the singleton files so instances do not
+  collide: `ralphman/loop-<name>.pid` and `ralphman/settings-<name>.json`.
+  Without the flag the unsuffixed `loop.pid` / `settings.json` are used.
+
+RalphMan can likewise manage a specific workspace:
+
+```bash
+cd ralphman
+python server.py --port 8001 --root C:/path/to/workspace --instance alpha
+```
+
+`--root` selects the workspace (goals, `.ralph` history, `GOAL.md`,
+`PROGRESS.md`) and `--instance` suffixes `feeder-<name>.log`,
+`feeder-<name>.pid`, `loop-<name>.pid` and `settings-<name>.json`. With no
+flags the server manages its own parent directory with the unsuffixed file
+names, so running one server per instance on different ports also works.
+
 Queue goals by dropping files into `goals/`:
 
 ```bash
