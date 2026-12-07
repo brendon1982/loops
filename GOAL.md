@@ -1,8 +1,7 @@
 # Goal
 
-Improve RalphMan. Add the ability to view the current loop.
+Investigate how to improve RalphMan So that the settings available for the loop program are exposed in a settings screen. and how they can be flowed through when the feeder launches a loop.
 
 ## Acceptance criteria
 
-- There is a new side menu item called current loop. Which takes you to a new current loop screen.
-- The new current loop screen shows the contents of the goal and the progress files with a refresh button.
+- There is a file under Investigations folder containing the results of the investigation.

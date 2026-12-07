@@ -1,6 +1,28 @@
 # Progress
 
-## Iteration update: Current Loop view (this iteration)
+## Iteration update: Settings investigation (this iteration)
+
+New goal: "Investigate how to improve RalphMan so that the settings
+available for the loop program are exposed in a settings screen, and how
+they can be flowed through when the feeder launches a loop."
+
+Acceptance criterion met: investigation file written.
+
+* Read `ralph.py` (full settings surface: CLI flags + `RALPH_*` env vars),
+  `ralph_feeder.py` (launches `ralph.cmd` with no args), `ralph.cmd` /
+  `ralph.sh` (hard-coded flags + `%*` / `"$@"` passthrough) and
+  `ralphman/server.py` (feeder spawn, existing API patterns).
+* Wrote `investigations/settings-screen-and-loop-settings-flow.md`
+  covering: the complete settings inventory, the current launch chain,
+  the recommended design (`ralphman/settings.json` + `/api/settings`
+  GET/PUT + feeder flag passthrough + new "Settings" UI view following
+  the Current Loop pattern), a testing plan, effort estimate and risks.
+* Key finding: `ralph.cmd` appends `%*` after its hard-coded flags and
+  argparse takes the last occurrence, so flags passed through the
+  feeder chain already override defaults - no changes to `ralph.py`
+  are needed.
+
+## Iteration update: Current Loop view (previous iteration)
 
 New goal: "Improve RalphMan. Add the ability to view the current loop."
 Both acceptance criteria are implemented and verified.
