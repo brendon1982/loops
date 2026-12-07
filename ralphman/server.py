@@ -25,6 +25,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
+import settings as loop_settings
+
 # --------------------------------------------------------------------------
 # Paths
 # --------------------------------------------------------------------------
@@ -286,6 +288,24 @@ def current_loop() -> dict:
         "progress": _read_text_file(PROGRESS_FILE),
         "loopRunning": loop_running(),
     }
+
+
+# --------------------------------------------------------------------------
+# Loop settings helpers
+# --------------------------------------------------------------------------
+
+def get_settings() -> dict:
+    """Return the current loop settings (defaults merged in)."""
+    return loop_settings.load_settings()
+
+
+def save_settings(data) -> dict:
+    """Validate and save loop settings.
+
+    Changes apply to the next loop: the feeder re-reads settings.json
+    before every loop it starts, so saving while a loop runs is allowed.
+    """
+    return loop_settings.save_settings(data)
 
 
 def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
@@ -550,6 +570,11 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return self._send_json(read_log(offset))
         if path == "/api/current-loop":
             return self._send_json(current_loop())
+        if path == "/api/settings":
+            try:
+                return self._send_json({"settings": get_settings()})
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 500)
         if path == "/api/runs":
             return self._send_json({"runs": list_runs()})
         if path.startswith("/api/runs/"):
@@ -607,6 +632,13 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/feeder/start":
             ok, message = feeder_start()
             return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
+        if parsed.path == "/api/settings":
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                saved = save_settings(body)
+                return self._send_json({"ok": True, "settings": saved})
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):

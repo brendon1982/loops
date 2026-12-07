@@ -1,0 +1,122 @@
+"use strict";
+
+// Settings view: loads the loop settings from the server, renders them in
+// a form, validates client-side (same rules as the server) and saves them.
+// Changes apply to the next loop: the feeder re-reads settings.json before
+// every loop it starts.
+
+function createSettingsModule(deps) {
+  const { api, el } = deps;
+
+  const state = {
+    settings: null,
+    defaults: null,
+  };
+
+  function setMessage(text, isError) {
+    el.settingsMessage.textContent = text;
+    el.settingsMessage.classList.toggle("error", Boolean(isError));
+  }
+
+  function render(settings) {
+    state.settings = settings;
+    el.settingModel.value = settings.model || "";
+    el.settingBaseUrl.value = settings.baseUrl || "";
+    el.settingMaxIterations.value = String(settings.maxIterations);
+    el.settingMaxSteps.value = String(settings.maxSteps);
+    el.settingCommandTimeout.value = String(settings.commandTimeout);
+    el.settingMaxOutput.value = String(settings.maxOutput);
+    el.settingInterval.value = String(settings.interval);
+    el.settingVerbose.checked = Boolean(settings.verbose);
+  }
+
+  function collect() {
+    return {
+      model: el.settingModel.value.trim(),
+      baseUrl: el.settingBaseUrl.value.trim(),
+      maxIterations: Number(el.settingMaxIterations.value),
+      maxSteps: Number(el.settingMaxSteps.value),
+      commandTimeout: Number(el.settingCommandTimeout.value),
+      maxOutput: Number(el.settingMaxOutput.value),
+      interval: Number(el.settingInterval.value),
+      verbose: el.settingVerbose.checked,
+    };
+  }
+
+  // Client-side validation mirroring the server rules.
+  function validate(data) {
+    if (!data.baseUrl) return "Base URL must not be empty.";
+    if (!/^https?:\/\/.+/.test(data.baseUrl)) {
+      return "Base URL must be an http(s) URL.";
+    }
+    if (!Number.isInteger(data.maxIterations) || data.maxIterations < 1) {
+      return "Max iterations must be at least 1.";
+    }
+    if (!Number.isInteger(data.maxSteps) || data.maxSteps < 1) {
+      return "Max steps must be at least 1.";
+    }
+    if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
+      return "Command timeout must be positive.";
+    }
+    if (!Number.isInteger(data.maxOutput) || data.maxOutput < 500) {
+      return "Max output must be at least 500.";
+    }
+    if (!Number.isFinite(data.interval) || data.interval < 0) {
+      return "Interval must be at least 0.";
+    }
+    return "";
+  }
+
+  async function refresh() {
+    try {
+      const data = await api.settings();
+      state.defaults = data.defaults || null;
+      render(data.settings);
+      setMessage("");
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function save() {
+    const data = collect();
+    const problem = validate(data);
+    if (problem) {
+      setMessage(problem, true);
+      return false;
+    }
+    try {
+      const result = await api.saveSettings(data);
+      render(result.settings);
+      setMessage("Settings saved. They apply to the next loop.", false);
+      return true;
+    } catch (err) {
+      setMessage(err.message, true);
+      return false;
+    }
+  }
+
+  function reset() {
+    if (state.defaults) {
+      render(state.defaults);
+      setMessage("Defaults loaded. Press Save to apply them.", false);
+    }
+  }
+
+  function wire() {
+    el.btnSaveSettings.addEventListener("click", (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      save();
+    });
+    el.btnResetSettings.addEventListener("click", (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      reset();
+    });
+    el.settingsForm.addEventListener("submit", (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      save();
+    });
+  }
+
+  return { refresh, render, save, reset, validate, collect, wire, state };
+}

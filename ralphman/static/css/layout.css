@@ -111,6 +111,44 @@ main {
 
 #current-loop-message.error { color: var(--danger); }
 
+#settings-view {
+  grid-template-columns: 1fr;
+  height: 100%;
+  align-items: stretch;
+}
+
+#settings-view .panel { height: 100%; overflow-y: auto; }
+
+.settings-form {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  max-width: 34rem;
+}
+
+.settings-form label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.settings-form input[type="text"],
+.settings-form input[type="number"] {
+  width: 100%;
+  max-width: 20rem;
+}
+
+.settings-form input[type="checkbox"] { justify-self: start; }
+
+#settings-message {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+#settings-message.error { color: var(--danger); }
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);

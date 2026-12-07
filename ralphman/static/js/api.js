@@ -27,6 +27,8 @@ const api = {
   stopFeeder() { return api.request("DELETE", "/api/feeder/stop"); },
   clearFeederLog() { return api.request("DELETE", "/api/feeder/log"); },
   currentLoop() { return api.request("GET", "/api/current-loop"); },
+  settings() { return api.request("GET", "/api/settings"); },
+  saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

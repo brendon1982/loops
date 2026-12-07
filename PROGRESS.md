@@ -1,6 +1,46 @@
 # Progress
 
-## Iteration update: Settings investigation (this iteration)
+## Iteration update: Settings screen implementation (this iteration)
+
+New goal: "Implement the Settings screen and loop settings flow file from
+investigations." Both decisions from the investigation are implemented:
+
+* **Decision 1 - settings changes while a loop is running apply to the
+  next loop:** the feeder re-reads `ralphman/settings.json` before every
+  loop it starts (`ralph_feeder.py :: load_loop_settings()` / `run_ralph_loop()`).
+* **Decision 2 - hard-coded flags removed from the CMD file:** `ralph.cmd`
+  is now just `python -u ralph.py %*` (and `ralph.sh` forwards `"$@"`);
+  all flags come from `settings.py :: build_ralph_args()`.
+
+Implementation (verified this iteration):
+* `ralphman/settings.py` - defaults (the old `ralph.cmd` values),
+  validation mirroring `ralph.py`'s `parse_args()`, atomic load/save of
+  `settings.json`, and `build_ralph_args()` flag builder.
+* `ralph_feeder.py` - reads settings before each loop and appends the
+  built flags to the `ralph.cmd` / `ralph.sh` invocation.
+* `ralphman/server.py` - `GET /api/settings` and `POST /api/settings`
+  (validate + save; 400 on invalid input).
+* UI - "Settings" side menu item, `#settings-view` form with Save/Reset,
+  `static/js/settings.js` module, `api.settings()` / `api.saveSettings()`.
+
+### Fixes this iteration
+* `ralphman/tests/test_settings.py` had a broken `sys.path` insert (pointed
+  at the tests dir instead of the `ralphman` dir), so the Python tests
+  could not even import. Fixed; all 23 tests now pass.
+* `ralphman/README.md` documented the Settings view, `settings.py`,
+  `settings.js` and the new API endpoints.
+
+### Verification
+* `node ralphman/tests/run-all.js` - **6/6 test files passed** (54 tests,
+  including 9 new settings-view tests).
+* `python -m unittest ralphman.tests.test_settings -v` - **23 tests OK**.
+* `python test_ralph.py` - 9 tests OK.
+* `python -m py_compile ralphman/server.py ralphman/settings.py ralph_feeder.py` - OK.
+* Live smoke test: started the server on port 8791; `GET /api/settings`
+  returned the defaults, `POST` with `{"maxSteps": 300}` saved, and
+  `{"maxSteps": 0}` was rejected with 400 "Max steps must be at least 1.".
+
+## Iteration update: Settings investigation (previous iteration)
 
 New goal: "Investigate how to improve RalphMan so that the settings
 available for the loop program are exposed in a settings screen, and how

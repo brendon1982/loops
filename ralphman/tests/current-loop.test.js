@@ -132,6 +132,7 @@ describe("Current Loop navigation", () => {
         goals: dom.getElementById("goals-view"),
         feeder: dom.getElementById("feeder-view"),
         "current-loop": dom.getElementById("current-loop-view"),
+        settings: dom.getElementById("settings-view"),
         logs: dom.getElementById("logs-view"),
       },
       navButtons: dom.querySelectorAll("button"),
@@ -148,6 +149,18 @@ describe("Current Loop navigation", () => {
     button.click();
     expect(nav.active()).toBe("current-loop");
     expect(dom.getElementById("current-loop-view").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(button.hasClass("active")).toBeTruthy();
+  });
+
+  it("switches to the settings view when its button is clicked", () => {
+    setup();
+    const button = dom.querySelectorAll("button")
+      .find((b) => b.dataset.view === "settings");
+    expect(button).toBeTruthy();
+    button.click();
+    expect(nav.active()).toBe("settings");
+    expect(dom.getElementById("settings-view").hasClass("hidden")).toBeFalsy();
     expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
     expect(button.hasClass("active")).toBeTruthy();
   });

@@ -1,0 +1,171 @@
+"use strict";
+
+const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const INDEX_HTML = fs.readFileSync(
+  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+
+const SETTINGS = {
+  model: "gpt-test",
+  baseUrl: "http://127.0.0.1:8080/v1",
+  maxIterations: 100,
+  maxSteps: 250,
+  commandTimeout: 120,
+  maxOutput: 102400,
+  interval: 1,
+  verbose: true,
+};
+
+describe("Settings view", () => {
+  let ctx, dom, el, mod, fetchMock;
+
+  function setup(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    el = {
+      settingsForm: dom.getElementById("settings-form"),
+      settingModel: dom.getElementById("setting-model"),
+      settingBaseUrl: dom.getElementById("setting-base-url"),
+      settingMaxIterations: dom.getElementById("setting-max-iterations"),
+      settingMaxSteps: dom.getElementById("setting-max-steps"),
+      settingCommandTimeout: dom.getElementById("setting-command-timeout"),
+      settingMaxOutput: dom.getElementById("setting-max-output"),
+      settingInterval: dom.getElementById("setting-interval"),
+      settingVerbose: dom.getElementById("setting-verbose"),
+      settingsMessage: dom.getElementById("settings-message"),
+      btnSaveSettings: dom.getElementById("btn-save-settings"),
+      btnResetSettings: dom.getElementById("btn-reset-settings"),
+    };
+    fetchMock = installFetch(routes || [{
+      method: "GET",
+      url: "/api/settings",
+      body: { settings: SETTINGS, defaults: SETTINGS },
+    }, {
+      method: "POST",
+      url: "/api/settings",
+      body: (url, options) => ({
+        ok: true,
+        settings: JSON.parse((options && options.body) || "{}"),
+      }),
+    }]);
+    // The fake fetch only receives (url, options); capture the request
+    // body via a wrapper so tests can inspect what was sent.
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, options) => {
+      if (options && options.body) {
+        fetchMock.lastBody = JSON.parse(options.body);
+      }
+      return inner(url, options);
+    };
+    mod = ctx.createSettingsModule({ api: ctx.api, el });
+    mod.wire();
+  }
+
+  afterEach(() => { if (fetchMock) fetchMock.restore(); });
+
+  it("has a side menu item called Settings", () => {
+    setup();
+    const button = dom.querySelectorAll("button")
+      .find((b) => b.dataset.view === "settings");
+    expect(button).toBeTruthy();
+    expect(button.textContent.trim()).toBe("Settings");
+  });
+
+  it("populates the form fields from GET /api/settings", async () => {
+    setup();
+    await mod.refresh();
+    expect(el.settingModel.value).toBe("gpt-test");
+    expect(el.settingBaseUrl.value).toBe("http://127.0.0.1:8080/v1");
+    expect(el.settingMaxIterations.value).toBe("100");
+    expect(el.settingMaxSteps.value).toBe("250");
+    expect(el.settingCommandTimeout.value).toBe("120");
+    expect(el.settingMaxOutput.value).toBe("102400");
+    expect(el.settingInterval.value).toBe("1");
+    expect(el.settingVerbose.checked).toBe(true);
+  });
+
+  it("the save button issues a save request with the form values", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingMaxIterations.value = "42";
+    el.btnSaveSettings.click();
+    await flush();
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST"
+      && c.url === "/api/settings");
+    expect(saveCall).toBeTruthy();
+    const payload = fetchMock.lastBody;
+    expect(payload.maxIterations).toBe(42);
+    expect(payload.baseUrl).toBe("http://127.0.0.1:8080/v1");
+    expect(payload.verbose).toBe(true);
+    expect(el.settingsMessage.textContent).toContain("Settings saved");
+  });
+
+  it("shows a client-side validation error without calling the API", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max iterations");
+    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects an invalid base URL", async () => {
+    setup();
+    await mod.refresh();
+    el.settingBaseUrl.value = "not-a-url";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Base URL");
+  });
+
+  it("rejects a max output below 500", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxOutput.value = "100";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max output");
+  });
+
+  it("reports server-side errors in the message line", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings", status: 400, body: { error: "bad value" } },
+    ]);
+    await mod.refresh();
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toBe("bad value");
+    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
+  });
+
+  it("the reset button restores the defaults", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "7";
+    el.btnResetSettings.click();
+    await flush();
+    expect(el.settingMaxIterations.value).toBe("100");
+    expect(el.settingsMessage.textContent).toContain("Defaults loaded");
+  });
+
+  it("reports API errors on load in the message line", async () => {
+    setup([{ method: "GET", url: "/api/settings", status: 500, body: { error: "boom" } }]);
+    await mod.refresh();
+    expect(el.settingsMessage.textContent).toBe("boom");
+    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
+  });
+});
+
+run();

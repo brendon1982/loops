@@ -18,6 +18,7 @@
       <button data-view="goals" class="active">Goals</button>
       <button data-view="feeder">Feeder</button>
       <button data-view="current-loop">Current Loop</button>
+      <button data-view="settings">Settings</button>
       <button data-view="logs">Logs</button>
     </nav>
 
@@ -85,6 +86,42 @@
         </div>
       </section>
 
+      <section id="settings-view" class="view hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Settings</h2>
+            <div id="settings-controls">
+              <span id="settings-apply-note" class="status stopped">
+                Changes apply to the next loop
+              </span>
+              <button id="btn-save-settings">Save</button>
+              <button id="btn-reset-settings">Reset</button>
+            </div>
+          </div>
+          <form id="settings-form" class="settings-form">
+            <label for="setting-model">Model</label>
+            <input id="setting-model" type="text"
+                   placeholder="(empty = first model from /v1/models)">
+            <label for="setting-base-url">Base URL</label>
+            <input id="setting-base-url" type="text"
+                   placeholder="http://127.0.0.1:8080/v1">
+            <label for="setting-max-iterations">Max iterations</label>
+            <input id="setting-max-iterations" type="number" min="1">
+            <label for="setting-max-steps">Max steps</label>
+            <input id="setting-max-steps" type="number" min="1">
+            <label for="setting-command-timeout">Command timeout (s)</label>
+            <input id="setting-command-timeout" type="number" min="0.1" step="any">
+            <label for="setting-max-output">Max output (bytes)</label>
+            <input id="setting-max-output" type="number" min="500">
+            <label for="setting-interval">Interval (s)</label>
+            <input id="setting-interval" type="number" min="0" step="any">
+            <label for="setting-verbose">Verbose</label>
+            <input id="setting-verbose" type="checkbox">
+          </form>
+          <p id="settings-message"></p>
+        </div>
+      </section>
+
       <section id="logs-view" class="view hidden">
         <div class="panel">
           <div class="panel-header">
@@ -137,6 +174,7 @@
   <script src="js/feeder.js"></script>
   <script src="js/runs.js"></script>
   <script src="js/current-loop.js"></script>
+  <script src="js/settings.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

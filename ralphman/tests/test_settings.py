@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Unit tests for the RalphMan loop settings module (ralphman/settings.py).
+
+Run with:  python -m unittest ralphman.tests.test_settings -v
+"""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import settings as loop_settings  # noqa: E402
+
+
+class DefaultSettingsTest(unittest.TestCase):
+    def test_defaults_match_the_old_ralph_cmd_flags(self):
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["maxIterations"], 100)
+        self.assertEqual(defaults["maxSteps"], 250)
+        self.assertEqual(defaults["maxOutput"], 102400)
+        self.assertTrue(defaults["verbose"])
+        self.assertEqual(defaults["baseUrl"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(defaults["model"], "")
+        self.assertEqual(defaults["commandTimeout"], 120)
+        self.assertEqual(defaults["interval"], 1)
+
+    def test_defaults_copies_are_independent(self):
+        a = loop_settings.default_settings()
+        a["maxSteps"] = 1
+        self.assertEqual(loop_settings.default_settings()["maxSteps"], 250)
+
+
+class ValidateSettingsTest(unittest.TestCase):
+    def test_missing_keys_fall_back_to_defaults(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["maxSteps"], 5)
+        self.assertEqual(result["maxIterations"], 100)
+
+    def test_unknown_keys_are_ignored(self):
+        result = loop_settings.validate_settings({"nonsense": 1})
+        self.assertNotIn("nonsense", result)
+
+    def test_model_is_trimmed(self):
+        result = loop_settings.validate_settings({"model": "  gpt-x  "})
+        self.assertEqual(result["model"], "gpt-x")
+
+    def test_non_dict_rejected(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings([])
+
+    def test_model_must_be_string(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"model": 5})
+
+    def test_base_url_must_be_http_url(self):
+        for bad in ("", "ftp://x", "not-a-url", 5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"baseUrl": bad})
+
+    def test_int_fields_must_be_integers(self):
+        for field in ("maxIterations", "maxSteps", "maxOutput"):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: "10"})
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: True})
+
+    def test_float_fields_must_be_numbers(self):
+        for field in ("commandTimeout", "interval"):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: "10"})
+
+    def test_verbose_must_be_bool(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"verbose": "yes"})
+
+    def test_range_checks_mirror_ralph(self):
+        cases = [
+            ({"maxIterations": 0}, "Max iterations"),
+            ({"maxSteps": 0}, "Max steps"),
+            ({"commandTimeout": 0}, "Command timeout"),
+            ({"maxOutput": 499}, "Max output"),
+            ({"interval": -1}, "Interval"),
+        ]
+        for data, message in cases:
+            with self.assertRaises(ValueError) as ctx:
+                loop_settings.validate_settings(data)
+            self.assertIn(message, str(ctx.exception))
+
+
+class LoadSaveSettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "settings.json")
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_missing_file_returns_defaults(self):
+        self.assertEqual(loop_settings.load_settings(self.path),
+                         loop_settings.default_settings())
+
+    def test_save_then_load_roundtrip(self):
+        data = {"model": "m1", "maxIterations": 3, "verbose": False}
+        saved = loop_settings.save_settings(data, self.path)
+        self.assertEqual(saved["model"], "m1")
+        self.assertEqual(saved["maxIterations"], 3)
+        self.assertFalse(saved["verbose"])
+        loaded = loop_settings.load_settings(self.path)
+        self.assertEqual(loaded, saved)
+
+    def test_save_writes_valid_json(self):
+        loop_settings.save_settings({"maxSteps": 7}, self.path)
+        with open(self.path, "r", encoding="utf-8") as fh:
+            on_disk = json.load(fh)
+        self.assertEqual(on_disk["maxSteps"], 7)
+
+    def test_save_rejects_invalid_values_and_leaves_file_untouched(self):
+        loop_settings.save_settings({"maxSteps": 7}, self.path)
+        with self.assertRaises(ValueError):
+            loop_settings.save_settings({"maxSteps": 0}, self.path)
+        self.assertEqual(loop_settings.load_settings(self.path)["maxSteps"], 7)
+
+    def test_corrupt_file_raises(self):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        with self.assertRaises(ValueError):
+            loop_settings.load_settings(self.path)
+
+    def test_file_with_unknown_keys_is_cleaned_on_load(self):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"maxSteps": 9, "junk": True}, fh)
+        loaded = loop_settings.load_settings(self.path)
+        self.assertEqual(loaded["maxSteps"], 9)
+        self.assertNotIn("junk", loaded)
+
+
+class BuildRalphArgsTest(unittest.TestCase):
+    def test_defaults_build_expected_flags(self):
+        args = loop_settings.build_ralph_args(loop_settings.default_settings())
+        self.assertEqual(args, [
+            "--base-url", "http://127.0.0.1:8080/v1",
+            "--max-iterations", "100",
+            "--max-steps", "250",
+            "--command-timeout", "120",
+            "--max-output", "102400",
+            "--interval", "1",
+            "--verbose",
+        ])
+
+    def test_empty_model_omits_the_flag(self):
+        settings = loop_settings.default_settings()
+        settings["model"] = ""
+        args = loop_settings.build_ralph_args(settings)
+        self.assertNotIn("--model", args)
+
+    def test_model_flag_included_when_set(self):
+        settings = loop_settings.default_settings()
+        settings["model"] = "gpt-x"
+        args = loop_settings.build_ralph_args(settings)
+        self.assertIn("--model", args)
+        self.assertEqual(args[args.index("--model") + 1], "gpt-x")
+
+    def test_verbose_false_omits_the_flag(self):
+        settings = loop_settings.default_settings()
+        settings["verbose"] = False
+        args = loop_settings.build_ralph_args(settings)
+        self.assertNotIn("--verbose", args)
+
+    def test_custom_values_flow_through(self):
+        settings = loop_settings.default_settings()
+        settings.update({"maxIterations": 5, "maxSteps": 6,
+                         "commandTimeout": 30, "maxOutput": 5000,
+                         "interval": 0.5})
+        args = loop_settings.build_ralph_args(settings)
+        self.assertEqual(args[args.index("--max-iterations") + 1], "5")
+        self.assertEqual(args[args.index("--max-steps") + 1], "6")
+        self.assertEqual(args[args.index("--command-timeout") + 1], "30")
+        self.assertEqual(args[args.index("--max-output") + 1], "5000")
+        self.assertEqual(args[args.index("--interval") + 1], "0.5")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Loop settings storage and validation for RalphMan.
+
+Settings live in ``ralphman/settings.json`` and are the single source of
+truth for the flags the feeder passes to ``ralph.cmd``. The defaults match
+the values ``ralph.cmd`` used to hard-code, so behaviour is unchanged when
+no settings file exists.
+
+Changes made while a loop is running apply to the *next* loop: the feeder
+re-reads this file before every loop it starts.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from urllib.parse import urlparse
+
+SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "settings.json")
+
+# Defaults: the values ralph.cmd used to hard-code.
+DEFAULTS = {
+    "model": "",
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "maxIterations": 100,
+    "maxSteps": 250,
+    "commandTimeout": 120,
+    "maxOutput": 102400,
+    "interval": 1,
+    "verbose": True,
+}
+
+# Validation rules mirror ralph.py's parse_args().
+_INT_FIELDS = ("maxIterations", "maxSteps", "maxOutput")
+_FLOAT_FIELDS = ("commandTimeout", "interval")
+
+
+def default_settings() -> dict:
+    """Return a copy of the built-in default settings."""
+    return dict(DEFAULTS)
+
+
+def validate_settings(data) -> dict:
+    """Validate a settings dict. Returns a clean dict or raises ValueError.
+
+    Unknown keys are ignored; missing keys fall back to the defaults.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("Settings must be a JSON object.")
+    result = default_settings()
+
+    model = data.get("model", result["model"])
+    if not isinstance(model, str):
+        raise ValueError("Model must be a string.")
+    result["model"] = model.strip()
+
+    base_url = data.get("baseUrl", result["baseUrl"])
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("Base URL must be a non-empty string.")
+    base_url = base_url.strip()
+    parsed = urlparse(base_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Base URL must be an http(s) URL.")
+    result["baseUrl"] = base_url
+
+    for field in _INT_FIELDS:
+        value = data.get(field, result[field])
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("%s must be an integer." % field)
+        result[field] = value
+    for field in _FLOAT_FIELDS:
+        value = data.get(field, result[field])
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("%s must be a number." % field)
+        result[field] = value
+    verbose = data.get("verbose", result["verbose"])
+    if not isinstance(verbose, bool):
+        raise ValueError("Verbose must be true or false.")
+    result["verbose"] = verbose
+
+    # Range checks (same rules as ralph.py's parse_args()).
+    if result["maxIterations"] < 1:
+        raise ValueError("Max iterations must be at least 1.")
+    if result["maxSteps"] < 1:
+        raise ValueError("Max steps must be at least 1.")
+    if result["commandTimeout"] <= 0:
+        raise ValueError("Command timeout must be positive.")
+    if result["maxOutput"] < 500:
+        raise ValueError("Max output must be at least 500.")
+    if result["interval"] < 0:
+        raise ValueError("Interval must be at least 0.")
+    return result
+
+
+def load_settings(path: str = None) -> dict:
+    """Load settings from disk, merged over the defaults.
+
+    A missing or unreadable file yields the defaults; a corrupt file raises
+    ValueError so the UI can surface it.
+    """
+    path = path or SETTINGS_FILE
+    if not os.path.isfile(path):
+        return default_settings()
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ValueError("Could not read settings file: %s" % exc)
+    return validate_settings(data)
+
+
+def save_settings(data, path: str = None) -> dict:
+    """Validate and atomically write settings. Returns the saved settings."""
+    settings = validate_settings(data)
+    path = path or SETTINGS_FILE
+    directory = os.path.dirname(path)
+    fd, tmp_path = tempfile.mkstemp(prefix="settings-", suffix=".tmp",
+                                    dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(settings, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+    return settings
+
+
+def build_ralph_args(settings: dict) -> list:
+    """Build the CLI flag list for ralph.py from a settings dict.
+
+    The flags are appended after ralph.cmd's own flags, and argparse takes
+    the last occurrence of a repeated flag, so these override any defaults.
+    """
+    args = []
+    if settings.get("model"):
+        args.extend(["--model", str(settings["model"])])
+    args.extend(["--base-url", str(settings["baseUrl"])])
+    args.extend(["--max-iterations", str(int(settings["maxIterations"]))])
+    args.extend(["--max-steps", str(int(settings["maxSteps"]))])
+    args.extend(["--command-timeout", str(settings["commandTimeout"])])
+    args.extend(["--max-output", str(int(settings["maxOutput"]))])
+    args.extend(["--interval", str(settings["interval"])])
+    if settings.get("verbose"):
+        args.append("--verbose")
+    return args

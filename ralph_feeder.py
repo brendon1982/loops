@@ -15,6 +15,10 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "ralphman"))
+import settings as loop_settings  # noqa: E402  (path set up above)
+
 # The feeder is launched by RalphMan as a detached process. When RalphMan
 # shuts down it kills this process tree, but if the feeder is ever run on
 # its own we still want Ctrl-C to take the running loop down with it.
@@ -83,14 +87,35 @@ def _clear_loop_pid():
         pass
 
 
+def load_loop_settings():
+    """Read the loop settings file. Returns (settings, error).
+
+    The settings are re-read before every loop, so changes made while a
+    loop is running apply to the next loop.
+    """
+    try:
+        return loop_settings.load_settings(), None
+    except ValueError as exc:
+        return None, str(exc)
+
+
 def run_ralph_loop():
     """Kick off a Ralph loop via ralph.cmd. Returns True on success."""
     if not os.path.isfile(RALPH_CMD):
         log("ERROR: %s not found; cannot start Ralph loop." % RALPH_CMD)
         return False
-    log("Starting Ralph loop...")
+    settings, error = load_loop_settings()
+    if settings is None:
+        log("ERROR: invalid loop settings: %s" % error)
+        return False
+    extra_args = loop_settings.build_ralph_args(settings)
+    log("Starting Ralph loop with settings: %s" % " ".join(extra_args))
     try:
-        process = subprocess.Popen(["cmd", "/c", RALPH_CMD], cwd=ROOT)
+        if os.name == "nt":
+            command = ["cmd", "/c", RALPH_CMD] + extra_args
+        else:
+            command = ["bash", os.path.join(ROOT, "ralph.sh")] + extra_args
+        process = subprocess.Popen(command, cwd=ROOT)
     except OSError as exc:
         log("ERROR: failed to run ralph.cmd: %s" % exc)
         return False

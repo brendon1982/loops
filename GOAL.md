@@ -1,7 +1,11 @@
 # Goal
 
-Investigate how to improve RalphMan So that the settings available for the loop program are exposed in a settings screen. and how they can be flowed through when the feeder launches a loop.
+Implement the Settings screen and loop settings flow file from investigations.
+
+With a decision on the first question settings changes while a loop is running, applies to the next loop.
+
+And another decision, the CMD file can have the hard-coded flags removed.
 
 ## Acceptance criteria
-
-- There is a file under Investigations folder containing the results of the investigation.
+- All new functionality has unit tests.
+- All unit tests pass.

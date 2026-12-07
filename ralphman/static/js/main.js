@@ -35,11 +35,25 @@
     currentLoopStatus: document.getElementById("current-loop-status"),
     currentLoopMessage: document.getElementById("current-loop-message"),
     btnRefreshCurrentLoop: document.getElementById("btn-refresh-current-loop"),
+    // settings
+    settingsForm: document.getElementById("settings-form"),
+    settingModel: document.getElementById("setting-model"),
+    settingBaseUrl: document.getElementById("setting-base-url"),
+    settingMaxIterations: document.getElementById("setting-max-iterations"),
+    settingMaxSteps: document.getElementById("setting-max-steps"),
+    settingCommandTimeout: document.getElementById("setting-command-timeout"),
+    settingMaxOutput: document.getElementById("setting-max-output"),
+    settingInterval: document.getElementById("setting-interval"),
+    settingVerbose: document.getElementById("setting-verbose"),
+    settingsMessage: document.getElementById("settings-message"),
+    btnSaveSettings: document.getElementById("btn-save-settings"),
+    btnResetSettings: document.getElementById("btn-reset-settings"),
     // nav
     views: {
       goals: document.getElementById("goals-view"),
       feeder: document.getElementById("feeder-view"),
       "current-loop": document.getElementById("current-loop-view"),
+      settings: document.getElementById("settings-view"),
       logs: document.getElementById("logs-view"),
     },
     navButtons: Array.from(document.querySelectorAll("nav.side-nav button")),
@@ -52,12 +66,14 @@
   const feeder = createFeederModule(deps);
   const runs = createRunsModule(deps);
   const currentLoop = createCurrentLoopModule(deps);
+  const settings = createSettingsModule(deps);
 
   nav.wire();
   goals.wire();
   feeder.wire();
   runs.wire();
   currentLoop.wire();
+  settings.wire();
   nav.show("goals");
 
   goals.refresh();
@@ -65,6 +81,7 @@
   feeder.pollLog();
   runs.refresh();
   currentLoop.refresh();
+  settings.refresh();
 
   setInterval(goals.refresh, 5000);
   setInterval(feeder.refreshStatus, 3000);
@@ -74,5 +91,8 @@
   }, 10000);
   setInterval(() => {
     if (nav.active() === "current-loop") currentLoop.refresh();
+  }, 10000);
+  setInterval(() => {
+    if (nav.active() === "settings") settings.refresh();
   }, 10000);
 })();

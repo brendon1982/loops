@@ -5,7 +5,7 @@ A dependency free web UI for managing Ralph, built on Python's built-in
 
 ## Features
 
-A side menu switches between four views:
+A side menu switches between five views:
 
 * **Goals** - list, create, view, edit, rename and delete the files in
   the `goals` folder (sibling of this `ralphman` folder).
@@ -14,6 +14,10 @@ A side menu switches between four views:
 * **Current Loop** - view the contents of `GOAL.md` and `PROGRESS.md` side
   by side, with a refresh button, the loop's running state and an automatic
   refresh every 10 seconds while the view is open.
+* **Settings** - view and edit the loop settings (model, base URL, max
+  iterations, max steps, command timeout, max output, interval, verbose)
+  stored in `settings.json`. The feeder re-reads the file before every
+  loop, so changes made while a loop is running apply to the next loop.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
   config, per-iteration system prompts and the detailed JSON-L event logs.
   The event list has a filter box that does a case-insensitive *contains*
@@ -36,7 +40,10 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 * `static/index.html` - single page application markup.
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
   (side menu), `goals.js`, `feeder.js`, `runs.js` (loop history),
-  `current-loop.js` (current loop view), `main.js` (wiring/bootstrap).
+  `current-loop.js` (current loop view), `settings.js` (settings view),
+  `main.js` (wiring/bootstrap).
+* `settings.py` - loop settings storage, validation and flag builder;
+  settings live in `settings.json` next to this file.
 * `static/css/` - stylesheets: `base.css`, `layout.css`, `components.css`.
 * `tests/` - behavior-based client tests with a DSL harness
   (`harness.js`); run with `node tests/run-all.js`.
@@ -56,6 +63,8 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 | DELETE | /api/feeder/stop     | Stop the feeder                  |
 | GET    | /api/feeder/log      | Tail the feeder log (?offset=N)  |
 | GET    | /api/current-loop    | GOAL.md + PROGRESS.md contents   |
+| GET    | /api/settings        | Current loop settings            |
+| POST   | /api/settings        | Validate and save loop settings  |
 | GET    | /api/runs            | List loop history runs (.ralph)  |
 | GET    | /api/runs/<id>       | Run config + iteration numbers   |
 | GET    | /api/runs/<id>/iterations/<n> | Iteration events + system prompt |
