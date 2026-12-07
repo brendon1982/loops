@@ -106,3 +106,19 @@ None - goal achieved.
 ## Next
 
 None for this goal.
+
+## Iteration update: tool-usage investigation (this iteration)
+
+* Analyzed two RALF runs from `.ralph/` and documented findings in
+  `investigations/run-analysis-20261207-193837-and-204303.md`:
+  * `20261207-193837-406794` - efficient 24-step build of RalphMan; composite
+    `run_command` calls dominate; heredoc chunking and truncation repair are
+    the main costs.
+  * `20261207-204303-327556` - runaway run: 178 near-identical "append one
+    CSS rule" calls that the lexical loop breaker could not detect because
+    each command text differed; run hit the step cap without completing.
+* Cross-run findings and a first list of proposed tools are recorded in the
+  same document.
+* Note: the investigations folder was emptied by commit 4b764ed ("Remove
+  markdown files from investigations folder"); this iteration recreates the
+  findings there per GOAL.md.
