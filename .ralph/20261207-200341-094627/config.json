@@ -1,0 +1,10 @@
+{
+  "base_url": "http://127.0.0.1:8080/v1",
+  "model": "Qwen4-35B-A3B",
+  "workspace": "C:\\systems\\loops",
+  "shell": "Git Bash",
+  "max_iterations": 100,
+  "max_steps": 250,
+  "command_timeout": 120.0,
+  "max_output": 102400
+}

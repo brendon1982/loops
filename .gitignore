@@ -1,3 +1,4 @@
-.ralph/
+ralphman/loop.pid
+ralphman/feeder.pid
+ralphman/feeder.log
 __pycache__/
-*.pyc
