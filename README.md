@@ -68,6 +68,47 @@ Example against this machine's endpoint:
 RALPH_MODEL=Qwen4-35B-A3B python ralph.py --max-iterations 1
 ```
 
+## Ralph feeder
+
+`ralph_feeder.py` turns the loop into a goal queue. It watches the `goals/`
+folder; whenever files are present it takes the alphabetically first file,
+moves it into the root folder as `GOAL.md` (overwriting the previous goal),
+and runs a Ralph loop. When the loop finishes successfully and more files
+remain, it repeats until the `goals/` folder is empty, then waits for new
+files. If a loop fails, the feeder stops so you can inspect the state.
+
+### Usage
+
+Start the feeder:
+
+```bash
+python ralph_feeder.py
+```
+
+On Windows, `ralph_feeder.cmd` is equivalent; on Git Bash or
+Linux/macOS, `./ralph_feeder.sh` is equivalent.
+
+Queue goals by dropping files into `goals/`:
+
+```bash
+echo "# Goal\n\nAdd unit tests for ralph.py" > goals/01-tests.md
+echo "# Goal\n\nRefactor the retry logic" > goals/02-retry.md
+```
+
+The feeder processes them in alphabetical order:
+
+1. `goals/01-tests.md` is moved to `GOAL.md` and a loop runs to completion.
+2. `goals/02-retry.md` is moved to `GOAL.md` (replacing the first goal) and
+   a loop runs.
+3. The `goals/` folder is empty, so the feeder idles until new files appear.
+
+Notes:
+
+* Name files with a numeric prefix (e.g. `01-`, `02-`) to control order.
+* Each promoted file fully replaces `GOAL.md`; keep `PROGRESS.md` in mind,
+  since it carries over between goals.
+* The feeder stops with a non-zero exit code if a Ralph loop fails.
+
 ## Files
 
 | File | Purpose |
@@ -76,6 +117,8 @@ RALPH_MODEL=Qwen4-35B-A3B python ralph.py --max-iterations 1
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
 | `PROGRESS.md` | Durable notes between iterations |
+| `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |
+| `goals/` | Drop goal files here for the feeder |
 | `.ralph/` | Transcripts, generated per run |
 
 ## Safety

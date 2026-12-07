@@ -1,8 +1,12 @@
 # Goal
 
-A `ralph.cmd` launches with `--verbose` switch
+Update the README to explain Ralph feeder. With examples. Create a `ralph_feeder.cmd` and `ralph_feeder.sh`
 
 ## Acceptance criteria
 
-* \[ ] `ralph.cmd` is valid and contains the `--verbose` switch
+* `ralph_feeder.cmd` exists.
+* `ralph_feeder.sh` exists.
+* `README.md` contains the relevant instructions.
+
+
 
