@@ -1,9 +1,9 @@
 # Goal
 
-To create a Git repository and do an initial commit.
+Improve prompt instructions to commit after goal has been successfully achieved.
 
 ## Acceptance criteria
 
-* \[ ] This folder is now a Git repository.
-* \[ ] `git log -1` shows your commit.
+* \[ ] `PROMPT.md` contains new instructions.
+* \[ ] Work has been committed to Git.
 

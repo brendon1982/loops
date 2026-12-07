@@ -31,3 +31,9 @@ If the goal cannot proceed for an environmental reason, write the blocker to
 - Prefer the narrowest useful test over a full suite.
 - Do not push to a remote or publish anything.
 - Leave the workspace in a state that the next iteration can verify.
+
+## Committing
+
+- After the goal has been successfully achieved and verified, commit all workspace changes to Git with a concise, descriptive commit message before outputting the completion promise.
+- Do not push to a remote; a local commit is sufficient.
+- If the goal is not yet achieved, commit only when a meaningful step has been completed, so progress is never lost between iterations.
