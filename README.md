@@ -46,6 +46,24 @@ Each iteration:
 Per-iteration transcripts and the exact system prompt are written to
 `.ralph/<timestamp>/`. That directory is git-ignored.
 
+## Loop breaking
+
+`ralph.py` fingerprints each `run_command` call by tool name, trimmed command,
+and normalized result. The volatile `duration:` line is removed before
+comparison, so timing alone cannot hide a duplicate. A changed result resets
+the count.
+
+- 2nd identical result: the tool result gets a warning.
+- 3rd: the command is blocked before execution; one user reflection message is
+  appended after all tool results.
+- 4th: the iteration ends as `stuck`, and a `## Stuck` section is appended to
+  `PROGRESS.md`.
+- If the same command is `stuck` in two consecutive outer iterations, the run
+  exits `2` with `BLOCKED: repeated stuck pattern`.
+
+The thresholds are `DUPLICATE_WARN_AT`, `DUPLICATE_BLOCK_AT`, and
+`DUPLICATE_STOP_AT` in `ralph.py`.
+
 ## Configuration
 
 | Environment variable | Default | Meaning |
@@ -56,7 +74,7 @@ Per-iteration transcripts and the exact system prompt are written to
 | `RALPH_MAX_ITERATIONS` | `10` | Fresh-context iterations |
 | `RALPH_MAX_STEPS` | `25` | Model/tool turns per iteration |
 | `RALPH_COMMAND_TIMEOUT` | `120` | Seconds before a command is killed |
-| `RALPH_MAX_OUTPUT` | `8000` | Output characters returned to the model |
+| `RALPH_MAX_OUTPUT` | `8000` | Output bytes returned to the model |
 | `RALPH_INTERVAL` | `1` | Seconds between iterations |
 | `RALPH_SHELL` | Git Bash on Windows, `bash`/`sh` elsewhere | Shell executable |
 
@@ -157,6 +175,7 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
 | `PROGRESS.md` | Durable notes between iterations |
+| `test_ralph.py` | Deterministic duplicate-flow tests |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI for goals and feeder control |

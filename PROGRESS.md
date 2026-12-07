@@ -79,3 +79,30 @@ None - goal achieved.
   `.ralph` files (working copy left intact).
 * Verified: `git check-ignore -v .ralph` matches `.gitignore:5:.ralph/`,
   and `git status` no longer shows any `.ralph` entries.
+
+## Loop breaker implementation
+
+- `ralph.py`: duplicate detection keyed by tool name plus trimmed command and
+  normalized result. The volatile `duration:` line is removed before
+  comparison.
+- 2nd identical result: execute and add a warning.
+- 3rd: block before execution and append exactly one reflection user message
+  after all tool results.
+- 4th: end the iteration as `stuck`, then append `## Stuck` to `PROGRESS.md`.
+- The same command stuck in two consecutive outer iterations exits 2 with
+  `BLOCKED: repeated stuck pattern` and appends `## Blocked`.
+- `README.md`: documented loop breaking; the output limit is now described in
+  bytes.
+- `test_ralph.py`: deterministic stubbed tests for warning, blocking, stuck
+  state, reflection ordering, progress persistence, exit codes, and completion.
+
+### Verification
+
+- `python -m py_compile ralph.py test_ralph.py` - OK.
+- `python -m unittest -v test_ralph.py` - 5/5 passed.
+- Isolated live loop against `Qwen4-35B-A3B` - created and verified
+  `hello.txt`, emitted `<promise>COMPLETE</promise>`, exit 0.
+
+## Next
+
+None for this goal.

@@ -20,12 +20,58 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 COMPLETE_RE = re.compile(r"<promise>\s*COMPLETE\s*</promise>", re.I)
 BLOCKED_RE = re.compile(r"<promise>\s*BLOCKED\s*</promise>", re.I)
+DURATION_LINE_RE = re.compile(r"(?m)^duration: .*\n?")
+DUPLICATE_WARN_AT = 2
+DUPLICATE_BLOCK_AT = 3
+DUPLICATE_STOP_AT = 4
 DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
+
+
+@dataclass
+class DuplicateState:
+    last_result: str
+    same_count: int = 1
+    blocked_count: int = 0
+
+
+@dataclass
+class IterationResult:
+    status: str
+    final: str = ""
+    stuck_key: str | None = None
+    stuck_command: str = ""
+    stuck_count: int = 0
+    stuck_result: str = ""
+
+
+def command_key(name: str, command: str) -> str:
+    return f"{name}\x00{command.strip()}"
+
+
+def normalize_tool_result(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = DURATION_LINE_RE.sub("", text, count=1)
+    return text.strip()
+
+
+def reflection_message(command: str) -> str:
+    return f"""You are stuck. You have run this command repeatedly and received the
+same result:
+
+  {command}
+
+Do not run it again. Before your next tool call:
+1. State in one sentence why the result is not progress.
+2. Name one different action.
+3. If no different action can work, write the blocker to PROGRESS.md
+   and output <promise>BLOCKED</promise>."""
+
 DEFAULT_PROMPT = """\
 You are Ralph, an autonomous coding agent. You are one iteration of a loop.
 Previous iterations persist only through files in the workspace and through git.
@@ -124,7 +170,7 @@ def parse_args() -> argparse.Namespace:
         "--max-output",
         type=int,
         default=int(os.environ.get("RALPH_MAX_OUTPUT", "8000")),
-        help="Maximum command-output characters returned to the model (default: 8000).",
+        help="Maximum command-output bytes returned to the model (default: 8000).",
     )
     parser.add_argument(
         "--interval",
@@ -386,6 +432,70 @@ def append_jsonl(path: Path, event: dict) -> None:
         handle.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
+def append_progress_section(progress_path: Path, section: str) -> None:
+    try:
+        existing = progress_path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        existing = ""
+    except OSError as exc:
+        print(f"[ralph] warning: could not read {progress_path}: {exc}", file=sys.stderr)
+        return
+
+    body = existing.rstrip()
+    if body:
+        body += "\n\n"
+    body += section.strip() + "\n"
+    try:
+        progress_path.write_text(body, encoding="utf-8")
+    except OSError as exc:
+        print(f"[ralph] warning: could not write {progress_path}: {exc}", file=sys.stderr)
+
+
+def fenced(text: str) -> str:
+    return "```text\n" + text.replace("```", "'''") + "\n```"
+
+
+def append_stuck_note(
+    progress_path: Path,
+    iteration: int,
+    command: str,
+    count: int,
+    last_result: str,
+) -> None:
+    excerpt = normalize_tool_result(last_result)
+    if len(excerpt) > 1000:
+        excerpt = excerpt[:1000] + "\n... [truncated]"
+    section = f"""## Stuck
+
+- Iteration: {iteration}
+- Identical results: {count}
+- Do not retry unchanged. Change approach or declare the blocker.
+
+Command:
+
+{fenced(command)}
+
+Last result:
+
+{fenced(excerpt)}
+"""
+    append_progress_section(progress_path, section)
+
+
+def append_blocked_note(progress_path: Path, iteration: int, command: str) -> None:
+    section = f"""## Blocked
+
+- Iteration: {iteration}
+- The same stuck command repeated across consecutive iterations.
+- Stopped with `BLOCKED: repeated stuck pattern`.
+
+Command:
+
+{fenced(command)}
+"""
+    append_progress_section(progress_path, section)
+
+
 def normalize_tool_calls(tool_calls: list[dict], step: int) -> list[dict]:
     normalized = []
     for index, call in enumerate(tool_calls):
@@ -422,7 +532,8 @@ def run_iteration(
     max_output: int,
     log_path: Path,
     verbose: bool,
-) -> tuple[str, str]:
+) -> IterationResult:
+    duplicate_states: dict[str, DuplicateState] = {}
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
         {
@@ -471,12 +582,26 @@ def run_iteration(
                     "tool_calls": calls,
                 }
             )
+            blocked_commands: list[str] = []
+            stuck_info: IterationResult | None = None
+
             for call in calls:
                 call_id = call["id"]
                 name = call["function"]["name"]
                 raw_arguments = call["function"]["arguments"]
+                skipped = False
 
-                if name != "run_command":
+                if stuck_info is not None:
+                    skipped = True
+                    result = (
+                        "error: iteration stopped after a duplicate loop; "
+                        "this command was not run"
+                    )
+                    exit_code = None
+                    elapsed = 0.0
+                    timed_out = False
+                    command = ""
+                elif name != "run_command":
                     result = f"error: unknown tool {name!r}; only run_command exists"
                     exit_code = None
                     elapsed = 0.0
@@ -493,23 +618,99 @@ def run_iteration(
                         timed_out = False
                         command = ""
                     else:
-                        if verbose:
-                            print(f"[ralph]   step {step}: {command}")
-                        result, exit_code, elapsed, timed_out = run_command(
-                            command,
-                            workspace,
-                            shell,
-                            shell_kind,
-                            command_timeout,
-                            max_output,
-                        )
-                        print(
-                            f"[ralph]   step {step}: run_command -> "
-                            f"exit={exit_code} {elapsed:.2f}s"
-                            + (" TIMEOUT" if timed_out else "")
-                        )
-                        if verbose:
-                            print(result)
+                        key = command_key(name, command)
+                        state = duplicate_states.get(key)
+                        if state is not None and state.same_count >= DUPLICATE_BLOCK_AT - 1:
+                            attempts = state.same_count + state.blocked_count + 1
+                            result = (
+                                "error: duplicate command blocked\n"
+                                f"This command has produced the same result "
+                                f"{state.same_count} times and was not run again.\n"
+                                f"command: {command}"
+                            )
+                            exit_code = None
+                            elapsed = 0.0
+                            timed_out = False
+                            append_jsonl(
+                                log_path,
+                                {
+                                    "event": "duplicate_blocked",
+                                    "iteration": iteration,
+                                    "step": step,
+                                    "command": command,
+                                    "count": attempts,
+                                },
+                            )
+                            if attempts >= DUPLICATE_STOP_AT:
+                                result += "\niteration stopped: duplicate loop"
+                                stuck_info = IterationResult(
+                                    status="stuck",
+                                    final=f"stuck: {command}",
+                                    stuck_key=key,
+                                    stuck_command=command,
+                                    stuck_count=attempts,
+                                    stuck_result=state.last_result,
+                                )
+                                append_jsonl(
+                                    log_path,
+                                    {
+                                        "event": "stuck",
+                                        "iteration": iteration,
+                                        "step": step,
+                                        "command": command,
+                                        "count": attempts,
+                                    },
+                                )
+                                print(
+                                    f"[ralph]   step {step}: duplicate loop stopped: "
+                                    f"{command}"
+                                )
+                            else:
+                                state.blocked_count += 1
+                                blocked_commands.append(command)
+                                print(
+                                    f"[ralph]   step {step}: duplicate blocked: {command}"
+                                )
+                        else:
+                            if verbose:
+                                print(f"[ralph]   step {step}: {command}")
+                            result, exit_code, elapsed, timed_out = run_command(
+                                command,
+                                workspace,
+                                shell,
+                                shell_kind,
+                                command_timeout,
+                                max_output,
+                            )
+                            normalized = normalize_tool_result(result)
+                            if state is None or normalized != state.last_result:
+                                state = DuplicateState(last_result=normalized)
+                            else:
+                                state.same_count += 1
+                                state.blocked_count = 0
+                            duplicate_states[key] = state
+                            if state.same_count == DUPLICATE_WARN_AT:
+                                result += (
+                                    "\nwarning: this command and result have now "
+                                    f"occurred {state.same_count} times."
+                                )
+                                append_jsonl(
+                                    log_path,
+                                    {
+                                        "event": "duplicate_warning",
+                                        "iteration": iteration,
+                                        "step": step,
+                                        "command": command,
+                                        "count": state.same_count,
+                                    },
+                                )
+                            print(
+                                f"[ralph]   step {step}: run_command -> "
+                                f"exit={exit_code} {elapsed:.2f}s"
+                                + (" TIMEOUT" if timed_out else "")
+                            )
+                            if verbose:
+                                print(result)
 
                 append_jsonl(
                     log_path,
@@ -524,6 +725,7 @@ def run_iteration(
                         "duration_s": round(elapsed, 3),
                         "timed_out": timed_out,
                         "result": result,
+                        "skipped": skipped,
                     },
                 )
                 messages.append(
@@ -533,6 +735,25 @@ def run_iteration(
                         "content": result,
                     }
                 )
+
+            if stuck_info is not None:
+                return stuck_info
+            if blocked_commands:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": reflection_message(blocked_commands[0]),
+                    }
+                )
+                append_jsonl(
+                    log_path,
+                    {
+                        "event": "reflection",
+                        "iteration": iteration,
+                        "step": step,
+                        "command": blocked_commands[0],
+                    },
+                )
             continue
 
         if content:
@@ -541,33 +762,33 @@ def run_iteration(
                     log_path,
                     {"event": "complete", "iteration": iteration, "content": content},
                 )
-                return "complete", content
+                return IterationResult("complete", content)
             if BLOCKED_RE.search(content):
                 append_jsonl(
                     log_path,
                     {"event": "blocked", "iteration": iteration, "content": content},
                 )
-                return "blocked", content
+                return IterationResult("blocked", content)
 
             print("[ralph]   assistant stopped without a tool call")
             append_jsonl(
                 log_path,
                 {"event": "no_action", "iteration": iteration, "content": content},
             )
-            return "no_action", content
+            return IterationResult("no_action", content)
 
         print("[ralph]   empty assistant response")
         append_jsonl(
             log_path,
             {"event": "empty_response", "iteration": iteration},
         )
-        return "empty", ""
+        return IterationResult("empty", "")
 
     append_jsonl(
         log_path,
         {"event": "step_limit", "iteration": iteration, "max_steps": max_steps},
     )
-    return "step_limit", ""
+    return IterationResult("step_limit", "")
 
 
 def main() -> int:
@@ -599,6 +820,9 @@ def main() -> int:
                 "max_steps": args.max_steps,
                 "command_timeout": args.command_timeout,
                 "max_output": args.max_output,
+                "duplicate_warn_at": DUPLICATE_WARN_AT,
+                "duplicate_block_at": DUPLICATE_BLOCK_AT,
+                "duplicate_stop_at": DUPLICATE_STOP_AT,
             },
             indent=2,
         )
@@ -612,6 +836,7 @@ def main() -> int:
     print(f"[ralph] shell:    {shell_label}")
     print(f"[ralph] log:      {run_dir}")
 
+    previous_stuck_key: str | None = None
     try:
         for iteration in range(1, args.max_iterations + 1):
             print(f"[ralph] iteration {iteration}/{args.max_iterations}")
@@ -626,7 +851,7 @@ def main() -> int:
             (run_dir / f"iter-{iteration:02d}.system.txt").write_text(
                 system_prompt, encoding="utf-8"
             )
-            status, final = run_iteration(
+            result = run_iteration(
                 iteration=iteration,
                 max_steps=args.max_steps,
                 system_prompt=system_prompt,
@@ -642,9 +867,10 @@ def main() -> int:
                 log_path=run_dir / f"iter-{iteration:02d}.jsonl",
                 verbose=args.verbose,
             )
+            status = result.status
 
-            if final:
-                print(f"[ralph] final: {final[:2000]}")
+            if result.final:
+                print(f"[ralph] final: {result.final[:2000]}")
             print(f"[ralph] iteration result: {status}")
 
             if status == "complete":
@@ -653,6 +879,28 @@ def main() -> int:
             if status == "blocked":
                 print("[ralph] blocked; see PROGRESS.md")
                 return 2
+            if status == "stuck":
+                append_stuck_note(
+                    progress_path,
+                    iteration,
+                    result.stuck_command,
+                    result.stuck_count,
+                    result.stuck_result,
+                )
+                print(f"[ralph] stuck on: {result.stuck_command}")
+                if (
+                    result.stuck_key is not None
+                    and previous_stuck_key == result.stuck_key
+                ):
+                    append_blocked_note(
+                        progress_path, iteration, result.stuck_command
+                    )
+                    print("BLOCKED: repeated stuck pattern")
+                    return 2
+                previous_stuck_key = result.stuck_key
+            else:
+                previous_stuck_key = None
+
             if iteration < args.max_iterations and args.interval > 0:
                 time.sleep(args.interval)
     except KeyboardInterrupt:
