@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""RalphMan - dependency free web UI for managing Ralph.
+
+Serves a single page application (static/index.html) and a small JSON API
+built on Python's built-in http.server. The API provides:
+
+* CRUD access to the files in the goals folder.
+* Start / stop control for the Ralph Feeder (ralph_feeder.py).
+* A live tail of the Ralph Feeder's log output.
+
+Run with:  python server.py [--port 8000]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(APP_DIR, "static")
+ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
+GOALS_DIR = os.path.join(ROOT_DIR, "goals")
+FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
+FEEDER_LOG = os.path.join(APP_DIR, "feeder.log")
+FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder.pid")
+
+MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
+LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
+
+# --------------------------------------------------------------------------
+# Feeder process management
+# --------------------------------------------------------------------------
+
+_feeder_lock = threading.Lock()
+_feeder_process = None                       # subprocess.Popen or None
+
+
+def feeder_running() -> bool:
+    """True if the feeder process is alive (tracked in-process or via pid file)."""
+    global _feeder_process
+    with _feeder_lock:
+        if _feeder_process is not None:
+            if _feeder_process.poll() is None:
+                return True
+            _feeder_process = None
+    pid = _read_pid()
+    if pid is None:
+        return False
+    if _pid_alive(pid):
+        return True
+    _clear_pid()
+    return False
+
+
+def feeder_start() -> tuple[bool, str]:
+    """Start the feeder as a detached background process. Returns (ok, message)."""
+    global _feeder_process
+    with _feeder_lock:
+        if _feeder_process is not None and _feeder_process.poll() is None:
+            return False, "Feeder is already running."
+        if _read_pid() is not None and _pid_alive(_read_pid()):
+            return False, "Feeder is already running."
+        if not os.path.isfile(FEEDER_SCRIPT):
+            return False, "Feeder script not found: %s" % FEEDER_SCRIPT
+        creationflags = 0
+        if os.name == "nt":
+            creationflags = subprocess.CREATE_NEW_PROCESS_GROUP
+        log_file = open(FEEDER_LOG, "a", encoding="utf-8")
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, FEEDER_SCRIPT],
+                cwd=ROOT_DIR,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            log_file.close()
+            return False, "Failed to start feeder: %s" % exc
+        _feeder_process = proc
+        _write_pid(proc.pid)
+    return True, "Feeder started (pid %d)." % proc.pid
+
+
+def feeder_stop() -> tuple[bool, str]:
+    """Stop the feeder process. Returns (ok, message)."""
+    global _feeder_process
+    with _feeder_lock:
+        proc = _feeder_process
+        _feeder_process = None
+    pid = _read_pid()
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _clear_pid()
+        return True, "Feeder stopped."
+    if pid is not None and _pid_alive(pid):
+        _terminate_pid(pid)
+        _clear_pid()
+        return True, "Feeder stopped (pid %d)." % pid
+    _clear_pid()
+    return False, "Feeder is not running."
+
+
+def _pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
+                capture_output=True, text=True, timeout=10,
+            )
+            return str(pid) in result.stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _terminate_pid(pid: int) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                       capture_output=True, timeout=15)
+    else:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+
+
+def _read_pid():
+    try:
+        with open(FEEDER_PID_FILE, "r", encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_pid(pid: int) -> None:
+    with open(FEEDER_PID_FILE, "w", encoding="utf-8") as fh:
+        fh.write(str(pid))
+
+
+def _clear_pid() -> None:
+    try:
+        os.remove(FEEDER_PID_FILE)
+    except OSError:
+        pass
+
+
+def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
+    """Return log text starting at byte offset, plus the new offset."""
+    try:
+        size = os.path.getsize(FEEDER_LOG)
+    except OSError:
+        return {"offset": 0, "eof": 0, "text": ""}
+    if offset > size or offset < 0:
+        offset = max(0, size - max_bytes)
+    start = max(offset, size - max_bytes)
+    with open(FEEDER_LOG, "rb") as fh:
+        fh.seek(start)
+        data = fh.read(max_bytes)
+    return {"offset": start + len(data), "eof": size, "text": data.decode("utf-8", "replace")}
+
+
+# --------------------------------------------------------------------------
+# Goals folder helpers
+# --------------------------------------------------------------------------
+
+_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._\-()]*$")
+
+
+def ensure_goals_dir() -> None:
+    os.makedirs(GOALS_DIR, exist_ok=True)
+
+
+def list_goals() -> list[dict]:
+    ensure_goals_dir()
+    entries = []
+    for name in sorted(os.listdir(GOALS_DIR)):
+        path = os.path.join(GOALS_DIR, name)
+        if not os.path.isfile(path):
+            continue
+        stat = os.stat(path)
+        entries.append({
+            "name": name,
+            "size": stat.st_size,
+            "modified": int(stat.st_mtime),
+        })
+    return entries
+
+
+def validate_name(name: str) -> str:
+    """Validate a goal file name. Returns the name or raises ValueError."""
+    name = (name or "").strip()
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError("Invalid file name.")
+    if not _SAFE_NAME_RE.match(name):
+        raise ValueError(
+            "File name may contain letters, digits, spaces, '.', '_', '-', '(', ')' "
+            "and must start with a letter or digit."
+        )
+    return name
+
+
+def goal_path(name: str) -> str:
+    return os.path.join(GOALS_DIR, name)
+
+
+def read_goal(name: str) -> dict:
+    path = goal_path(name)
+    if not os.path.isfile(path):
+        raise FileNotFoundError("Goal file not found: %s" % name)
+    size = os.path.getsize(path)
+    if size > MAX_FILE_SIZE:
+        raise ValueError("File too large to display (%d bytes)." % size)
+    with open(path, "r", encoding="utf-8") as fh:
+        content = fh.read()
+    return {"name": name, "size": size, "content": content}
+
+
+def write_goal(name: str, content: str) -> dict:
+    ensure_goals_dir()
+    path = goal_path(name)
+    data = content.encode("utf-8")
+    if len(data) > MAX_FILE_SIZE:
+        raise ValueError("File too large to save (%d bytes)." % len(data))
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return {"name": name, "size": len(data)}
+
+
+def delete_goal(name: str) -> None:
+    path = goal_path(name)
+    if not os.path.isfile(path):
+        raise FileNotFoundError("Goal file not found: %s" % name)
+    os.remove(path)
+
+
+def rename_goal(old: str, new: str) -> dict:
+    src = goal_path(old)
+    dst = goal_path(new)
+    if not os.path.isfile(src):
+        raise FileNotFoundError("Goal file not found: %s" % old)
+    if os.path.exists(dst):
+        raise ValueError("A file named '%s' already exists." % new)
+    shutil.move(src, dst)
+    return {"name": new}
+
+
+# --------------------------------------------------------------------------
+# HTTP handler
+# --------------------------------------------------------------------------
+
+class RalphManHandler(BaseHTTPRequestHandler):
+    server_version = "RalphMan/1.0"
+
+    # -- helpers -----------------------------------------------------------
+
+    def log_message(self, fmt, *args):  # keep console quiet
+        pass
+
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_error_json(self, message, status=400):
+        self._send_json({"error": message}, status)
+
+    def _read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_FILE_SIZE * 2:
+            raise ValueError("Request body too large.")
+        return self.rfile.read(length)
+
+    # -- static files ------------------------------------------------------
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/goals":
+            return self._send_json({"goals": list_goals()})
+        if path.startswith("/api/goals/"):
+            name = unquote(path[len("/api/goals/"):])
+            try:
+                return self._send_json(read_goal(name))
+            except FileNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        if path == "/api/feeder/status":
+            return self._send_json({"running": feeder_running()})
+        if path == "/api/feeder/log":
+            offset = 0
+            if "offset=" in parsed.query:
+                try:
+                    offset = int(parsed.query.split("offset=", 1)[1].split("&", 1)[0])
+                except ValueError:
+                    pass
+            return self._send_json(read_log(offset))
+        if path == "/" or path == "/index.html":
+            return self._serve_static("index.html", "text/html; charset=utf-8")
+        return self._serve_static(path.lstrip("/"), None)
+
+    def _serve_static(self, rel_path, content_type):
+        safe = os.path.normpath(rel_path).replace("\\", "/")
+        if safe.startswith("..") or safe.startswith("/"):
+            return self._send_error_json("Not found", 404)
+        full = os.path.join(STATIC_DIR, safe)
+        if not os.path.isfile(full):
+            return self._send_error_json("Not found", 404)
+        if content_type is None:
+            content_type = _guess_type(full)
+        try:
+            with open(full, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return self._send_error_json("Not found", 404)
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    # -- goals CRUD --------------------------------------------------------
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/goals":
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                name = validate_name(body.get("name", ""))
+                content = body.get("content", "")
+                if not isinstance(content, str):
+                    raise ValueError("Content must be a string.")
+                return self._send_json(write_goal(name, content), 201)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        if parsed.path == "/api/feeder/start":
+            ok, message = feeder_start()
+            return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
+        return self._send_error_json("Not found", 404)
+
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/goals/"):
+            old = unquote(parsed.path[len("/api/goals/"):])
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                new = validate_name(body.get("name", old))
+                if new != old:
+                    return self._send_json(rename_goal(old, new))
+                content = body.get("content")
+                if content is None:
+                    raise ValueError("Content is required when saving.")
+                if not isinstance(content, str):
+                    raise ValueError("Content must be a string.")
+                return self._send_json(write_goal(old, content))
+            except FileNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        return self._send_error_json("Not found", 404)
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/goals/"):
+            name = unquote(parsed.path[len("/api/goals/"):])
+            try:
+                delete_goal(name)
+                return self._send_json({"ok": True})
+            except FileNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except OSError as exc:
+                return self._send_error_json(str(exc), 500)
+        if parsed.path == "/api/feeder/stop":
+            ok, message = feeder_stop()
+            return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
+        return self._send_error_json("Not found", 404)
+
+
+def _guess_type(path: str) -> str:
+    ext = os.path.splitext(path)[1].lower()
+    return {
+        ".html": "text/html; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".ico": "image/x-icon",
+    }.get(ext, "application/octet-stream")
+
+
+# --------------------------------------------------------------------------
+# Entry point
+# --------------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(description="RalphMan web UI")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+
+    ensure_goals_dir()
+    server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
+    print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("RalphMan shutting down.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

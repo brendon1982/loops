@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RalphMan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>RalphMan</h1>
+    <div id="feeder-controls">
+      <span id="feeder-status" class="status stopped">Feeder stopped</span>
+      <button id="btn-start">Start Feeder</button>
+      <button id="btn-stop">Stop Feeder</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="goals-panel">
+      <div class="panel-header">
+        <h2>Goals</h2>
+        <button id="btn-new">New Goal</button>
+      </div>
+      <ul id="goal-list"></ul>
+    </section>
+
+    <section id="editor-panel" class="hidden">
+      <div class="panel-header">
+        <h2 id="editor-title">Edit Goal</h2>
+        <div>
+          <input id="goal-name" type="text" placeholder="file name">
+          <button id="btn-save">Save</button>
+          <button id="btn-delete" class="danger">Delete</button>
+          <button id="btn-close">Close</button>
+        </div>
+      </div>
+      <textarea id="goal-content" spellcheck="false"></textarea>
+      <p id="editor-message"></p>
+    </section>
+
+    <section id="log-panel">
+      <div class="panel-header">
+        <h2>Feeder Log</h2>
+        <button id="btn-clear-log">Clear</button>
+      </div>
+      <pre id="log-output"></pre>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
