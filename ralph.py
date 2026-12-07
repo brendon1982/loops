@@ -88,6 +88,9 @@ Using at most {steps} step(s):
    <promise>BLOCKED</promise> in this phase; those markers are only for
    the working phase and would end the whole loop.
 
+Do not run `git add`, `git commit`, `git push`, or any other Git write command
+in this phase. Only update PROGRESS.md and reply with the summary.
+
 Do not start new work in this phase."""
 
 

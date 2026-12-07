@@ -41,6 +41,7 @@ If the goal cannot proceed for an environmental reason, write the blocker to
 
 ## Committing
 
-- After the goal has been successfully achieved and verified, commit all workspace changes to Git with a concise, descriptive commit message before outputting the completion promise.
+- Commit only after the goal has been fully achieved and verified, immediately before outputting `<promise>COMPLETE</promise>`.
+- Do not commit during normal work or during the end-of-iteration progress phase. Leave workspace changes uncommitted between iterations.
+- Commit all workspace changes with a concise, descriptive message.
 - Do not push to a remote; a local commit is sufficient.
-- If the goal is not yet achieved, commit only when a meaningful step has been completed, so progress is never lost between iterations.
