@@ -1,7 +1,7 @@
 # Goal
 
-After the last update. I'm getting the following error on the settings screen. The correct values are coming from the server of HTTP, so it seems like it's a client-side error.
+There's currently an issue with the The end of iteration phase implementation. The agent returns a complete notification after being instructed. To update the progress. This triggers the loop to end instead of an additional iteration to happen. We either need to instruct the agent to do something different other than returning complete. Or we need to ignore the complete that comes after a end of iteration phase.
 
 ## Acceptance criteria
-- A unit test that produces this bug.
-- The bug has been fixed and the unit test passes.
+- This functionality has unit tests.
+- The unit tests pass.

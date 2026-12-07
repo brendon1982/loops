@@ -508,6 +508,154 @@ class ProgressPhaseTests(unittest.TestCase):
         phase_users = [m for m in self.chat_calls[1] if m["role"] == "user"]
         self.assertIn("10 step(s)", phase_users[-1]["content"])
 
+    def test_progress_message_forbids_promise_markers(self):
+        text = ralph.progress_message(3)
+        self.assertIn("Do not output <promise>COMPLETE</promise>", text)
+        self.assertIn("<promise>BLOCKED</promise>", text)
+
+
+class ProgressPhasePromiseTests(unittest.TestCase):
+    """A COMPLETE (or BLOCKED) promise emitted during the end-of-iteration
+    progress phase must not end the loop: it is ignored and logged, and the
+    iteration continues until the step limit."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.log_path = self.workspace / "iter.jsonl"
+        self.chat_calls = []
+        self.shell, self.shell_kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def make_chat(self, promise):
+        """Build a fake chat: tool calls for the work steps, then the
+        promise as a plain assistant reply once the phase starts."""
+
+        def fake_chat(base_url, api_key, model, messages):
+            self.chat_calls.append(json.loads(json.dumps(messages)))
+            tool_messages = sum(1 for m in messages if m["role"] == "tool")
+            in_phase = any(
+                m["role"] == "user"
+                and "end-of-iteration" in (m.get("content") or "")
+                for m in messages
+            )
+            if in_phase:
+                return {"role": "assistant", "content": promise, "tool_calls": []}
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": f"call_{tool_messages}",
+                        "type": "function",
+                        "function": {
+                            "name": "run_command",
+                            "arguments": json.dumps(
+                                {"command": f"echo step {tool_messages}"}
+                            ),
+                        },
+                    }
+                ],
+            }
+
+        return fake_chat
+
+    def run_iteration(self, max_steps, progress_steps, promise):
+        with mock.patch.object(ralph, "chat", side_effect=self.make_chat(promise)):
+            return ralph.run_iteration(
+                iteration=1,
+                max_steps=max_steps,
+                progress_steps=progress_steps,
+                system_prompt="system",
+                workspace=self.workspace,
+                log_path=self.log_path,
+                base_url="http://example",
+                api_key="",
+                model="fake",
+                shell=self.shell,
+                shell_kind=self.shell_kind,
+                shell_label=self.shell_kind,
+                command_timeout=30,
+                max_output=1000,
+                verbose=False,
+            )
+
+    def logged_events(self, event):
+        return [
+            json.loads(line)
+            for line in self.log_path.read_text(encoding="utf-8").splitlines()
+            if json.loads(line)["event"] == event
+        ]
+
+    def test_complete_in_progress_phase_is_ignored(self):
+        result = self.run_iteration(
+            max_steps=4, progress_steps=2, promise="<promise>COMPLETE</promise>"
+        )
+        # The loop must not end: the iteration runs to the step limit.
+        self.assertEqual(result.status, "step_limit")
+        self.assertEqual(len(self.logged_events("complete")), 0)
+        # The phase has 2 steps, so the promise is ignored on each of them.
+        ignored = self.logged_events("complete_ignored")
+        self.assertEqual([e["step"] for e in ignored], [3, 4])
+
+    def test_blocked_in_progress_phase_is_ignored(self):
+        result = self.run_iteration(
+            max_steps=4, progress_steps=2, promise="<promise>BLOCKED</promise>"
+        )
+        self.assertEqual(result.status, "step_limit")
+        self.assertEqual(len(self.logged_events("blocked")), 0)
+        ignored = self.logged_events("blocked_ignored")
+        self.assertEqual([e["step"] for e in ignored], [3, 4])
+
+    def test_work_phase_complete_ends_loop(self):
+        def fake_chat(base_url, api_key, model, messages):
+            self.chat_calls.append(json.loads(json.dumps(messages)))
+            tool_messages = sum(1 for m in messages if m["role"] == "tool")
+            if tool_messages >= 1:
+                return {
+                    "role": "assistant",
+                    "content": "done <promise>COMPLETE</promise>",
+                    "tool_calls": [],
+                }
+            return {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_0",
+                        "type": "function",
+                        "function": {
+                            "name": "run_command",
+                            "arguments": json.dumps({"command": "echo hi"}),
+                        },
+                    }
+                ],
+            }
+
+        with mock.patch.object(ralph, "chat", side_effect=fake_chat):
+            result = ralph.run_iteration(
+                iteration=1,
+                max_steps=4,
+                progress_steps=2,
+                system_prompt="system",
+                workspace=self.workspace,
+                log_path=self.log_path,
+                base_url="http://example",
+                api_key="",
+                model="fake",
+                shell=self.shell,
+                shell_kind=self.shell_kind,
+                shell_label=self.shell_kind,
+                command_timeout=30,
+                max_output=1000,
+                verbose=False,
+            )
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(len(self.logged_events("complete")), 1)
+        self.assertEqual(len(self.logged_events("complete_ignored")), 0)
+
 
 class ProgressTests(unittest.TestCase):
     def test_stuck_note_preserves_existing_content(self):

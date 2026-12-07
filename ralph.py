@@ -83,8 +83,10 @@ Using at most {steps} step(s):
    iteration. Use `read_file` and `edit_file` (or `write_file` when
    PROGRESS.md is missing) so the update is precise.
 2. Keep the file concise and factual; never claim work you did not run.
-3. When PROGRESS.md is updated, output exactly <promise>COMPLETE</promise>
-   and make no further tool call.
+3. When PROGRESS.md is updated, reply with a short plain-text summary of
+   the update. Do not output <promise>COMPLETE</promise> or
+   <promise>BLOCKED</promise> in this phase; those markers are only for
+   the working phase and would end the whole loop.
 
 Do not start new work in this phase."""
 
@@ -693,12 +695,49 @@ def run_iteration(
 
         if content:
             if COMPLETE_RE.search(content):
+                if progress_phase:
+                    # The end-of-iteration phase only updates PROGRESS.md;
+                    # a COMPLETE promise here must not end the loop. Record
+                    # it and let the iteration finish normally.
+                    append_jsonl(
+                        log_path,
+                        {
+                            "event": "complete_ignored",
+                            "iteration": iteration,
+                            "step": step,
+                            "content": content,
+                        },
+                    )
+                    if verbose:
+                        print(
+                            "[ralph]   ignoring COMPLETE promise during the "
+                            "end-of-iteration progress phase"
+                        )
+                    continue
                 append_jsonl(
                     log_path,
                     {"event": "complete", "iteration": iteration, "content": content},
                 )
                 return IterationResult("complete", content)
             if BLOCKED_RE.search(content):
+                if progress_phase:
+                    # Same reasoning as COMPLETE: a BLOCKED promise during
+                    # the progress phase is ignored so the loop continues.
+                    append_jsonl(
+                        log_path,
+                        {
+                            "event": "blocked_ignored",
+                            "iteration": iteration,
+                            "step": step,
+                            "content": content,
+                        },
+                    )
+                    if verbose:
+                        print(
+                            "[ralph]   ignoring BLOCKED promise during the "
+                            "end-of-iteration progress phase"
+                        )
+                    continue
                 append_jsonl(
                     log_path,
                     {"event": "blocked", "iteration": iteration, "content": content},
