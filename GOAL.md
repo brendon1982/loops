@@ -1,8 +1,8 @@
 # Goal
 
-Update `ralph.cmd` to launch with max iterations of 100 and the max steps of 250.
+Update `ralph.cmd` to launch with max output of 102400.
 
 ## Acceptance criteria
 
-* \[ ] `ralph.cmd` contains the `--max-iterations` and `--max-steps` with the correct values.
+* \[ ] `ralph.cmd` contains the `--max-output` switch with the correct value.
 
