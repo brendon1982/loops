@@ -4,8 +4,8 @@ Ralph updates this file after each meaningful step. Keep it current and short.
 
 ## State
 
-Not started.
+Done. Initialized a Git repository and made the initial commit (6197def "Initial commit", 8 files). `git log -1` shows the commit. `.ralph/` is excluded via `.gitignore`.
 
 ## Next
 
-Read `GOAL.md` and inspect the workspace.
+Goal achieved — nothing further needed.
