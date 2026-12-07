@@ -73,7 +73,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 #log-output {
   flex: 1;
-  min-height: 300px;
+  min-height: 0;
   margin: 0;
   overflow-y: auto;
   background: var(--bg);

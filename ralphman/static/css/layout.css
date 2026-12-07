@@ -52,7 +52,13 @@ main {
 
 .view.hidden { display: none; }
 
-#feeder-view { grid-template-columns: 1fr; }
+#feeder-view {
+  grid-template-columns: 1fr;
+  height: 100%;
+  align-items: stretch;
+}
+
+#feeder-view .panel { height: 100%; }
 
 .panel {
   background: var(--panel);

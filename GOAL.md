@@ -1,6 +1,6 @@
 # Goal
 
-Remove the two markdown files in the Investigations folder.
+Improve RalphMan.
 
 ## Acceptance criteria
-- The investigations folder contains no markdown files.
+- The feeder log has an inline scroll bar instead of using the browser scroll bar. The log should be the full height of the page.
