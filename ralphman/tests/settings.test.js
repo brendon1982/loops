@@ -166,6 +166,49 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toBe("boom");
     expect(el.settingsMessage.hasClass("error")).toBeTruthy();
   });
+
+  it("does not re-fetch settings while the settings view is shown", async () => {
+    setup();
+    await mod.refresh();
+    const before = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/settings").length;
+    // Simulate the user editing a field, then several polling ticks pass.
+    el.settingMaxIterations.value = "77";
+    await flush();
+    await flush();
+    const after = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/settings").length;
+    expect(after).toBe(before);
+    // The in-progress edit is untouched.
+    expect(el.settingMaxIterations.value).toBe("77");
+  });
+
+  it("re-fetches settings when the user navigates back to the view", async () => {
+    setup();
+    await mod.refresh();
+    const before = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/settings").length;
+    // Navigate away and back: the nav onShow hook triggers a refresh.
+    const views = {
+      goals: dom.getElementById("goals-view"),
+      feeder: dom.getElementById("feeder-view"),
+      "current-loop": dom.getElementById("current-loop-view"),
+      settings: dom.getElementById("settings-view"),
+      logs: dom.getElementById("logs-view"),
+    };
+    const navButtons = dom.querySelectorAll("button");
+    const nav = ctx.createNavModule({
+      el: { views, navButtons },
+      onShow: (view) => { if (view === "settings") mod.refresh(); },
+    });
+    nav.wire();
+    nav.show("goals");
+    nav.show("settings");
+    await flush();
+    const after = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/settings").length;
+    expect(after).toBe(before + 1);
+  });
 });
 
 run();

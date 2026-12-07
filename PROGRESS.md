@@ -1,6 +1,36 @@
 # Progress
 
-## Iteration update: Settings screen implementation (this iteration)
+## Iteration update: Settings no longer overridden while editing (this iteration)
+
+New goal: "Settings should not be overridden while they are being edited.
+There is no need to poll on the settings screen; load the data when the user
+navigates to it."
+
+### Changes
+* `ralphman/static/js/main.js`: removed the 10 s `setInterval` that called
+  `settings.refresh()` while the settings view was active - this was the
+  polling that overwrote in-progress edits. Settings are now loaded on boot
+  and whenever the user navigates to the settings view (via the new nav
+  `onShow` hook). To refresh, the user navigates away and back.
+* `ralphman/static/js/nav.js`: `createNavModule` accepts an optional
+  `onShow(view, previous)` callback invoked on every view switch; added
+  `isActive(view)` helper. `current` starts as `null` so the initial
+  `show()` reports its view.
+
+### Tests
+* `ralphman/tests/settings.test.js`: 2 new tests - "does not re-fetch
+  settings while the settings view is shown" (no extra GETs, in-progress
+  edit untouched) and "re-fetches settings when the user navigates back to
+  the view".
+* `ralphman/tests/nav.test.js`: 2 new tests - the `onShow` callback reports
+  the shown view and previous view, and `isActive()` reflects the current
+  view.
+
+### Verification
+* `node ralphman/tests/run-all.js` - **6/6 test files passed** (58 tests,
+  including 4 new tests for this change).
+
+## Iteration update: Settings screen implementation (previous iteration)
 
 New goal: "Implement the Settings screen and loop settings flow file from
 investigations." Both decisions from the investigation are implemented:

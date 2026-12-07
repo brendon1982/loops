@@ -61,12 +61,22 @@
 
   const deps = { api, el };
 
-  const nav = createNavModule(deps);
   const goals = createGoalsModule(deps);
   const feeder = createFeederModule(deps);
   const runs = createRunsModule(deps);
   const currentLoop = createCurrentLoopModule(deps);
   const settings = createSettingsModule(deps);
+
+  // The settings view loads its data when the user navigates to it (and on
+  // boot). It is never refreshed while it is shown, so edits in progress are
+  // never overridden. To refresh, navigate away and back.
+  const nav = createNavModule({
+    api,
+    el,
+    onShow: (view) => {
+      if (view === "settings") settings.refresh();
+    },
+  });
 
   nav.wire();
   goals.wire();
@@ -91,8 +101,5 @@
   }, 10000);
   setInterval(() => {
     if (nav.active() === "current-loop") currentLoop.refresh();
-  }, 10000);
-  setInterval(() => {
-    if (nav.active() === "settings") settings.refresh();
   }, 10000);
 })();

@@ -4,14 +4,16 @@
 // views.
 
 function createNavModule(deps) {
-  const { el } = deps;
+  const { el, onShow } = deps;
 
   const VIEWS = ["goals", "feeder", "current-loop", "settings", "logs"];
-  let current = "goals";
+  let current = null;
 
   function show(view) {
     if (!VIEWS.includes(view)) view = "goals";
+    const previous = current;
     current = view;
+    if (typeof onShow === "function") onShow(view, previous);
     for (const name of VIEWS) {
       el.views[name].classList.toggle("hidden", name !== view);
     }
@@ -24,11 +26,16 @@ function createNavModule(deps) {
     return current;
   }
 
+  // True when the given view is the currently shown one.
+  function isActive(view) {
+    return current === view;
+  }
+
   function wire() {
     for (const button of el.navButtons) {
       button.addEventListener("click", () => show(button.dataset.view));
     }
   }
 
-  return { show, active, wire };
+  return { show, active, isActive, wire };
 }

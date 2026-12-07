@@ -9,12 +9,13 @@ const INDEX_HTML = fs.readFileSync(
   path.join(__dirname, "..", "static", "index.html"), "utf-8");
 
 describe("Side navigation", () => {
-  let ctx, dom, nav;
+  let ctx, dom, nav, shown;
 
   function setup() {
     dom = buildDom(INDEX_HTML);
     ctx = loadClientModules();
     ctx.document = dom;
+    shown = [];
     const el = {
       views: {
         goals: dom.getElementById("goals-view"),
@@ -25,7 +26,10 @@ describe("Side navigation", () => {
       },
       navButtons: dom.querySelectorAll("button"),
     };
-    nav = ctx.createNavModule({ el });
+    nav = ctx.createNavModule({
+      el,
+      onShow: (view, previous) => shown.push({ view, previous }),
+    });
     nav.wire();
   }
 
@@ -62,6 +66,28 @@ describe("Side navigation", () => {
     setup();
     nav.show("nonsense");
     expect(nav.active()).toBe("goals");
+  });
+
+  it("reports the shown view via the onShow callback", () => {
+    setup();
+    nav.show("settings");
+    expect(shown.length).toBe(1);
+    expect(shown[0].view).toBe("settings");
+    expect(shown[0].previous).toBe(null);
+    const logsButton = dom.querySelectorAll("button")
+      .find((b) => b.dataset.view === "logs");
+    logsButton.click();
+    expect(shown.length).toBe(2);
+    expect(shown[1].view).toBe("logs");
+    expect(shown[1].previous).toBe("settings");
+  });
+
+  it("isActive() reflects the currently shown view", () => {
+    setup();
+    expect(nav.isActive("settings")).toBe(false);
+    nav.show("settings");
+    expect(nav.isActive("settings")).toBe(true);
+    expect(nav.isActive("goals")).toBe(false);
   });
 });
 
