@@ -119,6 +119,48 @@ describe("Goals panel", () => {
     expect(del.url).toBe("/api/goals/gone.txt");
   });
 
+  it("pre-populates the goal text area with the template for a new goal", async () => {
+    setup([]);
+    dom.getElementById("btn-new").click();
+    expect(dom.getElementById("goal-content").value).toBe(
+      "# Goal\n\nThe goal\n\n## Acceptance criteria\n- ");
+  });
+
+  it("saves a new goal with the template text when the user only names it", async () => {
+    setup([
+      { method: "POST", url: "/api/goals", status: 201, body: { name: "new.txt", size: 40 } },
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+    ]);
+    dom.getElementById("btn-new").click();
+    dom.getElementById("goal-name").value = "new.txt";
+    await goals.save();
+    const post = fetchMock.calls.find((c) => c.method === "POST");
+    expect(JSON.parse(post.options.body)).toEqual({
+      name: "new.txt",
+      content: "# Goal\n\nThe goal\n\n## Acceptance criteria\n- ",
+    });
+  });
+
+  it("does not alter an existing goal's text when editing it", async () => {
+    const original = "# Goal\n\nMy existing goal\n\n## Acceptance criteria\n- one\n- two\n";
+    setup([
+      { method: "GET", url: "/api/goals",
+        body: { goals: [{ name: "GOAL.md", size: original.length, modified: 1 }] } },
+      { method: "GET", url: "/api/goals/GOAL.md",
+        body: { name: "GOAL.md", size: original.length, content: original } },
+      { method: "PUT", url: "/api/goals/GOAL.md", body: { ok: true } },
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+    ]);
+    await goals.refresh();
+    dom.getElementById("goal-list").children[0].click();
+    await flush();
+    // The editor shows the original text, not the template.
+    expect(dom.getElementById("goal-content").value).toBe(original);
+    await goals.save();
+    const put = fetchMock.calls.find((c) => c.method === "PUT");
+    expect(JSON.parse(put.options.body)).toEqual({ content: original });
+  });
+
   it("surfaces API errors in the editor message", async () => {
     setup([{ method: "GET", url: "/api/goals/missing.txt", status: 404,
              body: { error: "Goal file not found: missing.txt" } }]);

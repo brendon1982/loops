@@ -2,6 +2,16 @@
 
 // Goals panel: list, open, create, rename, save and delete goal files.
 
+// Template pre-populated in the goal text area when creating a new goal.
+const NEW_GOAL_TEMPLATE = [
+  "# Goal",
+  "",
+  "The goal",
+  "",
+  "## Acceptance criteria",
+  "- ",
+].join("\n");
+
 function createGoalsModule(deps) {
   const { api, el } = deps;
 
@@ -117,7 +127,7 @@ function createGoalsModule(deps) {
 
   function wire() {
     document.getElementById("btn-new").addEventListener("click", () => {
-      openEditor("New Goal", "", "");
+      openEditor("New Goal", "", NEW_GOAL_TEMPLATE);
       el.goalName.disabled = false;
     });
     document.getElementById("btn-save").addEventListener("click", save);
