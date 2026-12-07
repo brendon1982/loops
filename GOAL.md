@@ -1,6 +1,6 @@
 # Goal
 
-Ralph Feeder creates a goals folder on launch if one does not exist.
+Commit outstanding git changes with meaningful message
 
 ## Acceptance criteria
-- `ralph_feeder.py` has this functionality
+- Git status is clean
