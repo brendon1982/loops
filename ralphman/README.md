@@ -5,10 +5,14 @@ A dependency free web UI for managing Ralph, built on Python's built-in
 
 ## Features
 
-* **Goals CRUD** - list, create, view, edit, rename and delete the files in
+A side menu switches between three views:
+
+* **Goals** - list, create, view, edit, rename and delete the files in
   the `goals` folder (sibling of this `ralphman` folder).
-* **Feeder control** - start and stop the Ralph Feeder (`ralph_feeder.py`).
-* **Live logs** - tail the feeder's output in the browser.
+* **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
+  tail its output live in the browser.
+* **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
+  config, per-iteration system prompts and the detailed JSON-L event logs.
 
 ## Running
 
@@ -24,8 +28,12 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 
 * `server.py` - HTTP server + JSON API + feeder process management.
 * `static/index.html` - single page application markup.
-* `static/style.css` - styling.
-* `static/app.js` - front-end logic (fetch-based API client).
+* `static/js/` - front-end modules: `api.js` (API client), `nav.js`
+  (side menu), `goals.js`, `feeder.js`, `runs.js` (loop history),
+  `main.js` (wiring/bootstrap).
+* `static/css/` - stylesheets: `base.css`, `layout.css`, `components.css`.
+* `tests/` - behavior-based client tests with a DSL harness
+  (`harness.js`); run with `node tests/run-all.js`.
 * `feeder.log` / `feeder.pid` - runtime files created when the feeder runs.
 
 ## API
@@ -41,3 +49,6 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 | POST   | /api/feeder/start    | Start the feeder                 |
 | DELETE | /api/feeder/stop     | Stop the feeder                  |
 | GET    | /api/feeder/log      | Tail the feeder log (?offset=N)  |
+| GET    | /api/runs            | List loop history runs (.ralph)  |
+| GET    | /api/runs/<id>       | Run config + iteration numbers   |
+| GET    | /api/runs/<id>/iterations/<n> | Iteration events + system prompt |

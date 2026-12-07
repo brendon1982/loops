@@ -1,0 +1,175 @@
+"use strict";
+
+const { describe, it, expect, afterEach, buildDom, installFetch, flush, run } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const INDEX_HTML = fs.readFileSync(
+  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+
+const SAMPLE_RUN = {
+  id: "20261207-181619-848154",
+  config: { model: "test-model", max_iterations: 10 },
+  iterations: [1, 2],
+};
+
+const SAMPLE_ITERATION = {
+  id: "20261207-181619-848154",
+  iteration: 1,
+  events: [
+    { event: "iteration_start", iteration: 1, model: "test-model", shell: "Git Bash" },
+    { event: "assistant", iteration: 1, step: 1, content: "Let me inspect the workspace." },
+    { event: "tool_result", iteration: 1, step: 1, call_id: "c1",
+      name: "run_command", command: "ls -la", exit_code: 0,
+      result: "exit_code: 0\noutput: file.txt" },
+  ],
+  system_prompt: "You are Ralph, an autonomous coding agent.",
+};
+
+describe("Logs panel (loop history)", () => {
+  let ctx, dom, fetchMock, runs;
+
+  function setup(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchMock = installFetch(routes || []);
+    const el = {
+      runList: dom.getElementById("run-list"),
+      runDetail: dom.getElementById("run-detail"),
+      runTitle: dom.getElementById("run-title"),
+      runConfig: dom.getElementById("run-config"),
+      iterationList: dom.getElementById("iteration-list"),
+      iterationDetail: dom.getElementById("iteration-detail"),
+      iterationTitle: dom.getElementById("iteration-title"),
+      iterationEvents: dom.getElementById("iteration-events"),
+      systemPrompt: dom.getElementById("system-prompt"),
+    };
+    runs = ctx.createRunsModule({ api: ctx.api, el });
+    runs.wire();
+  }
+
+  afterEach(() => { if (fetchMock) fetchMock.restore(); });
+
+  it("lists runs newest first with iteration counts", async () => {
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261207-190000-000000", iterations: [1, 2, 3], modified: 2 },
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] },
+    }]);
+    await runs.refresh();
+    const items = dom.getElementById("run-list").children;
+    expect(items).toHaveLength(2);
+    expect(items[0].text()).toContain("2026-12-07 19:00:00");
+    expect(items[0].text()).toContain("3 iterations");
+    expect(items[1].text()).toContain("1 iteration");
+  });
+
+  it("shows an empty state when there are no runs", async () => {
+    setup([{ method: "GET", url: "/api/runs", body: { runs: [] } }]);
+    await runs.refresh();
+    expect(dom.getElementById("run-list").children[0].text())
+      .toContain("No runs found");
+  });
+
+  it("opens a run showing its config and iteration list", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("run-detail").hidden).toBeFalsy();
+    expect(dom.getElementById("run-title").text()).toContain("2026-12-07 18:16:19");
+    expect(dom.getElementById("run-config").text()).toContain("test-model");
+    expect(dom.getElementById("iteration-list").children).toHaveLength(2);
+  });
+
+  it("renders iteration events with command and exit code", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(3);
+    expect(events[1].text()).toContain("Let me inspect the workspace.");
+    expect(events[2].text()).toContain("$ ls -la");
+    expect(events[2].text()).toContain("exit_code: 0");
+  });
+
+  it("shows the system prompt for the selected iteration", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("system-prompt").text())
+      .toContain("You are Ralph, an autonomous coding agent.");
+  });
+
+  it("switches iterations when an iteration is clicked", async () => {
+    const iteration2 = Object.assign({}, SAMPLE_ITERATION, {
+      iteration: 2,
+      events: [{ event: "iteration_start", iteration: 2, model: "test-model" }],
+      system_prompt: "prompt two",
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/2",
+        body: iteration2 },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    dom.getElementById("iteration-list").children[1].click();
+    await flush();
+    expect(dom.getElementById("iteration-title").text()).toBe("Iteration 2");
+    expect(dom.getElementById("system-prompt").text()).toContain("prompt two");
+  });
+
+  it("closes the run detail view", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    dom.getElementById("btn-close-run").click();
+    expect(dom.getElementById("run-detail").hidden).toBeTruthy();
+  });
+
+  it("surfaces API errors when a run cannot be loaded", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", status: 404,
+        body: { error: "Run not found" } },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("run-config").text()).toContain("Run not found");
+  });
+});
+
+run();

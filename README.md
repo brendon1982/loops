@@ -115,10 +115,14 @@ RalphMan is a dependency-free web UI for managing Ralph, built on Python's
 built-in `http.server` with plain HTML, CSS and JavaScript. From the browser
 you can:
 
-* **Goals CRUD** - list, create, view, edit, rename and delete the files in
+A side menu switches between three views:
+
+* **Goals** - list, create, view, edit, rename and delete the files in
   the `goals/` folder.
-* **Feeder control** - start and stop the Ralph Feeder (`ralph_feeder.py`).
-* **Live logs** - tail the feeder's output in the browser.
+* **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
+  tail its output live in the browser.
+* **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
+  config, per-iteration system prompts and the detailed JSON-L event logs.
 
 ### Launching
 
@@ -131,7 +135,19 @@ python server.py --port 9000
 Or use the launchers: `ralphman.cmd` (Windows) or `./ralphman.sh`
 (Git Bash / Linux / macOS). Then open http://127.0.0.1:8000 in a browser.
 
-See `ralphman/README.md` for the full API reference and file layout.
+### Tests
+
+The client code has behavior-based tests with a small DSL test harness
+(fake DOM, fake fetch). Run them with:
+
+```bash
+node ralphman/tests/run-all.js
+```
+
+The client code is split into small modules under `ralphman/static/js/`
+(`api.js`, `nav.js`, `goals.js`, `feeder.js`, `runs.js`, `main.js`) and
+stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
+`components.css`).
 
 ## Files
 

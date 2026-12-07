@@ -1,0 +1,43 @@
+"use strict";
+
+// Loads the client-side modules (plain browser scripts) into this context
+// so tests can exercise them without a browser.
+
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { FakeElement } = require("./harness.js");
+
+const STATIC_JS = path.join(__dirname, "..", "static", "js");
+
+function loadClientModules() {
+  const context = {
+    console,
+    // Resolve fetch lazily so installFetch() can swap it after load.
+    fetch: (...args) => globalThis.fetch(...args),
+    document: null,   // tests install their own fake DOM before booting
+    window: {},
+    createElement: (tag) => new FakeElement(tag),
+    // `const` declarations in vm scripts do not become context properties,
+    // so expose the modules the tests need explicitly.
+    __exports: {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: (fn) => { fn(); return 0; },
+    clearTimeout: () => {},
+    confirm: () => true,
+    alert: () => {},
+  };
+  vm.createContext(context);
+  for (const file of ["api.js", "nav.js", "goals.js", "feeder.js", "runs.js"]) {
+    const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
+    vm.runInContext(code, context, { filename: file });
+  }
+  vm.runInContext(
+    "Object.assign(__exports, { api, createNavModule, createGoalsModule, " +
+    "createFeederModule, createRunsModule });",
+    context);
+  return Object.assign(context, context.__exports);
+}
+
+module.exports = { loadClientModules, STATIC_JS };

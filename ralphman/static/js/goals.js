@@ -1,0 +1,129 @@
+"use strict";
+
+// Goals panel: list, open, create, rename, save and delete goal files.
+
+function createGoalsModule(deps) {
+  const { api, el } = deps;
+
+  const state = {
+    goals: [],
+    selected: null,   // currently open file name (null = new/unsaved)
+  };
+
+  async function refresh() {
+    const data = await api.listGoals();
+    state.goals = data.goals;
+    render();
+  }
+
+  function render() {
+    el.goalList.innerHTML = "";
+    if (state.goals.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No goal files. Click 'New Goal' to create one.";
+      el.goalList.appendChild(li);
+      return;
+    }
+    for (const goal of state.goals) {
+      const li = document.createElement("li");
+      if (goal.name === state.selected) li.classList.add("selected");
+      const name = document.createElement("span");
+      name.textContent = goal.name;
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = formatSize(goal.size);
+      li.appendChild(name);
+      li.appendChild(meta);
+      li.addEventListener("click", () => open(goal.name));
+      el.goalList.appendChild(li);
+    }
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    return (bytes / 1024).toFixed(1) + " KB";
+  }
+
+  function openEditor(title, name, content) {
+    // Use null (not "") for the "new goal" mode so save() can tell the
+    // difference between creating a new file and editing/renaming one.
+    state.selected = name || null;
+    el.editorTitle.textContent = title;
+    el.goalName.value = name;
+    el.goalName.disabled = false;
+    el.goalContent.value = content;
+    setMessage("");
+    el.editorPanel.classList.remove("hidden");
+    render();
+  }
+
+  function closeEditor() {
+    state.selected = null;
+    el.editorPanel.classList.add("hidden");
+    render();
+  }
+
+  function setMessage(text, isError) {
+    el.editorMessage.textContent = text;
+    el.editorMessage.classList.toggle("error", Boolean(isError));
+  }
+
+  async function open(name) {
+    try {
+      const goal = await api.getGoal(name);
+      openEditor("Edit Goal", goal.name, goal.content);
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function save() {
+    const name = el.goalName.value.trim();
+    const content = el.goalContent.value;
+    try {
+      if (state.selected === null) {
+        if (!name) {
+          setMessage("Please enter a file name.", true);
+          return;
+        }
+        await api.createGoal(name, content);
+        state.selected = name;
+        el.editorTitle.textContent = "Edit Goal";
+      } else if (name !== state.selected) {
+        await api.saveGoal(state.selected, { name });
+        state.selected = name;
+      } else {
+        await api.saveGoal(state.selected, { content });
+      }
+      setMessage("Saved.");
+      await refresh();
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function remove() {
+    if (state.selected === null) return;
+    if (!confirm("Delete '" + state.selected + "'?")) return;
+    try {
+      await api.deleteGoal(state.selected);
+      closeEditor();
+      await refresh();
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  function wire() {
+    document.getElementById("btn-new").addEventListener("click", () => {
+      openEditor("New Goal", "", "");
+      el.goalName.disabled = false;
+    });
+    document.getElementById("btn-save").addEventListener("click", save);
+    document.getElementById("btn-delete").addEventListener("click", remove);
+    document.getElementById("btn-close").addEventListener("click", closeEditor);
+  }
+
+  return { refresh, render, open, save, remove, closeEditor, wire, state };
+}

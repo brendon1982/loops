@@ -1,0 +1,132 @@
+"use strict";
+
+const { describe, it, expect, afterEach, buildDom, installFetch, flush, run } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const INDEX_HTML = fs.readFileSync(
+  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+
+describe("Goals panel", () => {
+  let ctx, dom, fetchMock, goals;
+
+  function setup(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchMock = installFetch(routes || []);
+    const el = {
+      goalList: dom.getElementById("goal-list"),
+      editorPanel: dom.getElementById("editor-panel"),
+      editorTitle: dom.getElementById("editor-title"),
+      goalName: dom.getElementById("goal-name"),
+      goalContent: dom.getElementById("goal-content"),
+      editorMessage: dom.getElementById("editor-message"),
+    };
+    goals = ctx.createGoalsModule({ api: ctx.api, el });
+    goals.wire();
+  }
+
+  afterEach(() => { if (fetchMock) fetchMock.restore(); });
+
+  it("lists goal files with sizes", async () => {
+    setup([{
+      method: "GET", url: "/api/goals",
+      body: { goals: [{ name: "GOAL.md", size: 2048, modified: 1 },
+                      { name: "todo.txt", size: 512, modified: 2 }] },
+    }]);
+    await goals.refresh();
+    const items = dom.getElementById("goal-list").children;
+    expect(items).toHaveLength(2);
+    expect(items[0].text()).toContain("GOAL.md");
+    expect(items[0].text()).toContain("2.0 KB");
+    expect(items[1].text()).toContain("todo.txt");
+    expect(items[1].text()).toContain("512 B");
+  });
+
+  it("shows an empty-state message when there are no goals", async () => {
+    setup([{ method: "GET", url: "/api/goals", body: { goals: [] } }]);
+    await goals.refresh();
+    const list = dom.getElementById("goal-list");
+    expect(list.children).toHaveLength(1);
+    expect(list.children[0].text()).toContain("No goal files");
+  });
+
+  it("opens a goal in the editor when clicked", async () => {
+    setup([
+      { method: "GET", url: "/api/goals",
+        body: { goals: [{ name: "GOAL.md", size: 10, modified: 1 }] } },
+      { method: "GET", url: "/api/goals/GOAL.md",
+        body: { name: "GOAL.md", size: 10, content: "hello world" } },
+    ]);
+    await goals.refresh();
+    dom.getElementById("goal-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("editor-panel").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("goal-name").value).toBe("GOAL.md");
+    expect(dom.getElementById("goal-content").value).toBe("hello world");
+  });
+
+  it("creates a new goal when saving in new-goal mode", async () => {
+    setup([
+      { method: "POST", url: "/api/goals", status: 201, body: { name: "new.txt", size: 5 } },
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+    ]);
+    dom.getElementById("btn-new").click();
+    dom.getElementById("goal-name").value = "new.txt";
+    dom.getElementById("goal-content").value = "content";
+    await goals.save();
+    const post = fetchMock.calls.find((c) => c.method === "POST");
+    expect(post).toBeTruthy();
+    expect(JSON.parse(post.options.body)).toEqual({ name: "new.txt", content: "content" });
+    expect(dom.getElementById("editor-message").text()).toBe("Saved.");
+  });
+
+  it("asks for a file name before creating a goal", async () => {
+    setup([]);
+    dom.getElementById("btn-new").click();
+    dom.getElementById("goal-name").value = "  ";
+    await goals.save();
+    expect(dom.getElementById("editor-message").hasClass("error")).toBeTruthy();
+    expect(fetchMock.calls).toHaveLength(0);
+  });
+
+  it("renames a goal when the name field changes", async () => {
+    setup([
+      { method: "PUT", url: "/api/goals/old.txt", body: { name: "new.txt" } },
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+    ]);
+    dom.getElementById("btn-new").click();
+    // simulate an already-open goal by opening the editor via the API path
+    goals.state.selected = "old.txt";
+    dom.getElementById("goal-name").value = "new.txt";
+    await goals.save();
+    const put = fetchMock.calls.find((c) => c.method === "PUT");
+    expect(put).toBeTruthy();
+    expect(JSON.parse(put.options.body)).toEqual({ name: "new.txt" });
+  });
+
+  it("deletes the selected goal after confirmation", async () => {
+    setup([
+      { method: "DELETE", url: "/api/goals/gone.txt", body: { ok: true } },
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+    ]);
+    goals.state.selected = "gone.txt";
+    await goals.remove();
+    const del = fetchMock.calls.find((c) => c.method === "DELETE");
+    expect(del).toBeTruthy();
+    expect(del.url).toBe("/api/goals/gone.txt");
+  });
+
+  it("surfaces API errors in the editor message", async () => {
+    setup([{ method: "GET", url: "/api/goals/missing.txt", status: 404,
+             body: { error: "Goal file not found: missing.txt" } }]);
+    await goals.open("missing.txt");
+    expect(dom.getElementById("editor-message").hasClass("error")).toBeTruthy();
+    expect(dom.getElementById("editor-message").text())
+      .toContain("Goal file not found");
+  });
+});
+
+run();
