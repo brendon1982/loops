@@ -83,7 +83,9 @@ function formatSize(bytes) {
 }
 
 function openEditor(title, name, content) {
-  state.selected = name;
+  // Use null (not "") for the "new goal" mode so saveGoal() can tell the
+  // difference between creating a new file and editing/renaming one.
+  state.selected = name || null;
   el.editorTitle.textContent = title;
   el.goalName.value = name;
   el.goalName.disabled = false;
@@ -118,6 +120,10 @@ async function saveGoal() {
   const content = el.goalContent.value;
   try {
     if (state.selected === null) {
+      if (!name) {
+        setEditorMessage("Please enter a file name.", true);
+        return;
+      }
       await api.createGoal(name, content);
       state.selected = name;
       el.editorTitle.textContent = "Edit Goal";
