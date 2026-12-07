@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import socket
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,37 @@ from unittest import mock
 
 import ralph
 from tools.test_tools import detect_test_shell
+
+
+_REAL_CREATE_CONNECTION = socket.create_connection
+
+
+def _blocked_create_connection(*args, **kwargs):
+    raise AssertionError(
+        "test attempted a real network connection; "
+        "patch ralph.chat or ralph.api_request"
+    )
+
+
+def setUpModule():
+    # A missed mock previously sent a test to http://example and hung until
+    # the harness timeout. Fail fast instead of reaching the network.
+    socket.create_connection = _blocked_create_connection
+
+
+def tearDownModule():
+    socket.create_connection = _REAL_CREATE_CONNECTION
+
+
+class NetworkGuardTests(unittest.TestCase):
+    def test_unpatched_chat_fails_fast(self):
+        with self.assertRaises(AssertionError):
+            ralph.chat(
+                "http://example",
+                "",
+                "fake",
+                [{"role": "user", "content": "x"}],
+            )
 
 
 class NormalizeTests(unittest.TestCase):
