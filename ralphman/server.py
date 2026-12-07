@@ -96,16 +96,18 @@ def feeder_start() -> tuple[bool, str]:
             return False, "Failed to start feeder: %s" % exc
         _feeder_process = proc
         _write_pid(proc.pid)
+        _write_loop_pid(proc.pid)
     return True, "Feeder started (pid %d)." % proc.pid
 
 
 def feeder_stop() -> tuple[bool, str]:
-    """Stop the feeder process. Returns (ok, message)."""
+    """Stop the feeder process (and any loop it started). Returns (ok, message)."""
     global _feeder_process
     with _feeder_lock:
         proc = _feeder_process
         _feeder_process = None
     pid = _read_pid()
+    loop_pid = _read_loop_pid()
     if proc is not None and proc.poll() is None:
         proc.terminate()
         try:
@@ -113,12 +115,21 @@ def feeder_stop() -> tuple[bool, str]:
         except subprocess.TimeoutExpired:
             proc.kill()
         _clear_pid()
+        _clear_loop_pid()
         return True, "Feeder stopped."
     if pid is not None and _pid_alive(pid):
         _terminate_pid(pid)
         _clear_pid()
+        _clear_loop_pid()
         return True, "Feeder stopped (pid %d)." % pid
     _clear_pid()
+    if loop_pid is not None:
+        # The feeder is gone but a loop it started may still be running;
+        # stopping the feeder must stop the loop too.
+        if _pid_alive(loop_pid):
+            _terminate_pid(loop_pid)
+        _clear_loop_pid()
+        return True, "Feeder stopped (loop pid %d stopped)." % loop_pid
     return False, "Feeder is not running."
 
 
@@ -127,9 +138,13 @@ def _pid_alive(pid: int) -> bool:
         try:
             result = subprocess.run(
                 ["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True, timeout=10,
             )
-            return str(pid) in result.stdout
+            # tasklist output may contain stray non-UTF-8 bytes (e.g. the
+            # memory-usage column), so decode leniently.
+            out = result.stdout or b""
+            text = out.decode("utf-8", errors="replace")
+            return str(pid) in text
         except (OSError, subprocess.TimeoutExpired):
             return False
     try:
@@ -168,6 +183,74 @@ def _clear_pid() -> None:
         os.remove(FEEDER_PID_FILE)
     except OSError:
         pass
+
+
+LOOP_PID_FILE = os.path.join(APP_DIR, "loop.pid")
+
+
+def _read_loop_pid():
+    try:
+        with open(LOOP_PID_FILE, "r", encoding="utf-8") as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_loop_pid(pid: int) -> None:
+    with open(LOOP_PID_FILE, "w", encoding="utf-8") as fh:
+        fh.write(str(pid))
+
+
+def _clear_loop_pid() -> None:
+    try:
+        os.remove(LOOP_PID_FILE)
+    except OSError:
+        pass
+
+
+def loop_running() -> bool:
+    """True if a Ralph loop process is alive (tracked via the loop pid file)."""
+    pid = _read_loop_pid()
+    if pid is None:
+        return False
+    if _pid_alive(pid):
+        return True
+    _clear_loop_pid()
+    return False
+
+
+def stop_loop() -> tuple[bool, str]:
+    """Stop any running Ralph loop (feeder and its child processes)."""
+    pid = _read_loop_pid()
+    if pid is not None and _pid_alive(pid):
+        _terminate_pid(pid)
+    _clear_loop_pid()
+    if pid is not None:
+        return True, "Loop stopped (pid %d)." % pid
+    return False, "No loop is running."
+
+
+def stop_feeder_and_loop() -> tuple[bool, str]:
+    """Stop the feeder and any loop it started. Returns (ok, message).
+
+    Stopping the feeder also stops any running loop: the loop is a child
+    process of the feeder, so it is killed as part of the same shutdown.
+    """
+    loop_ok, loop_message = stop_loop()
+    feeder_ok, feeder_message = feeder_stop()
+    if feeder_ok and loop_ok:
+        return True, feeder_message + " " + loop_message
+    if feeder_ok:
+        return True, feeder_message
+    if loop_ok:
+        return True, loop_message
+    return False, "Feeder is not running."
+
+
+def shutdown_all() -> None:
+    """Stop the feeder and any running loop. Used when RalphMan exits."""
+    feeder_stop()
+    stop_loop()
 
 
 def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
@@ -420,7 +503,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send_error_json(str(exc), 400)
         if path == "/api/feeder/status":
-            return self._send_json({"running": feeder_running()})
+            return self._send_json({"running": feeder_running(),
+                                    "loopRunning": loop_running()})
         if path == "/api/feeder/log":
             offset = 0
             if "offset=" in parsed.query:
@@ -521,7 +605,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
             except OSError as exc:
                 return self._send_error_json(str(exc), 500)
         if parsed.path == "/api/feeder/stop":
-            ok, message = feeder_stop()
+            ok, message = stop_feeder_and_loop()
             return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
         if parsed.path == "/api/feeder/log":
             clear_log()
@@ -559,6 +643,8 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("RalphMan shutting down.", flush=True)
+    finally:
+        shutdown_all()
 
 
 if __name__ == "__main__":

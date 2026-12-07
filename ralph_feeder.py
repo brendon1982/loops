@@ -10,9 +10,19 @@ repeats until the goals folder is empty.
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
+
+# The feeder is launched by RalphMan as a detached process. When RalphMan
+# shuts down it kills this process tree, but if the feeder is ever run on
+# its own we still want Ctrl-C to take the running loop down with it.
+if os.name != "nt":
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    except (OSError, ValueError):
+        pass
 
 # Ensure this process (and any Python child it spawns) is unbuffered so log
 # output reaches feeder.log as it is written.
@@ -52,6 +62,27 @@ def promote_goal_file():
     return True
 
 
+LOOP_PID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "ralphman", "loop.pid")
+
+
+def _write_loop_pid(pid):
+    """Record the loop pid so RalphMan can stop it even after the feeder exits."""
+    try:
+        os.makedirs(os.path.dirname(LOOP_PID_FILE), exist_ok=True)
+        with open(LOOP_PID_FILE, "w", encoding="utf-8") as fh:
+            fh.write(str(pid))
+    except OSError:
+        pass
+
+
+def _clear_loop_pid():
+    try:
+        os.remove(LOOP_PID_FILE)
+    except OSError:
+        pass
+
+
 def run_ralph_loop():
     """Kick off a Ralph loop via ralph.cmd. Returns True on success."""
     if not os.path.isfile(RALPH_CMD):
@@ -59,10 +90,15 @@ def run_ralph_loop():
         return False
     log("Starting Ralph loop...")
     try:
-        result = subprocess.call(["cmd", "/c", RALPH_CMD], cwd=ROOT)
+        process = subprocess.Popen(["cmd", "/c", RALPH_CMD], cwd=ROOT)
     except OSError as exc:
         log("ERROR: failed to run ralph.cmd: %s" % exc)
         return False
+    _write_loop_pid(process.pid)
+    try:
+        result = process.wait()
+    finally:
+        _clear_loop_pid()
     if result == 0:
         log("Ralph loop finished successfully.")
         return True

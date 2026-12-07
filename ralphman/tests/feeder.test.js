@@ -86,6 +86,8 @@ describe("Feeder panel", () => {
              body: { offset: 5, eof: 5, text: "data" } }]);
     await feeder.pollLog();
     dom.getElementById("btn-clear-log").click();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
     expect(dom.getElementById("log-output").text()).toBe("");
     expect(feeder.state.logOffset).toBe(0);
   });

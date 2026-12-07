@@ -28,7 +28,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 0;
   overflow-y: auto;
   flex: 1;
-  max-height: 60vh;
+  min-height: 0;
 }
 
 .item-list li {

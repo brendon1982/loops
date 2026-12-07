@@ -47,8 +47,11 @@ main {
   display: grid;
   grid-template-columns: 320px 1fr;
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
+  height: 100%;
 }
+
+.view > .panel { height: 100%; }
 
 .view.hidden { display: none; }
 

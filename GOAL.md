@@ -1,6 +1,9 @@
 # Goal
 
-Improve RalphMan.
+Improve RalphMan
 
 ## Acceptance criteria
-- The feeder log has an inline scroll bar instead of using the browser scroll bar. The log should be the full height of the page.
+- Shutting down Ralphman should stop any running feeder.
+- Stopping any running feeder should stop any running loop.
+- The edit goal pane or card should be the full available height.
+- The loop, history card under logs should take full available height.
