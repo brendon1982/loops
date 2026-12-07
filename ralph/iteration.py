@@ -1,0 +1,387 @@
+"""The per-iteration loop: model turns, tool execution, duplicate ladder,
+promise handling, and the end-of-iteration progress phase."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from tools.registry import execute_tool, tool_metadata
+
+import ralph as _ralph
+from .constants import (
+    BLOCKED_RE,
+    COMPLETE_RE,
+    DEFAULT_PROGRESS_STEPS,
+    DUPLICATE_BLOCK_AT,
+    DUPLICATE_STOP_AT,
+    DUPLICATE_WARN_AT,
+)
+from .context import append_jsonl
+from .duplicates import DuplicateState, command_key
+from .normalization import normalize_tool_calls, normalize_tool_result
+from .prompts import progress_message, reflection_message
+
+
+@dataclass
+class IterationResult:
+    status: str
+    final: str = ""
+    stuck_key: str | None = None
+    stuck_command: str = ""
+    stuck_count: int = 0
+    stuck_result: str = ""
+
+
+def _execute_tool(name: str, arguments: dict, **kwargs):
+    """Dispatch through the package namespace so ``ralph.execute_tool``
+    patches are honoured."""
+    return _ralph.execute_tool(name, arguments, **kwargs)
+
+
+def run_iteration(
+    *,
+    iteration: int,
+    max_steps: int,
+    progress_steps: int = DEFAULT_PROGRESS_STEPS,
+    system_prompt: str,
+    workspace: Path,
+    base_url: str,
+    api_key: str,
+    model: str,
+    shell: list[str],
+    shell_kind: str,
+    shell_label: str,
+    command_timeout: float,
+    max_output: int,
+    log_path: Path,
+    verbose: bool,
+) -> IterationResult:
+    duplicate_states: dict[str, DuplicateState] = {}
+    messages: list[dict] = [
+        {"role": "system", "content": system_prompt},
+        {
+            "role": "user",
+            "content": (
+                "Begin this iteration. Inspect the current workspace, then take "
+                "the next step toward GOAL.md. Use the tools for every action."
+            ),
+        },
+    ]
+    append_jsonl(
+        log_path,
+        {
+            "event": "iteration_start",
+            "iteration": iteration,
+            "model": model,
+            "shell": shell_label,
+        },
+    )
+
+    # The last `progress_steps` turns of the iteration form the dedicated
+    # end-of-iteration phase: the model is explicitly instructed to update
+    # PROGRESS.md there instead of doing more work.
+    work_steps = max(1, max_steps - progress_steps)
+    progress_phase = False
+
+    for step in range(1, max_steps + 1):
+        if step > work_steps and not progress_phase:
+            progress_phase = True
+            messages.append({"role": "user", "content": progress_message(progress_steps)})
+            append_jsonl(
+                log_path,
+                {
+                    "event": "progress_phase",
+                    "iteration": iteration,
+                    "step": step,
+                    "progress_steps": progress_steps,
+                },
+            )
+            if verbose:
+                print(
+                    f"[ralph]   step {step}: end-of-iteration progress phase "
+                    f"({progress_steps} step(s))"
+                )
+        # Resolved through the package namespace so tests can patch
+        # ``ralph.chat`` and have the change take effect here.
+        message = _ralph.chat(base_url, api_key, model, messages)
+        content = (message.get("content") or "").strip()
+        raw_calls = message.get("tool_calls") or []
+        calls = normalize_tool_calls(raw_calls, step)
+
+        append_jsonl(
+            log_path,
+            {
+                "event": "assistant",
+                "iteration": iteration,
+                "step": step,
+                "content": content,
+                "tool_calls": calls,
+            },
+        )
+
+        if verbose and content:
+            print(f"[ralph]   assistant: {content}")
+
+        if calls:
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": content or None,
+                    "tool_calls": calls,
+                }
+            )
+            blocked_commands: list[str] = []
+            stuck_info: IterationResult | None = None
+
+            for call in calls:
+                call_id = call["id"]
+                name = call["function"]["name"]
+                raw_arguments = call["function"]["arguments"]
+                skipped = False
+
+                if stuck_info is not None:
+                    skipped = True
+                    result = (
+                        "error: iteration stopped after a duplicate loop; "
+                        "this command was not run"
+                    )
+                    exit_code = None
+                    elapsed = 0.0
+                    timed_out = False
+                    command = ""
+                else:
+                    try:
+                        arguments = json.loads(raw_arguments or "{}")
+                        if not isinstance(arguments, dict):
+                            raise ValueError("arguments must be a JSON object")
+                        command = tool_metadata(name, arguments).get(
+                            "label", name
+                        )
+                    except (json.JSONDecodeError, ValueError) as exc:
+                        result = f"error: tool arguments are not valid JSON: {exc}"
+                        exit_code = None
+                        elapsed = 0.0
+                        timed_out = False
+                        command = ""
+                        key = None
+                    else:
+                        key = command_key(name, arguments)
+                        state = duplicate_states.get(key) if key is not None else None
+                        if state is not None and state.same_count >= DUPLICATE_BLOCK_AT - 1:
+                            attempts = state.same_count + state.blocked_count + 1
+                            result = (
+                                "error: duplicate command blocked\n"
+                                f"This command has produced the same result "
+                                f"{state.same_count} times and was not run again.\n"
+                                f"intent: {key}\n"
+                                f"command: {command}"
+                            )
+                            exit_code = None
+                            elapsed = 0.0
+                            timed_out = False
+                            append_jsonl(
+                                log_path,
+                                {
+                                    "event": "duplicate_blocked",
+                                    "iteration": iteration,
+                                    "step": step,
+                                    "command": command,
+                                    "intent": key,
+                                    "count": attempts,
+                                },
+                            )
+                            if attempts >= DUPLICATE_STOP_AT:
+                                result += "\niteration stopped: duplicate loop"
+                                stuck_info = IterationResult(
+                                    status="stuck",
+                                    final=f"stuck: {command}",
+                                    stuck_key=key,
+                                    stuck_command=command,
+                                    stuck_count=attempts,
+                                    stuck_result=state.last_result,
+                                )
+                                append_jsonl(
+                                    log_path,
+                                    {
+                                        "event": "stuck",
+                                        "iteration": iteration,
+                                        "step": step,
+                                        "command": command,
+                                        "intent": key,
+                                        "count": attempts,
+                                    },
+                                )
+                                print(
+                                    f"[ralph]   step {step}: duplicate loop stopped: "
+                                    f"{command}"
+                                )
+                            else:
+                                state.blocked_count += 1
+                                blocked_commands.append(command)
+                                print(
+                                    f"[ralph]   step {step}: duplicate blocked: {command}"
+                                )
+                        else:
+                            if verbose:
+                                print(f"[ralph]   step {step}: {command}")
+                            outcome = _execute_tool(
+                                name,
+                                arguments,
+                                workspace=workspace,
+                                shell=shell,
+                                shell_kind=shell_kind,
+                                timeout=command_timeout,
+                                max_output=max_output,
+                            )
+                            result = outcome.result
+                            exit_code = outcome.exit_code
+                            elapsed = outcome.duration_s
+                            timed_out = outcome.timed_out
+                            normalized = normalize_tool_result(result)
+                            if state is None or normalized != state.last_result:
+                                state = DuplicateState(last_result=normalized)
+                            else:
+                                state.same_count += 1
+                                state.blocked_count = 0
+                            if key is not None:
+                                duplicate_states[key] = state
+                            if state.same_count == DUPLICATE_WARN_AT:
+                                result += (
+                                    "\nwarning: this command and result have now "
+                                    f"occurred {state.same_count} times."
+                                )
+                                append_jsonl(
+                                    log_path,
+                                    {
+                                        "event": "duplicate_warning",
+                                        "iteration": iteration,
+                                        "step": step,
+                                        "command": command,
+                                        "intent": key,
+                                        "count": state.same_count,
+                                    },
+                                )
+                            print(
+                                f"[ralph]   step {step}: {name} -> "
+                                f"exit={exit_code} {elapsed:.2f}s"
+                                + (" TIMEOUT" if timed_out else "")
+                            )
+                            if verbose:
+                                print(result)
+
+                append_jsonl(
+                    log_path,
+                    {
+                        "event": "tool_result",
+                        "iteration": iteration,
+                        "step": step,
+                        "call_id": call_id,
+                        "name": name,
+                        "command": command,
+                        "exit_code": exit_code,
+                        "duration_s": round(elapsed, 3),
+                        "timed_out": timed_out,
+                        "result": result,
+                        "skipped": skipped,
+                    },
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": result,
+                    }
+                )
+
+            if stuck_info is not None:
+                return stuck_info
+            if blocked_commands:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": reflection_message(blocked_commands[0]),
+                    }
+                )
+                append_jsonl(
+                    log_path,
+                    {
+                        "event": "reflection",
+                        "iteration": iteration,
+                        "step": step,
+                        "command": blocked_commands[0],
+                    },
+                )
+            continue
+
+        if content:
+            if COMPLETE_RE.search(content):
+                if progress_phase:
+                    # The end-of-iteration phase only updates PROGRESS.md;
+                    # a COMPLETE promise here must not end the loop. Record
+                    # it and let the iteration finish normally.
+                    append_jsonl(
+                        log_path,
+                        {
+                            "event": "complete_ignored",
+                            "iteration": iteration,
+                            "step": step,
+                            "content": content,
+                        },
+                    )
+                    if verbose:
+                        print(
+                            "[ralph]   ignoring COMPLETE promise during the "
+                            "end-of-iteration progress phase"
+                        )
+                    continue
+                append_jsonl(
+                    log_path,
+                    {"event": "complete", "iteration": iteration, "content": content},
+                )
+                return IterationResult("complete", content)
+            if BLOCKED_RE.search(content):
+                if progress_phase:
+                    # Same reasoning as COMPLETE: a BLOCKED promise during
+                    # the progress phase is ignored so the loop continues.
+                    append_jsonl(
+                        log_path,
+                        {
+                            "event": "blocked_ignored",
+                            "iteration": iteration,
+                            "step": step,
+                            "content": content,
+                        },
+                    )
+                    if verbose:
+                        print(
+                            "[ralph]   ignoring BLOCKED promise during the "
+                            "end-of-iteration progress phase"
+                        )
+                    continue
+                append_jsonl(
+                    log_path,
+                    {"event": "blocked", "iteration": iteration, "content": content},
+                )
+                return IterationResult("blocked", content)
+
+            print("[ralph]   assistant stopped without a tool call")
+            append_jsonl(
+                log_path,
+                {"event": "no_action", "iteration": iteration, "content": content},
+            )
+            return IterationResult("no_action", content)
+
+        print("[ralph]   empty assistant response")
+        append_jsonl(
+            log_path,
+            {"event": "empty_response", "iteration": iteration},
+        )
+        return IterationResult("empty", "")
+
+    append_jsonl(
+        log_path,
+        {"event": "step_limit", "iteration": iteration, "max_steps": max_steps},
+    )
+    return IterationResult("step_limit", "")

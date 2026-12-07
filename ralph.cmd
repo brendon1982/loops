@@ -1,4 +1,4 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-python -u ralph.py %*
+python -u -m ralph %*

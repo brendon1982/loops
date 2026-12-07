@@ -1,0 +1,78 @@
+"""OpenAI-compatible API access: raw requests, model resolution, chat."""
+
+from __future__ import annotations
+
+import json
+import socket
+import time
+import urllib.error
+import urllib.request
+
+from tools.registry import TOOLS
+
+
+def api_request(
+    base_url: str,
+    path: str,
+    api_key: str,
+    payload: dict | None = None,
+    timeout: float = 600,
+) -> dict:
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    last_error: Exception | None = None
+
+    for attempt in range(4):
+        request = urllib.request.Request(
+            base_url.rstrip("/") + path,
+            data=body,
+            method="POST" if body is not None else "GET",
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:2000]
+            last_error = RuntimeError(f"HTTP {exc.code} from {path}: {detail}")
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                break
+        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as exc:
+            last_error = exc
+            if attempt == 3:
+                break
+        time.sleep(2**attempt)
+
+    raise RuntimeError(f"request to {base_url.rstrip('/')}{path} failed: {last_error}")
+
+
+def resolve_model(base_url: str, api_key: str, requested: str) -> str:
+    if requested:
+        return requested
+    response = api_request(base_url, "/models", api_key)
+    models = response.get("data") or response.get("models") or []
+    if not models:
+        raise SystemExit("no models returned by /v1/models; pass --model")
+    return str(models[0]["id"])
+
+
+def chat(base_url: str, api_key: str, model: str, messages: list[dict]) -> dict:
+    response = api_request(
+        base_url,
+        "/chat/completions",
+        api_key,
+        {
+            "model": model,
+            "messages": messages,
+            "tools": TOOLS,
+            "tool_choice": "auto",
+            "temperature": 0,
+            "max_tokens": 4096,
+        },
+    )
+    choices = response.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"no choices in response: {response}")
+    return choices[0].get("message") or {}

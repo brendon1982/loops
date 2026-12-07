@@ -20,13 +20,13 @@ No Python packages are required. Python 3.10+ is enough.
 3. Run one iteration first:
 
    ```bash
-   python ralph.py --max-iterations 1
+   python -m ralph --max-iterations 1
    ```
 
 4. Run the loop:
 
    ```bash
-   python ralph.py
+   python -m ralph
    ```
 
 On Git Bash or Linux/macOS, `./ralph.sh` is equivalent. On Windows,
@@ -50,7 +50,7 @@ Per-iteration transcripts and the exact system prompt are written to
 
 ## Loop breaking
 
-`ralph.py` fingerprints each tool call by its **operation key** (see
+`ralph/duplicates.py` fingerprints each tool call by its **operation key** (see
 `tools/intent.py`) and normalized result. The key depends on the tool type:
 
 - `run_command` uses the **intent signature**: a parsed `<kind>:<target>`
@@ -84,7 +84,7 @@ operation key as `intent` for diagnostics.
   exits `2` with `BLOCKED: repeated stuck pattern`.
 
 The thresholds are `DUPLICATE_WARN_AT`, `DUPLICATE_BLOCK_AT`, and
-`DUPLICATE_STOP_AT` in `ralph.py`.
+`DUPLICATE_STOP_AT` in `ralph/constants.py`.
 
 ## Configuration
 
@@ -100,12 +100,12 @@ The thresholds are `DUPLICATE_WARN_AT`, `DUPLICATE_BLOCK_AT`, and
 | `RALPH_INTERVAL` | `1` | Seconds between iterations |
 | `RALPH_SHELL` | Git Bash on Windows, `bash`/`sh` elsewhere | Shell executable |
 
-Equivalent flags exist for most settings; see `python ralph.py --help`.
+Equivalent flags exist for most settings; see `python -m ralph --help`.
 
 Example against this machine's endpoint:
 
 ```bash
-RALPH_MODEL=Qwen4-35B-A3B python ralph.py --max-iterations 1
+RALPH_MODEL=Qwen4-35B-A3B python -m ralph --max-iterations 1
 ```
 
 ## Ralph feeder
@@ -193,7 +193,7 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 
 | File | Purpose |
 | --- | --- |
-| `ralph.py` | The loop; dispatches tool calls via `tools/` |
+| `ralph/` | The loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`); dispatches tool calls via `tools/` |
 | `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |
