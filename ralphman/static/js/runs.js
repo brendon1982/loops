@@ -145,6 +145,16 @@ function createRunsModule(deps) {
         step.textContent = "step " + event.step;
         head.appendChild(step);
       }
+      const toggle = document.createElement("span");
+      toggle.className = "event-toggle";
+      toggle.textContent = "▸";
+      head.appendChild(toggle);
+      head.addEventListener("click", () => {
+        const collapsed = li.classList.toggle("collapsed");
+        toggle.textContent = collapsed ? "▸" : "▾";
+      });
+      li.classList.add("collapsed");
+      toggle.textContent = "▸";
       li.appendChild(head);
       const body = document.createElement("pre");
       body.className = "event-body";
@@ -156,8 +166,22 @@ function createRunsModule(deps) {
 
   function formatEventBody(event) {
     switch (event.event) {
-      case "assistant":
-        return event.content || "";
+      case "assistant": {
+        const lines = [];
+        if (event.content) lines.push(event.content);
+        if (Array.isArray(event.tool_calls)) {
+          for (const call of event.tool_calls) {
+            const fn = call.function || {};
+            lines.push("tool_call: " + (fn.name || "?"));
+            if (fn.arguments) {
+              let pretty = fn.arguments;
+              try { pretty = JSON.stringify(JSON.parse(fn.arguments), null, 2); } catch (_) { /* keep raw */ }
+              lines.push(pretty);
+            }
+          }
+        }
+        return lines.join("\n");
+      }
       case "tool_result": {
         const lines = [];
         if (event.command) lines.push("$ " + event.command);

@@ -120,7 +120,21 @@ button:disabled { opacity: 0.5; cursor: default; }
   display: flex;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-bottom: 0.3rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.event-toggle {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.event-list li.collapsed .event-head {
+  margin-bottom: 0;
+}
+
+.event-list li.collapsed .event-body {
+  display: none;
 }
 
 .event-kind {

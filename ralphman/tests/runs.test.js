@@ -108,6 +108,64 @@ describe("Logs panel (loop history)", () => {
     expect(events[2].text()).toContain("exit_code: 0");
   });
 
+  it("shows assistant tool call details", async () => {
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: [
+        { event: "assistant", iteration: 1, step: 1, content: "",
+          tool_calls: [{ id: "c1", type: "function",
+            function: { name: "run_command",
+              arguments: '{"command": "ls -la"}' } }] },
+      ],
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("tool_call: run_command");
+    expect(events[0].text()).toContain('"command": "ls -la"');
+  });
+
+  it("renders events collapsed by default", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    for (const li of events) {
+      expect(li.hasClass("collapsed")).toBeTruthy();
+    }
+  });
+
+  it("expands and collapses an event when its head is clicked", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const li = dom.getElementById("iteration-events").children[0];
+    const head = li.children[0];
+    head.click();
+    expect(li.hasClass("collapsed")).toBeFalsy();
+    head.click();
+    expect(li.hasClass("collapsed")).toBeTruthy();
+  });
+
   it("shows the system prompt for the selected iteration", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
