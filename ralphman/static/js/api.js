@@ -25,6 +25,7 @@ const api = {
   feederLog(offset) { return api.request("GET", "/api/feeder/log?offset=" + offset); },
   startFeeder() { return api.request("POST", "/api/feeder/start"); },
   stopFeeder() { return api.request("DELETE", "/api/feeder/stop"); },
+  clearFeederLog() { return api.request("DELETE", "/api/feeder/log"); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

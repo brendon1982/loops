@@ -1,7 +1,7 @@
 # Goal
 
-Create an investigations folder and do the following investigations, write each one as a markdown file in there.
+Fix the issue outlined in `investigations/feeder-log-lag-during-rel-loop.md` Using the runPython unbuffered environment variable option.
 
 ## Acceptance criteria
-- Explain how the feeder logs are retrieved. And why clearing them only momentarily clears them and then they repopulate. Even when the feeder is stopped, this happens.
-- Explain why the feeder logs seem to lag behind and only show the output of a rel loop run when it's finished.
+- The output of the RALPH loop is visible in the UI on every pole as it is written.
+- Clearing the log from the UI should clear the feeder.log.

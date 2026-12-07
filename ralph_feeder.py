@@ -14,6 +14,10 @@ import subprocess
 import sys
 import time
 
+# Ensure this process (and any Python child it spawns) is unbuffered so log
+# output reaches feeder.log as it is written.
+os.environ.setdefault("PYTHONUNBUFFERED", "1")
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GOALS_DIR = os.path.join(ROOT, "goals")
 GOAL_FILE = os.path.join(ROOT, "GOAL.md")

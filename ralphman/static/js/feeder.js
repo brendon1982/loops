@@ -55,7 +55,12 @@ function createFeederModule(deps) {
     el.logOutput.scrollTop = el.logOutput.scrollHeight;
   }
 
-  function clearLog() {
+  async function clearLog() {
+    try {
+      await api.clearFeederLog();
+    } catch (err) {
+      // fall through: still clear the local view
+    }
     el.logOutput.textContent = "";
     state.logOffset = 0;
   }

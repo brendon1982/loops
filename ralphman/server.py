@@ -80,13 +80,16 @@ def feeder_start() -> tuple[bool, str]:
         if os.name == "nt":
             creationflags = subprocess.CREATE_NEW_PROCESS_GROUP
         log_file = open(FEEDER_LOG, "a", encoding="utf-8")
+        env = dict(os.environ)
+        env["PYTHONUNBUFFERED"] = "1"
         try:
             proc = subprocess.Popen(
-                [sys.executable, FEEDER_SCRIPT],
+                [sys.executable, "-u", FEEDER_SCRIPT],
                 cwd=ROOT_DIR,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 creationflags=creationflags,
+                env=env,
             )
         except OSError as exc:
             log_file.close()
@@ -180,6 +183,15 @@ def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
         fh.seek(start)
         data = fh.read(max_bytes)
     return {"offset": start + len(data), "eof": size, "text": data.decode("utf-8", "replace")}
+
+
+def clear_log() -> None:
+    """Truncate the feeder log file so the UI Clear button really clears it."""
+    try:
+        with open(FEEDER_LOG, "r+b") as fh:
+            fh.truncate(0)
+    except FileNotFoundError:
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -511,6 +523,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/feeder/stop":
             ok, message = feeder_stop()
             return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
+        if parsed.path == "/api/feeder/log":
+            clear_log()
+            return self._send_json({"ok": True})
         return self._send_error_json("Not found", 404)
 
 
