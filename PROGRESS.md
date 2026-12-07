@@ -4,7 +4,7 @@ Ralph updates this file after each meaningful step. Keep it current and short.
 
 ## State
 
-Done. Added a "Committing" section to `PROMPT.md` with instructions to commit after the goal is achieved and verified. Work committed as d9c17ab "Add commit-after-goal instructions to PROMPT.md".
+Done. Updated `ralph.cmd` to launch `ralph.py` with `--max-iterations 100 --max-steps 250`.
 
 ## Next
 

@@ -1,9 +1,8 @@
 # Goal
 
-Improve prompt instructions to commit after goal has been successfully achieved.
+Update `ralph.cmd` to launch with max iterations of 100 and the max steps of 250.
 
 ## Acceptance criteria
 
-* \[ ] `PROMPT.md` contains new instructions.
-* \[ ] Work has been committed to Git.
+* \[ ] `ralph.cmd` contains the `--max-iterations` and `--max-steps` with the correct values.
 
