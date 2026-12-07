@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from tools.intent import intent_signature
 from tools.registry import TOOLS, ToolOutcome, execute_tool, tool_metadata
 
 COMPLETE_RE = re.compile(r"<promise>\s*COMPLETE\s*</promise>", re.I)
@@ -52,8 +53,14 @@ class IterationResult:
     stuck_result: str = ""
 
 
-def command_key(name: str, command: str) -> str:
-    return f"{name}\x00{command.strip()}"
+def command_key(name: str, arguments: dict) -> str:
+    """Intent signature: primary target(s) + operation kind.
+
+    Duplicate detection keys on this signature instead of exact command
+    text, so semantically identical calls with different text (e.g.
+    repeated "append one CSS rule" commands) are detected as duplicates.
+    """
+    return intent_signature(name, arguments)
 
 
 def normalize_tool_result(text: str) -> str:
@@ -481,15 +488,17 @@ def run_iteration(
                         elapsed = 0.0
                         timed_out = False
                         command = ""
+                        key = None
                     else:
-                        key = command_key(name, command)
-                        state = duplicate_states.get(key)
+                        key = command_key(name, arguments)
+                        state = duplicate_states.get(key) if key is not None else None
                         if state is not None and state.same_count >= DUPLICATE_BLOCK_AT - 1:
                             attempts = state.same_count + state.blocked_count + 1
                             result = (
                                 "error: duplicate command blocked\n"
                                 f"This command has produced the same result "
                                 f"{state.same_count} times and was not run again.\n"
+                                f"intent: {key}\n"
                                 f"command: {command}"
                             )
                             exit_code = None
@@ -502,6 +511,7 @@ def run_iteration(
                                     "iteration": iteration,
                                     "step": step,
                                     "command": command,
+                                    "intent": key,
                                     "count": attempts,
                                 },
                             )
@@ -522,6 +532,7 @@ def run_iteration(
                                         "iteration": iteration,
                                         "step": step,
                                         "command": command,
+                                        "intent": key,
                                         "count": attempts,
                                     },
                                 )
@@ -557,7 +568,8 @@ def run_iteration(
                             else:
                                 state.same_count += 1
                                 state.blocked_count = 0
-                            duplicate_states[key] = state
+                            if key is not None:
+                                duplicate_states[key] = state
                             if state.same_count == DUPLICATE_WARN_AT:
                                 result += (
                                     "\nwarning: this command and result have now "
@@ -570,6 +582,7 @@ def run_iteration(
                                         "iteration": iteration,
                                         "step": step,
                                         "command": command,
+                                        "intent": key,
                                         "count": state.same_count,
                                     },
                                 )

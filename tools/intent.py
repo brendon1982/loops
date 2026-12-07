@@ -1,0 +1,268 @@
+"""Intent signatures for semantic duplicate detection.
+
+The loop breaker keys on an *intent signature* instead of exact command
+text: the primary file(s) touched plus the operation kind. Two calls with
+different text but the same intent (e.g. "append one CSS rule" repeated
+178 times, or re-reading slices of the same file) collapse to the same
+signature, so the existing warn/block/stuck ladder fires early.
+
+`intent_signature()` works for every tool type:
+
+* `read_file`  -> ``read:<path>``
+* `write_file` -> ``write:<path>`` (mode is ignored; appending to the same
+  file repeatedly is the same intent)
+* `edit_file`  -> ``edit:<path>``
+* `run_command` -> the command is parsed into ``<kind>:<target>`` where
+  kind is one of read/write/append/test/commit/other and target is the
+  primary file or directory touched (or a normalised command prefix).
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+
+# Words that are never the primary target of a command.
+_NOISE_TARGETS = {
+    "/",
+    ".",
+    "..",
+    "-n",
+    "-e",
+    "-c",
+    "-l",
+    "-la",
+    "-al",
+    "/dev/null",
+}
+
+# Commands whose primary target is the repository, not a file.
+_REPO_KIND_COMMANDS = {
+    "git": {"commit", "add", "push", "pull", "merge", "rebase", "checkout", "switch"},
+}
+
+# File extensions that mark a test file.
+_TEST_SUFFIXES = (
+    "_test.py",
+    ".test.py",
+    "test_.py",
+    "_test.js",
+    ".test.js",
+    "test_.js",
+    "_test.ts",
+    ".test.ts",
+    "_spec.js",
+    ".spec.js",
+    "_spec.ts",
+    ".spec.ts",
+)
+
+_TEST_RUNNERS = {
+    "pytest",
+    "unittest",
+    "python",
+    "python3",
+    "node",
+    "npm",
+    "npx",
+    "jest",
+    "mocha",
+    "go",
+    "cargo",
+    "mvn",
+    "gradle",
+}
+
+_READ_COMMANDS = {"cat", "head", "tail", "less", "more", "bat"}
+_WRITE_COMMANDS = {"touch", "mkdir", "rmdir", "rm", "cp", "mv", "ln"}
+_APPEND_COMMANDS = {"tee"}
+
+# `python -m <module>` style invocations.
+_PYTHON_MODULE_RE = re.compile(r"^-m$")
+
+
+def _looks_like_path(token: str) -> bool:
+    token = token.strip("\"'")
+    if not token or token in _NOISE_TARGETS:
+        return False
+    if token.startswith("-"):
+        return False
+    if re.fullmatch(r"[A-Za-z]:[\\/].*", token):
+        return True
+    if re.search(r"[./\\]", token):
+        return True
+    # Bare names with a file extension (test_ralph, run-all.js, data.jsonl).
+    return bool(re.search(r"\.[A-Za-z][\w]*$", token))
+
+
+def _classify_shell(tokens: list[str]) -> tuple[str, str]:
+    """Classify a parsed shell command line into (kind, target)."""
+    if not tokens:
+        return "other", ""
+
+    # Strip leading environment assignments (FOO=bar cmd ...).
+    while tokens and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tokens[0]):
+        tokens = tokens[1:]
+    if not tokens:
+        return "other", ""
+
+    # Strip leading sudo/env wrappers.
+    while tokens[0] in {"sudo", "env"}:
+        tokens = tokens[1:]
+    if not tokens:
+        return "other", ""
+
+    program = tokens[0]
+    rest = tokens[1:]
+
+    # `python -m module ...`
+    if program in {"python", "python3"} and rest and _PYTHON_MODULE_RE.match(rest[0]):
+        module = rest[1] if len(rest) > 1 else ""
+        if _is_test_module(module):
+            target = _first_path(rest[2:])
+            if not target:
+                # `python -m unittest test_ralph`: the first non-flag
+                # argument names the test module/target.
+                target = next(
+                    (t.strip("\"'") for t in rest[2:] if not t.startswith("-")),
+                    module,
+                )
+            return "test", target
+        return "other", module or program
+
+    # `python -c "..."` / `node -e "..."`: the primary target is the first
+    # file path mentioned inside the inline script.
+    if program in {"python", "python3", "node"} and rest and rest[0] in {"-c", "-e"}:
+        script = rest[1] if len(rest) > 1 else ""
+        match = re.search(r"[\w./\\-]+\.[A-Za-z][\w]*", script)
+        target = match.group(0).replace("\\", "/") if match else ""
+        return "read", target or program
+
+    if program in _READ_COMMANDS:
+        target = _first_path(rest)
+        return "read", target or program
+
+    if program in _APPEND_COMMANDS:
+        target = _first_path(rest)
+        if not target:
+            target = _redirect_target(rest)
+        return "append", target or program
+
+    # Any command with an output redirection targets that file.
+    redirect = _redirect_target(rest)
+    if redirect:
+        return "append", redirect
+
+    if program in _WRITE_COMMANDS:
+        target = _first_path(rest)
+        return "write", target or program
+
+    if program == "git":
+        sub = rest[0] if rest else ""
+        if sub in _REPO_KIND_COMMANDS["git"]:
+            return ("commit" if sub == "commit" else "other"), "repo"
+        if sub == "diff":
+            return "read", "repo"
+        if sub == "log":
+            return "read", "repo"
+        if sub == "status":
+            return "read", "repo"
+        return "other", "repo"
+
+    if program in {"ls", "dir", "find", "grep", "rg", "tree", "wc", "stat", "file"}:
+        target = _first_path(rest)
+        return "read", target or program
+
+    if program in _TEST_RUNNERS:
+        target = _first_path(rest)
+        if target and _is_test_path(target):
+            return "test", target
+        if program in {"pytest", "jest", "mocha"}:
+            return "test", target or program
+        # python/node/npm without a test path: generic runner.
+        return "other", target or program
+
+    return "other", program
+
+
+_REDIRECT_RE = re.compile(r"^(?:\d*>>?|<)\s*(.*)$")
+
+
+def _redirect_target(tokens: list[str]) -> str:
+    """Target of an output redirection token like `>>file` or `>> file`."""
+    for index, token in enumerate(tokens):
+        match = _REDIRECT_RE.match(token)
+        if not match:
+            continue
+        target = match.group(1).strip().strip('"').strip("'")
+        if not target and index + 1 < len(tokens):
+            target = tokens[index + 1].strip().strip('"').strip("'")
+        if target:
+            return target.replace("\\", "/")
+    return ""
+
+
+def _is_test_module(module: str) -> bool:
+    lowered = module.lower()
+    return "test" in lowered
+
+
+def _is_test_path(path: str) -> bool:
+    lowered = path.lower().replace("\\", "/")
+    if any(lowered.endswith(suffix) for suffix in _TEST_SUFFIXES):
+        return True
+    parts = lowered.split("/")
+    return "tests" in parts or "test" in parts
+
+
+def _first_path(tokens: list[str]) -> str:
+    """First token that looks like a file path, normalised to forward slashes."""
+    for token in tokens:
+        if token.startswith("-"):
+            continue
+        if _looks_like_path(token):
+            return token.strip("\"'").replace("\\", "/")
+    return ""
+
+
+def intent_signature(name: str, arguments: dict) -> str:
+    """Build the intent signature for one tool call.
+
+    Falls back to the tool name plus a normalised command prefix when the
+    command cannot be parsed, so the signature is always defined.
+    """
+    if name == "read_file":
+        return f"read:{_norm_path(str(arguments.get('path', '')))}"
+    if name == "write_file":
+        return f"write:{_norm_path(str(arguments.get('path', '')))}"
+    if name == "edit_file":
+        return f"edit:{_norm_path(str(arguments.get('path', '')))}"
+    if name == "run_command":
+        command = str(arguments.get("command", "")).strip()
+        return shell_intent(command)
+    return f"other:{name}"
+
+
+def shell_intent(command: str) -> str:
+    """Parse a shell command into ``<kind>:<target>``."""
+    try:
+        tokens = shlex.split(command, posix=False)
+    except ValueError:
+        tokens = command.split()
+    kind, target = _classify_shell(tokens)
+    if not target:
+        target = _redirect_target(tokens)
+    if not target:
+        target = _normalise_prefix(command)
+    return f"{kind}:{target}"
+
+
+def _norm_path(path: str) -> str:
+    return path.strip().replace("\\", "/")
+
+
+def _normalise_prefix(command: str) -> str:
+    """First few words of the command, for unparseable commands."""
+    words = command.split()
+    prefix = " ".join(words[:3])
+    return prefix or command

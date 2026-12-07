@@ -50,8 +50,14 @@ Per-iteration transcripts and the exact system prompt are written to
 
 ## Loop breaking
 
-`ralph.py` fingerprints each `run_command` call by tool name, trimmed command,
-and normalized result. The volatile `duration:` line is removed before
+`ralph.py` fingerprints each tool call by its **intent signature** (see
+`tools/intent.py`) and normalized result. The signature is the primary target
+plus the operation kind - `read:<path>`, `write:<path>`, `edit:<path>` for the
+structured file tools, and a parsed `<kind>:<target>` for `run_command`
+(kind is read/write/append/test/commit/other). Semantically identical calls
+with different text (e.g. repeated "append one CSS rule" commands, or
+re-reading slices of the same file) collapse to the same signature, so the
+ladder fires early. The volatile `duration:` line is removed before
 comparison, so timing alone cannot hide a duplicate. A changed result resets
 the count.
 
@@ -174,12 +180,14 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 | File | Purpose |
 | --- | --- |
 | `ralph.py` | The loop; dispatches tool calls via `tools/` |
-| `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py` |
+| `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
 | `PROGRESS.md` | Durable notes between iterations |
-| `test_ralph.py` | Deterministic duplicate-flow tests |
+| `test_ralph.py` | Deterministic duplicate-flow tests (all tool types) |
+| `tools/intent.py` | Intent signatures for semantic duplicate detection |
+| `tools/test_intent.py` | Intent-signature unit tests |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI for goals and feeder control |

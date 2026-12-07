@@ -1,7 +1,7 @@
 # Goal
 
-The `--max-output` Specified in the CLI needs to flow through to all tools that have a max output.
+Implement `2.7` from `final-analysis-and-proposed-tools.md`. 
 
 ## Acceptance criteria
-- All tool files have been audited for max output usage.
-- All tools which use max output have the value flowed through from the CLI.
+- Loop breaker tests should cover all tool types.
+- Loopbreaker implementation should be suitable for all tooltypes.

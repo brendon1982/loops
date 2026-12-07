@@ -112,6 +112,145 @@ class DuplicateFlowTests(unittest.TestCase):
         self.assertIn("stuck", kinds)
 
 
+class ToolTypeDuplicateTests(unittest.TestCase):
+    """The loop breaker keys on intent signatures for every tool type."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.log_path = self.workspace / "iter.jsonl"
+        self.chat_calls = []
+        self.run_calls = 0
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def fake_chat(self, base_url, api_key, model, messages):
+        self.chat_calls.append(json.loads(json.dumps(messages)))
+        step = len(self.chat_calls)
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": f"call_{step}",
+                    "type": "function",
+                    "function": {
+                        "name": self.tool_name,
+                        "arguments": json.dumps(self.arguments(step)),
+                    },
+                }
+            ],
+        }
+
+    def fake_execute(self, name, arguments, **kwargs):
+        self.run_calls += 1
+        return ralph.ToolOutcome(
+            result="exit_code: 0\nduration: 0.01s\noutput:\nsame",
+            exit_code=0,
+            duration_s=0.01,
+            timed_out=False,
+            command=str(arguments.get("command", "")),
+            metadata={"tool": name},
+        )
+
+    def run_iteration(self):
+        with mock.patch.object(ralph, "chat", side_effect=self.fake_chat), \
+                mock.patch.object(ralph, "execute_tool", side_effect=self.fake_execute):
+            return ralph.run_iteration(
+                iteration=1,
+                max_steps=10,
+                system_prompt="system",
+                workspace=self.workspace,
+                log_path=self.log_path,
+                base_url="http://example",
+                api_key="",
+                model="fake",
+                shell=["bash"],
+                shell_kind="posix",
+                shell_label="bash",
+                command_timeout=1,
+                max_output=1000,
+                verbose=False,
+            )
+
+    def assert_stuck_after_four(self, result):
+        self.assertEqual(result.status, "stuck")
+        self.assertEqual(result.stuck_count, 4)
+        # Counts 1 and 2 execute; counts 3 and 4 are blocked.
+        self.assertEqual(self.run_calls, 2)
+        self.assertEqual(len(self.chat_calls), 4)
+        third_tool = [m for m in self.chat_calls[2] if m["role"] == "tool"][-1]
+        self.assertIn("warning:", third_tool["content"])
+        fourth_tool = [m for m in self.chat_calls[3] if m["role"] == "tool"][-1]
+        self.assertIn("error: duplicate command blocked", fourth_tool["content"])
+        self.assertIn("intent:", fourth_tool["content"])
+
+
+class ReadFileDuplicateTests(ToolTypeDuplicateTests):
+    tool_name = "read_file"
+
+    def arguments(self, step):
+        # Different line ranges: same intent (read the same file).
+        return {"path": "notes.md", "start_line": step + 1, "end_line": step + 5}
+
+    def test_varying_ranges_share_one_intent(self):
+        result = self.run_iteration()
+        self.assert_stuck_after_four(result)
+        self.assertEqual(result.stuck_key, "read:notes.md")
+
+
+class WriteFileDuplicateTests(ToolTypeDuplicateTests):
+    tool_name = "write_file"
+
+    def arguments(self, step):
+        # Different content and mode: same intent (write the same file).
+        return {
+            "path": "style.css",
+            "content": f".rule{step} {{ color: red; }}\n",
+            "mode": "append" if step else "create",
+        }
+
+    def test_varying_content_shares_one_intent(self):
+        result = self.run_iteration()
+        self.assert_stuck_after_four(result)
+        self.assertEqual(result.stuck_key, "write:style.css")
+
+
+class EditFileDuplicateTests(ToolTypeDuplicateTests):
+    tool_name = "edit_file"
+
+    def arguments(self, step):
+        # Different hunks: same intent (edit the same file).
+        return {
+            "path": "app.py",
+            "edits": [{"find": f"old{step}", "replace": f"new{step}"}],
+        }
+
+    def test_varying_hunks_share_one_intent(self):
+        result = self.run_iteration()
+        self.assert_stuck_after_four(result)
+        self.assertEqual(result.stuck_key, "edit:app.py")
+
+
+class RunCommandDuplicateTests(ToolTypeDuplicateTests):
+    tool_name = "run_command"
+
+    def arguments(self, step):
+        # Run 204303 pattern: one CSS rule appended per call, text differs.
+        return {
+            "command": (
+                f"cat >> ralphman/static/css/components.css <<'EOF'\n"
+                f".rule{step} {{ color: red; }}\nEOF"
+            )
+        }
+
+    def test_varying_appends_share_one_intent(self):
+        result = self.run_iteration()
+        self.assert_stuck_after_four(result)
+        self.assertIn("ralphman/static/css/components.css", result.stuck_key)
+
+
 class ProgressTests(unittest.TestCase):
     def test_stuck_note_preserves_existing_content(self):
         with tempfile.TemporaryDirectory() as temp:

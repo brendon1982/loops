@@ -103,6 +103,33 @@ None - goal achieved.
 - Isolated live loop against `Qwen4-35B-A3B` - created and verified
   `hello.txt`, emitted `<promise>COMPLETE</promise>`, exit 0.
 
+## Iteration update: 2.7 semantic duplicate detection (loop-breaker upgrade)
+
+* New `tools/intent.py`: `intent_signature(name, arguments)` builds a
+  `<kind>:<target>` signature for every tool type:
+  * `read_file` -> `read:<path>`, `write_file` -> `write:<path>` (mode
+    ignored), `edit_file` -> `edit:<path>`.
+  * `run_command` -> shell parsing into read/write/append/test/commit/other
+    plus the primary file/dir target (heredocs, redirections, `python -m`,
+    `python -c` inline scripts, git subcommands, env prefixes); falls back to
+    a normalised command prefix when unparseable.
+* `ralph.py`: `command_key()` now returns the intent signature instead of
+  tool name + exact command text; duplicate events and the blocked message
+  carry the `intent` field; `stuck_key` is the signature, so the
+  cross-iteration `BLOCKED: repeated stuck pattern` check also keys on intent.
+* `tools/test_intent.py`: 13 tests, including the two runaway-run patterns
+  (178 CSS appends and slice re-reads each collapse to one signature).
+* `test_ralph.py`: new `ToolTypeDuplicateTests` base plus four subclasses -
+  `read_file`, `write_file`, `edit_file`, `run_command` - each drives the full
+  warn/block/stuck ladder with *varying* arguments that share one intent.
+* `README.md`: loop-breaking section and file table updated.
+
+### Verification
+
+* `python -m unittest test_ralph tools.test_intent tools.test_tools` -
+  56/56 passed.
+* `python -m py_compile ralph.py tools/intent.py test_ralph.py` - OK.
+
 ## Next
 
 None for this goal.
@@ -205,3 +232,21 @@ None for this goal.
 ### Verification
 * `python -m unittest tools.test_tools test_ralph` - 39/39 passed.
 * `python -m py_compile tools/read_file.py tools/registry.py` - OK.
+
+## Stuck
+
+- Iteration: 1
+- Identical results: 4
+- Do not retry unchanged. Change approach or declare the blocker.
+
+Command:
+
+```text
+edit_file
+```
+
+Last result:
+
+```text
+ok: applied 2 edit(s) to tools/intent.py
+```
