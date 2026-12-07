@@ -41,6 +41,7 @@
     settingBaseUrl: document.getElementById("setting-base-url"),
     settingMaxIterations: document.getElementById("setting-max-iterations"),
     settingMaxSteps: document.getElementById("setting-max-steps"),
+    settingProgressSteps: document.getElementById("setting-progress-steps"),
     settingCommandTimeout: document.getElementById("setting-command-timeout"),
     settingMaxOutput: document.getElementById("setting-max-output"),
     settingInterval: document.getElementById("setting-interval"),

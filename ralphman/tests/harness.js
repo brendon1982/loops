@@ -225,11 +225,36 @@ function buildDom(html) {
     createElement: (tag) => new FakeElement(tag),
     getElementById: (id) => byId[id] || null,
     querySelectorAll: (selector) => {
-      const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(selector.trim());
-      if (!m) throw new Error("buildDom.querySelectorAll only supports tag.class selectors");
-      return root.findAll((node) =>
-        (!m[1] || node.tagName === m[1].toUpperCase()) &&
-        (!m[2] || node.hasClass(m[2])));
+      // Supports simple descendant selectors like "nav.side-nav button":
+      // each part is "tag" or "tag.class" or ".class"; parts must match
+      // nested elements in order.
+      const parts = selector.trim().split(/\s+/).map((part) => {
+        const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
+        if (!m) throw new Error("buildDom.querySelectorAll does not support: " + part);
+        return {
+          tag: m[1] ? m[1].toUpperCase() : null,
+          cls: m[2] || null,
+        };
+      });
+      const matches = (node, part) =>
+        (!part.tag || node.tagName === part.tag) &&
+        (!part.cls || node.hasClass(part.cls));
+      const out = [];
+      const walk = (node, depth) => {
+        if (depth === parts.length - 1) {
+          if (matches(node, parts[depth])) out.push(node);
+        }
+        for (const child of node.children) {
+          if (depth === parts.length - 1) {
+            walk(child, 0);
+          } else {
+            if (matches(child, parts[depth])) walk(child, depth + 1);
+            walk(child, depth);
+          }
+        }
+      };
+      walk(root, 0);
+      return out;
     },
   };
 }

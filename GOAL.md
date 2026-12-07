@@ -1,7 +1,7 @@
 # Goal
 
-Improving the loop program to have a dedicated end of iteration phase. Where the model is explicitly instructed to update the progress markdown file. The number of steps given to the model to perform the progress file update should be a setting that is configurable from Ralph Man and flowed all the way down to the loop.
+After the last update. I'm getting the following error on the settings screen. The correct values are coming from the server of HTTP, so it seems like it's a client-side error.
 
 ## Acceptance criteria
-- The feature has unit tests at all levels.
-- The unit tests pass.
+- A unit test that produces this bug.
+- The bug has been fixed and the unit test passes.
