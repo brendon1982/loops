@@ -4,8 +4,8 @@ Ralph updates this file after each meaningful step. Keep it current and short.
 
 ## State
 
-Added a "Committing" section to `PROMPT.md` with instructions to commit after the goal is achieved and verified.
+Done. Added a "Committing" section to `PROMPT.md` with instructions to commit after the goal is achieved and verified. Work committed as d9c17ab "Add commit-after-goal instructions to PROMPT.md".
 
 ## Next
 
-Commit changes to Git, then goal is complete.
+Goal achieved — nothing further needed.
