@@ -109,6 +109,30 @@ Notes:
   since it carries over between goals.
 * The feeder stops with a non-zero exit code if a Ralph loop fails.
 
+## RalphMan
+
+RalphMan is a dependency-free web UI for managing Ralph, built on Python's
+built-in `http.server` with plain HTML, CSS and JavaScript. From the browser
+you can:
+
+* **Goals CRUD** - list, create, view, edit, rename and delete the files in
+  the `goals/` folder.
+* **Feeder control** - start and stop the Ralph Feeder (`ralph_feeder.py`).
+* **Live logs** - tail the feeder's output in the browser.
+
+### Launching
+
+```bash
+cd ralphman
+python server.py            # serves http://127.0.0.1:8000
+python server.py --port 9000
+```
+
+Or use the launchers: `ralphman.cmd` (Windows) or `./ralphman.sh`
+(Git Bash / Linux / macOS). Then open http://127.0.0.1:8000 in a browser.
+
+See `ralphman/README.md` for the full API reference and file layout.
+
 ## Files
 
 | File | Purpose |
@@ -119,6 +143,7 @@ Notes:
 | `PROGRESS.md` | Durable notes between iterations |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |
 | `goals/` | Drop goal files here for the feeder |
+| `ralphman/` | Web UI for goals and feeder control |
 | `.ralph/` | Transcripts, generated per run |
 
 ## Safety

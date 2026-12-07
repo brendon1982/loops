@@ -1,6 +1,6 @@
 # Goal
 
-Fix bug in RalphMan where a new goal gives a `Goal file not found:` error even when a valid file name e.g. `0001.md` is supplied.
+Update the `README.md` with RalphMan instructions.
 
 ## Acceptance criteria
-- RalphMan can create, edit, and delete files.
+- `README.md` contains instructions on what RalphMan is and how to launch it
