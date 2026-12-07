@@ -17,6 +17,7 @@
     <nav class="side-nav">
       <button data-view="goals" class="active">Goals</button>
       <button data-view="feeder">Feeder</button>
+      <button data-view="current-loop">Current Loop</button>
       <button data-view="logs">Logs</button>
     </nav>
 
@@ -58,6 +59,29 @@
           <div class="panel-footer">
             <button id="btn-clear-log">Clear</button>
           </div>
+        </div>
+      </section>
+
+      <section id="current-loop-view" class="view hidden">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Current Loop</h2>
+            <div id="current-loop-controls">
+              <span id="current-loop-status" class="status stopped">Loop stopped</span>
+              <button id="btn-refresh-current-loop">Refresh</button>
+            </div>
+          </div>
+          <div class="current-loop-body">
+            <div class="current-loop-file">
+              <h3 id="current-loop-goal-title">Goal</h3>
+              <pre id="current-loop-goal"></pre>
+            </div>
+            <div class="current-loop-file">
+              <h3 id="current-loop-progress-title">Progress</h3>
+              <pre id="current-loop-progress"></pre>
+            </div>
+          </div>
+          <p id="current-loop-message"></p>
         </div>
       </section>
 
@@ -112,6 +136,7 @@
   <script src="js/goals.js"></script>
   <script src="js/feeder.js"></script>
   <script src="js/runs.js"></script>
+  <script src="js/current-loop.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

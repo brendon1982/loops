@@ -19,6 +19,7 @@ describe("Side navigation", () => {
       views: {
         goals: dom.getElementById("goals-view"),
         feeder: dom.getElementById("feeder-view"),
+        "current-loop": dom.getElementById("current-loop-view"),
         logs: dom.getElementById("logs-view"),
       },
       navButtons: dom.querySelectorAll("button"),

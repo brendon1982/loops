@@ -1,7 +1,8 @@
 # Goal
 
-Implement `2.7` from `final-analysis-and-proposed-tools.md`. 
+Improve RalphMan. Add the ability to view the current loop.
 
 ## Acceptance criteria
-- Loop breaker tests should cover all tool types.
-- Loopbreaker implementation should be suitable for all tooltypes.
+
+- There is a new side menu item called current loop. Which takes you to a new current loop screen.
+- The new current loop screen shows the contents of the goal and the progress files with a refresh button.

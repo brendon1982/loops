@@ -5,12 +5,15 @@ A dependency free web UI for managing Ralph, built on Python's built-in
 
 ## Features
 
-A side menu switches between three views:
+A side menu switches between four views:
 
 * **Goals** - list, create, view, edit, rename and delete the files in
   the `goals` folder (sibling of this `ralphman` folder).
 * **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
   tail its output live in the browser.
+* **Current Loop** - view the contents of `GOAL.md` and `PROGRESS.md` side
+  by side, with a refresh button, the loop's running state and an automatic
+  refresh every 10 seconds while the view is open.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
   config, per-iteration system prompts and the detailed JSON-L event logs.
   The event list has a filter box that does a case-insensitive *contains*
@@ -33,7 +36,7 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 * `static/index.html` - single page application markup.
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
   (side menu), `goals.js`, `feeder.js`, `runs.js` (loop history),
-  `main.js` (wiring/bootstrap).
+  `current-loop.js` (current loop view), `main.js` (wiring/bootstrap).
 * `static/css/` - stylesheets: `base.css`, `layout.css`, `components.css`.
 * `tests/` - behavior-based client tests with a DSL harness
   (`harness.js`); run with `node tests/run-all.js`.
@@ -52,6 +55,7 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
 | POST   | /api/feeder/start    | Start the feeder                 |
 | DELETE | /api/feeder/stop     | Stop the feeder                  |
 | GET    | /api/feeder/log      | Tail the feeder log (?offset=N)  |
+| GET    | /api/current-loop    | GOAL.md + PROGRESS.md contents   |
 | GET    | /api/runs            | List loop history runs (.ralph)  |
 | GET    | /api/runs/<id>       | Run config + iteration numbers   |
 | GET    | /api/runs/<id>/iterations/<n> | Iteration events + system prompt |

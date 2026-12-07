@@ -1,11 +1,12 @@
 "use strict";
 
-// Side navigation: switch between the goals, feeder and logs views.
+// Side navigation: switch between the goals, feeder, current loop and logs
+// views.
 
 function createNavModule(deps) {
   const { el } = deps;
 
-  const VIEWS = ["goals", "feeder", "logs"];
+  const VIEWS = ["goals", "feeder", "current-loop", "logs"];
   let current = "goals";
 
   function show(view) {

@@ -29,13 +29,14 @@ function loadClientModules() {
     alert: () => {},
   };
   vm.createContext(context);
-  for (const file of ["api.js", "nav.js", "goals.js", "feeder.js", "runs.js"]) {
+  for (const file of ["api.js", "nav.js", "goals.js", "feeder.js", "runs.js",
+                      "current-loop.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
     "Object.assign(__exports, { api, createNavModule, createGoalsModule, " +
-    "createFeederModule, createRunsModule });",
+    "createFeederModule, createRunsModule, createCurrentLoopModule });",
     context);
   return Object.assign(context, context.__exports);
 }

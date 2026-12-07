@@ -253,6 +253,41 @@ def shutdown_all() -> None:
     stop_loop()
 
 
+# --------------------------------------------------------------------------
+# Current loop helpers (GOAL.md / PROGRESS.md)
+# --------------------------------------------------------------------------
+
+GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
+PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
+
+
+def _read_text_file(path: str) -> dict:
+    """Read a workspace file for display. Returns {name, size, content}."""
+    name = os.path.basename(path)
+    if not os.path.isfile(path):
+        return {"name": name, "size": 0, "content": "", "missing": True}
+    size = os.path.getsize(path)
+    if size > MAX_FILE_SIZE:
+        return {"name": name, "size": size, "content": "",
+                "missing": False, "error": "File too large to display (%d bytes)." % size}
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            content = fh.read()
+    except OSError as exc:
+        return {"name": name, "size": size, "content": "",
+                "missing": False, "error": "Could not read file: %s" % exc}
+    return {"name": name, "size": size, "content": content, "missing": False}
+
+
+def current_loop() -> dict:
+    """Return the contents of GOAL.md and PROGRESS.md plus loop status."""
+    return {
+        "goal": _read_text_file(GOAL_FILE),
+        "progress": _read_text_file(PROGRESS_FILE),
+        "loopRunning": loop_running(),
+    }
+
+
 def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
     """Return log text starting at byte offset, plus the new offset."""
     try:
@@ -513,6 +548,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     pass
             return self._send_json(read_log(offset))
+        if path == "/api/current-loop":
+            return self._send_json(current_loop())
         if path == "/api/runs":
             return self._send_json({"runs": list_runs()})
         if path.startswith("/api/runs/"):
