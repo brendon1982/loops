@@ -135,3 +135,13 @@ None for this goal.
     12 textually-varied duplicates before it sailed through.
 * Cross-pair findings (all four analysed runs) and the consolidated tool
   proposal list are recorded in the same document.
+
+## Iteration update: final analysis written
+
+* Wrote `investigations/final-analysis-and-proposed-tools.md`: consolidates
+  the four analysed runs and proposes `read_file`, `write_file`,
+  `edit_file`, `batch`, `workspace_status`, `run_tests`, plus an
+  intent-signature upgrade to the loop breaker, with expected impact and an
+  implementation order.
+* All acceptance criteria met: the investigations folder contains the
+  per-pair findings and the final analysis.
