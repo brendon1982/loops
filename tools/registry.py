@@ -125,10 +125,38 @@ def execute_tool(
 
 
 def tool_metadata(name: str, arguments: dict) -> dict:
-    """Best-effort structured metadata for duplicate detection."""
+    """Best-effort structured metadata for duplicate detection.
+
+    Always includes a human-readable `label` naming the actual target of
+    the call (the command, or the tool plus path/range/mode/hunk count),
+    so console output, logs, and stuck notes name what really ran.
+    """
     metadata: dict = {"tool": name}
     if name == "run_command":
-        metadata["command"] = str(arguments.get("command", "")).strip()
-    elif name in ("read_file", "write_file", "edit_file"):
-        metadata["path"] = str(arguments.get("path", ""))
+        command = str(arguments.get("command", "")).strip()
+        metadata["command"] = command
+        metadata["label"] = command
+    elif name == "read_file":
+        path = str(arguments.get("path", ""))
+        metadata["path"] = path
+        label = f"read_file {path}"
+        start = arguments.get("start_line")
+        end = arguments.get("end_line")
+        if start is not None or end is not None:
+            label += f" lines {start if start is not None else 1}-{end if end is not None else 'end'}"
+        metadata["label"] = label
+    elif name == "write_file":
+        path = str(arguments.get("path", ""))
+        mode = str(arguments.get("mode", "create"))
+        metadata["path"] = path
+        metadata["mode"] = mode
+        metadata["label"] = f"write_file {path} (mode={mode})"
+    elif name == "edit_file":
+        path = str(arguments.get("path", ""))
+        edits = arguments.get("edits") or []
+        metadata["path"] = path
+        metadata["hunks"] = len(edits)
+        metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+    else:
+        metadata["label"] = name
     return metadata

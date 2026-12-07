@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from tools.intent import intent_signature
+from tools.intent import operation_key
 from tools.registry import TOOLS, ToolOutcome, execute_tool, tool_metadata
 
 COMPLETE_RE = re.compile(r"<promise>\s*COMPLETE\s*</promise>", re.I)
@@ -54,13 +54,15 @@ class IterationResult:
 
 
 def command_key(name: str, arguments: dict) -> str:
-    """Intent signature: primary target(s) + operation kind.
+    """Duplicate-detection key for one tool call.
 
-    Duplicate detection keys on this signature instead of exact command
-    text, so semantically identical calls with different text (e.g.
-    repeated "append one CSS rule" commands) are detected as duplicates.
+    `run_command` uses the semantic intent signature, so commands that
+    differ in text but touch the same target collapse to one intent. The
+    structured file tools use an exact hash of the canonical arguments,
+    so distinct operations (different line ranges, content, or edit
+    hunks) are never treated as duplicates of each other.
     """
-    return intent_signature(name, arguments)
+    return operation_key(name, arguments)
 
 
 def normalize_tool_result(text: str) -> str:
@@ -480,7 +482,7 @@ def run_iteration(
                         if not isinstance(arguments, dict):
                             raise ValueError("arguments must be a JSON object")
                         command = tool_metadata(name, arguments).get(
-                            "command", name
+                            "label", name
                         )
                     except (json.JSONDecodeError, ValueError) as exc:
                         result = f"error: tool arguments are not valid JSON: {exc}"

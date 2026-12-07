@@ -50,16 +50,30 @@ Per-iteration transcripts and the exact system prompt are written to
 
 ## Loop breaking
 
-`ralph.py` fingerprints each tool call by its **intent signature** (see
-`tools/intent.py`) and normalized result. The signature is the primary target
-plus the operation kind - `read:<path>`, `write:<path>`, `edit:<path>` for the
-structured file tools, and a parsed `<kind>:<target>` for `run_command`
-(kind is read/write/append/test/commit/other). Semantically identical calls
-with different text (e.g. repeated "append one CSS rule" commands, or
-re-reading slices of the same file) collapse to the same signature, so the
-ladder fires early. The volatile `duration:` line is removed before
-comparison, so timing alone cannot hide a duplicate. A changed result resets
-the count.
+`ralph.py` fingerprints each tool call by its **operation key** (see
+`tools/intent.py`) and normalized result. The key depends on the tool type:
+
+- `run_command` uses the **intent signature**: a parsed `<kind>:<target>`
+  (kind is read/write/append/test/commit/other). Semantically identical
+  commands with different text - e.g. repeated "append one CSS rule" commands
+  touching the same file - collapse to one intent, so the ladder fires early.
+- `read_file`, `write_file`, and `edit_file` use an exact key:
+  `<tool>:<sha256 of the canonical JSON arguments>` (sorted keys, compact
+  separators). Distinct operations - different line ranges, different content
+  (even of equal length), or different edit hunks - get distinct keys, so
+  legitimate work is never mistaken for a duplicate.
+
+The volatile `duration:` line is removed before comparison, so timing alone
+cannot hide a duplicate. A changed result resets the count for that key.
+
+Every tool call also carries a human-readable **label** naming the actual
+target - the command for `run_command`, `read_file <path>` (with the line
+range when supplied), `write_file <path> (mode=<mode>)`, or
+`edit_file <path> (<n> hunk(s))`. The label is what appears in console
+output, the JSONL `command` field, the blocked-result `command:` line, the
+reflection message, and the `## Stuck` section of `PROGRESS.md`, so the
+feedback always names the real target. The JSONL events also record the
+operation key as `intent` for diagnostics.
 
 - 2nd identical result: the tool result gets a warning.
 - 3rd: the command is blocked before execution; one user reflection message is

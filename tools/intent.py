@@ -19,6 +19,8 @@ signature, so the existing warn/block/stuck ladder fires early.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import shlex
 
@@ -241,6 +243,32 @@ def intent_signature(name: str, arguments: dict) -> str:
         command = str(arguments.get("command", "")).strip()
         return shell_intent(command)
     return f"other:{name}"
+
+
+def canonical_json(arguments: dict) -> str:
+    """Deterministic JSON text for an argument dict.
+
+    Keys are sorted and separators are compact, so two calls with the same
+    arguments in different key order produce identical text.
+    """
+    return json.dumps(
+        arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+
+
+def operation_key(name: str, arguments: dict) -> str:
+    """Duplicate-detection key for one tool call.
+
+    `run_command` uses the semantic intent signature, so commands that
+    differ in text but touch the same target collapse to one intent. The
+    structured file tools use an exact hash of the canonical arguments,
+    so distinct operations (different line ranges, content, or edit
+    hunks) get distinct keys even when the path matches.
+    """
+    if name == "run_command":
+        return intent_signature(name, arguments)
+    digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
+    return f"{name}:{digest[:16]}"
 
 
 def shell_intent(command: str) -> str:
