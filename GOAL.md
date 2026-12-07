@@ -1,7 +1,6 @@
 # Goal
 
-Fix bug in Ralph Man. Settings should not be overridden While they are being edited. There is no need to poll on the settings screen, load the data when the user navigates to it. If they want to refresh it, they can navigate away and navigate back.
+Investigate the work required to fully parameterize the loop program with all of the files it uses so that in theory multiple loop programs could be run at once.
 
 ## Acceptance criteria
-- The functionality is unit tested.
-- Unit tests pass.
+- The result of the investigation is written to a markdown file in the Investigations folder.

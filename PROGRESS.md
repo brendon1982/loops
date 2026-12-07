@@ -1,5 +1,30 @@
 # Progress
 
+## Iteration update: Multi-instance parameterization investigation (this iteration)
+
+New goal: "Investigate the work required to fully parameterize the loop
+program with all of the files it uses so that in theory multiple loop
+programs could be run at once."
+
+Acceptance criterion met: investigation written to
+`investigations/multi-instance-parameterization.md`.
+
+### Findings
+* `ralph.py` is **already fully parameterized**: `--workspace` controls every
+  file it touches (`PROMPT.md`, `GOAL.md`, `PROGRESS.md`, `.ralph/<run-id>/`
+  logs), and the `tools/` modules are workspace-scoped and path-confined.
+  Run directories are microsecond-unique.
+* Blockers to multiple concurrent instances are all in the surrounding
+  layers: the feeder hard-codes its script directory as the root and never
+  passes `--workspace`; singleton files (`ralphman/loop.pid`, `feeder.pid`,
+  `feeder.log`, `settings.json`) would collide; `server.py` is single-root;
+  the `goals/` queue is global.
+* Recommended design: add `--workspace`/`--instance` to the feeder (pass
+  `--workspace` through to `ralph.cmd`), instance-suffix the singleton files,
+  and either run one RalphMan server per instance or make the server
+  multi-root. Estimated ~100-200 lines of changes; no changes to `ralph.py`
+  or the tools.
+
 ## Iteration update: Settings no longer overridden while editing (this iteration)
 
 New goal: "Settings should not be overridden while they are being edited.
