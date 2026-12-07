@@ -410,6 +410,105 @@ class RunCommandDuplicateTests(ToolTypeDuplicateTests):
         self.assertIn("ralphman/static/css/components.css", keys.pop())
 
 
+class ProgressPhaseTests(unittest.TestCase):
+    """The dedicated end-of-iteration phase: the last `progress_steps`
+    turns are reserved for updating PROGRESS.md, and the model is told so
+    explicitly with a user message before the phase starts."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.log_path = self.workspace / "iter.jsonl"
+        self.chat_calls = []
+        self.shell, self.shell_kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def fake_chat(self, base_url, api_key, model, messages):
+        self.chat_calls.append(json.loads(json.dumps(messages)))
+        step = sum(1 for m in messages if m["role"] == "tool")
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": f"call_{step}",
+                    "type": "function",
+                    "function": {
+                        "name": "run_command",
+                        "arguments": json.dumps({"command": f"echo step {step}"}),
+                    },
+                }
+            ],
+        }
+
+    def run_iteration(self, max_steps, progress_steps):
+        with mock.patch.object(ralph, "chat", side_effect=self.fake_chat):
+            return ralph.run_iteration(
+                iteration=1,
+                max_steps=max_steps,
+                progress_steps=progress_steps,
+                system_prompt="system",
+                workspace=self.workspace,
+                log_path=self.log_path,
+                base_url="http://example",
+                api_key="",
+                model="fake",
+                shell=self.shell,
+                shell_kind=self.shell_kind,
+                shell_label=self.shell_kind,
+                command_timeout=30,
+                max_output=1000,
+                verbose=False,
+            )
+
+    def logged_events(self, event):
+        return [
+            json.loads(line)
+            for line in self.log_path.read_text(encoding="utf-8").splitlines()
+            if json.loads(line)["event"] == event
+        ]
+
+    def test_progress_message_names_the_step_budget(self):
+        text = ralph.progress_message(5)
+        self.assertIn("5 step(s)", text)
+        self.assertIn("PROGRESS.md", text)
+        self.assertIn("end-of-iteration", text)
+
+    def test_progress_phase_instruction_is_injected(self):
+        result = self.run_iteration(max_steps=5, progress_steps=2)
+        self.assertEqual(result.status, "step_limit")
+        # 5 steps total: 3 work steps, then the phase starts at step 4.
+        self.assertEqual(len(self.chat_calls), 5)
+        # The instruction is a user message present from the 4th request on.
+        self.assertNotIn("end-of-iteration", self.chat_calls[2][-1]["content"])
+        phase_users = [
+            m for m in self.chat_calls[3] if m["role"] == "user"
+        ]
+        self.assertTrue(phase_users[-1]["content"].startswith(
+            "The working steps for this iteration are done."))
+        self.assertIn("2 step(s)", phase_users[-1]["content"])
+        # The instruction is logged exactly once, at the phase boundary.
+        events = self.logged_events("progress_phase")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["step"], 4)
+        self.assertEqual(events[0]["progress_steps"], 2)
+
+    def test_progress_steps_default_matches_constant(self):
+        self.assertEqual(ralph.DEFAULT_PROGRESS_STEPS, 5)
+
+    def test_progress_steps_larger_than_max_steps_still_instructs(self):
+        result = self.run_iteration(max_steps=3, progress_steps=10)
+        self.assertEqual(result.status, "step_limit")
+        # The phase starts at step 2 (one work step minimum).
+        events = self.logged_events("progress_phase")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["step"], 2)
+        phase_users = [m for m in self.chat_calls[1] if m["role"] == "user"]
+        self.assertIn("10 step(s)", phase_users[-1]["content"])
+
+
 class ProgressTests(unittest.TestCase):
     def test_stuck_note_preserves_existing_content(self):
         with tempfile.TemporaryDirectory() as temp:

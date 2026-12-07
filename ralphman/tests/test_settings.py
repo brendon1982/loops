@@ -20,6 +20,7 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["maxIterations"], 100)
         self.assertEqual(defaults["maxSteps"], 250)
+        self.assertEqual(defaults["progressSteps"], 5)
         self.assertEqual(defaults["maxOutput"], 102400)
         self.assertTrue(defaults["verbose"])
         self.assertEqual(defaults["baseUrl"], "http://127.0.0.1:8080/v1")
@@ -61,7 +62,7 @@ class ValidateSettingsTest(unittest.TestCase):
                 loop_settings.validate_settings({"baseUrl": bad})
 
     def test_int_fields_must_be_integers(self):
-        for field in ("maxIterations", "maxSteps", "maxOutput"):
+        for field in ("maxIterations", "maxSteps", "progressSteps", "maxOutput"):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: "10"})
             with self.assertRaises(ValueError):
@@ -80,6 +81,7 @@ class ValidateSettingsTest(unittest.TestCase):
         cases = [
             ({"maxIterations": 0}, "Max iterations"),
             ({"maxSteps": 0}, "Max steps"),
+            ({"progressSteps": 0}, "Progress steps"),
             ({"commandTimeout": 0}, "Command timeout"),
             ({"maxOutput": 499}, "Max output"),
             ({"interval": -1}, "Interval"),
@@ -142,6 +144,7 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--base-url", "http://127.0.0.1:8080/v1",
             "--max-iterations", "100",
             "--max-steps", "250",
+            "--progress-steps", "5",
             "--command-timeout", "120",
             "--max-output", "102400",
             "--interval", "1",
@@ -170,11 +173,12 @@ class BuildRalphArgsTest(unittest.TestCase):
     def test_custom_values_flow_through(self):
         settings = loop_settings.default_settings()
         settings.update({"maxIterations": 5, "maxSteps": 6,
-                         "commandTimeout": 30, "maxOutput": 5000,
-                         "interval": 0.5})
+                         "progressSteps": 3, "commandTimeout": 30,
+                         "maxOutput": 5000, "interval": 0.5})
         args = loop_settings.build_ralph_args(settings)
         self.assertEqual(args[args.index("--max-iterations") + 1], "5")
         self.assertEqual(args[args.index("--max-steps") + 1], "6")
+        self.assertEqual(args[args.index("--progress-steps") + 1], "3")
         self.assertEqual(args[args.index("--command-timeout") + 1], "30")
         self.assertEqual(args[args.index("--max-output") + 1], "5000")
         self.assertEqual(args[args.index("--interval") + 1], "0.5")

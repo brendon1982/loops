@@ -13,6 +13,7 @@ const SETTINGS = {
   baseUrl: "http://127.0.0.1:8080/v1",
   maxIterations: 100,
   maxSteps: 250,
+  progressSteps: 5,
   commandTimeout: 120,
   maxOutput: 102400,
   interval: 1,
@@ -32,6 +33,7 @@ describe("Settings view", () => {
       settingBaseUrl: dom.getElementById("setting-base-url"),
       settingMaxIterations: dom.getElementById("setting-max-iterations"),
       settingMaxSteps: dom.getElementById("setting-max-steps"),
+      settingProgressSteps: dom.getElementById("setting-progress-steps"),
       settingCommandTimeout: dom.getElementById("setting-command-timeout"),
       settingMaxOutput: dom.getElementById("setting-max-output"),
       settingInterval: dom.getElementById("setting-interval"),
@@ -82,6 +84,7 @@ describe("Settings view", () => {
     expect(el.settingBaseUrl.value).toBe("http://127.0.0.1:8080/v1");
     expect(el.settingMaxIterations.value).toBe("100");
     expect(el.settingMaxSteps.value).toBe("250");
+    expect(el.settingProgressSteps.value).toBe("5");
     expect(el.settingCommandTimeout.value).toBe("120");
     expect(el.settingMaxOutput.value).toBe("102400");
     expect(el.settingInterval.value).toBe("1");
@@ -127,6 +130,30 @@ describe("Settings view", () => {
     const ok = await mod.save();
     expect(ok).toBe(false);
     expect(el.settingsMessage.textContent).toContain("Base URL");
+  });
+
+  it("rejects progress steps below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingProgressSteps.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Progress steps");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("sends progressSteps in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingProgressSteps.value = "8";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.progressSteps).toBe(8);
   });
 
   it("rejects a max output below 500", async () => {

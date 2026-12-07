@@ -33,6 +33,7 @@ DURATION_LINE_RE = re.compile(r"(?m)^duration: .*\n?")
 DUPLICATE_WARN_AT = 2
 DUPLICATE_BLOCK_AT = 3
 DUPLICATE_STOP_AT = 4
+DEFAULT_PROGRESS_STEPS = 5
 DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
 
 
@@ -69,6 +70,23 @@ def normalize_tool_result(text: str) -> str:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = DURATION_LINE_RE.sub("", text, count=1)
     return text.strip()
+
+
+def progress_message(steps: int) -> str:
+    """Instruction for the dedicated end-of-iteration progress phase."""
+    return f"""The working steps for this iteration are done. You now have a dedicated
+end-of-iteration phase with {steps} step(s) to update the progress file.
+
+Using at most {steps} step(s):
+1. Update PROGRESS.md so it records what this iteration accomplished, the
+   current state of the work, and the concrete next step for the next
+   iteration. Use `read_file` and `edit_file` (or `write_file` when
+   PROGRESS.md is missing) so the update is precise.
+2. Keep the file concise and factual; never claim work you did not run.
+3. When PROGRESS.md is updated, output exactly <promise>COMPLETE</promise>
+   and make no further tool call.
+
+Do not start new work in this phase."""
 
 
 def reflection_message(command: str) -> str:
@@ -168,6 +186,13 @@ def parse_args() -> argparse.Namespace:
         help="Maximum command-output bytes returned to the model (default: 8000).",
     )
     parser.add_argument(
+        "--progress-steps",
+        type=int,
+        default=int(os.environ.get("RALPH_PROGRESS_STEPS", str(DEFAULT_PROGRESS_STEPS))),
+        help="Model/tool turns reserved for the end-of-iteration PROGRESS.md "
+        "update phase (default: %d)." % DEFAULT_PROGRESS_STEPS,
+    )
+    parser.add_argument(
         "--interval",
         type=float,
         default=float(os.environ.get("RALPH_INTERVAL", "1")),
@@ -184,6 +209,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--max-iterations must be at least 1")
     if args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
+    if args.progress_steps < 1:
+        parser.error("--progress-steps must be at least 1")
     if args.command_timeout <= 0:
         parser.error("--command-timeout must be positive")
     if args.max_output < 500:
@@ -395,6 +422,7 @@ def run_iteration(
     *,
     iteration: int,
     max_steps: int,
+    progress_steps: int = DEFAULT_PROGRESS_STEPS,
     system_prompt: str,
     workspace: Path,
     base_url: str,
@@ -429,7 +457,30 @@ def run_iteration(
         },
     )
 
+    # The last `progress_steps` turns of the iteration form the dedicated
+    # end-of-iteration phase: the model is explicitly instructed to update
+    # PROGRESS.md there instead of doing more work.
+    work_steps = max(1, max_steps - progress_steps)
+    progress_phase = False
+
     for step in range(1, max_steps + 1):
+        if step > work_steps and not progress_phase:
+            progress_phase = True
+            messages.append({"role": "user", "content": progress_message(progress_steps)})
+            append_jsonl(
+                log_path,
+                {
+                    "event": "progress_phase",
+                    "iteration": iteration,
+                    "step": step,
+                    "progress_steps": progress_steps,
+                },
+            )
+            if verbose:
+                print(
+                    f"[ralph]   step {step}: end-of-iteration progress phase "
+                    f"({progress_steps} step(s))"
+                )
         message = chat(base_url, api_key, model, messages)
         content = (message.get("content") or "").strip()
         raw_calls = message.get("tool_calls") or []
@@ -702,6 +753,7 @@ def main() -> int:
                 "shell": shell_label,
                 "max_iterations": args.max_iterations,
                 "max_steps": args.max_steps,
+                "progress_steps": args.progress_steps,
                 "command_timeout": args.command_timeout,
                 "max_output": args.max_output,
                 "duplicate_warn_at": DUPLICATE_WARN_AT,
@@ -738,6 +790,7 @@ def main() -> int:
             result = run_iteration(
                 iteration=iteration,
                 max_steps=args.max_steps,
+                progress_steps=args.progress_steps,
                 system_prompt=system_prompt,
                 workspace=workspace,
                 base_url=base_url,

@@ -26,6 +26,7 @@ DEFAULTS = {
     "baseUrl": "http://127.0.0.1:8080/v1",
     "maxIterations": 100,
     "maxSteps": 250,
+    "progressSteps": 5,
     "commandTimeout": 120,
     "maxOutput": 102400,
     "interval": 1,
@@ -33,7 +34,7 @@ DEFAULTS = {
 }
 
 # Validation rules mirror ralph.py's parse_args().
-_INT_FIELDS = ("maxIterations", "maxSteps", "maxOutput")
+_INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput")
 _FLOAT_FIELDS = ("commandTimeout", "interval")
 
 
@@ -85,6 +86,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max iterations must be at least 1.")
     if result["maxSteps"] < 1:
         raise ValueError("Max steps must be at least 1.")
+    if result["progressSteps"] < 1:
+        raise ValueError("Progress steps must be at least 1.")
     if result["commandTimeout"] <= 0:
         raise ValueError("Command timeout must be positive.")
     if result["maxOutput"] < 500:
@@ -144,6 +147,7 @@ def build_ralph_args(settings: dict) -> list:
     args.extend(["--base-url", str(settings["baseUrl"])])
     args.extend(["--max-iterations", str(int(settings["maxIterations"]))])
     args.extend(["--max-steps", str(int(settings["maxSteps"]))])
+    args.extend(["--progress-steps", str(int(settings["progressSteps"]))])
     args.extend(["--command-timeout", str(settings["commandTimeout"])])
     args.extend(["--max-output", str(int(settings["maxOutput"]))])
     args.extend(["--interval", str(settings["interval"])])

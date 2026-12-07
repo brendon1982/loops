@@ -24,6 +24,7 @@ function createSettingsModule(deps) {
     el.settingBaseUrl.value = settings.baseUrl || "";
     el.settingMaxIterations.value = String(settings.maxIterations);
     el.settingMaxSteps.value = String(settings.maxSteps);
+    el.settingProgressSteps.value = String(settings.progressSteps);
     el.settingCommandTimeout.value = String(settings.commandTimeout);
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingInterval.value = String(settings.interval);
@@ -36,6 +37,7 @@ function createSettingsModule(deps) {
       baseUrl: el.settingBaseUrl.value.trim(),
       maxIterations: Number(el.settingMaxIterations.value),
       maxSteps: Number(el.settingMaxSteps.value),
+      progressSteps: Number(el.settingProgressSteps.value),
       commandTimeout: Number(el.settingCommandTimeout.value),
       maxOutput: Number(el.settingMaxOutput.value),
       interval: Number(el.settingInterval.value),
@@ -54,6 +56,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.maxSteps) || data.maxSteps < 1) {
       return "Max steps must be at least 1.";
+    }
+    if (!Number.isInteger(data.progressSteps) || data.progressSteps < 1) {
+      return "Progress steps must be at least 1.";
     }
     if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
       return "Command timeout must be positive.";
