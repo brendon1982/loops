@@ -76,6 +76,7 @@ def execute_tool(
             start_line=arguments.get("start_line"),
             end_line=arguments.get("end_line"),
             max_bytes=arguments.get("max_bytes"),
+            default_max_bytes=max_output,
         )
         return ToolOutcome(
             result=result,

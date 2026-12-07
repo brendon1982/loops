@@ -55,12 +55,18 @@ def read_file(
     start_line: int | None = None,
     end_line: int | None = None,
     max_bytes: int | None = None,
+    default_max_bytes: int = DEFAULT_MAX_BYTES,
 ) -> str:
-    """Read `path` under `workspace` and return a model-visible result string."""
+    """Read `path` under `workspace` and return a model-visible result string.
+
+    `max_bytes` caps the returned content. When the caller does not supply
+    one, `default_max_bytes` (flowed through from the CLI's `--max-output`)
+    is used instead of the module-level default.
+    """
     if not path or not path.strip():
         return "error: path must not be empty"
     if max_bytes is None:
-        max_bytes = DEFAULT_MAX_BYTES
+        max_bytes = default_max_bytes
     if max_bytes < 1:
         return "error: max_bytes must be at least 1"
 

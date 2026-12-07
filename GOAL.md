@@ -1,7 +1,7 @@
 # Goal
 
-Implement `2.1` and `2.2` and `2.3` from `final-analysis-and-proposed-tools.md`
+The `--max-output` Specified in the CLI needs to flow through to all tools that have a max output.
 
 ## Acceptance criteria
-- Tools, including the `run command` have unit tests.
-- Tools, including the `run command` are implemented in separate files, not in `ralph.py`.
+- All tool files have been audited for max output usage.
+- All tools which use max output have the value flowed through from the CLI.

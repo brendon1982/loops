@@ -123,6 +123,20 @@ class ReadFileTests(unittest.TestCase):
     def test_empty_path(self):
         self.assertIn("error", read_file("", self.workspace))
 
+    def test_default_max_bytes_flow_through(self):
+        (self.workspace / "big.txt").write_text("A" * 500, encoding="utf-8")
+        result = read_file("big.txt", self.workspace, default_max_bytes=100)
+        self.assertIn("truncated: true (max_bytes=100)", result)
+        body = result.split("content:\n", 1)[1]
+        self.assertLessEqual(len(body.encode("utf-8")), 100)
+
+    def test_explicit_max_bytes_overrides_default(self):
+        (self.workspace / "big.txt").write_text("A" * 500, encoding="utf-8")
+        result = read_file(
+            "big.txt", self.workspace, max_bytes=50, default_max_bytes=100
+        )
+        self.assertIn("truncated: true (max_bytes=50)", result)
+
 
 class WriteFileTests(unittest.TestCase):
     def setUp(self):
@@ -254,6 +268,19 @@ class RegistryTests(unittest.TestCase):
         outcome = self.execute("read_file", {"path": "a.txt"})
         self.assertIn("data", outcome.result)
         self.assertEqual(outcome.metadata["path"], "a.txt")
+
+    def test_dispatch_read_file_uses_max_output_as_default_cap(self):
+        (self.workspace / "big.txt").write_text("B" * 500, encoding="utf-8")
+        outcome = execute_tool(
+            "read_file",
+            {"path": "big.txt"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=100,
+        )
+        self.assertIn("truncated: true (max_bytes=100)", outcome.result)
 
     def test_dispatch_write_file(self):
         outcome = self.execute(

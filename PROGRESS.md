@@ -185,3 +185,23 @@ None for this goal.
 * `python -m py_compile ralph.py tools/*.py` - OK.
 * End-to-end dispatch smoke test with a stubbed `chat`: write_file ->
   edit_file -> read_file -> COMPLETE, file content verified.
+
+## Iteration update: --max-output flow-through audit
+
+* Audited every tool file for max-output usage:
+  * `tools/run_command.py` - already receives `max_output` from the CLI via
+    `execute_tool()`; truncates command output at that limit. No change.
+  * `tools/read_file.py` - had a hardcoded `DEFAULT_MAX_BYTES = 8000` that
+    ignored the CLI value. Now accepts `default_max_bytes` (the caller's
+    `max_output`); an explicit `max_bytes` argument still overrides it.
+  * `tools/write_file.py` / `tools/edit_file.py` - return only short status
+    strings (byte counts / hunk counts); no output cap applies. No change.
+* `tools/registry.py`: `execute_tool()` now passes `default_max_bytes=max_output`
+  to `read_file`.
+* New tests in `tools/test_tools.py`: default-cap flow-through, explicit
+  override, and a registry dispatch test proving `max_output=100` caps
+  `read_file` output.
+
+### Verification
+* `python -m unittest tools.test_tools test_ralph` - 39/39 passed.
+* `python -m py_compile tools/read_file.py tools/registry.py` - OK.
