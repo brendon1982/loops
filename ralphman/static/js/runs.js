@@ -11,6 +11,7 @@ function createRunsModule(deps) {
     selectedRun: null,
     selectedIteration: null,
     iterationData: null,
+    eventFilter: "",
   };
 
   async function refresh() {
@@ -108,6 +109,7 @@ function createRunsModule(deps) {
     markSelectedIteration(iteration);
     el.iterationDetail.classList.remove("hidden");
     el.iterationTitle.textContent = "Iteration " + iteration;
+    setEventFilter("");
     el.iterationEvents.textContent = "Loading...";
     el.systemPrompt.textContent = "Loading...";
     try {
@@ -121,6 +123,30 @@ function createRunsModule(deps) {
     }
   }
 
+  // Case-insensitive "contains" search over the whole event record.
+  function eventMatchesFilter(event, needle) {
+    if (!needle) return true;
+    return eventSearchText(event).includes(needle);
+  }
+
+  function eventSearchText(event) {
+    // Search the formatted body plus the event metadata (kind, step, ...).
+    const parts = [formatEventBody(event)];
+    if (event.event) parts.push(String(event.event));
+    if (event.step !== undefined) parts.push("step " + event.step);
+    if (event.name) parts.push(String(event.name));
+    if (event.command) parts.push(String(event.command));
+    return parts.join(String.fromCharCode(10)).toLowerCase();
+  }
+
+  function setEventFilter(value) {
+    state.eventFilter = (value || "").trim().toLowerCase();
+    if (el.eventFilter && el.eventFilter.value !== value) {
+      el.eventFilter.value = value || "";
+    }
+    renderEvents(state.iterationData ? state.iterationData.events : []);
+  }
+
   function renderEvents(events) {
     el.iterationEvents.innerHTML = "";
     if (!events || events.length === 0) {
@@ -130,7 +156,11 @@ function createRunsModule(deps) {
       el.iterationEvents.appendChild(li);
       return;
     }
+    const needle = state.eventFilter;
+    let shown = 0;
     for (const event of events) {
+      if (!eventMatchesFilter(event, needle)) continue;
+      shown++;
       const li = document.createElement("li");
       li.className = "event event-" + (event.event || "unknown");
       const head = document.createElement("div");
@@ -162,6 +192,22 @@ function createRunsModule(deps) {
       li.appendChild(body);
       el.iterationEvents.appendChild(li);
     }
+    if (shown === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No events match \"" + needle + "\".";
+      el.iterationEvents.appendChild(li);
+    }
+    updateEventFilterCount(events.length, shown);
+  }
+
+  function updateEventFilterCount(total, shown) {
+    if (!el.eventFilterCount) return;
+    if (!state.eventFilter) {
+      el.eventFilterCount.textContent = "";
+      return;
+    }
+    el.eventFilterCount.textContent = shown + " of " + total + " events";
   }
 
   function formatEventBody(event) {
@@ -208,7 +254,16 @@ function createRunsModule(deps) {
   function wire() {
     document.getElementById("btn-refresh-runs").addEventListener("click", refresh);
     document.getElementById("btn-close-run").addEventListener("click", closeRun);
+    if (el.eventFilter) {
+      el.eventFilter.addEventListener("input", () => setEventFilter(el.eventFilter.value));
+      el.eventFilter.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") setEventFilter("");
+      });
+    }
   }
 
-  return { refresh, openRun, openIteration, closeRun, wire, state };
+  return {
+    refresh, openRun, openIteration, closeRun, wire, state,
+    setEventFilter, eventMatchesFilter,
+  };
 }

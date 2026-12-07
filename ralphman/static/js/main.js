@@ -24,6 +24,8 @@
     iterationDetail: document.getElementById("iteration-detail"),
     iterationTitle: document.getElementById("iteration-title"),
     iterationEvents: document.getElementById("iteration-events"),
+    eventFilter: document.getElementById("event-filter"),
+    eventFilterCount: document.getElementById("event-filter-count"),
     systemPrompt: document.getElementById("system-prompt"),
     // nav
     views: {

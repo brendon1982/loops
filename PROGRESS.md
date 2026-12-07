@@ -2,7 +2,26 @@
 
 ## State
 
-All four acceptance criteria are implemented and verified.
+All acceptance criteria are implemented and verified, including the newest
+one: filtering the events under Logs.
+
+### 5. Filter events under logs (contains search)
+* `ralphman/static/index.html`: added an `#event-filter` search input and an
+  `#event-filter-count` span in the iteration detail's Events header.
+* `ralphman/static/js/runs.js`:
+  * `state.eventFilter` holds the trimmed, lower-cased needle.
+  * `eventSearchText()` builds the searchable text (formatted event body plus
+    event kind, step, tool name and command); `eventMatchesFilter()` does a
+    case-insensitive contains check.
+  * `renderEvents()` skips non-matching events, shows a
+    `No events match "<needle>".` empty state and updates the match count.
+  * `setEventFilter()` is wired to the input's `input` event (and Escape
+    clears it); the filter resets when an iteration is opened.
+* `ralphman/static/js/main.js`: passes `eventFilter` / `eventFilterCount`
+  elements to the runs module.
+* `ralphman/static/css/components.css`: `.events-header`, `#event-filter` and
+  `.event-filter-count` styles.
+* `ralphman/README.md`: documented the event filter.
 
 ### 1. Shutting down RalphMan stops any running feeder
 * `ralphman/server.py`: `main()` now calls `shutdown_all()` in a `finally`
@@ -38,7 +57,10 @@ All four acceptance criteria are implemented and verified.
   fire-and-forget), fixing the previously failing test.
 
 ## Verification (this iteration)
-* `node ralphman/tests/run-all.js` - **4/4 test files passed** (was 3/4).
+* `node ralphman/tests/run-all.js` - **4/4 test files passed**, 17 tests in
+  `runs.test.js` (6 new tests cover the filter: contains search,
+  case-insensitivity, no-match empty state, clearing, reset on iteration
+  change, and wiring through the input element).
 * `python -m py_compile ralphman/server.py ralph_feeder.py` - OK.
 * Live process checks on Windows:
   * `stop_loop()` kills a tracked child process tree.

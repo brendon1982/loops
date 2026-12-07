@@ -13,6 +13,9 @@ A side menu switches between three views:
   tail its output live in the browser.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
   config, per-iteration system prompts and the detailed JSON-L event logs.
+  The event list has a filter box that does a case-insensitive *contains*
+  search over the event kind, step, command and body, and shows how many
+  events match.
 
 ## Running
 

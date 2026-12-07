@@ -44,6 +44,8 @@ describe("Logs panel (loop history)", () => {
       iterationDetail: dom.getElementById("iteration-detail"),
       iterationTitle: dom.getElementById("iteration-title"),
       iterationEvents: dom.getElementById("iteration-events"),
+      eventFilter: dom.getElementById("event-filter"),
+      eventFilterCount: dom.getElementById("event-filter-count"),
       systemPrompt: dom.getElementById("system-prompt"),
     };
     runs = ctx.createRunsModule({ api: ctx.api, el });
@@ -227,6 +229,125 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].click();
     await flush();
     expect(dom.getElementById("run-config").text()).toContain("Run not found");
+  });
+  it("filters events with a contains search", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const filter = dom.getElementById("event-filter");
+    filter.value = "ls -la";
+    filter.click();
+    runs.setEventFilter(filter.value);
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("$ ls -la");
+    expect(dom.getElementById("event-filter-count").text())
+      .toContain("1 of 3 events");
+  });
+
+  it("event filter search is case-insensitive", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    runs.setEventFilter("INSPECT");
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("Let me inspect the workspace.");
+    runs.setEventFilter("iteration_start");
+    expect(dom.getElementById("iteration-events").children).toHaveLength(1);
+    expect(dom.getElementById("iteration-events").children[0].text())
+      .toContain("iteration_start");
+  });
+
+  it("shows an empty state when no event matches the filter", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    runs.setEventFilter("zzz-no-match");
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("No events match");
+  });
+
+  it("clearing the filter restores every event", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    runs.setEventFilter("exit_code");
+    expect(dom.getElementById("iteration-events").children).toHaveLength(1);
+    runs.setEventFilter("");
+    expect(dom.getElementById("iteration-events").children).toHaveLength(3);
+    expect(dom.getElementById("event-filter-count").text()).toBe("");
+  });
+
+  it("resets the event filter when a different iteration is opened", async () => {
+    const iteration2 = Object.assign({}, SAMPLE_ITERATION, {
+      iteration: 2,
+      events: [{ event: "iteration_start", iteration: 2, model: "test-model" }],
+      system_prompt: "prompt two",
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/2",
+        body: iteration2 },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    runs.setEventFilter("ls -la");
+    dom.getElementById("iteration-list").children[1].click();
+    await flush();
+    expect(runs.state.eventFilter).toBe("");
+    expect(dom.getElementById("event-filter").value).toBe("");
+    expect(dom.getElementById("iteration-events").children).toHaveLength(1);
+  });
+
+  it("filters events from the input element via the input event", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].click();
+    await flush();
+    const filter = dom.getElementById("event-filter");
+    filter.value = "run_command";
+    for (const handler of filter.listeners.input || []) handler({ target: filter });
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("$ ls -la");
+    filter.value = "exit_code";
+    for (const handler of filter.listeners.input || []) handler({ target: filter });
+    expect(dom.getElementById("iteration-events").children).toHaveLength(1);
   });
 });
 
