@@ -2,35 +2,34 @@
 
 ## State
 
-Goal achieved: RalphMan logs improved.
-
-Acceptance criteria:
-* Assistant events also show their details.
-* Events are collapsible and start collapsed.
+Goal achieved: investigations folder created with both required write-ups.
 
 Changes this iteration:
-* `ralphman/static/js/runs.js`:
-  * `formatEventBody` for `assistant` events now includes the message
-    content plus every tool call: `tool_call: <name>` followed by the
-    pretty-printed JSON arguments (falls back to raw text if the
-    arguments are not valid JSON).
-  * `renderEvents` makes each event collapsible: every event `li` gets
-    the `collapsed` class on render (starts collapsed), the event head
-    shows a toggle glyph (▸ collapsed / ▾ expanded), and clicking the
-    head toggles the `collapsed` class.
-* `ralphman/static/css/components.css`:
-  * `.event-head` is now clickable (cursor, no text selection).
-  * New `.event-toggle` style.
-  * `.event-list li.collapsed .event-body { display: none; }` hides the
-    body while collapsed.
-* `ralphman/tests/runs.test.js`: 3 new behavior-based tests:
-  * assistant events render tool call name and pretty-printed arguments;
-  * all events render collapsed by default;
-  * clicking the event head expands and collapses the event.
+* Created `investigations/` folder.
+* `investigations/feeder-log-retrieval-and-repopulation.md`:
+  * Explains the retrieval chain: server.py redirects feeder stdout/stderr to
+    `ralphman/feeder.log`; `GET /api/feeder/log?offset=` does a stateless
+    byte-offset tail (64 KiB window); `feeder.js` keeps `state.logOffset` and
+    `main.js` polls every 2 s.
+  * Explains why Clear only momentarily clears: `clearLog()` empties the DOM
+    panel and resets the offset to 0, but never touches the file, so the next
+    poll re-appends the file from byte 0. Happens even when the feeder is
+    stopped because the file persists on disk.
+  * Lists fix options (server-side truncate endpoint, offset priming to eof).
+* `investigations/feeder-log-lag-during-rel-loop.md`:
+  * Explains the lag: feeder stdout is a file, so Python block-buffers
+    stdout; `ralph.py` prints without flush, so its output only reaches
+    feeder.log when the buffer fills or the process exits.
+  * Explains the loop's coarse print granularity (long blocking model calls
+    via urllib with 600 s timeout produce silence between prints).
+  * Explains the UI polls the file so it can only show flushed bytes.
+  * Lists fixes: `python -u` / `PYTHONUNBUFFERED=1`, `flush=True`, or tailing
+    the `.ralph` JSONL event files for finer liveness.
 
-Verification (run this iteration):
-* `node ralphman/tests/run-all.js` -> 32/32 tests pass, 4/4 files pass
-  (goals 11, feeder 6, nav 4, runs 11).
+Verification:
+* Both files exist and cover the two acceptance criteria; content verified
+  against actual source (`server.py`, `ralph_feeder.py`, `ralph.py`,
+  `static/js/feeder.js`, `static/js/main.js`).
 
 ## Next
 
