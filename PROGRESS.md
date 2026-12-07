@@ -122,3 +122,16 @@ None for this goal.
 * Note: the investigations folder was emptied by commit 4b764ed ("Remove
   markdown files from investigations folder"); this iteration recreates the
   findings there per GOAL.md.
+
+## Iteration update: second run-pair analysis
+
+* Analysed two more RALF runs and documented findings in
+  `investigations/run-analysis-20261207-181619-and-212117.md`:
+  * `20261207-181619-848154` - ideal 4-call bootstrap run (orient -> act ->
+    record); every call is a composite that bundles verification.
+  * `20261207-212117-451565` - investigation run: 13 near-duplicate
+    "re-open the same JSONL, print one slice" calls; the lexical loop
+    breaker finally fired on the 3rd *identical* script at step 27, but the
+    12 textually-varied duplicates before it sailed through.
+* Cross-pair findings (all four analysed runs) and the consolidated tool
+  proposal list are recorded in the same document.
