@@ -1,0 +1,10 @@
+{
+  "model": "",
+  "baseUrl": "http://127.0.0.1:8080/v1",
+  "maxIterations": 10,
+  "maxSteps": 25,
+  "commandTimeout": 120,
+  "maxOutput": 102400,
+  "interval": 1,
+  "verbose": true
+}
