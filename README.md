@@ -2,8 +2,9 @@
 
 A minimal Ralph loop. Each outer iteration starts a fresh model conversation;
 durable memory lives in `GOAL.md`, `PROGRESS.md`, and the workspace. The model
-has one tool: `run_command`, which executes a non-interactive shell command in
-this directory.
+has four tools: `run_command` (non-interactive shell command), `read_file`,
+`write_file`, and `edit_file`. Each tool is implemented in its own module
+under `tools/`.
 
 No Python packages are required. Python 3.10+ is enough.
 
@@ -37,8 +38,9 @@ Each iteration:
 
 1. Loads `PROMPT.md`, `GOAL.md`, and `PROGRESS.md`.
 2. Starts a new chat with the local OpenAI-compatible endpoint.
-3. Gives the model exactly one tool, `run_command`.
-4. Executes requested commands in this directory and returns exit code and output.
+3. Gives the model the tools in `tools/` (`run_command`, `read_file`,
+   `write_file`, `edit_file`).
+4. Executes requested tool calls in this directory and returns their results.
 5. Stops the iteration when the model stops calling tools.
 6. Repeats with fresh context until `<promise>COMPLETE</promise>`,
    `<promise>BLOCKED</promise>`, or `--max-iterations`.
@@ -171,7 +173,9 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 
 | File | Purpose |
 | --- | --- |
-| `ralph.py` | The loop and the only tool |
+| `ralph.py` | The loop; dispatches tool calls via `tools/` |
+| `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py` |
+| `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
 | `PROGRESS.md` | Durable notes between iterations |

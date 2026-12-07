@@ -145,3 +145,43 @@ None for this goal.
   implementation order.
 * All acceptance criteria met: the investigations folder contains the
   per-pair findings and the final analysis.
+
+## Iteration update: tools 2.1-2.3 implemented in separate modules
+
+* Implemented `2.1 read_file`, `2.2 write_file`, and `2.3 edit_file` from
+  `investigations/final-analysis-and-proposed-tools.md`, and moved `run_command`
+  out of `ralph.py` into its own module.
+* New `tools/` package:
+  * `tools/run_command.py` - shell detection, argv building, process-tree kill,
+    and the `run_command` implementation (moved verbatim from `ralph.py`).
+  * `tools/read_file.py` - `path`, optional `start_line`/`end_line` (1-based,
+    inclusive), optional `max_bytes`; bounded output with an explicit
+    truncation marker; workspace-escape protection.
+  * `tools/write_file.py` - `path`, `content`, `mode` (`create` | `append`);
+    creates parent directories; reports byte counts.
+  * `tools/edit_file.py` - `path`, `edits` (list of `{find, replace}` hunks
+    applied in order); each find must match exactly once; atomic (no partial
+    writes on failure).
+  * `tools/registry.py` - `TOOLS` spec list, `execute_tool()` dispatch, and
+    `tool_metadata()` for structured duplicate-detection keys.
+* `ralph.py` now imports `TOOLS`, `ToolOutcome`, `execute_tool`, and
+  `tool_metadata` from `tools.registry`; the tool implementations and the
+  shell helpers were removed from it. Duplicate detection now keys on the
+  tool's structured command label (works for all four tools).
+* `DEFAULT_PROMPT` and `PROMPT.md` updated to describe the four tools.
+* `README.md` updated (files table, tool list).
+* Unit tests: `tools/test_tools.py` - 31 tests covering `run_command`
+  (exit codes, empty command, output truncation, timeout kill, argv),
+  `read_file` (ranges, missing file, escape, byte cap), `write_file`
+  (create/overwrite/append, parents, invalid mode, escape), `edit_file`
+  (single/multi hunk, atomic failures, missing file), and the registry
+  (dispatch for every tool, unknown tool, metadata).
+* `test_ralph.py` updated: the duplicate-flow test now patches
+  `ralph.execute_tool` instead of the removed `ralph.run_command`.
+
+### Verification
+
+* `python -m unittest test_ralph tools.test_tools` - 36/36 passed.
+* `python -m py_compile ralph.py tools/*.py` - OK.
+* End-to-end dispatch smoke test with a stubbed `chat`: write_file ->
+  edit_file -> read_file -> COMPLETE, file content verified.

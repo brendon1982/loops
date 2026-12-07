@@ -1,0 +1,286 @@
+"""Unit tests for the tools in `tools/` (including `run_command`)."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools.edit_file import edit_file
+from tools.read_file import read_file
+from tools.registry import TOOLS, execute_tool, tool_metadata
+from tools.run_command import run_command, shell_argv
+from tools.write_file import write_file
+
+
+def detect_test_shell():
+    """Return (argv_list, kind) for a shell usable in tests."""
+    if os.name == "nt":
+        return [os.environ.get("COMSPEC", "cmd.exe")], "cmd"
+    return ["/bin/sh"], "posix"
+
+
+class RunCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def execute(self, command, timeout=30, max_output=8000):
+        return run_command(command, self.workspace, self.shell, self.kind, timeout, max_output)
+
+    def test_exit_code_and_output(self):
+        result, code, elapsed, timed_out = self.execute("echo hello")
+        self.assertEqual(code, 0)
+        self.assertFalse(timed_out)
+        self.assertIn("exit_code: 0", result)
+        self.assertIn("hello", result)
+        self.assertIn("duration:", result)
+
+    def test_nonzero_exit_code(self):
+        if self.kind == "cmd":
+            result, code, _, _ = self.execute("cmd /c exit 3")
+        else:
+            result, code, _, _ = self.execute("exit 3")
+        self.assertEqual(code, 3)
+        self.assertIn("exit_code: 3", result)
+
+    def test_empty_command(self):
+        result, code, _, _ = self.execute("   ")
+        self.assertEqual(result, "error: empty command")
+        self.assertIsNone(code)
+
+    def test_output_truncation(self):
+        if self.kind == "cmd":
+            command = "for /l %i in (1,1,200) do @echo line %i"
+        else:
+            command = "for i in $(seq 1 200); do echo line $i; done"
+        result, code, _, _ = self.execute(command, max_output=500)
+        self.assertEqual(code, 0)
+        self.assertIn("output_truncated: true", result)
+        self.assertIn("[output truncated]", result)
+        self.assertLess(len(result), 2000)
+
+    def test_timeout_kills_command(self):
+        if self.kind == "cmd":
+            command = "ping -n 10 127.0.0.1 >nul"
+        else:
+            command = "sleep 10"
+        result, code, _, timed_out = self.execute(command, timeout=1)
+        self.assertTrue(timed_out)
+        self.assertIn("timed_out: true", result)
+
+    def test_shell_argv(self):
+        self.assertEqual(shell_argv(["bash"], "posix", "ls"), ["bash", "-c", "ls"])
+        self.assertEqual(
+            shell_argv(["cmd.exe"], "cmd", "dir"),
+            ["cmd.exe", "/d", "/s", "/c", "dir"],
+        )
+
+
+class ReadFileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        (self.workspace / "sample.txt").write_text(
+            "line1\nline2\nline3\nline4\nline5\n", encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_full_read(self):
+        result = read_file("sample.txt", self.workspace)
+        self.assertIn("lines: 1-5 of 5", result)
+        self.assertIn("line3", result)
+
+    def test_line_range(self):
+        result = read_file("sample.txt", self.workspace, start_line=2, end_line=3)
+        self.assertIn("lines: 2-3 of 5", result)
+        self.assertIn("line2", result)
+        self.assertNotIn("line1", result)
+        self.assertNotIn("line4", result)
+
+    def test_missing_file(self):
+        result = read_file("nope.txt", self.workspace)
+        self.assertIn("error: no such file", result)
+
+    def test_path_escape_rejected(self):
+        result = read_file("../outside.txt", self.workspace)
+        self.assertIn("error: path escapes the workspace", result)
+
+    def test_byte_cap_truncates(self):
+        result = read_file("sample.txt", self.workspace, max_bytes=12)
+        self.assertIn("truncated: true", result)
+        body = result.split("content:\n", 1)[1]
+        self.assertLessEqual(len(body.encode("utf-8")), 12)
+
+    def test_empty_path(self):
+        self.assertIn("error", read_file("", self.workspace))
+
+
+class WriteFileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_create(self):
+        result = write_file("a.txt", "hello", self.workspace)
+        self.assertIn("ok: wrote 5 bytes", result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "hello")
+
+    def test_create_overwrites(self):
+        (self.workspace / "a.txt").write_text("old content", encoding="utf-8")
+        write_file("a.txt", "new", self.workspace)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "new")
+
+    def test_append(self):
+        write_file("a.txt", "first\n", self.workspace)
+        result = write_file("a.txt", "second\n", self.workspace, mode="append")
+        self.assertIn("mode=append", result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "first\nsecond\n")
+
+    def test_creates_parent_directories(self):
+        write_file("sub/dir/a.txt", "x", self.workspace)
+        self.assertTrue((self.workspace / "sub" / "dir" / "a.txt").is_file())
+
+    def test_invalid_mode(self):
+        result = write_file("a.txt", "x", self.workspace, mode="nope")
+        self.assertIn("error: mode", result)
+
+    def test_path_escape_rejected(self):
+        result = write_file("../evil.txt", "x", self.workspace)
+        self.assertIn("error: path escapes the workspace", result)
+
+
+class EditFileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        (self.workspace / "f.txt").write_text(
+            "alpha\nbeta\ngamma\n", encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_single_hunk(self):
+        result = edit_file("f.txt", [{"find": "beta", "replace": "BETA"}], self.workspace)
+        self.assertIn("ok: applied 1 edit", result)
+        self.assertEqual(
+            (self.workspace / "f.txt").read_text(), "alpha\nBETA\ngamma\n"
+        )
+
+    def test_multiple_hunks_in_order(self):
+        result = edit_file(
+            "f.txt",
+            [
+                {"find": "alpha", "replace": "one"},
+                {"find": "gamma", "replace": "three"},
+            ],
+            self.workspace,
+        )
+        self.assertIn("applied 2 edit", result)
+        self.assertEqual(
+            (self.workspace / "f.txt").read_text(), "one\nbeta\nthree\n"
+        )
+
+    def test_find_not_found_is_atomic(self):
+        result = edit_file(
+            "f.txt",
+            [{"find": "alpha", "replace": "x"}, {"find": "missing", "replace": "y"}],
+            self.workspace,
+        )
+        self.assertIn("error: edit 1 find text not found", result)
+        self.assertEqual((self.workspace / "f.txt").read_text(), "alpha\nbeta\ngamma\n")
+
+    def test_ambiguous_find_is_atomic(self):
+        (self.workspace / "f.txt").write_text("dup\ndup\n", encoding="utf-8")
+        result = edit_file("f.txt", [{"find": "dup", "replace": "x"}], self.workspace)
+        self.assertIn("matches 2 times", result)
+        self.assertEqual((self.workspace / "f.txt").read_text(), "dup\ndup\n")
+
+    def test_missing_file(self):
+        result = edit_file("nope.txt", [{"find": "a", "replace": "b"}], self.workspace)
+        self.assertIn("error: no such file", result)
+
+    def test_empty_edits(self):
+        result = edit_file("f.txt", [], self.workspace)
+        self.assertIn("error", result)
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def execute(self, name, arguments):
+        return execute_tool(
+            name,
+            arguments,
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+        )
+
+    def test_all_tools_registered(self):
+        names = [spec["function"]["name"] for spec in TOOLS]
+        self.assertEqual(
+            names, ["run_command", "read_file", "write_file", "edit_file"]
+        )
+
+    def test_dispatch_run_command(self):
+        outcome = self.execute("run_command", {"command": "echo hi"})
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "run_command")
+
+    def test_dispatch_read_file(self):
+        (self.workspace / "a.txt").write_text("data\n", encoding="utf-8")
+        outcome = self.execute("read_file", {"path": "a.txt"})
+        self.assertIn("data", outcome.result)
+        self.assertEqual(outcome.metadata["path"], "a.txt")
+
+    def test_dispatch_write_file(self):
+        outcome = self.execute(
+            "write_file", {"path": "a.txt", "content": "x", "mode": "create"}
+        )
+        self.assertIn("ok:", outcome.result)
+        self.assertTrue((self.workspace / "a.txt").is_file())
+
+    def test_dispatch_edit_file(self):
+        (self.workspace / "a.txt").write_text("old\n", encoding="utf-8")
+        outcome = self.execute(
+            "edit_file",
+            {"path": "a.txt", "edits": [{"find": "old", "replace": "new"}]},
+        )
+        self.assertIn("ok:", outcome.result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "new\n")
+
+    def test_unknown_tool(self):
+        outcome = self.execute("nope", {})
+        self.assertIn("error: unknown tool", outcome.result)
+
+    def test_tool_metadata(self):
+        meta = tool_metadata("run_command", {"command": " ls "})
+        self.assertEqual(meta["command"], "ls")
+        meta = tool_metadata("read_file", {"path": "x.txt"})
+        self.assertEqual(meta["path"], "x.txt")
+
+
+if __name__ == "__main__":
+    unittest.main()

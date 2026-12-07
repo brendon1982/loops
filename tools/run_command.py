@@ -1,0 +1,162 @@
+"""The `run_command` tool: run one non-interactive shell command."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+TOOL_NAME = "run_command"
+
+TOOL_SPEC = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME,
+        "description": (
+            "Run one non-interactive shell command in the workspace. "
+            "Returns exit code, duration, and combined stdout/stderr."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "Shell command to execute.",
+                }
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def detect_shell() -> tuple[list[str], str, str]:
+    """Return ([executable], invocation_kind, human_label)."""
+    override = os.environ.get("RALPH_SHELL")
+    if override:
+        executable = shutil.which(override) or override
+        if not Path(executable).is_file() and shutil.which(executable) is None:
+            raise SystemExit(f"RALPH_SHELL not found: {override}")
+        kind = "cmd" if Path(executable).name.lower().startswith("cmd") else "posix"
+        return [executable], kind, str(executable)
+
+    if os.name == "nt":
+        candidates = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+            / "Git/bin/bash.exe",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            / "Git/bin/bash.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Git/bin/bash.exe",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                return [str(candidate)], "posix", "Git Bash"
+        comspec = os.environ.get("COMSPEC", "cmd.exe")
+        return [comspec], "cmd", "cmd.exe"
+
+    bash = shutil.which("bash")
+    if bash:
+        return [bash], "posix", bash
+    return ["/bin/sh"], "posix", "/bin/sh"
+
+
+def shell_argv(shell: list[str], kind: str, command: str) -> list[str]:
+    if kind == "cmd":
+        return [*shell, "/d", "/s", "/c", command]
+    return [*shell, "-c", command]
+
+
+def kill_tree(process: subprocess.Popen[bytes]) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+        else:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+    except (OSError, ProcessLookupError, subprocess.SubprocessError):
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
+def run_command(
+    command: str,
+    workspace: Path,
+    shell: list[str],
+    shell_kind: str,
+    timeout: float,
+    max_output: int,
+) -> tuple[str, int | None, float, bool]:
+    """Run a command and return (model_visible_result, exit_code, seconds, timed_out)."""
+    command = command.strip()
+    if not command:
+        return "error: empty command", None, 0.0, False
+
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    argv = shell_argv(shell, shell_kind, command)
+    started = time.monotonic()
+
+    with tempfile.TemporaryFile() as output:
+        kwargs: dict[str, object] = {}
+        if os.name == "posix":
+            kwargs["start_new_session"] = True
+        elif os.name == "nt":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        try:
+            process = subprocess.Popen(
+                argv,
+                cwd=str(workspace),
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                env=env,
+                **kwargs,
+            )
+        except OSError as exc:
+            return f"error: could not start shell: {exc}", None, 0.0, False
+
+        timed_out = False
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            kill_tree(process)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+
+        elapsed = time.monotonic() - started
+        size = output.tell()
+        output.seek(0)
+        if size <= max_output:
+            raw = output.read()
+        else:
+            head = output.read(max_output // 3)
+            output.seek(max(0, size - (max_output - len(head))))
+            raw = head + b"\n... [output truncated] ...\n" + output.read()
+
+    text = raw.decode("utf-8", errors="replace").rstrip()
+    header = [
+        f"exit_code: {process.returncode}",
+        f"duration: {elapsed:.2f}s",
+    ]
+    if timed_out:
+        header.append(f"timed_out: true (limit {timeout:g}s)")
+    if size > max_output:
+        header.append(f"output_truncated: true ({size} bytes total)")
+    header.append("output:")
+    header.append(text or "(no output)")
+    return "\n".join(header), process.returncode, elapsed, timed_out

@@ -48,18 +48,20 @@ class DuplicateFlowTests(unittest.TestCase):
             ],
         }
 
-    def fake_run(self, command, workspace, shell, shell_kind, timeout, max_output):
+    def fake_execute(self, name, arguments, **kwargs):
         self.run_calls += 1
-        return (
-            "exit_code: 0\nduration: 0.01s\noutput:\nsame",
-            0,
-            0.01,
-            False,
+        return ralph.ToolOutcome(
+            result="exit_code: 0\nduration: 0.01s\noutput:\nsame",
+            exit_code=0,
+            duration_s=0.01,
+            timed_out=False,
+            command=str(arguments.get("command", "")),
+            metadata={"tool": name},
         )
 
     def test_duplicate_escalation(self):
         with mock.patch.object(ralph, "chat", side_effect=self.fake_chat), \
-                mock.patch.object(ralph, "run_command", side_effect=self.fake_run):
+                mock.patch.object(ralph, "execute_tool", side_effect=self.fake_execute):
             result = ralph.run_iteration(
                 iteration=1,
                 max_steps=10,

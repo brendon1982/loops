@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from tools.registry import TOOLS, ToolOutcome, execute_tool, tool_metadata
+
 COMPLETE_RE = re.compile(r"<promise>\s*COMPLETE\s*</promise>", re.I)
 BLOCKED_RE = re.compile(r"<promise>\s*BLOCKED\s*</promise>", re.I)
 DURATION_LINE_RE = re.compile(r"(?m)^duration: .*\n?")
@@ -76,8 +78,15 @@ DEFAULT_PROMPT = """\
 You are Ralph, an autonomous coding agent. You are one iteration of a loop.
 Previous iterations persist only through files in the workspace and through git.
 
-You have exactly one tool: `run_command`. It runs a non-interactive shell
-command in the workspace and returns its exit code and output.
+You have four tools:
+- `run_command`: run one non-interactive shell command in the workspace.
+- `read_file`: read a file, optionally by line range, with a byte cap.
+- `write_file`: create or append to a file in one call.
+- `edit_file`: apply exact-match find/replace hunks to a file.
+
+Prefer `read_file`, `write_file`, and `edit_file` over shell equivalents;
+they are bounded, structured, and safer than heredocs or `str.replace`
+scripts.
 
 Work in small, verifiable steps:
 1. Inspect the current state before changing anything.
@@ -99,29 +108,6 @@ Rules:
 - Do not push to a remote or publish anything.
 """
 
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "run_command",
-            "description": (
-                "Run one non-interactive shell command in the workspace. "
-                "Returns exit code, duration, and combined stdout/stderr."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {
-                        "type": "string",
-                        "description": "Shell command to execute.",
-                    }
-                },
-                "required": ["command"],
-                "additionalProperties": False,
-            },
-        },
-    }
-]
 
 
 def parse_args() -> argparse.Namespace:
@@ -209,129 +195,9 @@ def read_text(path: Path, limit: int = 20000) -> str | None:
 
 def detect_shell() -> tuple[list[str], str, str]:
     """Return ([executable], invocation_kind, human_label)."""
-    override = os.environ.get("RALPH_SHELL")
-    if override:
-        executable = shutil.which(override) or override
-        if not Path(executable).is_file() and shutil.which(executable) is None:
-            raise SystemExit(f"RALPH_SHELL not found: {override}")
-        kind = "cmd" if Path(executable).name.lower().startswith("cmd") else "posix"
-        return [executable], kind, str(executable)
+    from tools.run_command import detect_shell as _detect_shell
 
-    if os.name == "nt":
-        candidates = [
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-            / "Git/bin/bash.exe",
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-            / "Git/bin/bash.exe",
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Git/bin/bash.exe",
-        ]
-        for candidate in candidates:
-            if candidate.is_file():
-                return [str(candidate)], "posix", "Git Bash"
-        comspec = os.environ.get("COMSPEC", "cmd.exe")
-        return [comspec], "cmd", "cmd.exe"
-
-    bash = shutil.which("bash")
-    if bash:
-        return [bash], "posix", bash
-    return ["/bin/sh"], "posix", "/bin/sh"
-
-
-def shell_argv(shell: list[str], kind: str, command: str) -> list[str]:
-    if kind == "cmd":
-        return [*shell, "/d", "/s", "/c", command]
-    return [*shell, "-c", command]
-
-
-def kill_tree(process: subprocess.Popen[bytes]) -> None:
-    try:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                check=False,
-            )
-        else:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-    except (OSError, ProcessLookupError, subprocess.SubprocessError):
-        try:
-            process.kill()
-        except OSError:
-            pass
-
-
-def run_command(
-    command: str,
-    workspace: Path,
-    shell: list[str],
-    shell_kind: str,
-    timeout: float,
-    max_output: int,
-) -> tuple[str, int | None, float, bool]:
-    """Run a command and return (model_visible_result, exit_code, seconds, timed_out)."""
-    command = command.strip()
-    if not command:
-        return "error: empty command", None, 0.0, False
-
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    argv = shell_argv(shell, shell_kind, command)
-    started = time.monotonic()
-
-    with tempfile.TemporaryFile() as output:
-        kwargs: dict[str, object] = {}
-        if os.name == "posix":
-            kwargs["start_new_session"] = True
-        elif os.name == "nt":
-            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-        try:
-            process = subprocess.Popen(
-                argv,
-                cwd=str(workspace),
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-                env=env,
-                **kwargs,
-            )
-        except OSError as exc:
-            return f"error: could not start shell: {exc}", None, 0.0, False
-
-        timed_out = False
-        try:
-            process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            kill_tree(process)
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
-
-        elapsed = time.monotonic() - started
-        size = output.tell()
-        output.seek(0)
-        if size <= max_output:
-            raw = output.read()
-        else:
-            head = output.read(max_output // 3)
-            output.seek(max(0, size - (max_output - len(head))))
-            raw = head + b"\n... [output truncated] ...\n" + output.read()
-
-    text = raw.decode("utf-8", errors="replace").rstrip()
-    header = [
-        f"exit_code: {process.returncode}",
-        f"duration: {elapsed:.2f}s",
-    ]
-    if timed_out:
-        header.append(f"timed_out: true (limit {timeout:g}s)")
-    if size > max_output:
-        header.append(f"output_truncated: true ({size} bytes total)")
-    header.append("output:")
-    header.append(text or "(no output)")
-    return "\n".join(header), process.returncode, elapsed, timed_out
+    return _detect_shell()
 
 
 def api_request(
@@ -540,7 +406,7 @@ def run_iteration(
             "role": "user",
             "content": (
                 "Begin this iteration. Inspect the current workspace, then take "
-                "the next step toward GOAL.md. Use run_command for every action."
+                "the next step toward GOAL.md. Use the tools for every action."
             ),
         },
     ]
@@ -601,17 +467,15 @@ def run_iteration(
                     elapsed = 0.0
                     timed_out = False
                     command = ""
-                elif name != "run_command":
-                    result = f"error: unknown tool {name!r}; only run_command exists"
-                    exit_code = None
-                    elapsed = 0.0
-                    timed_out = False
-                    command = ""
                 else:
                     try:
                         arguments = json.loads(raw_arguments or "{}")
-                        command = str(arguments.get("command", ""))
-                    except json.JSONDecodeError as exc:
+                        if not isinstance(arguments, dict):
+                            raise ValueError("arguments must be a JSON object")
+                        command = tool_metadata(name, arguments).get(
+                            "command", name
+                        )
+                    except (json.JSONDecodeError, ValueError) as exc:
                         result = f"error: tool arguments are not valid JSON: {exc}"
                         exit_code = None
                         elapsed = 0.0
@@ -674,14 +538,19 @@ def run_iteration(
                         else:
                             if verbose:
                                 print(f"[ralph]   step {step}: {command}")
-                            result, exit_code, elapsed, timed_out = run_command(
-                                command,
-                                workspace,
-                                shell,
-                                shell_kind,
-                                command_timeout,
-                                max_output,
+                            outcome = execute_tool(
+                                name,
+                                arguments,
+                                workspace=workspace,
+                                shell=shell,
+                                shell_kind=shell_kind,
+                                timeout=command_timeout,
+                                max_output=max_output,
                             )
+                            result = outcome.result
+                            exit_code = outcome.exit_code
+                            elapsed = outcome.duration_s
+                            timed_out = outcome.timed_out
                             normalized = normalize_tool_result(result)
                             if state is None or normalized != state.last_result:
                                 state = DuplicateState(last_result=normalized)
@@ -705,7 +574,7 @@ def run_iteration(
                                     },
                                 )
                             print(
-                                f"[ralph]   step {step}: run_command -> "
+                                f"[ralph]   step {step}: {name} -> "
                                 f"exit={exit_code} {elapsed:.2f}s"
                                 + (" TIMEOUT" if timed_out else "")
                             )
