@@ -26,7 +26,7 @@ const CHAT_C1 = {
 };
 
 describe("Chat view", () => {
-  let dom, ctx, chat, fetchMock;
+  let dom, ctx, chat, confirmModule, fetchMock;
 
   function setup(routes) {
     dom = buildDom(INDEX_HTML);
@@ -44,8 +44,14 @@ describe("Chat view", () => {
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
       chatMessage: dom.getElementById("chat-message"),
+      confirmOverlay: dom.getElementById("confirm-overlay"),
+      confirmMessage: dom.getElementById("confirm-message"),
+      confirmOk: dom.getElementById("confirm-ok"),
+      confirmCancel: dom.getElementById("confirm-cancel"),
     };
-    chat = ctx.createChatModule({ api: ctx.api, el });
+    confirmModule = ctx.createConfirmModule({ el });
+    confirmModule.wire();
+    chat = ctx.createChatModule({ api: ctx.api, el, confirm: confirmModule.ask });
     chat.wire();
   }
 
@@ -100,9 +106,37 @@ describe("Chat view", () => {
     await flush();
     dom.getElementById("btn-delete-chat").click();
     await flush();
+    // The in-app confirmation dialogue is shown, not a browser confirm().
+    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
+    dom.getElementById("confirm-ok").click();
+    await flush();
     await flush();
     expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
     expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+  });
+
+  it("cancelling the delete dialogue keeps the chat", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    // The dialogue is visible and names the chat being deleted.
+    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
+    expect(dom.getElementById("confirm-message").textContent)
+      .toContain("First");
+    dom.getElementById("confirm-cancel").click();
+    await flush();
+    // No delete request was issued and the chat is still open.
+    const deletes = fetchMock.calls.filter((c) => c.method === "DELETE");
+    expect(deletes).toHaveLength(0);
+    expect(chat.state.selected).toBe("c1");
+    expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
   });
 
   it("has a New Chat button that creates and opens a chat", async () => {
@@ -157,6 +191,8 @@ describe("Chat view", () => {
     expect(deleteButton).toBeTruthy();
     deleteButton.click();
     await flush();
+    dom.getElementById("confirm-ok").click();
+    await flush();
     await flush();
     expect(chat.state.chats).toHaveLength(1);
     expect(chat.state.chats[0].id).toBe("c2");
@@ -173,6 +209,8 @@ describe("Chat view", () => {
     dom.getElementById("chat-list").children[0].click();
     await flush();
     dom.getElementById("btn-delete-chat").click();
+    await flush();
+    dom.getElementById("confirm-ok").click();
     await flush();
     await flush();
     expect(chat.state.selected).toBe(null);

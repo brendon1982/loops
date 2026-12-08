@@ -5,7 +5,7 @@
 // newest at the bottom) with a composer to send messages.
 
 function createChatModule(deps) {
-  const { api, el } = deps;
+  const { api, el, confirm: confirmFn } = deps;
 
   const state = {
     chats: [],
@@ -60,6 +60,11 @@ function createChatModule(deps) {
       li.addEventListener("click", () => open(chat.id));
       el.chatList.appendChild(li);
     }
+  }
+
+  function chatTitle(id) {
+    const chat = state.chats.find((c) => c.id === id);
+    return (chat && chat.title) || "Chat";
   }
 
   function formatDate(epochSeconds) {
@@ -122,7 +127,8 @@ function createChatModule(deps) {
   }
 
   async function remove(id) {
-    if (!confirm("Delete this chat?")) return;
+    const ok = await confirmFn("Delete this chat?\n\"" + chatTitle(id) + "\" will be removed permanently.");
+    if (!ok) return;
     try {
       await api.deleteChat(id);
       if (state.selected === id) {

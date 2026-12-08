@@ -199,7 +199,18 @@
     </main>
   </div>
 
+  <div id="confirm-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <p id="confirm-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="confirm-cancel">Cancel</button>
+        <button id="confirm-ok" class="danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/api.js"></script>
+  <script src="js/confirm.js"></script>
   <script src="js/nav.js"></script>
   <script src="js/goals.js"></script>
   <script src="js/chat.js"></script>

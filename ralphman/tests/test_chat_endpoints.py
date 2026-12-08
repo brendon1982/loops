@@ -121,6 +121,23 @@ class ChatEndpointsTest(unittest.TestCase):
         status, _ = _request(self.base + "/api/chats/" + chat_id)
         self.assertEqual(status, 404)
 
+    def test_delete_chat_with_open_connection_removes_file(self):
+        """Deleting a chat whose database is open must still succeed.
+
+        The store caches connections; delete must close them first so the
+        file is not locked (which fails on Windows).
+        """
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # Open (and cache) a connection by reading the chat's messages.
+        server.chat_store.list_messages(chat_id)
+        status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        path = os.path.join(self.tmpdir, "chats", "chat-%s.db" % chat_id)
+        self.assertFalse(os.path.exists(path))
+
     def test_delete_unknown_chat_is_404(self):
         status, _ = _request(self.base + "/api/chats/nope", "DELETE")
         self.assertEqual(status, 404)

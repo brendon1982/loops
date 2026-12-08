@@ -155,8 +155,13 @@ class ChatStoreTest(unittest.TestCase):
         self.assertIs(first, second)
         first.close()
 
-    def test_connection_not_shared_across_threads(self):
-        """A connection opened in one thread is not reused in another."""
+    def test_connection_usable_across_threads(self):
+        """A cached connection can be used (and closed) from any thread.
+
+        Connections are opened with check_same_thread=False so the HTTP
+        server thread can close a connection opened by another thread
+        (needed so delete_chat can release the file lock on Windows).
+        """
         import threading
         chat = self.store.create_chat("A")
         self.store._connect_chat(chat["id"])  # opened on this thread
@@ -165,15 +170,20 @@ class ChatStoreTest(unittest.TestCase):
         def worker():
             conn = self.store._connect_chat(chat["id"])
             result["value"] = conn.execute("SELECT 1").fetchone()[0]
-            conn.close()
 
         thread = threading.Thread(target=worker)
         thread.start()
         thread.join()
         self.assertEqual(result["value"], 1)
-        # The original thread's cached connection is still usable.
+        # The cached connection is still usable from the original thread.
         self.assertEqual(
             self.store._connect_chat(chat["id"]).execute("SELECT 1").fetchone()[0], 1)
+        # And it can be closed from a different thread without raising.
+        closer = threading.Thread(
+            target=self.store.close_chat, args=(chat["id"],))
+        closer.start()
+        closer.join()
+        self.assertNotIn(chat["id"], self.store._chat_connections)
 
     def test_connection_reopened_after_close(self):
         """After close_chat, the next operation opens a fresh connection."""

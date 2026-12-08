@@ -25,18 +25,18 @@ function loadClientModules() {
     clearInterval: () => {},
     setTimeout: (fn) => { fn(); return 0; },
     clearTimeout: () => {},
-    confirm: () => true,
-    alert: () => {},
+    // confirm/alert are deliberately NOT provided: the app must use the
+    // in-app confirmation dialogue instead of the browser dialogs.
   };
   vm.createContext(context);
-  for (const file of ["api.js", "nav.js", "goals.js", "chat.js", "feeder.js",
-                      "runs.js", "current-loop.js", "settings.js"]) {
+  for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "chat.js",
+                      "feeder.js", "runs.js", "current-loop.js", "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
-    "Object.assign(__exports, { api, createNavModule, createGoalsModule, " +
-    "createChatModule, createFeederModule, createRunsModule, " +
+    "Object.assign(__exports, { api, createConfirmModule, createNavModule, " +
+    "createGoalsModule, createChatModule, createFeederModule, createRunsModule, " +
     "createCurrentLoopModule, createSettingsModule });",
     context);
   return Object.assign(context, context.__exports);

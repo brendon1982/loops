@@ -20,6 +20,11 @@
     chatMessages: document.getElementById("chat-messages"),
     chatInput: document.getElementById("chat-input"),
     chatMessage: document.getElementById("chat-message"),
+    // confirm dialogue
+    confirmOverlay: document.getElementById("confirm-overlay"),
+    confirmMessage: document.getElementById("confirm-message"),
+    confirmOk: document.getElementById("confirm-ok"),
+    confirmCancel: document.getElementById("confirm-cancel"),
     // feeder
     feederStatus: document.getElementById("feeder-status"),
     logOutput: document.getElementById("log-output"),
@@ -69,7 +74,9 @@
     navButtons: Array.from(document.querySelectorAll("nav.side-nav button")),
   };
 
-  const deps = { api, el };
+  const confirmDialogue = createConfirmModule({ el });
+
+  const deps = { api, el, confirm: confirmDialogue.ask };
 
   const goals = createGoalsModule(deps);
   const chat = createChatModule(deps);
@@ -90,6 +97,7 @@
     },
   });
 
+  confirmDialogue.wire();
   nav.wire();
   goals.wire();
   chat.wire();

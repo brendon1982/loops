@@ -13,7 +13,7 @@ const NEW_GOAL_TEMPLATE = [
 ].join("\n");
 
 function createGoalsModule(deps) {
-  const { api, el } = deps;
+  const { api, el, confirm: confirmFn } = deps;
 
   const state = {
     goals: [],
@@ -115,7 +115,8 @@ function createGoalsModule(deps) {
 
   async function remove() {
     if (state.selected === null) return;
-    if (!confirm("Delete '" + state.selected + "'?")) return;
+    const ok = await confirmFn("Delete '" + state.selected + "'? This cannot be undone.");
+    if (!ok) return;
     try {
       await api.deleteGoal(state.selected);
       closeEditor();

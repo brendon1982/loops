@@ -55,10 +55,10 @@ class ChatStore:
         os.makedirs(self.directory, exist_ok=True)
         # Cached per-chat connections, keyed by chat id. They are closed on
         # delete_chat so the chat's database file is never left locked.
+        # Connections are opened with check_same_thread=False so they can be
+        # closed from whichever thread handles a delete request (on Windows
+        # an open handle from another thread would keep the file locked).
         self._chat_connections: dict[str, sqlite3.Connection] = {}
-        # The thread that created each cached connection (SQLite connections
-        # may only be used from the thread that opened them).
-        self._chat_connection_threads: dict[str, int] = {}
         self._init_catalogue()
 
     # -- catalogue ---------------------------------------------------------
@@ -139,10 +139,31 @@ class ChatStore:
         # file locked and block deletion, notably on Windows).
         self._close_chat_connections(chat_id)
         path = chat_db_path(chat_id, self.directory)
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
+        self._remove_file(path)
+
+    @staticmethod
+    def _remove_file(path: str, attempts: int = 20,
+                     delay: float = 0.05) -> None:
+        """Remove a file, retrying briefly while it is still locked.
+
+        On Windows a connection closed from another thread may take a
+        moment for the OS to release the file handle, so a single
+        ``os.remove`` can fail with a spurious "used by another process"
+        error even though the connection is already closed. Retrying for a
+        short while makes deletion robust without changing behaviour on
+        other platforms.
+        """
+        last_error: OSError = None
+        for attempt in range(attempts):
+            try:
+                os.remove(path)
+                return
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                last_error = exc
+                time.sleep(delay)
+        raise last_error
 
     def _close_chat_connections(self, chat_id: str) -> None:
         """Close every cached connection to the chat's database.
@@ -152,7 +173,6 @@ class ChatStore:
         file stays locked and cannot be removed.
         """
         conn = self._chat_connections.pop(chat_id, None)
-        self._chat_connection_threads.pop(chat_id, None)
         if conn is not None:
             try:
                 conn.close()
@@ -186,20 +206,15 @@ class ChatStore:
         """
         self.get_chat(chat_id)  # existence check
         self._init_chat_db(chat_id)
-        thread_id = threading.get_ident()
         conn = self._chat_connections.get(chat_id)
-        if conn is not None and self._chat_connection_threads.get(chat_id) != thread_id:
-            # A different thread is asking: SQLite connections are not
-            # shareable across threads, so open a fresh one for this caller
-            # instead of reusing (and corrupting) the cached connection.
-            conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
-            conn.row_factory = sqlite3.Row
-            return conn
         if conn is None:
-            conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+            # check_same_thread=False lets the connection be reused (and
+            # closed) from any thread, e.g. the HTTP server thread closing
+            # a connection opened by the main thread during delete_chat.
+            conn = sqlite3.connect(chat_db_path(chat_id, self.directory),
+                                   check_same_thread=False)
             conn.row_factory = sqlite3.Row
             self._chat_connections[chat_id] = conn
-            self._chat_connection_threads[chat_id] = thread_id
         return conn
 
     def add_message(self, chat_id: str, role: str, content: str = "",

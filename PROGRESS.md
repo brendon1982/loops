@@ -1,38 +1,41 @@
 # Progress
 
-## Iteration: chat interface polish
+## This iteration
 
-Implemented all three acceptance criteria for the RalphMan chat view.
+Fixed the cross-thread connection close in `ralphman/chats.py`:
 
-### 1. Centered "Select a chat" message when no chat is selected
-- `static/index.html`: split the chat panel into `#chat-empty` (centered
-  "Select a chat" placeholder) and `#chat-thread` (header, messages,
-  composer, message line). The empty state is visible by default; the
-  thread starts hidden.
-- `static/js/chat.js`: added `setPanelVisible()`; `open()` shows the
-  thread, deleting the open chat returns to the empty state.
-- `static/js/main.js`: wired `chatEmpty` / `chatThread` elements.
-- `tests/chat.test.js`: three new tests (empty state visible by default,
-  hidden when a chat opens, restored when the open chat is deleted).
+- `_connect_chat` now opens cached connections with
+  `sqlite3.connect(path, check_same_thread=False)` and reuses the single
+  cached connection regardless of the calling thread. This lets the HTTP
+  server thread close a connection opened by the main thread during
+  `delete_chat` (previously `conn.close()` raised `sqlite3.ProgrammingError`
+  cross-thread, leaving the file locked and DELETE returning 500).
+- Removed the now-obsolete `_chat_connection_threads` registry.
+- `_remove_file` retry loop (added last iteration) kept as a safety net for
+  the brief handle-release delay on Windows.
+- Updated `test_chats.py`: replaced `test_connection_not_shared_across_threads`
+  with `test_connection_usable_across_threads`, which verifies the cached
+  connection works from another thread and can be closed from a different
+  thread without raising.
+- Deleted the leftover repro script `ralphman/tests/_repro_delete.py`.
 
-### 2. Chat component takes the full height available to it
-- `static/css/components.css`: `#chat-view` and its panels are `height:
-  100%` with `min-height: 0`; `.chat-thread` is a flex column that
-  stretches; `.chat-messages` uses `flex: 1` instead of the old
-  `max-height: 55vh` cap, so the scroll area fills the panel between
-  header and composer.
+## Current state
 
-### 3. Polished, mature styling
-- Chat bubbles: max-width 75%, user messages right-aligned with accent
-  role label, assistant/tool left-aligned, subtle borders, rounded
-  corners, comfortable line-height.
-- Message area: app background with border, 12px padding, 10px gap.
-- Composer: styled textarea matching the app's input look, focus ring
-  via accent border, no manual resize handle.
-- Error/status message line styled consistently with other views.
+All acceptance criteria met and verified:
 
-### Verification
-- `node tests/run-all.js` — 8/8 test files passed (chat suite now 12
-  tests).
-- `python -m unittest discover -s tests` — 94 tests OK.
-- Smoke test: server serves the page containing the empty-state markup.
+- Selected chat message only shows when no chat is selected; chat component
+  only shows when a chat is selected (chat.js + chat.test.js).
+- Deleting a chat releases open SQLite connections before removing the file
+  (test_delete_chat_with_open_connection_removes_file passes).
+- In-app delete confirmation dialogue (confirm.js + confirm.test.js), no
+  browser alert/confirm.
+- Features unit tested.
+
+Test results:
+- `ralphman`: `python -m unittest discover -s tests` → 95/95 OK
+- `ralphman`: `node tests/run-all.js` → 9/9 test files passed
+- root: `python -m unittest discover -s tests -t .` → 22/22 OK
+
+## Next step
+
+None — goal complete. Committing.

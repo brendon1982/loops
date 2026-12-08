@@ -53,6 +53,10 @@ function expect(actual) {
     toBeFalsy() {
       assert.ok(!actual, "expected value to be falsy, got " + String(actual));
     },
+    toBeUndefined() {
+      assert.strictEqual(actual, undefined,
+        "expected value to be undefined, got " + String(actual));
+    },
     toContain(item) {
       if (typeof actual === "string") {
         assert.ok(actual.includes(item),

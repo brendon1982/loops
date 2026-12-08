@@ -1,0 +1,84 @@
+"use strict";
+
+// Tests for the in-app confirmation dialogue (static/js/confirm.js):
+// it replaces the browser's blocking confirm() dialog.
+
+const { describe, it, expect, buildDom, run, flush } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const INDEX_HTML = fs.readFileSync(
+  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+
+describe("Confirm dialogue", () => {
+  let dom, ctx, confirmModule;
+
+  function setup() {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    const el = {
+      confirmOverlay: dom.getElementById("confirm-overlay"),
+      confirmMessage: dom.getElementById("confirm-message"),
+      confirmOk: dom.getElementById("confirm-ok"),
+      confirmCancel: dom.getElementById("confirm-cancel"),
+    };
+    confirmModule = ctx.createConfirmModule({ el });
+    confirmModule.wire();
+  }
+
+  it("is hidden until a confirmation is requested", () => {
+    setup();
+    expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
+  });
+
+  it("shows the message and resolves true when confirmed", async () => {
+    setup();
+    let result = null;
+    confirmModule.ask("Delete this chat?").then((r) => { result = r; });
+    await flush();
+    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
+    expect(dom.getElementById("confirm-message").textContent)
+      .toContain("Delete this chat?");
+    dom.getElementById("confirm-ok").click();
+    await flush();
+    expect(result).toBe(true);
+    expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
+  });
+
+  it("resolves false when cancelled", async () => {
+    setup();
+    let result = null;
+    confirmModule.ask("Delete this goal?").then((r) => { result = r; });
+    await flush();
+    dom.getElementById("confirm-cancel").click();
+    await flush();
+    expect(result).toBe(false);
+    expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
+  });
+
+  it("supports a custom confirm button label", async () => {
+    setup();
+    confirmModule.ask("Sure?", { confirmLabel: "Yes, do it" });
+    await flush();
+    expect(dom.getElementById("confirm-ok").textContent)
+      .toBe("Yes, do it");
+  });
+
+  it("does not use the browser confirm() dialog", async () => {
+    setup();
+    // The loaded module context has no confirm/alert at all: if the app
+    // ever fell back to them it would throw here.
+    expect(ctx.confirm).toBeUndefined();
+    expect(ctx.alert).toBeUndefined();
+    let result = null;
+    confirmModule.ask("Delete?").then((r) => { result = r; });
+    await flush();
+    dom.getElementById("confirm-ok").click();
+    await flush();
+    expect(result).toBe(true);
+  });
+});
+
+run();

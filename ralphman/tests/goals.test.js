@@ -9,7 +9,7 @@ const INDEX_HTML = fs.readFileSync(
   path.join(__dirname, "..", "static", "index.html"), "utf-8");
 
 describe("Goals panel", () => {
-  let ctx, dom, fetchMock, goals;
+  let ctx, dom, fetchMock, goals, confirmModule;
 
   function setup(routes) {
     dom = buildDom(INDEX_HTML);
@@ -23,8 +23,16 @@ describe("Goals panel", () => {
       goalName: dom.getElementById("goal-name"),
       goalContent: dom.getElementById("goal-content"),
       editorMessage: dom.getElementById("editor-message"),
+      confirmOverlay: dom.getElementById("confirm-overlay"),
+      confirmMessage: dom.getElementById("confirm-message"),
+      confirmOk: dom.getElementById("confirm-ok"),
+      confirmCancel: dom.getElementById("confirm-cancel"),
     };
-    goals = ctx.createGoalsModule({ api: ctx.api, el });
+    confirmModule = ctx.createConfirmModule({ el });
+    confirmModule.wire();
+    goals = ctx.createGoalsModule({
+      api: ctx.api, el, confirm: confirmModule.ask,
+    });
     goals.wire();
   }
 
@@ -113,10 +121,29 @@ describe("Goals panel", () => {
       { method: "GET", url: "/api/goals", body: { goals: [] } },
     ]);
     goals.state.selected = "gone.txt";
-    await goals.remove();
+    const removal = goals.remove();
+    await flush();
+    // The in-app confirmation dialogue is shown, not a browser confirm().
+    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
+    dom.getElementById("confirm-ok").click();
+    await removal;
     const del = fetchMock.calls.find((c) => c.method === "DELETE");
     expect(del).toBeTruthy();
     expect(del.url).toBe("/api/goals/gone.txt");
+  });
+
+  it("keeps the goal when the delete dialogue is cancelled", async () => {
+    setup([
+      { method: "DELETE", url: /\/api\/goals\//, body: { ok: true } },
+    ]);
+    goals.state.selected = "keep.txt";
+    const removal = goals.remove();
+    await flush();
+    dom.getElementById("confirm-cancel").click();
+    await removal;
+    const del = fetchMock.calls.find((c) => c.method === "DELETE");
+    expect(del).toBeFalsy();
+    expect(goals.state.selected).toBe("keep.txt");
   });
 
   it("pre-populates the goal text area with the template for a new goal", async () => {
