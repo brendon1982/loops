@@ -1,37 +1,37 @@
 # Goal
 
-Expose component status in the RalphMan frontend as machine-readable DOM
-state: add `data-status` attributes to the feeder and current-loop status
-elements, with proper ARIA live-region semantics.
+Decouple styling from element IDs in the RalphMan CSS: move all ID-based
+CSS rules to classes, keeping IDs as JS hooks only.
 
 ## Background (already investigated — do not re-investigate)
 
-`#feeder-status` and `#current-loop-status` in `ralphman/static/index.html`
-carry human-readable text ("Feeder stopped" / "Loop stopped") plus a
-`.stopped`/`.running` class, but no machine-readable state. The status text
-and class are set in `ralphman/static/js/feeder.js` and
-`ralphman/static/js/current-loop.js`. Colors for `.running`/`.stopped` are
-defined in `ralphman/static/css/components.css`.
+`ralphman/static/css/layout.css` styles elements by ID: `#feeder-view`,
+`#current-loop-view`, `#settings-view`, `#settings-message`,
+`#current-loop-message` (including their `.error` variants). This couples
+styling to specific markup and makes it fragile if sections are reordered
+or regenerated. The convention to adopt: **IDs = stable JS contract
+(`main.js` wires them via `getElementById`), classes = styling contract.**
 
 ## Required changes
 
-1. **`ralphman/static/index.html`**
-   - Add `role="status"` and `aria-live="polite"` to `#feeder-status` and
-     `#current-loop-status`.
-2. **`ralphman/static/js/feeder.js` and `ralphman/static/js/current-loop.js`**
-   - Wherever the status text/class is set today, also set
-     `data-status="stopped"` or `data-status="running"` on the element.
-3. **`ralphman/static/css/components.css`**
-   - Add `[data-status="running"]` / `[data-status="stopped"]` rules
-     mirroring the existing `.running` / `.stopped` colors (or switch the
-     selectors to the data attributes if the classes are no longer needed).
-4. **`ralphman/tests/feeder.test.js` and `ralphman/tests/current-loop.test.js`**
-   - Add/extend tests asserting `data-status` matches the displayed state.
+1. **`ralphman/static/css/layout.css`**
+   - Replace the ID selectors with classes, e.g.:
+     - `#feeder-view`, `#current-loop-view`, `#settings-view` → a shared
+       `.view-single` class (they share `grid-template-columns: 1fr`,
+       `height: 100%`, `align-items: stretch`).
+     - `#current-loop-message` / `#settings-message` → a shared `.message`
+       class with `.message.error` for the error color.
+2. **`ralphman/static/index.html`**
+   - Add the new classes alongside the existing IDs (do not remove or rename
+     any IDs — `main.js` and the modules depend on them).
+3. **`ralphman/tests/*.js`**
+   - Update any test that asserts on the removed ID selectors, if present.
 
 ## Acceptance criteria
 
 - `cd ralphman && node tests/run-all.js` passes with all test files green.
-- `#feeder-status` and `#current-loop-status` always carry a `data-status`
-  attribute matching their displayed state, and have `role="status"` with
-  `aria-live="polite"`.
-- Status colors render correctly for both states.
+- No CSS file contains an ID selector (`#...`) for styling purposes.
+- All existing IDs in `index.html` are unchanged; `main.js` wiring is
+  untouched.
+- Visual behavior is unchanged: single-column views and message/error
+  styling render identically.

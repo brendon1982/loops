@@ -54,21 +54,13 @@ main {
 .view > .panel { height: 100%; }
 
 
-#feeder-view {
+.view-single {
   grid-template-columns: 1fr;
   height: 100%;
   align-items: stretch;
 }
 
-#feeder-view .panel { height: 100%; }
-
-#current-loop-view {
-  grid-template-columns: 1fr;
-  height: 100%;
-  align-items: stretch;
-}
-
-#current-loop-view .panel { height: 100%; }
+.view-single .panel { height: 100%; }
 
 .current-loop-body {
   flex: 1;
@@ -101,22 +93,16 @@ main {
   word-break: break-word;
 }
 
-#current-loop-message {
+.message {
   margin: 0.4rem 0 0;
   font-size: 0.8rem;
   color: var(--muted);
   min-height: 1em;
 }
 
-#current-loop-message.error { color: var(--danger); }
+.message.error { color: var(--danger); }
 
-#settings-view {
-  grid-template-columns: 1fr;
-  height: 100%;
-  align-items: stretch;
-}
-
-#settings-view .panel { height: 100%; overflow-y: auto; }
+.settings-view .panel { overflow-y: auto; }
 
 .settings-form {
   display: grid;
@@ -145,15 +131,6 @@ main {
   resize: vertical;
   font: inherit;
 }
-
-#settings-message {
-  margin: 0.6rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-height: 1em;
-}
-
-#settings-message.error { color: var(--danger); }
 
 .panel {
   background: var(--panel);

@@ -36,18 +36,18 @@
           <div class="panel-header">
             <h2 id="editor-title">Edit Goal</h2>
             <div>
-              <input id="goal-name" type="text" placeholder="file name">
+              <input id="goal-name" class="goal-name" type="text" placeholder="file name">
               <button id="btn-save">Save</button>
               <button id="btn-delete" class="danger">Delete</button>
               <button id="btn-close">Close</button>
             </div>
           </div>
-          <textarea id="goal-content" spellcheck="false"></textarea>
-          <p id="editor-message"></p>
+          <textarea id="goal-content" class="goal-content" spellcheck="false"></textarea>
+          <p id="editor-message" class="editor-message"></p>
         </div>
       </section>
 
-      <section id="chat-view" class="view" hidden>
+      <section id="chat-view" class="view chat-view" hidden>
         <div class="panel chat-list-panel">
           <div class="panel-header">
             <h2>Chats</h2>
@@ -70,12 +70,12 @@
                         placeholder="Type a message..."></textarea>
               <button id="btn-send-chat">Send</button>
             </div>
-            <p id="chat-message"></p>
+            <p id="chat-message" class="chat-message-line"></p>
           </div>
         </div>
       </section>
 
-      <section id="feeder-view" class="view" hidden>
+      <section id="feeder-view" class="view view-single" hidden>
         <div class="panel">
           <div class="panel-header">
             <h2>Feeder</h2>
@@ -86,14 +86,14 @@
               <button id="btn-stop">Stop Feeder</button>
             </div>
           </div>
-          <pre id="log-output"></pre>
+          <pre id="log-output" class="log-output"></pre>
           <div class="panel-footer">
             <button id="btn-clear-log">Clear</button>
           </div>
         </div>
       </section>
 
-      <section id="current-loop-view" class="view" hidden>
+      <section id="current-loop-view" class="view view-single" hidden>
         <div class="panel">
           <div class="panel-header">
             <h2>Current Loop</h2>
@@ -113,11 +113,11 @@
               <pre id="current-loop-progress"></pre>
             </div>
           </div>
-          <p id="current-loop-message"></p>
+          <p id="current-loop-message" class="message"></p>
         </div>
       </section>
 
-      <section id="settings-view" class="view" hidden>
+      <section id="settings-view" class="view view-single settings-view" hidden>
         <div class="panel">
           <div class="panel-header">
             <h2>Settings</h2>
@@ -154,7 +154,7 @@
             <textarea id="setting-chat-system-prompt" rows="4"
                       placeholder="(empty = built-in default)"></textarea>
           </form>
-          <p id="settings-message"></p>
+          <p id="settings-message" class="message"></p>
         </div>
       </section>
 
@@ -174,7 +174,7 @@
           <div class="run-detail-body">
             <div class="run-config">
               <h3>Config</h3>
-              <pre id="run-config"></pre>
+              <pre id="run-config" class="run-config"></pre>
             </div>
             <div class="run-iterations">
               <h3>Iterations</h3>
@@ -187,7 +187,7 @@
               <div class="iteration-events">
                 <div class="events-header">
                   <h4>Events</h4>
-                  <input id="event-filter" type="search"
+                  <input id="event-filter" class="event-filter" type="search"
                          placeholder="Filter events (contains)">
                   <span id="event-filter-count" class="event-filter-count"></span>
                 </div>
@@ -195,7 +195,7 @@
               </div>
               <div class="iteration-system">
                 <h4>System Prompt</h4>
-                <pre id="system-prompt"></pre>
+                <pre id="system-prompt" class="system-prompt"></pre>
               </div>
             </div>
           </div>
