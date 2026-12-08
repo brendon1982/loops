@@ -260,11 +260,14 @@ function createChatModule(deps) {
       div.appendChild(role);
       div.appendChild(body);
     }
+    // Stick-to-bottom: decide whether to follow *before* appending. The
+    // new message's own height would otherwise push the distance-from-
+    // bottom past the threshold and unpin a view that was already at the
+    // bottom. Scrolling up to read history during a streaming turn must
+    // not be interrupted.
+    const stick = isAtBottom();
     el.chatMessages.appendChild(div);
-    // Stick-to-bottom: only follow new messages when the user is already
-    // at (or near) the bottom. Scrolling up to read history during a
-    // streaming turn must not be interrupted.
-    if (isAtBottom()) scrollToBottom();
+    if (stick) scrollToBottom();
   }
 
   // Show either the "Select a chat" empty state or the open chat thread.

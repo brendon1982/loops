@@ -1014,13 +1014,17 @@ describe("Chat view", () => {
     await flush();
     const area = dom.getElementById("chat-messages");
     // Simulate a scrollable thread: content taller than the viewport,
-    // pinned to the bottom.
+    // pinned to the bottom. Each appended message bubble is 60px tall,
+    // so the fake DOM grows scrollHeight on append like a real browser.
     area.clientHeight = 100;
     area.scrollHeight = 300;
     area.scrollTop = 200;
+    area._childHeight = 60;
     streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
       content: "streaming" });
-    // The view followed the new content to the bottom.
+    // The new message grew the content by 60px and the view followed it
+    // to the new bottom.
+    expect(area.scrollHeight).toBe(360);
     expect(area.scrollTop).toBe(area.scrollHeight);
   });
 
@@ -1037,11 +1041,41 @@ describe("Chat view", () => {
     area.clientHeight = 100;
     area.scrollHeight = 300;
     area.scrollTop = 50;
+    area._childHeight = 60;
     streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
       content: "streaming" });
-    // The message is appended, but the scroll position is untouched.
+    // The message is appended (growing the content), but the scroll
+    // position is untouched.
     expect(messageDivs()).toHaveLength(3);
+    expect(area.scrollHeight).toBe(360);
     expect(area.scrollTop).toBe(50);
+  });
+
+  it("follows a tall message when the view is exactly at the bottom", async () => {
+    // Regression test for the stick-to-bottom ordering bug: the
+    // stickiness check must run BEFORE the DOM mutation. If it runs
+    // after appendChild, the new message's own height (60px, taller than
+    // the 40px bottom threshold) pushes the distance-from-bottom past
+    // the threshold and the view silently unpins itself.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const area = dom.getElementById("chat-messages");
+    // Exactly at the bottom, and the incoming message is taller than
+    // the stick-to-bottom threshold.
+    area.clientHeight = 100;
+    area.scrollHeight = 300;
+    area.scrollTop = 200;
+    area._childHeight = 60;
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+      content: "a tall assistant reply" });
+    // The view must follow the tall message to the new bottom.
+    expect(area.scrollHeight).toBe(360);
+    expect(area.scrollTop).toBe(area.scrollHeight);
   });
 
   it("scrolls to the bottom when opening a chat even if scrolled up", async () => {

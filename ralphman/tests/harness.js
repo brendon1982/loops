@@ -129,6 +129,11 @@ class FakeElement {
     this._value = "";
     this.scrollTop = 0;
     this.scrollHeight = 0;
+    this.clientHeight = 0;
+    // Pixels of vertical content each direct child adds to scrollHeight
+    // when appended (a stand-in for real layout). Tests can override it
+    // to simulate tall messages.
+    this._childHeight = 0;
     this.disabled = false;
     this._hidden = false;
     this.focused = false;
@@ -154,7 +159,17 @@ class FakeElement {
     return this.children.map((c) => c.textContent).join("");
   }
   set textContent(value) {
-    this._text = String(value);
+    const text = String(value);
+    // Appending text to existing content grows scrollHeight by the
+    // appended text's height (one line per "\n"), mirroring a real
+    // browser. Setting text on an element with no children (or replacing
+    // content wholesale) does not change scrollHeight.
+    if (this.children.length === 0 && this._text !== "" && text.startsWith(this._text)) {
+      const added = text.slice(this._text);
+      const lines = added.split("\n").length - 1;
+      this.scrollHeight += Math.max(0, lines) * this._childHeight;
+    }
+    this._text = text;
     this.children = [];
   }
   get innerHTML() { return this._html || ""; }
@@ -177,6 +192,10 @@ class FakeElement {
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);
+    // Appending a child grows scrollHeight by the child's height, like a
+    // real browser's layout. scrollHeight is a plain field so tests can
+    // still override it directly.
+    this.scrollHeight += this._childHeight;
     return child;
   }
   insertBefore(child, reference) {
@@ -184,6 +203,7 @@ class FakeElement {
     const index = reference ? this.children.indexOf(reference) : -1;
     if (index === -1) this.children.push(child);
     else this.children.splice(index, 0, child);
+    this.scrollHeight += this._childHeight;
     return child;
   }
   setAttribute(name, value) { this.attributes[name] = String(value); }
