@@ -1,70 +1,89 @@
-# Goal
+# Goal: SQLite migrations core — version tracking and transactional apply
 
-Convert settings data access to go through a `SettingsStore` abstraction,
-mirroring the pattern already used for chat data access (`ChatStore` in
-`ralphman/chats.py`).
+Build the foundation of a stdlib-only SQLite migrations utility for
+RalphMan. This goal delivers the core mechanism only: version tracking,
+ordered migration application, and the correctness guarantees. Schema
+helpers and converting the existing schemas come in later goals
+(002, 003).
 
 ## Problem
 
-Settings access today is direct module-level file I/O with no abstraction:
+Schema changes are currently handled by `CREATE TABLE IF NOT EXISTS`
+statements in `ralphman/chats.py` (`_init_catalogue()` and
+`_init_chat_db()`). There is no migration mechanism:
 
-- `ralphman/settings.py` hard-codes paths (`DATA_DIR`, `SETTINGS_FILE`) and
-  does raw `open()`/`json.load()` in `load_settings()` and raw
-  `tempfile.mkstemp()` + `os.replace()` in `save_settings()`. The only
-  "abstraction" is an optional `path` parameter.
-- Callers bypass any layer and duplicate path logic:
-  - `ralphman/server.py` re-derives the settings path itself (around lines
-    124–137) instead of using `settings_path()`, then calls
-    `loop_settings.load_settings(SETTINGS_FILE)` / `save_settings(data,
-    SETTINGS_FILE)` directly (lines ~390, ~399).
-  - `ralph_feeder.py` builds its own path (line ~84) and calls
-    `loop_settings.load_settings(SETTINGS_FILE)` directly (line ~172).
-- The instance-suffix path building is duplicated in three places
-  (`settings.py`, `server.py`, `ralph_feeder.py`) — a consistency risk.
+- `IF NOT EXISTS` is a no-op on existing databases, so any schema change
+  silently leaves existing databases stale and fails at query time with
+  `no such column` — not at startup.
+- There is no version tracking (`PRAGMA user_version` is never read or
+  written), so there is nothing to compare against.
+- More schemas and collections of SQLite databases are coming, and their
+  schemas will change. Without a migration path, every change breaks
+  existing data directories.
 
 ## Fix
 
-Introduce a `SettingsStore` class in `ralphman/settings.py`, following the
-`ChatStore` conventions (duck-typed contract documented in the class
-docstring; constructor accepts path configuration; no ABC needed at this
-scale):
+Create a new module `ralphman/migrations.py` (stdlib only, no packages)
+containing three concepts:
 
-1. **Add `SettingsStore`** with a constructor taking an optional
-   `path` (defaulting to the current `SETTINGS_FILE` behaviour, including
-   instance suffix support via `settings_path()`), and methods:
-   - `load() -> dict` — replaces `load_settings()`
-   - `save(data) -> dict` — replaces `save_settings()` (keep the atomic
-     write via tempfile + `os.replace`)
-   - `path` attribute exposing the resolved file path
-2. **Centralise path derivation**: the store resolves its own path from an
-   optional `instance` argument using the existing `instance_suffix()` /
-   `settings_path()` helpers. Remove the duplicated suffix logic in
-   `server.py` and `ralph_feeder.py` so all path building goes through the
-   store (or `settings_path()`).
-3. **Update callers**:
-   - `ralphman/server.py`: construct the store lazily (mirroring
-     `get_chat_store()`), honour a directly-assigned module-level store for
-     test injection, and rebuild it on instance switch (closing nothing —
-     settings are stateless files, but the path must be re-resolved).
-   - `ralph_feeder.py`: construct a store for the instance and use
-     `store.load()` before every loop.
-4. **Keep the module-level functions** `load_settings()` / `save_settings()`
-   as thin wrappers delegating to a default `SettingsStore` (or remove them
-   if all callers are migrated — prefer removal if the migration is clean,
-   since the goal is to eliminate the unabstracted path).
-5. **Leave `validate_settings()`, `default_settings()` and
-   `build_ralph_args()` as-is** — they are pure functions, not data access.
+1. **`Migration`** — a version number (int), a short human-readable
+   description, and a callable receiving an open `sqlite3.Connection`.
+   Provide a decorator or factory so migration sets read as an ordered
+   list. Versions must be strictly increasing within a set.
+
+2. **`Schema`** — a named collection of migrations (e.g. `"chats"`,
+   `"chat-messages"`), with:
+   - `current_version(conn) -> int` — reads `PRAGMA user_version`.
+   - `migrate(conn) -> None` — applies every migration with a version
+     greater than the current one, in order, up to the latest.
+
+3. **A registry** — maps schema names to `Schema` objects, so each store
+   (`ChatStore` today, future stores tomorrow) can declare which schema
+   it owns without the utility knowing anything about chats.
+
+### Correctness properties (design for these explicitly)
+
+- **Atomicity per migration**: each migration and its `user_version`
+  bump run in a single transaction. SQLite DDL is transactional, so a
+  failure mid-migration leaves the database exactly at the previous
+  version. On failure, raise an error that names the failing migration
+  and states the database is intact.
+- **`BEGIN IMMEDIATE`**: the server and feeder are separate processes
+  that can open the same databases. Acquire the write lock at
+  transaction start (with a connect timeout) so two processes racing to
+  migrate produce one winner and one waiter, not a lock deadlock.
+- **Ahead-of-code detection**: if a database's `user_version` is higher
+  than the latest known migration, fail loudly with a clear message.
+  Do not attempt any cleverness; the codebase does not support
+  rollbacks and the tool must say so.
+- **Idempotent `migrate()`**: calling it on an already-current database
+  is always a no-op.
+- **Fresh databases run all migrations from 0** — there is no separate
+  "current schema snapshot". This guarantees the fresh-build path and
+  the upgrade path converge.
+- **Linear, forward-only, append-only**: no down migrations, no
+  branching, no graph. A bad migration is fixed by a new migration.
+
+### Explicitly out of scope for this goal
+
+- Schema-change helper functions (goal 002).
+- Converting the existing `CREATE TABLE` statements to migrations
+  (goal 003).
+- CLI tooling beyond what the tests need.
 
 ## Acceptance criteria
 
-- All settings reads and writes go through `SettingsStore`; no caller
-  performs raw file I/O on the settings file or hand-builds the settings
-  file path.
-- Instance-suffixed settings paths are derived in exactly one place.
-- Behaviour is unchanged: defaults, validation errors, atomic save, and
-  per-instance settings files all behave as before.
-- `ralphman/tests/test_settings.py` is updated/extended to cover the store
-  (load defaults, save round-trip, corrupt file error, instance paths), and
-  existing server/feeder tests still pass.
+- `ralphman/migrations.py` exists with `Migration`, `Schema`, and a
+  registry; stdlib only.
+- `Schema.migrate()` satisfies every correctness property above.
+- A new test module `ralphman/tests/test_migrations.py` covers:
+  - empty database migrates to latest;
+  - step-up from each version N to N+1;
+  - migrate twice is a no-op;
+  - ahead-of-code version raises a clear error;
+  - a migration that raises leaves `user_version` and schema unchanged
+    (atomicity);
+  - fresh-build equals step-up (compare `sqlite_master` dumps).
+- No existing behaviour changes in this goal — `chats.py` is untouched.
 - The full Python test suite passes (`ralphman/tests` and
   `test_ralph_feeder.py`).

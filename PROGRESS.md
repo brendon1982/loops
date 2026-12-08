@@ -1,59 +1,49 @@
 # Progress
 
-## SettingsStore abstraction — COMPLETE
+## Goal 001: SQLite migrations core — DONE
 
-### Done
+### What was built
 
-1. **`ralphman/settings.py`**: Replaced the module-level `load_settings()` /
-   `save_settings()` functions with a `SettingsStore` class (duck-typed
-   contract documented in the docstring, mirroring `ChatStore`):
-   - Constructor takes optional `path` or `instance`; when no path is given
-     the path is derived via `settings_path(instance)` (the single place
-     instance-suffixed settings paths are built).
-   - `load() -> dict` (defaults on missing file, ValueError on corrupt),
-     `save(data) -> dict` (validate + atomic tempfile/`os.replace` write),
-     and a `path` attribute.
-   - `validate_settings()`, `default_settings()`, `build_ralph_args()`
-     untouched. The old unabstracted functions were removed (migration was
-     clean, per the goal's preference).
-
-2. **`ralphman/server.py`**:
-   - Removed the module-level `SETTINGS_FILE` constant and the duplicated
-     suffix logic for the settings path.
-   - Added a lazily-constructed `settings_store` + `get_settings_store()`
-     mirroring `get_chat_store()`; honours direct assignment for test
-     injection.
-   - `configure()` rebuilds the store with the new data-dir/instance path
-     (nothing to close — settings are stateless files).
-   - `get_settings()` / `save_settings()` now delegate to the store.
-
-3. **`ralph_feeder.py`**:
-   - Removed the module-level `SETTINGS_FILE` constant; `configure()` now
-     builds a `SETTINGS_STORE` (path derived through the store).
-   - `load_loop_settings()` calls `SETTINGS_STORE.load()`; the instance log
-     line uses `SETTINGS_STORE.path`.
-
-4. **Tests updated**:
-   - `ralphman/tests/test_settings.py`: `LoadSaveSettingsTest` replaced by
-     `SettingsStoreTest` covering load defaults, save round-trip, corrupt
-     file error, invalid-save isolation, `path` attribute, default/instance
-     path derivation, per-instance isolation, and directory creation.
-   - `ralphman/tests/test_server.py` and `test_chat_endpoints.py`:
-     `_PATH_ATTRS` now saves/restores `settings_store` instead of
-     `SETTINGS_FILE`; path assertions use `server.settings_store.path`.
-   - `test_ralph_feeder.py`: all `SETTINGS_FILE` injections replaced with
-     `SETTINGS_STORE` (a `SettingsStore` instance); suffix assertions use
-     `SETTINGS_STORE.path`.
+- `ralphman/migrations.py` (stdlib only):
+  - `Migration` — version (int >= 1), description, callable(conn);
+    `@migration(version, description)` decorator.
+  - `Schema(name, migrations)` — sorted by version, duplicates rejected;
+    `current_version(conn)` reads `PRAGMA user_version`;
+    `migrate(conn)` applies all pending migrations in order.
+  - `SchemaRegistry` + default `registry` with `register()` /
+    `get_schema()` helpers.
+  - `connect(path, timeout=30)` — autocommit connection with busy
+    timeout for `BEGIN IMMEDIATE` racing.
+  - Errors: `AheadOfCodeError` (db newer than code, loud failure, no
+    rollbacks), `MigrationFailure` (names failing migration, states db
+    is intact at previous version).
+- Correctness properties implemented:
+  - Atomicity per migration: migration + `user_version` bump in one
+    `BEGIN IMMEDIATE` transaction; rollback on failure.
+  - `BEGIN IMMEDIATE` with connect timeout (server/feeder race ->
+    winner + waiter).
+  - Ahead-of-code detection.
+  - Idempotent `migrate()` (no-op when current).
+  - Fresh databases run all migrations from 0 (no snapshot).
+  - Linear, forward-only, append-only.
+- `ralphman/tests/test_migrations.py` — 15 tests covering: empty db ->
+  latest; step-up per version; migrate twice no-op; ahead-of-code error;
+  failing migration leaves `user_version` + schema unchanged (atomicity);
+  fresh-build equals step-up (`sqlite_master` dump comparison); plus
+  validation, non-consecutive versions, registry roundtrip.
 
 ### Verification
 
-- `python -m unittest ralphman.tests.test_settings` — 40 tests OK
-- `python -m unittest ralphman.tests.test_server` — 26 tests OK
-- `python -m unittest ralphman.tests.test_chat_endpoints` — 17 tests OK
-- `python -m unittest test_ralph_feeder` — 27 tests OK
-- `python -m unittest discover -s ralphman/tests -p "test_*.py"` — 158
-  tests OK
-- Grep confirms no remaining callers of `load_settings`/`save_settings`
-  and no hand-built settings paths outside `settings.py`.
+- `python -m unittest ralphman.tests.test_migrations` — 15 tests OK.
+- `python -m unittest discover -s ralphman/tests -p "test_*.py"` —
+  173 tests OK.
+- `python -m unittest test_ralph_feeder` — 27 tests OK.
+- `chats.py` untouched (git status shows only new files).
 
-All acceptance criteria met.
+### Notes for next iterations
+
+- Goal 002: schema-change helpers; goal 003: convert `chats.py`
+  `CREATE TABLE IF NOT EXISTS` statements to migrations registered in
+  the default registry.
+- `Schema.migrate()` takes any open connection; use
+  `migrations.connect()` for the timeout/autocommit behaviour.
