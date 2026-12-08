@@ -1,16 +1,15 @@
 # Goal
 
-Visually distinguish duplicate tool-call warning/blocked lines in the chat
-composer message line.
+Remove or reconcile the dead `.chat-list-panel { max-width: 420px }` rule.
 
-In `ralphman/static/js/chat.js`, the `duplicate_warning` and
-`duplicate_blocked` stream handlers call `setMessage()` without the error
-flag, so they render in the same muted gray as informational text. They
-also overwrite the "Thinking..." line while the turn is still running.
+In `ralphman/static/css/chat.css`, `.chat-list-panel` sets
+`max-width: 420px`, but the `.view` grid in `ralphman/static/css/layout.css`
+fixes the first column at 320px, so the max-width never applies.
 
 ## Acceptance criteria
-- Duplicate warning/blocked lines are visually distinct from plain
-  informational messages (e.g. warning or error colour).
-- The distinction survives a subsequent `setMessage()` call correctly
-  (no stale error class left behind).
-- The lines still appear while the turn is running.
+- The dead rule is either removed or made meaningful (e.g. the grid column
+  and the max-width agree on the intended width).
+- The chat list panel renders at the intended width with no visual change
+  unless a deliberate width change is made.
+- No other layout regressions in the chat, goals or logs views (they share
+  the `.view` grid).

@@ -6,7 +6,8 @@
 
 .chat-view .panel { height: 100%; min-height: 0; }
 
-.chat-list-panel { max-width: 420px; }
+/* The chat list panel width is controlled by the .view grid column
+   (320px) in layout.css; no max-width is needed here. */
 
 .chat-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 
