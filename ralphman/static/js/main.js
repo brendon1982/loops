@@ -21,6 +21,7 @@
     chatInput: document.getElementById("chat-input"),
     chatMessage: document.getElementById("chat-message"),
     btnSendChat: document.getElementById("btn-send-chat"),
+    btnDeleteChat: document.getElementById("btn-delete-chat"),
     btnStopChat: document.getElementById("btn-stop-chat"),
     // confirm dialogue
     confirmOverlay: document.getElementById("confirm-overlay"),

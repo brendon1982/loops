@@ -241,6 +241,11 @@ function createChatModule(deps) {
   // is selected, clear any stale thread content (title, messages, message
   // line) so a deleted chat leaves no ghost behind.
   function syncPanels() {
+    // The Delete Chat button is only meaningful with a chat open; mirror
+    // the Send button's disabled-when-inapplicable pattern.
+    if (el.btnDeleteChat) {
+      el.btnDeleteChat.disabled = !state.selected;
+    }
     if (state.selected) {
       setPanelVisible(true);
       return;

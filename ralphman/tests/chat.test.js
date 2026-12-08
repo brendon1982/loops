@@ -69,6 +69,7 @@ describe("Chat view", () => {
       chatInput: dom.getElementById("chat-input"),
       chatMessage: dom.getElementById("chat-message"),
       btnSendChat: dom.getElementById("btn-send-chat"),
+      btnDeleteChat: dom.getElementById("btn-delete-chat"),
       btnStopChat: dom.getElementById("btn-stop-chat"),
       confirmOverlay: dom.getElementById("confirm-overlay"),
       confirmMessage: dom.getElementById("confirm-message"),
@@ -152,6 +153,35 @@ describe("Chat view", () => {
     await flush();
     expect(dom.getElementById("chat-empty").hidden).toBeTruthy();
     expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
+  });
+
+  it("disables the Delete Chat button when no chat is selected", async () => {
+    setup();
+    await chat.refresh();
+    expect(dom.getElementById("btn-delete-chat").disabled).toBeTruthy();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-delete-chat").disabled).toBeFalsy();
+  });
+
+  it("disables the Delete Chat button again when the selection is cleared", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+      { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-delete-chat").disabled).toBeFalsy();
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    dom.getElementById("confirm-ok").click();
+    await flush();
+    await flush();
+    expect(chat.state.selected).toBe(null);
+    expect(dom.getElementById("btn-delete-chat").disabled).toBeTruthy();
   });
 
   it("returns to the empty state when the open chat is deleted", async () => {
