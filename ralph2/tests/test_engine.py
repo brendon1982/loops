@@ -192,6 +192,69 @@ class TestEventSequence(EngineTestBase):
         self.assertIn("model exploded", error_event["payload"]["error"])
 
 
+class TestTruncatedToolCall(EngineTestBase):
+    """A tool call written as XML text and cut off mid-tag must not end
+    the iteration with ``no_action``; the model gets a nudge to retry."""
+
+    TRUNCATED = (
+        '<tool_call>\n<function=write_file>\n<parameter=path>\n'
+        'big_test.py\n</parameter >\n<parameter=content>\n'
+        'x = 1\nself.assertEqual(body'
+    )
+
+    def test_truncated_tool_call_is_retried(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": self.TRUNCATED, "tool_calls": []},
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        self.assertIsNotNone(sink.find("truncated_tool_call", 1))
+        # The nudge must reach the model on the retry turn: the second
+        # call's message list contains the truncated assistant message
+        # followed by the user nudge.
+        retry_messages = chat.calls[1]
+        nudges = [m for m in retry_messages
+                  if m["role"] == "user" and "token" in m["content"]]
+        self.assertEqual(len(nudges), 1)
+        # The truncated turn is kept in the conversation as the assistant
+        # message immediately before the nudge.
+        nudge_index = retry_messages.index(nudges[0])
+        self.assertEqual(retry_messages[nudge_index - 1]["role"], "assistant")
+        self.assertEqual(retry_messages[nudge_index - 1]["content"],
+                         self.TRUNCATED)
+
+    def test_truncated_tool_call_gives_up_after_limit(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": self.TRUNCATED, "tool_calls": []}])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(max_steps=8), chat=chat)
+        # The iteration ends with no_action, but only after the retries
+        # are exhausted (1 initial + 2 retries = 3 truncated turns).
+        self.assertEqual(result.status, "failed")  # max iterations hit
+        retries = [e for e in sink.events
+                   if e["kind"] == "truncated_tool_call"
+                   and e["iteration"] == 1]
+        self.assertEqual(len(retries), 2)
+        self.assertIsNotNone(sink.find("truncated_tool_call_gave_up", 1))
+
+    def test_complete_xml_tool_call_is_not_treated_as_truncated(self):
+        # A closed XML block is ordinary content, not a truncation.
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<tool_call>\n<function=write_file>\n</tool_call>",
+             "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+        self.assertIsNone(sink.find("truncated_tool_call", 1))
+        self.assertIsNotNone(sink.find("no_action", 1))
+
+
 class TestCancellation(EngineTestBase):
     def test_cancel_between_steps_stops_loop(self):
         sink = MemorySink()

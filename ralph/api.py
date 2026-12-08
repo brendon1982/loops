@@ -58,7 +58,15 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
     return str(models[0]["id"])
 
 
-def chat(base_url: str, api_key: str, model: str, messages: list[dict]) -> dict:
+#: Response token cap. Large file writes (a full test module, say) can
+#: easily exceed 4096 tokens; a cap that low truncates the model
+#: mid-tool-call and the loop sees an unparseable message. 16384 leaves
+#: room for whole-file writes in one response.
+DEFAULT_MAX_TOKENS = 16384
+
+
+def chat(base_url: str, api_key: str, model: str, messages: list[dict],
+         max_tokens: int = DEFAULT_MAX_TOKENS) -> dict:
     response = api_request(
         base_url,
         "/chat/completions",
@@ -69,7 +77,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict]) -> dict:
             "tools": TOOLS,
             "tool_choice": "auto",
             "temperature": 0,
-            "max_tokens": 4096,
+            "max_tokens": max_tokens,
         },
     )
     choices = response.get("choices") or []

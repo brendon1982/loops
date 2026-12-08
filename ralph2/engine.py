@@ -18,6 +18,7 @@ copied, so fixes benefit both loops.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -89,7 +90,32 @@ def _default_chat(messages: list[dict], settings: Settings) -> dict:
     """Production model client: one OpenAI-compatible chat call."""
     from ralph.api import chat
 
-    return chat(settings.base_url, settings.api_key, settings.model, messages)
+    return chat(settings.base_url, settings.api_key, settings.model,
+                messages, max_tokens=settings.max_tokens)
+
+
+#: A model turn that opens an XML-style tool call but never closes it is
+#: almost always a response truncated by the token cap (the model fell
+#: back to text-format tool calls and ran out of tokens mid-tag).
+XML_TOOL_CALL_RE = re.compile(r"<tool_call>\s*<function=(\w+)>", re.I)
+
+
+def _looks_truncated_tool_call(content: str) -> bool:
+    """True when content opens an XML tool call that is never closed."""
+    if "<tool_call>" not in content:
+        return False
+    return "</tool_call>" not in content
+
+
+def _truncated_tool_call_message(content: str) -> str:
+    """The nudge sent back when a tool call was truncated mid-tag."""
+    return (
+        "Your previous response contained a tool call written as XML text "
+        "that was cut off before it closed (the response hit the token "
+        "limit). Do not write tool calls as XML text: use the structured "
+        "tool-call interface instead. If the file you were writing is "
+        "large, split it into smaller write_file/append calls."
+    )
 
 
 def run_loop(
@@ -277,6 +303,7 @@ def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
     # phase: the model updates PROGRESS.md there instead of doing work.
     work_steps = max(1, settings.max_steps - settings.progress_steps)
     progress_phase = False
+    truncated_retries = 0
 
     for step in range(1, settings.max_steps + 1):
         if state.cancelled():
@@ -301,6 +328,29 @@ def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
             "content": content,
             "tool_calls": calls,
         })
+
+        # A truncated XML tool call is not a real turn: nudge the model
+        # to retry with a structured call instead of ending the iteration
+        # with ``no_action``. Bounded so a persistently broken model
+        # cannot burn the whole step budget on retries.
+        if not calls and _looks_truncated_tool_call(content):
+            truncated_retries += 1
+            if truncated_retries > settings.max_truncated_tool_call_retries:
+                state.emit(iteration, "truncated_tool_call_gave_up", step, {
+                    "content": content,
+                    "retries": truncated_retries,
+                })
+                state.emit(iteration, "no_action", step,
+                           {"content": content})
+                return {"status": "no_action", "final": content}
+            state.emit(iteration, "truncated_tool_call", step, {
+                "content": content,
+                "retry": truncated_retries,
+            })
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user",
+                             "content": _truncated_tool_call_message(content)})
+            continue
 
         if calls:
             messages.append({

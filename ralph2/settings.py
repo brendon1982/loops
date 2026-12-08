@@ -29,6 +29,10 @@ class Settings:
     progress_steps: int = DEFAULT_PROGRESS_STEPS
     command_timeout: float = 120.0
     max_output: int = 8000
+    max_tokens: int = 16384
+    #: How many times a truncated XML tool call may be retried within
+    #: one iteration before the iteration ends with ``no_action``.
+    max_truncated_tool_call_retries: int = 2
     interval: float = 0.0
     duplicate_warn_at: int = DUPLICATE_WARN_AT
     duplicate_block_at: int = DUPLICATE_BLOCK_AT
