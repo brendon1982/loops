@@ -1,17 +1,15 @@
 # Progress
 
-## Done
-- Styled settings form inputs (`.settings-form input[type="text"]`,
-  `input[type="number"]`, and `textarea`) in `ralphman/static/css/forms.css`
-  with the dark theme palette: `background: var(--bg)`, `color: var(--text)`,
-  `border: 1px solid var(--border)`, `border-radius: 6px`, padding matching
-  `.goal-name`.
-- Added focus styling (`outline: none; border-color: var(--accent)`) for those
-  inputs, consistent with `.chat-composer textarea:focus`.
-- Styled the event filter input (`.events-header .event-filter`) in
-  `ralphman/static/css/runs.css` (its owning component file) with the same
-  palette and focus styling.
-- Verified `--bg`, `--text`, `--border`, `--accent` are defined in
-  `ralphman/static/css/base.css`.
+## Iteration: button cluster gap styling — COMPLETE
 
-All acceptance criteria met.
+- Added `.btn-cluster` rule in `ralphman/static/css/layout.css`:
+  `display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;`
+  so spacing is explicit and clusters wrap on narrow viewports.
+- Applied the class in the three partials:
+  - `view-goals.html`: goals editor header cluster (name input + Save/Delete/Close)
+  - `view-feeder.html`: `#feeder-controls` (status badge + Start/Stop)
+  - `view-settings.html`: `#settings-controls` (note + Save/Reset)
+- Added regression tests in `ralphman/tests/css.test.js` verifying the
+  `.btn-cluster` rule (flex, gap, wrap) and that all three clusters carry
+  the class in the assembled HTML.
+- Verified: `node ralphman/tests/run-all.js` → 10/10 test files passed.

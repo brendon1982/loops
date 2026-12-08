@@ -88,3 +88,12 @@ main {
 }
 
 .panel-footer { margin-top: 0.5rem; }
+
+/* Button clusters in panel headers: explicit flex gap so spacing
+   never depends on source whitespace; wraps on narrow viewports. */
+.btn-cluster {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

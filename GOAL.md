@@ -1,18 +1,17 @@
 # Goal
 
-Style the settings form inputs and the event filter input for the dark
-theme.
+Give button clusters explicit gap styling instead of relying on HTML
+whitespace.
 
-`.goal-name` and `.chat-composer textarea` in `ralphman/static/css/forms.css`
-get explicit dark backgrounds, but the settings form inputs
-(`ralphman/static/partials/view-settings.html`) and the event filter input
-(`ralphman/static/partials/view-logs.html`) have no background/color
-styling, so they render as browser-default white boxes against the dark UI.
+The goals editor header (name input + Save/Delete/Close), feeder controls
+(status badge + Start/Stop) and settings controls (note + Save/Reset) are
+plain `<div>`s relying on HTML whitespace for spacing. It "works" but is
+fragile and inconsistent with the `gap`-based spacing used elsewhere in the
+app.
 
 ## Acceptance criteria
-- All text, number and search inputs in the settings form use the dark
-  theme palette (`--bg` background, `--text` color, `--border` border)
-  consistent with `.goal-name` and the chat composer textarea.
-- The event filter input in the Logs view matches the same styling.
-- Focus styling is consistent with the existing inputs (accent border or
-  outline).
+- Each button cluster uses flexbox with an explicit `gap` (or equivalent)
+  so spacing does not depend on source whitespace.
+- Clusters wrap gracefully on narrow viewports.
+- Visual spacing is consistent across the goals editor, feeder and
+  settings headers.

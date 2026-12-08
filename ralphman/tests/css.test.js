@@ -97,4 +97,25 @@ describe("page load state", () => {
   });
 });
 
+describe("button cluster styling", () => {
+  const html = assembleIndexHtml();
+
+  it("defines a .btn-cluster rule with flex, gap and wrap", () => {
+    const body = ruleBody(readCss("layout.css"), ".btn-cluster");
+    expect(body).toBeTruthy();
+    expect(body).toContain("display: flex");
+    expect(body).toContain("gap:");
+    expect(body).toContain("flex-wrap: wrap");
+  });
+
+  it("applies btn-cluster to the goals editor, feeder and settings clusters", () => {
+    const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
+    const matches = html.match(clusterRe) || [];
+    expect(matches.length).toBe(3);
+    expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
+    expect(html.includes('<div id="feeder-controls" class="btn-cluster">')).toBeTruthy();
+    expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
+  });
+});
+
 run();
