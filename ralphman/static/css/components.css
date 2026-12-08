@@ -19,8 +19,10 @@ button:disabled { opacity: 0.5; cursor: default; }
   border: 1px solid var(--border);
 }
 
-.status.running { color: var(--ok); border-color: var(--ok); }
-.status.stopped { color: var(--muted); }
+.status.running,
+.status[data-status="running"] { color: var(--ok); border-color: var(--ok); }
+.status.stopped,
+.status[data-status="stopped"] { color: var(--muted); }
 
 .item-list {
   list-style: none;

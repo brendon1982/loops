@@ -43,6 +43,7 @@ function createCurrentLoopModule(deps) {
       state.loopRunning ? "Loop running" : "Loop stopped";
     el.currentLoopStatus.classList.toggle("running", state.loopRunning);
     el.currentLoopStatus.classList.toggle("stopped", !state.loopRunning);
+    el.currentLoopStatus.dataset.status = state.loopRunning ? "running" : "stopped";
   }
 
   async function refresh() {

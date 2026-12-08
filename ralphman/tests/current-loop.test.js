@@ -72,6 +72,22 @@ describe("Current Loop view", () => {
     await mod.refresh();
     expect(el.currentLoopStatus.textContent).toBe("Loop running");
     expect(el.currentLoopStatus.hasClass("running")).toBeTruthy();
+    expect(el.currentLoopStatus.dataset.status).toBe("running");
+  });
+
+  it("shows stopped status with the stopped data-status", async () => {
+    setup();
+    await mod.refresh();
+    expect(el.currentLoopStatus.textContent).toBe("Loop stopped");
+    expect(el.currentLoopStatus.hasClass("stopped")).toBeTruthy();
+    expect(el.currentLoopStatus.dataset.status).toBe("stopped");
+  });
+
+  it("exposes the status element as an ARIA live region", () => {
+    setup();
+    expect(el.currentLoopStatus.getAttribute("role")).toBe("status");
+    expect(el.currentLoopStatus.getAttribute("aria-live")).toBe("polite");
+    expect(el.currentLoopStatus.dataset.status).toBe("stopped");
   });
 
   it("the refresh button re-fetches the files", async () => {

@@ -15,8 +15,10 @@ function createFeederModule(deps) {
       el.feederStatus.textContent = data.running ? "Feeder running" : "Feeder stopped";
       el.feederStatus.classList.toggle("running", data.running);
       el.feederStatus.classList.toggle("stopped", !data.running);
+      el.feederStatus.dataset.status = data.running ? "running" : "stopped";
     } catch (err) {
       el.feederStatus.textContent = "Status unavailable";
+      el.feederStatus.dataset.status = "unknown";
     }
   }
 

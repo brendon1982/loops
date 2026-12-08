@@ -1,30 +1,32 @@
 # Progress
 
-## Done
+## Goal: machine-readable data-status on feeder/current-loop status elements
 
-Replaced the `.hidden` CSS class convention with the native `hidden`
-attribute across the RalphMan frontend.
+Status: COMPLETE
 
-- `static/index.html`: all `class="hidden"` occurrences replaced with the
-  `hidden` attribute (view sections, chat thread, confirm overlay; editor
-  panel and run detail were already migrated).
-- `static/js/*.js`: already migrated in a previous iteration
-  (`el.hidden = true/false`, `toggleAttribute("hidden", force)`); verified
-  no `classList` calls with `"hidden"` remain.
-- CSS: removed `.hidden` from `base.css`, `.view.hidden` and `.panel.hidden`
-  from `layout.css`, and `.chat-empty.hidden` / `.chat-thread.hidden` /
-  `.modal-overlay.hidden` (plus their explanatory comments) from
-  `components.css`. Browser default for `[hidden]` is `display: none`.
-- `tests/harness.js`: `hidden` is now a real attribute-backed property
-  (getter/setter + `toggleAttribute("hidden", force)` support); the HTML
-  parser sets `_hidden` for the bare `hidden` attribute.
-- Tests: `hasClass("hidden")` assertions in nav/current-loop/goals tests
-  switched to `.hidden`; the CSS regression test in `chat.test.js` now
-  asserts no `.hidden` class rule exists in any stylesheet.
+### Changes made
 
-## Verification
+1. `ralphman/static/index.html`
+   - Added `role="status"`, `aria-live="polite"`, and initial
+     `data-status="stopped"` to `#feeder-status` and `#current-loop-status`.
+2. `ralphman/static/js/feeder.js`
+   - `refreshStatus()` now sets `el.feederStatus.dataset.status` to
+     `"running"`/`"stopped"` alongside the text/class; sets `"unknown"` on
+     fetch error.
+3. `ralphman/static/js/current-loop.js`
+   - `render()` now sets `el.currentLoopStatus.dataset.status` to
+     `"running"`/`"stopped"` alongside the text/class.
+4. `ralphman/static/css/components.css`
+   - Added `.status[data-status="running"]` / `.status[data-status="stopped"]`
+     selectors mirroring the existing `.running`/`.stopped` colors.
+5. Tests
+   - `ralphman/tests/feeder.test.js`: assert `dataset.status` in running and
+     stopped tests; new test for `role="status"` / `aria-live="polite"` and
+     initial `data-status`.
+   - `ralphman/tests/current-loop.test.js`: assert `dataset.status` in the
+     running test; new stopped-state test and ARIA live-region test.
 
-- `node tests/run-all.js`: 9/9 test files passed.
-- `python -m unittest discover -s tests -p "test_*.py"`: 106 tests OK.
-- Greps confirm: no `classList` + `"hidden"` in JS, no `.hidden` rule in
-  CSS, no `class="hidden"` in index.html.
+### Verification
+
+- `cd ralphman && node tests/run-all.js` → 9/9 test files passed, 0 failures
+  (including the new data-status and ARIA assertions).

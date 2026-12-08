@@ -1,45 +1,37 @@
 # Goal
 
-Replace the `.hidden` CSS class convention with the native HTML `hidden`
-attribute across the RalphMan frontend.
+Expose component status in the RalphMan frontend as machine-readable DOM
+state: add `data-status` attributes to the feeder and current-loop status
+elements, with proper ARIA live-region semantics.
 
 ## Background (already investigated — do not re-investigate)
 
-`ralphman/static/css/base.css` defines `.hidden { display: none; }` and
-`ralphman/static/css/layout.css` defines `.view.hidden` and
-`.panel.hidden`. JS toggles the class in:
-
-- `ralphman/static/js/nav.js` (~line 18, view sections)
-- `ralphman/static/js/goals.js` (~lines 67, 73, editor panel)
-- `ralphman/static/js/runs.js` (~lines 71, 75, 110, 250, run/iteration detail)
-- `ralphman/static/js/chat.js` (~lines 18–19, empty state vs thread)
-- `ralphman/static/js/confirm.js` (~lines 23, 37, modal overlay)
-
-`index.html` also ships `class="hidden"` on several elements. The native
-`hidden` attribute is semantic, queryable via `[hidden]`, and understood by
-screen readers; the class is only a styling convention.
+`#feeder-status` and `#current-loop-status` in `ralphman/static/index.html`
+carry human-readable text ("Feeder stopped" / "Loop stopped") plus a
+`.stopped`/`.running` class, but no machine-readable state. The status text
+and class are set in `ralphman/static/js/feeder.js` and
+`ralphman/static/js/current-loop.js`. Colors for `.running`/`.stopped` are
+defined in `ralphman/static/css/components.css`.
 
 ## Required changes
 
 1. **`ralphman/static/index.html`**
-   - Replace `class="hidden"` with the `hidden` attribute on all elements
-     that start hidden (view sections, editor panel, chat thread, run
-     detail, iteration detail, confirm overlay).
-2. **`ralphman/static/js/*.js`**
-   - Replace every `classList.add/remove/toggle("hidden", ...)` with the
-     native attribute: `el.hidden = true/false` or
-     `el.toggleAttribute("hidden", force)`.
-3. **`ralphman/static/css/base.css` and `ralphman/static/css/layout.css`**
-   - Remove the `.hidden`, `.view.hidden` and `.panel.hidden` rules (the
-     browser default for `[hidden]` is `display: none`). Check
-     `components.css` for any other `.hidden` rules and remove them too.
-4. **`ralphman/tests/*.js`**
-   - Update the harness and per-module tests to assert on the `hidden`
-     attribute instead of the class.
+   - Add `role="status"` and `aria-live="polite"` to `#feeder-status` and
+     `#current-loop-status`.
+2. **`ralphman/static/js/feeder.js` and `ralphman/static/js/current-loop.js`**
+   - Wherever the status text/class is set today, also set
+     `data-status="stopped"` or `data-status="running"` on the element.
+3. **`ralphman/static/css/components.css`**
+   - Add `[data-status="running"]` / `[data-status="stopped"]` rules
+     mirroring the existing `.running` / `.stopped` colors (or switch the
+     selectors to the data attributes if the classes are no longer needed).
+4. **`ralphman/tests/feeder.test.js` and `ralphman/tests/current-loop.test.js`**
+   - Add/extend tests asserting `data-status` matches the displayed state.
 
 ## Acceptance criteria
 
 - `cd ralphman && node tests/run-all.js` passes with all test files green.
-- `cd ralphman && python -m unittest discover -s tests -p "test_*.py"` passes.
-- No JS file contains `classList` calls with `"hidden"`; no CSS file defines
-  a `.hidden` rule; `index.html` contains no `class="hidden"`.
+- `#feeder-status` and `#current-loop-status` always carry a `data-status`
+  attribute matching their displayed state, and have `role="status"` with
+  `aria-live="polite"`.
+- Status colors render correctly for both states.

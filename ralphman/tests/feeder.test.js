@@ -31,6 +31,7 @@ describe("Feeder panel", () => {
     await feeder.refreshStatus();
     expect(dom.getElementById("feeder-status").text()).toBe("Feeder running");
     expect(dom.getElementById("feeder-status").hasClass("running")).toBeTruthy();
+    expect(dom.getElementById("feeder-status").dataset.status).toBe("running");
   });
 
   it("shows stopped status with the stopped class", async () => {
@@ -38,6 +39,15 @@ describe("Feeder panel", () => {
     await feeder.refreshStatus();
     expect(dom.getElementById("feeder-status").text()).toBe("Feeder stopped");
     expect(dom.getElementById("feeder-status").hasClass("stopped")).toBeTruthy();
+    expect(dom.getElementById("feeder-status").dataset.status).toBe("stopped");
+  });
+
+  it("exposes the status element as an ARIA live region", () => {
+    setup();
+    const status = dom.getElementById("feeder-status");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.getAttribute("aria-live")).toBe("polite");
+    expect(status.dataset.status).toBe("stopped");
   });
 
   it("starts the feeder from the start button and logs the message", async () => {
