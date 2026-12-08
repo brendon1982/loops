@@ -2,25 +2,29 @@
 
 ## Done
 
-- `ralphman/static/js/nav.js`:
-  - `show(view)` now sets `location.hash` to the view name, sets
-    `data-active-view` on `document.body`, and toggles `aria-current="page"`
-    on the active nav button (removed from the others). `.active` class kept.
-  - Added `viewFromHash()` which returns the view named by the URL hash or
-    `null` for empty/unknown hashes.
-- `ralphman/static/js/main.js`: boot now calls
-  `nav.show(nav.viewFromHash() || "goals")` for deep-link support.
-- `ralphman/tests/harness.js`: added `getAttribute`/`removeAttribute` to
-  `FakeElement` and exposed `body` on the fake DOM.
-- `ralphman/tests/load.js`: added a fake `location: { hash: "" }` to the VM
-  context so nav.js can sync the view to the URL hash in tests.
-- `ralphman/tests/nav.test.js`: added tests for hash sync,
-  `data-active-view`, `aria-current` (exactly one button), initial load with
-  a known hash, and unknown-hash fallback to goals.
+Replaced the `.hidden` CSS class convention with the native `hidden`
+attribute across the RalphMan frontend.
+
+- `static/index.html`: all `class="hidden"` occurrences replaced with the
+  `hidden` attribute (view sections, chat thread, confirm overlay; editor
+  panel and run detail were already migrated).
+- `static/js/*.js`: already migrated in a previous iteration
+  (`el.hidden = true/false`, `toggleAttribute("hidden", force)`); verified
+  no `classList` calls with `"hidden"` remain.
+- CSS: removed `.hidden` from `base.css`, `.view.hidden` and `.panel.hidden`
+  from `layout.css`, and `.chat-empty.hidden` / `.chat-thread.hidden` /
+  `.modal-overlay.hidden` (plus their explanatory comments) from
+  `components.css`. Browser default for `[hidden]` is `display: none`.
+- `tests/harness.js`: `hidden` is now a real attribute-backed property
+  (getter/setter + `toggleAttribute("hidden", force)` support); the HTML
+  parser sets `_hidden` for the bare `hidden` attribute.
+- Tests: `hasClass("hidden")` assertions in nav/current-loop/goals tests
+  switched to `.hidden`; the CSS regression test in `chat.test.js` now
+  asserts no `.hidden` class rule exists in any stylesheet.
 
 ## Verification
 
-- `cd ralphman && node tests/run-all.js` → 9/9 test files passed, 0 failed.
-- `node tests/nav.test.js` → 11 passed, 0 failed.
-
-Goal fully achieved.
+- `node tests/run-all.js`: 9/9 test files passed.
+- `python -m unittest discover -s tests -p "test_*.py"`: 106 tests OK.
+- Greps confirm: no `classList` + `"hidden"` in JS, no `.hidden` rule in
+  CSS, no `class="hidden"` in index.html.

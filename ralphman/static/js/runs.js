@@ -68,11 +68,11 @@ function createRunsModule(deps) {
     state.selectedRun = id;
     state.selectedIteration = null;
     state.iterationData = null;
-    el.runDetail.classList.remove("hidden");
+    el.runDetail.hidden = false;
     el.runTitle.textContent = "Run " + formatRunId(id);
     el.runConfig.textContent = "Loading...";
     el.iterationList.innerHTML = "";
-    el.iterationDetail.classList.add("hidden");
+    el.iterationDetail.hidden = true;
     renderRunList();
     try {
       const run = await api.getRun(id);
@@ -107,7 +107,7 @@ function createRunsModule(deps) {
     if (!state.selectedRun) return;
     state.selectedIteration = iteration;
     markSelectedIteration(iteration);
-    el.iterationDetail.classList.remove("hidden");
+    el.iterationDetail.hidden = false;
     el.iterationTitle.textContent = "Iteration " + iteration;
     setEventFilter("");
     el.iterationEvents.textContent = "Loading...";
@@ -247,7 +247,7 @@ function createRunsModule(deps) {
   function closeRun() {
     state.selectedRun = null;
     state.selectedIteration = null;
-    el.runDetail.classList.add("hidden");
+    el.runDetail.hidden = true;
     renderRunList();
   }
 

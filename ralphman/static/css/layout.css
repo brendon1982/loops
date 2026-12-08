@@ -53,7 +53,6 @@ main {
 
 .view > .panel { height: 100%; }
 
-.view.hidden { display: none; }
 
 #feeder-view {
   grid-template-columns: 1fr;
@@ -166,7 +165,6 @@ main {
   min-height: 0;
 }
 
-.panel.hidden { display: none; }
 
 .panel-header {
   display: flex;

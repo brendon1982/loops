@@ -15,7 +15,7 @@ function createNavModule(deps) {
     current = view;
     if (typeof onShow === "function") onShow(view, previous);
     for (const name of VIEWS) {
-      el.views[name].classList.toggle("hidden", name !== view);
+      el.views[name].toggleAttribute("hidden", name !== view);
     }
     for (const button of el.navButtons) {
       const isActive = button.dataset.view === view;

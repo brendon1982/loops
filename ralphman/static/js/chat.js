@@ -15,8 +15,8 @@ function createChatModule(deps) {
 
   // Show either the "Select a chat" empty state or the open chat thread.
   function setPanelVisible(visible) {
-    el.chatEmpty.classList.toggle("hidden", visible);
-    el.chatThread.classList.toggle("hidden", !visible);
+    el.chatEmpty.toggleAttribute("hidden", visible);
+    el.chatThread.toggleAttribute("hidden", !visible);
   }
 
   // Single source of truth for panel visibility: derive it from

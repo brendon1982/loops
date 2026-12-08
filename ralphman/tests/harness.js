@@ -130,6 +130,7 @@ class FakeElement {
     this.scrollTop = 0;
     this.scrollHeight = 0;
     this.disabled = false;
+    this._hidden = false;
     this.classList = new FakeClassList(this);
   }
   get textContent() {
@@ -145,7 +146,16 @@ class FakeElement {
     this._html = value;
     if (value === "") { this.children = []; this._text = ""; }
   }
-  get hidden() { return this.classList.contains("hidden"); }
+  get hidden() { return this._hidden; }
+  set hidden(v) { this._hidden = Boolean(v); }
+  toggleAttribute(name, force) {
+    if (name === "hidden") {
+      const on = force === undefined ? !this._hidden : Boolean(force);
+      this._hidden = on;
+      return on;
+    }
+    throw new Error("FakeElement.toggleAttribute does not support: " + name);
+  }
   get value() { return this._value; }
   set value(v) { this._value = String(v); }
   appendChild(child) {
@@ -218,6 +228,8 @@ function buildDom(html) {
           byId[value] = node;
         } else if (name === "class") {
           for (const c of value.split(/\s+/)) if (c) node.classList.add(c);
+        } else if (name === "hidden") {
+          node._hidden = true;
         } else if (name.startsWith("data-")) {
           node.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
         } else {

@@ -20,7 +20,7 @@ function createConfirmModule(deps) {
   }
 
   function settle(result) {
-    el.confirmOverlay.classList.add("hidden");
+    el.confirmOverlay.hidden = true;
     const caller = pending;
     pending = null;
     if (caller) caller.resolve(result);
@@ -34,7 +34,7 @@ function createConfirmModule(deps) {
     if (pending) settle(false);
     el.confirmMessage.textContent = message;
     el.confirmOk.textContent = options.confirmLabel || "Delete";
-    el.confirmOverlay.classList.remove("hidden");
+    el.confirmOverlay.hidden = false;
     return new Promise((resolve) => {
       pending = { resolve };
     });

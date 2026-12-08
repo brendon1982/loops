@@ -64,13 +64,13 @@ function createGoalsModule(deps) {
     el.goalName.disabled = false;
     el.goalContent.value = content;
     setMessage("");
-    el.editorPanel.classList.remove("hidden");
+    el.editorPanel.hidden = false;
     render();
   }
 
   function closeEditor() {
     state.selected = null;
-    el.editorPanel.classList.add("hidden");
+    el.editorPanel.hidden = true;
     render();
   }
 

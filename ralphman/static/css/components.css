@@ -195,11 +195,6 @@ button:disabled { opacity: 0.5; cursor: default; }
    stretches between the header and the composer. */
 .chat-panel { padding: 0; overflow: hidden; }
 
-/* The `hidden` class must win over the display rules below regardless of
-   stylesheet load order, so the hide selectors are at least as specific. */
-.chat-empty.hidden,
-.chat-thread.hidden { display: none; }
-
 .chat-empty {
   flex: 1;
   display: flex;
@@ -313,8 +308,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* ------------------------------------------------- confirm dialogue */
 
-/* The `hidden` class must win over the display rule below regardless of
-   source order (base.css is loaded before this file). */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -325,7 +318,6 @@ button:disabled { opacity: 0.5; cursor: default; }
   z-index: 100;
 }
 
-.modal-overlay.hidden { display: none; }
 
 .modal {
   background: var(--panel);

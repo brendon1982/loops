@@ -149,8 +149,8 @@ describe("Current Loop navigation", () => {
     expect(button).toBeTruthy();
     button.click();
     expect(nav.active()).toBe("current-loop");
-    expect(dom.getElementById("current-loop-view").hasClass("hidden")).toBeFalsy();
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(dom.getElementById("current-loop-view").hidden).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
     expect(button.hasClass("active")).toBeTruthy();
   });
 
@@ -161,8 +161,8 @@ describe("Current Loop navigation", () => {
     expect(button).toBeTruthy();
     button.click();
     expect(nav.active()).toBe("settings");
-    expect(dom.getElementById("settings-view").hasClass("hidden")).toBeFalsy();
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(dom.getElementById("settings-view").hidden).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
     expect(button.hasClass("active")).toBeTruthy();
   });
 });

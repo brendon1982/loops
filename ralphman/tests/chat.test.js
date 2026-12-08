@@ -303,60 +303,37 @@ describe("Chat view", () => {
     expect(messageDivs()).toHaveLength(0);
   });
 
-  it("hides the chat panels via CSS regardless of stylesheet order", () => {
+  it("hides the chat panels via the hidden attribute, not a CSS class", () => {
     // Regression test for the bug where `.chat-empty { display: flex; }` /
     // `.chat-thread { display: flex; }` in components.css (loaded after
-    // base.css) overrode the generic `.hidden { display: none; }` rule, so
-    // the empty state and the open thread were both visible at once.
-    // Class membership alone is not enough: the effective display rule for
-    // the hidden panels must be `none`.
+    // base.css) overrode the generic `.hidden { display: none; }` class
+    // rule, so the empty state and the open thread were both visible at
+    // once. The fix is to use the native `hidden` attribute instead of a
+    // class: the browser default for `[hidden]` is `display: none`, and
+    // no stylesheet rule can accidentally override it via load order.
     const cssDir = path.join(__dirname, "..", "static", "css");
-    const baseCss = fs.readFileSync(path.join(cssDir, "base.css"), "utf-8");
-    const componentsCss = fs.readFileSync(
-      path.join(cssDir, "components.css"), "utf-8");
+    const files = fs.readdirSync(cssDir).filter((f) => f.endsWith(".css"));
 
-    // Collect (selector, declarations) pairs from a stylesheet.
-    function rules(css) {
-      const out = [];
-      css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    // No stylesheet may define a `.hidden` class rule any more.
+    for (const file of files) {
+      const css = fs.readFileSync(path.join(cssDir, file), "utf-8")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
       const re = /([^{}]+)\{([^{}]*)\}/g;
       let m;
       while ((m = re.exec(css)) !== null) {
-        out.push({ selector: m[1].trim(), body: m[2] });
-      }
-      return out;
-    }
-
-    function displayOf(css, selector) {
-      // Last matching rule wins (equal specificity, later in the file).
-      let display = null;
-      for (const rule of rules(css)) {
-        const selectors = rule.selector.split(",").map((s) => s.trim());
-        if (selectors.includes(selector)) {
-          const m = /display\s*:\s*([^;]+)/.exec(rule.body);
-          if (m) display = m[1].trim();
+        const selectors = m[1].split(",").map((s) => s.trim());
+        for (const sel of selectors) {
+          expect(/\.hidden\b/.test(sel)).toBe(false);
         }
       }
-      return display;
     }
 
-    // Specificity of a simple selector: count of class/attribute selectors.
-    function classCount(selector) {
-      return (selector.match(/\.[\w-]+/g) || []).length;
-    }
-
-    // The generic hide rule exists in base.css.
-    expect(displayOf(baseCss, ".hidden")).toBe("none");
-
-    // components.css must contain hide rules for both panels whose
-    // specificity is at least that of the plain display rules, so the
-    // hidden state wins regardless of load order.
+    // The panels still have their plain display rules (the hidden state
+    // comes from the attribute, not from CSS).
+    const componentsCss = fs.readFileSync(
+      path.join(cssDir, "components.css"), "utf-8");
     for (const panel of [".chat-empty", ".chat-thread"]) {
-      const plainDisplay = displayOf(componentsCss, panel);
-      expect(plainDisplay).toBe("flex");
-      const hiddenDisplay = displayOf(componentsCss, panel + ".hidden");
-      expect(hiddenDisplay).toBe("none");
-      expect(classCount(panel + ".hidden") >= classCount(panel)).toBe(true);
+      expect(componentsCss).toContain(panel);
     }
   });
 

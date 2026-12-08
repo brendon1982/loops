@@ -37,9 +37,9 @@ describe("Side navigation", () => {
   it("shows the goals view by default", () => {
     setup();
     nav.show("goals");
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeFalsy();
-    expect(dom.getElementById("feeder-view").hasClass("hidden")).toBeTruthy();
-    expect(dom.getElementById("logs-view").hasClass("hidden")).toBeTruthy();
+    expect(dom.getElementById("goals-view").hidden).toBeFalsy();
+    expect(dom.getElementById("feeder-view").hidden).toBeTruthy();
+    expect(dom.getElementById("logs-view").hidden).toBeTruthy();
   });
 
   it("switches to the feeder view when the feeder button is clicked", () => {
@@ -49,8 +49,8 @@ describe("Side navigation", () => {
     expect(feederButton).toBeTruthy();
     feederButton.click();
     expect(nav.active()).toBe("feeder");
-    expect(dom.getElementById("feeder-view").hasClass("hidden")).toBeFalsy();
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(dom.getElementById("feeder-view").hidden).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
   });
 
   it("switches to the logs view and marks the logs button active", () => {
@@ -60,7 +60,7 @@ describe("Side navigation", () => {
     logsButton.click();
     expect(nav.active()).toBe("logs");
     expect(logsButton.hasClass("active")).toBeTruthy();
-    expect(dom.getElementById("logs-view").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("logs-view").hidden).toBeFalsy();
   });
 
   it("falls back to the goals view for unknown views", () => {
@@ -127,8 +127,8 @@ describe("Side navigation", () => {
     ctx.location.hash = "#chat";
     nav.show(nav.viewFromHash() || "goals");
     expect(nav.active()).toBe("chat");
-    expect(dom.getElementById("chat-view").hasClass("hidden")).toBeFalsy();
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(dom.getElementById("chat-view").hidden).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
     expect(ctx.location.hash).toBe("chat");
   });
 
@@ -137,7 +137,7 @@ describe("Side navigation", () => {
     ctx.location.hash = "#nonsense";
     nav.show(nav.viewFromHash() || "goals");
     expect(nav.active()).toBe("goals");
-    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeFalsy();
     expect(ctx.location.hash).toBe("goals");
   });
 });

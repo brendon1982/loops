@@ -71,7 +71,7 @@ describe("Goals panel", () => {
     await goals.refresh();
     dom.getElementById("goal-list").children[0].click();
     await flush();
-    expect(dom.getElementById("editor-panel").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("editor-panel").hidden).toBeFalsy();
     expect(dom.getElementById("goal-name").value).toBe("GOAL.md");
     expect(dom.getElementById("goal-content").value).toBe("hello world");
   });
