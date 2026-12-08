@@ -1,15 +1,18 @@
 # Goal
 
-Add Escape handling and a focus trap to the confirm modal.
+Style the settings form inputs and the event filter input for the dark
+theme.
 
-`ralphman/static/js/confirm.js` handles backdrop clicks and the Cancel/OK
-buttons, but the Escape key does not cancel the dialogue, and focus can
-tab out of the modal into the page behind it.
+`.goal-name` and `.chat-composer textarea` in `ralphman/static/css/forms.css`
+get explicit dark backgrounds, but the settings form inputs
+(`ralphman/static/partials/view-settings.html`) and the event filter input
+(`ralphman/static/partials/view-logs.html`) have no background/color
+styling, so they render as browser-default white boxes against the dark UI.
 
 ## Acceptance criteria
-- Pressing Escape while the confirm modal is open cancels it (equivalent
-  to clicking Cancel).
-- Tab / Shift+Tab focus stays within the modal while it is open.
-- Focus is returned to the opener element when the modal closes (existing
-  behaviour preserved).
-- Escape has no effect when the modal is closed.
+- All text, number and search inputs in the settings form use the dark
+  theme palette (`--bg` background, `--text` color, `--border` border)
+  consistent with `.goal-name` and the chat composer textarea.
+- The event filter input in the Logs view matches the same styling.
+- Focus styling is consistent with the existing inputs (accent border or
+  outline).

@@ -44,6 +44,16 @@
 .events-header .event-filter {
   flex: 1 1 8rem;
   min-width: 6rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.events-header .event-filter:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .event-filter-count {

@@ -35,6 +35,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 .settings-form input[type="number"] {
   width: 100%;
   max-width: 20rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.settings-form input[type="text"]:focus,
+.settings-form input[type="number"]:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .settings-form input[type="checkbox"] { justify-self: start; }
@@ -44,6 +55,16 @@ button:disabled { opacity: 0.5; cursor: default; }
   max-width: 20rem;
   resize: vertical;
   font: inherit;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.settings-form textarea:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 .goal-name {
