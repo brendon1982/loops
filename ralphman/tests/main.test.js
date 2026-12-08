@@ -6,13 +6,12 @@
 // DOM element that a module (e.g. settings.js) expects.
 
 const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
-const { loadClientModules, STATIC_JS } = require("./load.js");
+const { loadClientModules, STATIC_JS, assembleIndexHtml } = require("./load.js");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const INDEX_HTML = fs.readFileSync(
-  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+const INDEX_HTML = assembleIndexHtml();
 
 const SETTINGS = {
   model: "gpt-test",

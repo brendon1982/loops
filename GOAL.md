@@ -1,45 +1,75 @@
 # Goal
 
-Add ARIA semantics to the interactive patterns in the RalphMan frontend:
-the confirm modal, the clickable list items, and the nav buttons.
+Split `ralphman/static/index.html` into server-side partials that are
+spliced together by `server.py` when serving the page, so the HTML can grow
+without any single file becoming hard for agents to read. The served
+document must remain one complete HTML page — no client-side fetching or
+DOM injection.
 
 ## Background (already investigated — do not re-investigate)
 
-The frontend is plain HTML/CSS/JS (`ralphman/static/index.html`, `js/`).
-Current gaps:
-
-1. **Confirm modal** (`#confirm-overlay` / `.modal` in `index.html`,
-   controlled by `ralphman/static/js/confirm.js`): a plain div with no
-   `role="dialog"`, no `aria-modal`, and no focus management — focus stays
-   behind the overlay when it opens.
-2. **Clickable list items**: goals (`#goal-list`), chats (`#chat-list`) and
-   runs (`#run-list`) render `<li>` elements with click handlers attached in
-   `goals.js`, `chat.js` and `runs.js`. They are not discoverable by
-   keyboard or assistive tech and look non-interactive to agents.
-3. **Nav buttons**: `nav.js` toggles only an `.active` class (the
-   `aria-current` part is covered by goal 126; do not duplicate it here).
+- `ralphman/static/index.html` is currently 226 lines: `<head>`, header,
+  side nav, six `<section class="view">` blocks (goals, chat, feeder,
+  current-loop, settings, logs), the confirm modal, and the script tags.
+- `ralphman/server.py` serves it in `_serve_static` (~line 707), reached via
+  the routing at ~line 703: `path == "/" or path == "/index.html"` calls
+  `_serve_static("index.html", "text/html; charset=utf-8")`. It reads the
+  file, sends `Content-Type`, `Content-Length` and `Cache-Control: no-cache`
+  headers, and writes the bytes.
+- `ralphman/tests/test_server.py` contains the existing server tests.
+- The JS modules (`main.js` and friends) wire everything by element ID; the
+  DOM structure and all IDs must not change.
 
 ## Required changes
 
-1. **`ralphman/static/index.html`**
-   - Add `role="dialog"`, `aria-modal="true"` and
-     `aria-labelledby="confirm-message"` to the confirm modal.
-2. **`ralphman/static/js/confirm.js`**
-   - When the modal opens, move focus to `#confirm-ok`; when it closes,
-     return focus to the element that opened it (store it on open).
-3. **`ralphman/static/js/goals.js`, `chat.js`, `runs.js`**
-   - Render selectable list items as `<button>` elements inside the `<li>`
-     (or give the `<li>` `role="button"` and `tabindex="0"` with Enter/Space
-     handling — prefer real buttons). Keep the existing click behavior and
-     the `.selected` styling working.
-4. **`ralphman/tests/*.js`**
-   - Update/extend tests for the new markup and focus behavior.
+1. **`ralphman/static/partials/` (new directory)**
+   - Split the page body into partial files, one per view plus shared
+     chrome, e.g.:
+     - `partials/head.html` — everything inside `<head>` (meta, title, CSS
+       links) plus the opening `<body>` and `<header>`.
+     - `partials/nav.html` — the `<nav class="side-nav">` block.
+     - `partials/view-goals.html`, `partials/view-chat.html`,
+       `partials/view-feeder.html`, `partials/view-current-loop.html`,
+       `partials/view-settings.html`, `partials/view-logs.html` — one
+       `<section class="view">` each.
+     - `partials/modal.html` — the `#confirm-overlay` block.
+     - `partials/foot.html` — the `<script>` tags and closing tags.
+   - Each partial is a plain HTML fragment (or, for head/foot, the
+     surrounding tags) with a leading comment naming it.
+2. **`ralphman/static/index.html`**
+   - Convert it into a template with placeholder markers, one per partial,
+     e.g. `<!-- partial: nav.html -->`. Keep the file itself small and
+     readable as the page skeleton.
+3. **`ralphman/server.py`**
+   - Add a small render function (e.g. `_render_index()`) that reads
+     `index.html`, replaces each `<!-- partial: NAME -->` marker with the
+     contents of `static/partials/NAME`, and returns the assembled bytes.
+     - Resolve partial names against `STATIC_DIR/partials/` only; reject
+       names containing `..` or `/` (same safety posture as the existing
+       path check in `_serve_static`).
+     - Fail loudly (500) if a marker references a missing partial.
+   - Route `/` and `/index.html` through the render function instead of
+     `_serve_static("index.html", ...)`, keeping the same headers
+     (`text/html; charset=utf-8`, `Content-Length` of the assembled body,
+     `Cache-Control: no-cache`).
+   - Ensure a direct request for `/index.html` still returns the assembled
+     page, not the raw template with markers.
+4. **`ralphman/tests/test_server.py`**
+   - Add tests: `GET /` returns a page containing the assembled sections
+     (e.g. `id="goal-list"`, `id="chat-thread"`, `id="confirm-overlay"`)
+     and no `<!-- partial:` markers; a marker referencing a missing
+     partial yields a 500; path traversal in a marker name is rejected.
 
 ## Acceptance criteria
 
-- `cd ralphman && node tests/run-all.js` passes with all test files green.
-- The confirm modal has `role="dialog"`, `aria-modal="true"`, and receives
-  focus on open; focus returns to the opener on close.
-- Goal, chat and run list items are keyboard-focusable and activatable with
-  Enter/Space.
-- Existing selection styling (`.selected`) still applies.
+- `cd ralphman && python -m unittest discover -s tests -p "test_*.py"` passes.
+- `cd ralphman && node tests/run-all.js` passes (JS tests load the DOM; if
+  the harness reads `index.html` directly, update `ralphman/tests/load.js`
+  to use the assembled page or the partials — the DOM the tests see must be
+  equivalent).
+- `GET /` and `GET /index.html` return the fully assembled page with no
+  `<!-- partial:` markers in the response body.
+- All existing element IDs and the DOM structure are unchanged; the UI
+  behaves identically in a browser.
+- No new view requires editing more than one partial file plus the
+  skeleton.

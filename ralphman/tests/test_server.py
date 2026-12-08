@@ -277,6 +277,45 @@ class SettingsEndpointTest(unittest.TestCase):
         self.assertEqual(server.get_settings()["maxSteps"], 3)
 
 
+class IndexRenderTest(unittest.TestCase):
+    """_render_index() must assemble the page from skeleton + partials."""
+
+    def test_render_assembles_partials_without_markers(self):
+        data = server._render_index().decode("utf-8")
+        self.assertNotIn("<!-- partial:", data)
+        for needle in ('id="goal-list"', 'id="chat-thread"',
+                       'id="confirm-overlay"', 'id="run-list"'):
+            self.assertIn(needle, data)
+        self.assertTrue(data.startswith("<!DOCTYPE html>"))
+        self.assertTrue(data.rstrip().endswith("</html>"))
+
+    def test_missing_partial_raises(self):
+        template_path = os.path.join(server.STATIC_DIR, "index.html")
+        with open(template_path, "r", encoding="utf-8") as fh:
+            template = fh.read()
+        try:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template + "\n<!-- partial: does-not-exist.html -->\n")
+            with self.assertRaises(OSError):
+                server._render_index()
+        finally:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template)
+
+    def test_traversal_in_partial_name_raises(self):
+        template_path = os.path.join(server.STATIC_DIR, "index.html")
+        with open(template_path, "r", encoding="utf-8") as fh:
+            template = fh.read()
+        try:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template + "\n<!-- partial: ../server.py -->\n")
+            with self.assertRaises(ValueError):
+                server._render_index()
+        finally:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template)
+
+
 class StaticCacheControlTest(unittest.TestCase):
     """Static file responses must carry a Cache-Control header so fixed
     assets are not served from a stale browser cache."""
@@ -305,6 +344,57 @@ class StaticCacheControlTest(unittest.TestCase):
         with urllib.request.urlopen(self.base + "/css/base.css") as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
+
+    def test_root_returns_assembled_page_without_markers(self):
+        with urllib.request.urlopen(self.base + "/") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Content-Type"),
+                             "text/html; charset=utf-8")
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
+            body = resp.read().decode("utf-8")
+        self.assertNotIn("<!-- partial:", body)
+        for needle in ('id="goal-list"', 'id="chat-thread"',
+                       'id="confirm-overlay"'):
+            self.assertIn(needle, body)
+
+    def test_index_html_returns_assembled_page(self):
+        with urllib.request.urlopen(self.base + "/index.html") as resp:
+            self.assertEqual(resp.status, 200)
+            body = resp.read().decode("utf-8")
+        self.assertNotIn("<!-- partial:", body)
+        self.assertIn('id="goal-list"', body)
+
+    def test_missing_partial_yields_500(self):
+        template_path = os.path.join(server.STATIC_DIR, "index.html")
+        with open(template_path, "r", encoding="utf-8") as fh:
+            template = fh.read()
+        try:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template + "\n<!-- partial: does-not-exist.html -->\n")
+            try:
+                urllib.request.urlopen(self.base + "/")
+                self.fail("expected HTTP 500")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 500)
+        finally:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template)
+
+    def test_traversal_in_partial_name_yields_500(self):
+        template_path = os.path.join(server.STATIC_DIR, "index.html")
+        with open(template_path, "r", encoding="utf-8") as fh:
+            template = fh.read()
+        try:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template + "\n<!-- partial: ../server.py -->\n")
+            try:
+                urllib.request.urlopen(self.base + "/")
+                self.fail("expected HTTP 500")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 500)
+        finally:
+            with open(template_path, "w", encoding="utf-8") as fh:
+                fh.write(template)
 
 
 if __name__ == "__main__":

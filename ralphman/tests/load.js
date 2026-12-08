@@ -9,6 +9,20 @@ const vm = require("vm");
 const { FakeElement } = require("./harness.js");
 
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
+const STATIC_DIR = path.join(__dirname, "..", "static");
+
+// Assembles static/index.html the same way server.py `_render_index` does:
+// each `<!-- partial: NAME -->` marker is replaced with the contents of
+// static/partials/NAME. Tests must see the assembled page, not the skeleton.
+function assembleIndexHtml() {
+  const template = fs.readFileSync(path.join(STATIC_DIR, "index.html"), "utf-8");
+  return template.replace(/<!--\s*partial:\s*([^\s>]+?)\s*-->/g, (match, name) => {
+    if (name.includes("..") || name.includes("/") || name.includes("\\")) {
+      throw new Error("Invalid partial name: " + name);
+    }
+    return fs.readFileSync(path.join(STATIC_DIR, "partials", name), "utf-8");
+  });
+}
 
 function loadClientModules() {
   const context = {
@@ -45,4 +59,4 @@ function loadClientModules() {
   return Object.assign(context, context.__exports);
 }
 
-module.exports = { loadClientModules, STATIC_JS };
+module.exports = { loadClientModules, STATIC_JS, assembleIndexHtml };

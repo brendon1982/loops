@@ -1,12 +1,11 @@
 "use strict";
 
 const { describe, it, expect, buildDom, run } = require("./harness.js");
-const { loadClientModules } = require("./load.js");
+const { loadClientModules, assembleIndexHtml } = require("./load.js");
 const fs = require("fs");
 const path = require("path");
 
-const INDEX_HTML = fs.readFileSync(
-  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+const INDEX_HTML = assembleIndexHtml();
 
 describe("Side navigation", () => {
   let ctx, dom, nav, shown;

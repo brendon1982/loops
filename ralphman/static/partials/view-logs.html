@@ -1,0 +1,44 @@
+<!-- view-logs.html — the Logs (loop history) view section -->
+      <section id="logs-view" class="view" hidden>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Loop History</h2>
+            <button id="btn-refresh-runs">Refresh</button>
+          </div>
+          <ul id="run-list" class="item-list"></ul>
+        </div>
+        <div id="run-detail" class="panel" hidden>
+          <div class="panel-header">
+            <h2 id="run-title">Run</h2>
+            <button id="btn-close-run">Close</button>
+          </div>
+          <div class="run-detail-body">
+            <div class="run-config">
+              <h3>Config</h3>
+              <pre id="run-config" class="run-config"></pre>
+            </div>
+            <div class="run-iterations">
+              <h3>Iterations</h3>
+              <ul id="iteration-list" class="item-list"></ul>
+            </div>
+          </div>
+          <div id="iteration-detail">
+            <h3 id="iteration-title">Iteration</h3>
+            <div class="iteration-detail-body">
+              <div class="iteration-events">
+                <div class="events-header">
+                  <h4>Events</h4>
+                  <input id="event-filter" class="event-filter" type="search"
+                         placeholder="Filter events (contains)">
+                  <span id="event-filter-count" class="event-filter-count"></span>
+                </div>
+                <ul id="iteration-events" class="event-list"></ul>
+              </div>
+              <div class="iteration-system">
+                <h4>System Prompt</h4>
+                <pre id="system-prompt" class="system-prompt"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>

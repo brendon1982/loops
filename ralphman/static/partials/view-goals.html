@@ -1,0 +1,23 @@
+<!-- view-goals.html — the Goals view section -->
+      <section id="goals-view" class="view">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Goals</h2>
+            <button id="btn-new">New Goal</button>
+          </div>
+          <ul id="goal-list" class="item-list"></ul>
+        </div>
+        <div id="editor-panel" class="panel" hidden>
+          <div class="panel-header">
+            <h2 id="editor-title">Edit Goal</h2>
+            <div>
+              <input id="goal-name" class="goal-name" type="text" placeholder="file name">
+              <button id="btn-save">Save</button>
+              <button id="btn-delete" class="danger">Delete</button>
+              <button id="btn-close">Close</button>
+            </div>
+          </div>
+          <textarea id="goal-content" class="goal-content" spellcheck="false"></textarea>
+          <p id="editor-message" class="editor-message"></p>
+        </div>
+      </section>

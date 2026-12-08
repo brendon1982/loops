@@ -4,12 +4,11 @@
 // it replaces the browser's blocking confirm() dialog.
 
 const { describe, it, expect, buildDom, run, flush } = require("./harness.js");
-const { loadClientModules } = require("./load.js");
+const { loadClientModules, assembleIndexHtml } = require("./load.js");
 const fs = require("fs");
 const path = require("path");
 
-const INDEX_HTML = fs.readFileSync(
-  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+const INDEX_HTML = assembleIndexHtml();
 
 describe("Confirm dialogue", () => {
   let dom, ctx, confirmModule;

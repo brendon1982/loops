@@ -30,6 +30,40 @@ import chat_engine
 from chats import ChatNotFoundError, ChatStore
 
 # --------------------------------------------------------------------------
+# Index rendering (skeleton + partials)
+# --------------------------------------------------------------------------
+
+PARTIAL_MARKER_RE = re.compile(r"<!--\s*partial:\s*([^\s>]+?)\s*-->")
+
+
+def _render_index():
+    """Assemble the index page from static/index.html and its partials.
+
+    Reads the skeleton template and replaces each `<!-- partial: NAME -->`
+    marker with the contents of static/partials/NAME. Partial names are
+    resolved against STATIC_DIR/partials/ only; names containing `..` or a
+    path separator are rejected. Raises OSError/ValueError on failure so the
+    caller can turn them into a 500.
+    """
+    partials_dir = os.path.join(STATIC_DIR, "partials")
+    with open(os.path.join(STATIC_DIR, "index.html"), "r",
+              encoding="utf-8") as fh:
+        template = fh.read()
+
+    def _substitute(match):
+        name = match.group(1)
+        if ".." in name or "/" in name or "\\" in name:
+            raise ValueError("Invalid partial name: %s" % name)
+        full = os.path.join(partials_dir, name)
+        if not os.path.isfile(full):
+            raise OSError("Missing partial: %s" % name)
+        with open(full, "r", encoding="utf-8") as fh:
+            return fh.read()
+
+    return PARTIAL_MARKER_RE.sub(_substitute, template).encode("utf-8")
+
+
+# --------------------------------------------------------------------------
 # Paths
 # --------------------------------------------------------------------------
 
@@ -701,8 +735,22 @@ class RalphManHandler(BaseHTTPRequestHandler):
             except (ValueError, IndexError):
                 return self._send_error_json("Not found.", 404)
         if path == "/" or path == "/index.html":
-            return self._serve_static("index.html", "text/html; charset=utf-8")
+            return self._serve_index()
         return self._serve_static(path.lstrip("/"), None)
+
+    def _serve_index(self):
+        """Serve the assembled index page (skeleton + partials)."""
+        try:
+            data = _render_index()
+        except (OSError, ValueError) as exc:
+            return self._send_error_json("Index render failed: %s" % exc, 500)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        # The page must not be served from a stale browser cache.
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _serve_static(self, rel_path, content_type):
         safe = os.path.normpath(rel_path).replace("\\", "/")
@@ -728,6 +776,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     # -- goals CRUD --------------------------------------------------------
+
 
     def do_POST(self):
         parsed = urlparse(self.path)
