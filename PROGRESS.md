@@ -1,23 +1,21 @@
 # Progress
 
 ## Done
-- `view-chat.html`: `btn-delete-chat` ships with the `disabled` attribute
-  (initial state: no chat selected).
-- `main.js`: `btnDeleteChat` is in the `el` map.
-- `chat.js`: `syncPanels()` (single source of truth for panel state, called
-  from `refresh()`, `open()`, and `remove()`) sets
-  `el.btnDeleteChat.disabled = !state.selected`, mirroring the
-  `setTurnRunning`/`btn-send-chat` pattern.
-- Disabled styling comes from the existing `button:disabled` rule in
-  `forms.css` (`opacity: 0.5; cursor: default;`).
-- Tests: `chat.test.js` covers disabled with no selection, enabled on open,
-  and disabled again after delete.
+- Fixed repeated "tool call" role label in `ralphman/static/js/chat.js`:
+  - `buildCollapsibleBubble()` now treats `roleLabel` as optional; when
+    `null`, no `.chat-message-role` div is added to the bubble.
+  - The assistant-with-tool-calls branch in `appendMessage()` passes
+    `null` for inner bubbles, so the wrapper's "assistant" label is the
+    only role label shown. Comments updated to match the intent.
+  - Standalone tool-result bubbles still pass "tool result" and keep
+    their label; the wrapper "assistant" label behaviour is unchanged.
+- Added test "labels an assistant message with multiple tool calls only
+  once" in `ralphman/tests/chat.test.js` covering all three acceptance
+  criteria.
 
-## Verification (this iteration)
-- Ran the full JS suite: `node ralphman/tests/run-all.js` — 10/10 test
-  files passed (18/18 in the last file; chat tests all green).
+## Verification
+- `node chat.test.js`: 32 passed, 0 failed.
+- Full JS suite (`ralphman/tests/*.test.js`): all suites pass.
 
-## Acceptance criteria
-- [x] Disabled whenever `state.selected` is null.
-- [x] Enabled when a chat is opened; disabled again when selection clears.
-- [x] Styling matches existing `button:disabled` rule.
+## Status
+Goal achieved and verified. Committed.

@@ -141,14 +141,14 @@ function createChatModule(deps) {
   // Build a collapsed bubble: a summary line plus a hidden full payload.
   // Clicking the bubble (or pressing Enter/Space on it) toggles the
   // payload. The summary is a real <button> so it is keyboard-accessible.
+  // roleLabel is optional: pass null to omit the role label (used for
+  // tool-call bubbles nested inside an assistant wrapper that already
+  // carries the role label).
   function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
     const div = document.createElement("div");
     div.className = "chat-message chat-message-" + message.role
       + " chat-message-collapsible chat-message-collapsible-"
       + message.role;
-    const role = document.createElement("div");
-    role.className = "chat-message-role";
-    role.textContent = roleLabel;
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "chat-message-summary";
@@ -175,7 +175,12 @@ function createChatModule(deps) {
       }
     });
     toggle.setAttribute("aria-expanded", "false");
-    div.appendChild(role);
+    if (roleLabel) {
+      const role = document.createElement("div");
+      role.className = "chat-message-role";
+      role.textContent = roleLabel;
+      div.appendChild(role);
+    }
     div.appendChild(toggle);
     div.appendChild(body);
     return div;
@@ -190,8 +195,10 @@ function createChatModule(deps) {
     let div;
     if (message.role === "assistant" && Array.isArray(message.tool_calls)
         && message.tool_calls.length > 0) {
-      // Assistant message carrying tool calls: prose (if any) renders as
-      //-is above one collapsed summary line per call.
+      // Assistant message carrying tool calls: the wrapper carries the
+      // role label; prose (if any) renders above one collapsed summary
+      // line per call. The inner bubbles get no role label of their own
+      // so the label is not repeated once per tool call.
       div = document.createElement("div");
       div.className = "chat-message chat-message-assistant";
       if (message.content) {
@@ -202,10 +209,8 @@ function createChatModule(deps) {
       }
       for (const call of message.tool_calls) {
         div.appendChild(buildCollapsibleBubble(
-          message, "tool call", toolCallSummary(call), toolCallDetail(call)));
+          message, null, toolCallSummary(call), toolCallDetail(call)));
       }
-      // The wrapper carries the role label; the inner collapsible bubbles
-      // are nested inside it.
       const role = document.createElement("div");
       role.className = "chat-message-role";
       role.textContent = message.role;

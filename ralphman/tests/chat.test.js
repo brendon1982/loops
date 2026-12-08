@@ -689,6 +689,58 @@ describe("Chat view", () => {
     expect(messages[3].textContent).toContain("There is one file.");
   });
 
+  it("labels an assistant message with multiple tool calls only once", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "assistant", content: "Checking two things.",
+            tool_calls: [
+              { id: "call_1", function: {
+                name: "run_command",
+                arguments: JSON.stringify({ command: "ls" }),
+              } },
+              { id: "call_2", function: {
+                name: "read_file",
+                arguments: JSON.stringify({ path: "GOAL.md" }),
+              } },
+            ] },
+          { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+          { seq: 3, role: "tool", tool_call_id: "call_2", content: "# Goal" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(3);
+    // The wrapper carries the "assistant" role label exactly once.
+    const wrapper = messages[0];
+    const wrapperRoles = wrapper.children.filter(
+      (c) => c.hasClass("chat-message-role"));
+    expect(wrapperRoles).toHaveLength(1);
+    expect(wrapperRoles[0].textContent).toBe("assistant");
+    // The inner tool-call bubbles carry no "tool call" label at all, so
+    // the label is not repeated once per call.
+    const callBubbles = wrapper.children.filter(
+      (c) => c.hasClass("chat-message-collapsible"));
+    expect(callBubbles).toHaveLength(2);
+    for (const bubble of callBubbles) {
+      const roles = bubble.children.filter(
+        (c) => c.hasClass("chat-message-role"));
+      expect(roles).toHaveLength(0);
+    }
+    // Standalone tool-result bubbles still show their "tool result" label.
+    for (const result of [messages[1], messages[2]]) {
+      const roles = result.children.filter(
+        (c) => c.hasClass("chat-message-role"));
+      expect(roles).toHaveLength(1);
+      expect(roles[0].textContent).toBe("tool result");
+    }
+  });
+
   it("expands and collapses a tool bubble on click", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },
