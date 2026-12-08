@@ -35,9 +35,9 @@ nav.side-nav button {
   border: 1px solid transparent;
 }
 
-nav.side-nav button:hover { background: #262b34; }
+nav.side-nav button:hover { background: var(--hover-bg); }
 nav.side-nav button.active {
-  background: #2b3342;
+  background: var(--selected-bg);
   border-color: var(--accent);
 }
 

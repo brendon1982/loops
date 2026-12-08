@@ -1,33 +1,17 @@
 # Progress
 
-## Iteration 1 — COMPLETE
+## Done
+- Added new `:root` variables to `base.css`: `--hover-bg` (#262b34),
+  `--selected-bg` (#2b3342), `--selected-border` (#3a4356), `--tool-bg`
+  (#23282f), `--assistant-accent` (#d8a53f).
+- Replaced all hardcoded color literals:
+  - `chat.css`: message background, user bubble bg/border, tool bubble bg (x2).
+  - `layout.css`: nav hover bg, nav active bg.
+  - `runs.css`: assistant event kind color.
+- Verified no color literals remain in chat.css/layout.css/runs.css; only
+  `#fff` (forms.css button text) and modal backdrop rgba remain, as allowed.
+- Ran `python -m unittest discover -s tests` — 22 tests OK.
+- Colors are identical hex values moved into variables, so the rendered UI
+  is visually unchanged.
 
-Goal: add spacing between multiple tool-call bubbles in an assistant message.
-
-### Analysis
-- `appendMessage()` in `ralphman/static/js/chat.js` builds an assistant
-  wrapper `.chat-message.chat-message-assistant` (plain block container) and
-  appends the prose body plus one `.chat-message-collapsible` bubble per
-  tool call as direct children.
-- `.chat-messages` has `gap: 10px`, but that only applies between top-level
-  children of the thread, not inside the wrapper.
-- `.chat-message-collapsible` had no margin, so nested bubbles rendered flush.
-
-### Change
-- `ralphman/static/css/chat.css`: added a scoped rule
-  `.chat-message-assistant .chat-message-collapsible { margin-top: 10px; }`
-  with an explanatory comment.
-
-### Acceptance criteria check
-- Consecutive tool-call bubbles separated by a consistent 10px gap: yes
-  (every nested collapsible gets `margin-top: 10px`).
-- Prose body separated from the first tool-call bubble: yes (the first
-  collapsible's margin-top creates the gap below the body).
-- Top-level message spacing unchanged: yes (rule only matches collapsibles
-  nested inside an assistant wrapper; top-level tool bubbles are not
-  descendants of `.chat-message-assistant`).
-- CSS conventions respected: selector is two levels deep, no `!important`
-  (the only occurrence in the file is in a comment stating the rule).
-
-No JS changes were needed; the DOM structure already supports the scoped
-selector. No existing tests reference chat.css/chat.js.
+## Goal complete.

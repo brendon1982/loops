@@ -96,7 +96,7 @@
 }
 
 .event-tool_result .event-kind { color: var(--ok); }
-.event-assistant .event-kind { color: #d8a53f; }
+.event-assistant .event-kind { color: var(--assistant-accent); }
 
 .event-meta { color: var(--muted); font-size: 0.75rem; }
 

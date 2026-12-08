@@ -1,20 +1,18 @@
 # Goal
 
-Add spacing between multiple tool calls in an assistant message in the chat view.
+Replace hardcoded colors in the CSS with theme variables.
 
-In `ralphman/static/js/chat.js` `appendMessage()`, when an assistant message
-carries `tool_calls`, each collapsible bubble is appended as a child of the
-wrapper `.chat-message.chat-message-assistant` div. The wrapper is a plain
-block container with no flex/gap, and `.chat-message-collapsible` in
-`ralphman/static/css/chat.css` has no margin, so consecutive tool-call
-bubbles (and the prose body above them) render flush against each other.
-The 10px `gap` on `.chat-messages` only applies between top-level children.
+`ralphman/static/css/chat.css` and `ralphman/static/css/layout.css` repeat
+hardcoded color literals (`#262b34`, `#2b3342`, `#23282f`, `#3a4356`,
+`#d8a53f` in `runs.css`) instead of using the `:root` CSS variables
+defined in `ralphman/static/css/base.css` (`--bg`, `--panel`, `--border`,
+`--text`, `--muted`, `--accent`, `--danger`, `--ok`).
 
 ## Acceptance criteria
-- Consecutive tool-call bubbles within a single assistant message are
-  visually separated by a consistent gap.
-- The prose body of an assistant message is also separated from the first
-  tool-call bubble below it.
-- The fix does not change spacing between top-level messages in the thread.
-- Existing CSS conventions are respected (selectors no deeper than two
-  levels, no `!important`).
+- New CSS variables are added to `:root` in `base.css` for the repeated
+  surface/hover/selected colors (e.g. hover background, selected
+  background, tool bubble background, assistant event accent).
+- All hardcoded color literals in `chat.css`, `layout.css` and `runs.css`
+  are replaced with the variables; no color literals remain except
+  `#fff` button text and the modal backdrop rgba.
+- The rendered UI is visually identical (same colors) before and after.
