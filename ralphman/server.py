@@ -114,6 +114,10 @@ def configure(root=None, instance=None):
     LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
     SETTINGS_FILE = loop_settings.settings_path(instance)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
+    # Close the previous store's cached per-chat connections before
+    # replacing it, so reconfiguring does not leak SQLite handles.
+    if chat_store is not None:
+        chat_store.close()
     chat_store = ChatStore(CHAT_DB_FILE)
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
@@ -330,9 +334,16 @@ def stop_feeder_and_loop() -> tuple[bool, str]:
 
 
 def shutdown_all() -> None:
-    """Stop the feeder and any running loop. Used when RalphMan exits."""
+    """Stop the feeder and any running loop. Used when RalphMan exits.
+
+    Also closes the chat store so every cached per-chat SQLite connection
+    is released cleanly instead of being finalized by garbage collection
+    (which would emit ``ResourceWarning: unclosed database``).
+    """
     feeder_stop()
     stop_loop()
+    if chat_store is not None:
+        chat_store.close()
 
 
 # --------------------------------------------------------------------------

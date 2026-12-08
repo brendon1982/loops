@@ -1,32 +1,50 @@
 # Progress
 
-## Done (this iteration)
+## Iteration summary
 
-- Deleted `static/css/components.css` (the previous iteration's `rm` had
-  silently failed because the shell cwd was already inside `ralphman`,
-  so `ralphman/static/css/components.css` did not exist there).
-- Updated `tests/chat.test.js`: the regression test that reads
-  `components.css` now reads `chat.css` (the file that owns
-  `.chat-empty` / `.chat-thread`); comment updated too.
-- Verified rule-for-rule equivalence: a script compared all rules from
-  the old `layout.css` + `components.css` (via `git show HEAD`) against
-  the concatenation of the new files. Zero missing, zero duplicated;
-  the only "extra" rules are the 7 pre-existing `base.css` rules
-  (`:root`, `*`, `body`, `h1`–`h4`), which base.css owns.
-- Verified `:root` appears only in `base.css`.
-- Verified all 9 CSS files are ≤ 128 lines (only `chat.css` slightly
-  exceeds the ~120 guideline; it is one cohesive component).
-- Verified `static/partials/head.html` links base, layout, then
-  lists, chat, modal, forms, status, runs, current-loop — no
-  `components.css` link.
-- Live server check: all 9 CSS files serve 200 with `text/css`;
-  `components.css` returns 404.
+Implemented the required changes from GOAL.md:
+
+1. **`ralphman/server.py`**
+   - `shutdown_all()` now calls `chat_store.close()` (after `feeder_stop()`
+     and `stop_loop()`) so every cached per-chat SQLite connection is
+     closed on server shutdown. `main()`'s `finally` block already calls
+     `shutdown_all()`, so no change was needed there.
+   - `configure()` now closes the existing module-level `chat_store`
+     before replacing it with a new `ChatStore`, so reconfiguring does
+     not leak cached connections.
+
+2. **`ralphman/tests/test_server.py`**
+   - Added `ChatStoreShutdownTest` with two tests:
+     - `test_shutdown_all_closes_cached_connections`: creates a chat,
+       adds a message (caching its connection), runs `shutdown_all()`,
+       asserts `_chat_connections` is empty and the connection is closed.
+     - `test_configure_twice_closes_first_store_connections`: asserts the
+       first store's cached connections are closed after a second
+       `configure()` call.
 
 ## Verification
 
-- `node tests/run-all.js` → 9/9 test files passed.
-- `python -m unittest discover -s tests -p "test_*.py"` → 113 tests OK.
+- Full Python suite green: `cd ralphman && python -m unittest discover -s
+  tests -p "test_*.py"` — 115 tests, OK (pytest is not installed in this
+  environment; unittest is the working command).
+- New tests pass individually, including under `-W error::ResourceWarning`.
+- Note: running `test_chat_endpoints` under `-W error::ResourceWarning`
+  still shows two "unclosed database" warnings at interpreter shutdown;
+  these appear to be pre-existing (the test's own store is closed in
+  tearDown) and are outside the server-shutdown path this goal targets.
+  Not investigated further.
 
-## Next
+## End-to-end verification (this iteration)
 
-- Commit all changes with a descriptive message.
+- Ran the real server (`python -W always -m server --port 8766 --root <tmp>`),
+  created a chat and posted a message via the API, then sent SIGINT.
+  No `ResourceWarning: unclosed database` in the server output.
+- Also simulated the Ctrl-C shutdown path directly (serve_forever thread +
+  `shutdown_all()`): after shutdown, `chat_store._chat_connections` is empty
+  and zero "unclosed database" warnings are emitted (only an unrelated
+  test-script socket warning).
+- Full suite re-run: 115 tests, OK.
+
+## Next step
+
+- Commit the changes.

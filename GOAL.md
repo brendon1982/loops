@@ -1,66 +1,59 @@
 # Goal
 
-Reorganize the RalphMan CSS from a layer-based split into a
-component-based split: break `components.css` into small per-component
-files, fold the per-view rules out of `layout.css`, and keep `base.css` as
-the single source of design tokens.
+Close all SQLite connections cleanly when the RalphMan web server shuts
+down: call `ChatStore.close()` during server shutdown, and close the
+previous store when `configure()` replaces it.
 
 ## Background (already investigated — do not re-investigate)
 
-Current CSS files in `ralphman/static/css/`:
+`ralphman/chats.py` uses two kinds of SQLite connections:
 
-- `base.css` (26 lines) — `:root` design tokens, reset, typography,
-  `.hidden` rule. Keep as-is (the `.hidden` rule is handled by goal 127).
-- `layout.css` (192 lines) — header, `.app`, `nav.side-nav`, `main`,
-  `.view` grid, plus per-view rules that should move out: `#feeder-view`,
-  `#current-loop-view`, `#settings-view`, `.settings-form`,
-  `.current-loop-body`, `.current-loop-file`, `#current-loop-message`,
-  `#settings-message`, `.run-detail-body`, `.iteration-detail-body`.
-- `components.css` (350 lines) — a mix of chat, modal, list, form and
-  status styles that is now too large to scan.
+* The **catalogue DB** (`data/chats.db`) is accessed via the
+  `_catalogue_conn()` context manager, which always closes the
+  connection in a `finally` block. These are fine — no changes needed.
+* The **per-chat DBs** (`data/chats/chat-<id>.db`) are cached in
+  `ChatStore._chat_connections` (opened with `check_same_thread=False`)
+  and are only closed by `delete_chat()` or explicit
+  `close()` / `close_chat()` calls.
 
-`index.html` links the three files in `<head>`. There is no build step;
-multiple `<link>` tags are fine. Note: if goal 132 (server-side HTML
-partials) has already run, the stylesheet links live in
-`static/partials/head.html` instead of `index.html` — update whichever file
-holds the `<head>`.
+`ChatStore.close()` exists and closes every cached per-chat connection,
+but nothing in the server ever calls it:
+
+* `ralphman/server.py` `main()` calls `shutdown_all()` in a `finally`
+  block on shutdown, but `shutdown_all()` only stops the feeder and loop
+  subprocesses — it never touches `chat_store`.
+* `configure()` in `server.py` replaces the module-level `chat_store`
+  with a new `ChatStore` without closing the old one, leaking its cached
+  connections (relevant for tests and multi-instance use).
+
+Consequence: at interpreter shutdown the cached connections are only
+finalized by garbage collection, producing
+`ResourceWarning: unclosed database` noise (verified), and on Windows
+file handles linger until process teardown.
 
 ## Required changes
 
-1. **New CSS files in `ralphman/static/css/`** (split `components.css`):
-   - `lists.css` — `.item-list`, `.selected`, `.meta`, `.empty` styles.
-   - `chat.css` — `.chat-list-panel`, `.chat-panel`, `.chat-empty`,
-     `.chat-thread`, `.chat-messages`, `.chat-composer` and related rules.
-   - `modal.css` — `.modal-overlay`, `.modal`, `.modal-message`,
-     `.modal-actions`.
-   - `forms.css` — `.settings-form` and input/textarea styling (moved from
-     `layout.css`).
-   - `status.css` — `.status`, `.running`/`.stopped` colors, and the
-     `#current-loop-message` / `#settings-message` rules (moved from
-     `layout.css`; if goal 128 has run, key these off `[data-status]` and
-     the `.message` classes instead of IDs).
-2. **`layout.css`** — keep only page chrome: header, `.app`, `nav.side-nav`,
-   `main`, the `.view` grid, and the shared `.panel`/`.panel-header`/
-   `.panel-footer` rules. Move `.run-detail-body` /
-   `.iteration-detail-body` into the file for the component that owns them
-   (e.g. `lists.css` or a `runs.css` if that is cleaner).
-3. **`base.css`** — unchanged apart from whatever goal 127 requires; it
-   remains the only file defining `:root` tokens.
-4. **`<head>`** — replace the three `<link>` tags with one per final CSS
-   file, ordered: base, layout, then components (lists, chat, modal,
-   forms, status).
-5. **Header comment** in each CSS file: one line naming the component and
-   the rule of thumb — selectors no deeper than two levels, no
-   `!important`, no styling of elements owned by other components.
+1. **`ralphman/server.py`**
+   - In `shutdown_all()` (or in `main()`'s `finally` block alongside it),
+     call `chat_store.close()` so every cached per-chat connection is
+     closed on shutdown. Keep the existing feeder/loop shutdown behaviour.
+   - In `configure()`, close the existing module-level `chat_store`
+     (if any) before replacing it with the new `ChatStore`.
+2. **`ralphman/tests/`**
+   - Add a test that `shutdown_all()` (or the shutdown path) closes the
+     store's cached connections — e.g. create a chat, add a message, run
+     the shutdown path, and assert the cached connection is closed /
+     `_chat_connections` is empty.
+   - Add a test that calling `configure()` twice closes the first
+     store's connections.
 
 ## Acceptance criteria
 
-- `cd ralphman && node tests/run-all.js` passes.
-- `cd ralphman && python -m unittest discover -s tests -p "test_*.py"` passes.
-- No CSS file exceeds ~120 lines; `components.css` no longer exists.
-- Every rule from the old `layout.css` and `components.css` exists exactly
-  once in the new files (diff the concatenated old vs. new CSS to verify
-  nothing was dropped or duplicated).
-- `:root` tokens are defined only in `base.css`.
-- The UI renders identically in a browser (spot-check each view: goals,
-  chat, feeder, current loop, settings, logs, and the confirm modal).
+- Running the server, creating a chat, and stopping it with Ctrl-C
+  produces no `ResourceWarning: unclosed database` output.
+- `configure()` called twice leaves the first store's cached connections
+  closed.
+- Existing tests still pass: `cd ralphman && python -m pytest tests/ -q`
+  (or the project's usual test command) is green, including the new
+  tests.
+- No behaviour change for the catalogue DB or for `delete_chat()`.

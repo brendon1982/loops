@@ -277,6 +277,53 @@ class SettingsEndpointTest(unittest.TestCase):
         self.assertEqual(server.get_settings()["maxSteps"], 3)
 
 
+class ChatStoreShutdownTest(unittest.TestCase):
+    """shutdown_all() and configure() must close cached SQLite connections."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
+        self._orig_read_pid = server._read_pid
+        self._orig_read_loop_pid = server._read_loop_pid
+        server._feeder_process = None
+        server._read_pid = lambda: None
+        server._read_loop_pid = lambda: None
+
+    def tearDown(self):
+        for name, value in self._orig.items():
+            setattr(server, name, value)
+        server._read_pid = self._orig_read_pid
+        server._read_loop_pid = self._orig_read_loop_pid
+        server._feeder_process = None
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _make_store_with_open_connection(self):
+        """Configure a store, create a chat and cache its connection."""
+        server.configure(root=self.tmpdir)
+        store = server.chat_store
+        chat = store.create_chat("shutdown test")
+        store.add_message(chat["id"], "user", "hello")
+        self.assertIn(chat["id"], store._chat_connections)
+        return store, chat["id"]
+
+    def test_shutdown_all_closes_cached_connections(self):
+        store, chat_id = self._make_store_with_open_connection()
+        conn = store._chat_connections[chat_id]
+        server.shutdown_all()
+        self.assertEqual(store._chat_connections, {})
+        with self.assertRaises(Exception):
+            conn.execute("SELECT 1")
+
+    def test_configure_twice_closes_first_store_connections(self):
+        first_store, chat_id = self._make_store_with_open_connection()
+        first_conn = first_store._chat_connections[chat_id]
+        server.configure(root=self.tmpdir)
+        self.assertIsNot(server.chat_store, first_store)
+        self.assertEqual(first_store._chat_connections, {})
+        with self.assertRaises(Exception):
+            first_conn.execute("SELECT 1")
+
+
 class IndexRenderTest(unittest.TestCase):
     """_render_index() must assemble the page from skeleton + partials."""
 
