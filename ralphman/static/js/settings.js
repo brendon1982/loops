@@ -29,6 +29,7 @@ function createSettingsModule(deps) {
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
+    el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
   }
 
   function collect() {
@@ -42,6 +43,7 @@ function createSettingsModule(deps) {
       maxOutput: Number(el.settingMaxOutput.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
+      chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
     };
   }
 

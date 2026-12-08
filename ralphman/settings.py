@@ -52,6 +52,11 @@ DEFAULTS = {
     "maxOutput": 102400,
     "interval": 1,
     "verbose": True,
+    "chatSystemPrompt": (
+        "You are a helpful assistant in the RalphMan chat. You have the same "
+        "tools as the Ralph loop: run_command, read_file, write_file and "
+        "edit_file. Use them when they help answer the user."
+    ),
 }
 
 # Validation rules mirror ralph.py's parse_args().
@@ -101,6 +106,11 @@ def validate_settings(data) -> dict:
     if not isinstance(verbose, bool):
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
+
+    chat_prompt = data.get("chatSystemPrompt", result["chatSystemPrompt"])
+    if not isinstance(chat_prompt, str):
+        raise ValueError("Chat system prompt must be a string.")
+    result["chatSystemPrompt"] = chat_prompt.strip()
 
     # Range checks (same rules as ralph.py's parse_args()).
     if result["maxIterations"] < 1:

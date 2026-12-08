@@ -27,6 +27,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["model"], "")
         self.assertEqual(defaults["commandTimeout"], 120)
         self.assertEqual(defaults["interval"], 1)
+        self.assertIn("RalphMan chat", defaults["chatSystemPrompt"])
 
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()
@@ -77,6 +78,23 @@ class ValidateSettingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             loop_settings.validate_settings({"verbose": "yes"})
 
+    def test_chat_system_prompt_defaults_to_the_builtin(self):
+        result = loop_settings.validate_settings({})
+        self.assertIn("RalphMan chat", result["chatSystemPrompt"])
+
+    def test_chat_system_prompt_is_trimmed(self):
+        result = loop_settings.validate_settings(
+            {"chatSystemPrompt": "  be terse  "})
+        self.assertEqual(result["chatSystemPrompt"], "be terse")
+
+    def test_chat_system_prompt_must_be_string(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"chatSystemPrompt": 5})
+
+    def test_chat_system_prompt_may_be_empty(self):
+        result = loop_settings.validate_settings({"chatSystemPrompt": ""})
+        self.assertEqual(result["chatSystemPrompt"], "")
+
     def test_range_checks_mirror_ralph(self):
         cases = [
             ({"maxIterations": 0}, "Max iterations"),
@@ -103,13 +121,16 @@ class LoadSaveSettingsTest(unittest.TestCase):
                          loop_settings.default_settings())
 
     def test_save_then_load_roundtrip(self):
-        data = {"model": "m1", "maxIterations": 3, "verbose": False}
+        data = {"model": "m1", "maxIterations": 3, "verbose": False,
+                "chatSystemPrompt": "You are terse."}
         saved = loop_settings.save_settings(data, self.path)
         self.assertEqual(saved["model"], "m1")
         self.assertEqual(saved["maxIterations"], 3)
         self.assertFalse(saved["verbose"])
+        self.assertEqual(saved["chatSystemPrompt"], "You are terse.")
         loaded = loop_settings.load_settings(self.path)
         self.assertEqual(loaded, saved)
+        self.assertEqual(loaded["chatSystemPrompt"], "You are terse.")
 
     def test_save_writes_valid_json(self):
         loop_settings.save_settings({"maxSteps": 7}, self.path)

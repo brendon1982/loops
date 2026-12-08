@@ -18,6 +18,7 @@ const SETTINGS = {
   maxOutput: 102400,
   interval: 1,
   verbose: true,
+  chatSystemPrompt: "You are a helpful assistant.",
 };
 
 describe("Settings view", () => {
@@ -38,6 +39,7 @@ describe("Settings view", () => {
       settingMaxOutput: dom.getElementById("setting-max-output"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
+      settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
@@ -89,6 +91,40 @@ describe("Settings view", () => {
     expect(el.settingMaxOutput.value).toBe("102400");
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.checked).toBe(true);
+    expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
+  });
+
+  it("populates the chat system prompt field from the settings", async () => {
+    const custom = Object.assign({}, SETTINGS,
+      { chatSystemPrompt: "Answer like a pirate." });
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: custom, defaults: custom } },
+    ]);
+    await mod.refresh();
+    expect(el.settingChatSystemPrompt.value).toBe("Answer like a pirate.");
+  });
+
+  it("sends chatSystemPrompt in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingChatSystemPrompt.value = "  Be terse.  ";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.chatSystemPrompt).toBe("Be terse.");
+  });
+
+  it("the reset button restores the default chat system prompt", async () => {
+    setup();
+    await mod.refresh();
+    el.settingChatSystemPrompt.value = "changed";
+    el.btnResetSettings.click();
+    await flush();
+    expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
   });
 
   it("the save button issues a save request with the form values", async () => {

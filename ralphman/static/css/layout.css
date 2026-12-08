@@ -140,6 +140,13 @@ main {
 
 .settings-form input[type="checkbox"] { justify-self: start; }
 
+.settings-form textarea {
+  width: 100%;
+  max-width: 20rem;
+  resize: vertical;
+  font: inherit;
+}
+
 #settings-message {
   margin: 0.6rem 0 0;
   font-size: 0.8rem;

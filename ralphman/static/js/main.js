@@ -59,6 +59,7 @@
     settingMaxOutput: document.getElementById("setting-max-output"),
     settingInterval: document.getElementById("setting-interval"),
     settingVerbose: document.getElementById("setting-verbose"),
+    settingChatSystemPrompt: document.getElementById("setting-chat-system-prompt"),
     settingsMessage: document.getElementById("settings-message"),
     btnSaveSettings: document.getElementById("btn-save-settings"),
     btnResetSettings: document.getElementById("btn-reset-settings"),

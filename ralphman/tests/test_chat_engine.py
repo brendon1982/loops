@@ -84,6 +84,74 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(calls["messages"][0]["role"], "system")
         self.assertIn("RalphMan chat", calls["messages"][0]["content"])
 
+    def test_configured_system_prompt_is_sent_first(self):
+        settings = dict(SETTINGS, chatSystemPrompt="You are a pirate.")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=self.chat["id"],
+            user_text="hello",
+            settings=settings,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+        )
+        self.assertEqual(calls["messages"][0]["role"], "system")
+        self.assertEqual(calls["messages"][0]["content"], "You are a pirate.")
+
+    def test_blank_system_prompt_setting_falls_back_to_default(self):
+        settings = dict(SETTINGS, chatSystemPrompt="   ")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=self.chat["id"],
+            user_text="hello",
+            settings=settings,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+        )
+        self.assertIn("RalphMan chat", calls["messages"][0]["content"])
+
+    def test_new_chat_uses_configured_system_prompt(self):
+        # A brand-new chat (no stored messages) must still flow the
+        # configured system prompt to the model.
+        settings = dict(SETTINGS, chatSystemPrompt="Answer in French.")
+        chat = self.store.create_chat("Fresh")
+        chat_fn, calls = fake_chat_fn([{"content": "bonjour"}])
+        chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=chat["id"],
+            user_text="hello",
+            settings=settings,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+        )
+        self.assertEqual(calls["messages"][0]["content"], "Answer in French.")
+
+    def test_chat_system_prompt_helper(self):
+        self.assertEqual(
+            chat_engine.chat_system_prompt({"chatSystemPrompt": " hi "}), "hi")
+        self.assertEqual(
+            chat_engine.chat_system_prompt({"chatSystemPrompt": ""}),
+            chat_engine.CHAT_SYSTEM_PROMPT)
+        self.assertEqual(
+            chat_engine.chat_system_prompt({}),
+            chat_engine.CHAT_SYSTEM_PROMPT)
+        self.assertEqual(
+            chat_engine.chat_system_prompt(None),
+            chat_engine.CHAT_SYSTEM_PROMPT)
+
     def test_history_is_sent_to_the_model(self):
         chat_fn, calls = fake_chat_fn([{"content": "first"}, {"content": "second"}])
         self._turn(chat_fn, "one")

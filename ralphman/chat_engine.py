@@ -26,6 +26,16 @@ CHAT_SYSTEM_PROMPT = (
     "edit_file. Use them when they help answer the user."
 )
 
+
+def chat_system_prompt(settings: dict) -> str:
+    """Return the system prompt for a chat turn.
+
+    The prompt comes from the ``chatSystemPrompt`` setting; when the setting
+    is missing or blank the built-in default is used instead.
+    """
+    prompt = str((settings or {}).get("chatSystemPrompt") or "").strip()
+    return prompt or CHAT_SYSTEM_PROMPT
+
 MAX_TOOL_ROUNDS = 8
 
 
@@ -34,9 +44,14 @@ def api_key_from_env() -> str:
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
 
 
-def build_chat_messages(history: list[dict]) -> list[dict]:
-    """Convert stored chat messages into API messages (system first)."""
-    messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
+def build_chat_messages(history: list[dict], settings: dict = None) -> list[dict]:
+    """Convert stored chat messages into API messages (system first).
+
+    The system prompt is taken from the ``chatSystemPrompt`` setting (via
+    :func:`chat_system_prompt`), so every new turn - including the first
+    turn of a brand-new chat - flows the configured prompt to the model.
+    """
+    messages = [{"role": "system", "content": chat_system_prompt(settings)}]
     for message in history:
         entry = {"role": message["role"], "content": message.get("content") or ""}
         if message.get("tool_calls"):
@@ -71,7 +86,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     store.add_message(chat_id, "user", user_text)
     history = store.list_messages(chat_id)
-    messages = build_chat_messages(history)
+    messages = build_chat_messages(history, settings)
 
     reply = ""
     for _round in range(MAX_TOOL_ROUNDS):
