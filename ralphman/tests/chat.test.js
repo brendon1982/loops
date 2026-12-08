@@ -38,6 +38,8 @@ describe("Chat view", () => {
     ]);
     const el = {
       chatList: dom.getElementById("chat-list"),
+      chatEmpty: dom.getElementById("chat-empty"),
+      chatThread: dom.getElementById("chat-thread"),
       chatTitle: dom.getElementById("chat-title"),
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
@@ -65,6 +67,42 @@ describe("Chat view", () => {
     await chat.refresh();
     expect(dom.getElementById("chat-list").textContent)
       .toContain("No chats yet");
+  });
+
+  it("shows a centered 'Select a chat' message when no chat is open", async () => {
+    setup();
+    await chat.refresh();
+    const empty = dom.getElementById("chat-empty");
+    const thread = dom.getElementById("chat-thread");
+    expect(empty.hidden).toBeFalsy();
+    expect(empty.textContent).toContain("Select a chat");
+    expect(thread.hidden).toBeTruthy();
+  });
+
+  it("hides the empty state and shows the thread when a chat is opened", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("chat-empty").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
+  });
+
+  it("returns to the empty state when the open chat is deleted", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+      { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
   });
 
   it("has a New Chat button that creates and opens a chat", async () => {

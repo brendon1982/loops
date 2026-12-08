@@ -13,6 +13,12 @@ function createChatModule(deps) {
     sending: false,
   };
 
+  // Show either the "Select a chat" empty state or the open chat thread.
+  function setPanelVisible(visible) {
+    el.chatEmpty.classList.toggle("hidden", visible);
+    el.chatThread.classList.toggle("hidden", !visible);
+  }
+
   async function refresh() {
     const data = await api.listChats();
     state.chats = data.chats;
@@ -98,6 +104,7 @@ function createChatModule(deps) {
       el.chatTitle.textContent = chat.title || "Chat";
       renderMessages(chat.messages);
       setMessage("");
+      setPanelVisible(true);
       renderList();
     } catch (err) {
       setMessage(err.message, true);
@@ -122,6 +129,8 @@ function createChatModule(deps) {
         state.selected = null;
         el.chatTitle.textContent = "Chat";
         el.chatMessages.innerHTML = "";
+        setMessage("");
+        setPanelVisible(false);
       }
       await refresh();
     } catch (err) {

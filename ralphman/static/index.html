@@ -56,17 +56,22 @@
           <ul id="chat-list" class="item-list"></ul>
         </div>
         <div class="panel chat-panel">
-          <div class="panel-header">
-            <h2 id="chat-title">Chat</h2>
-            <button id="btn-delete-chat" class="danger">Delete Chat</button>
+          <div id="chat-empty" class="chat-empty">
+            <p class="chat-empty-text">Select a chat</p>
           </div>
-          <div id="chat-messages" class="chat-messages"></div>
-          <div class="chat-composer">
-            <textarea id="chat-input" rows="3"
-                      placeholder="Type a message..."></textarea>
-            <button id="btn-send-chat">Send</button>
+          <div id="chat-thread" class="chat-thread hidden">
+            <div class="panel-header">
+              <h2 id="chat-title">Chat</h2>
+              <button id="btn-delete-chat" class="danger">Delete Chat</button>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <div class="chat-composer">
+              <textarea id="chat-input" rows="3"
+                        placeholder="Type a message..."></textarea>
+              <button id="btn-send-chat">Send</button>
+            </div>
+            <p id="chat-message"></p>
           </div>
-          <p id="chat-message"></p>
         </div>
       </section>
 

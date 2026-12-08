@@ -1,7 +1,8 @@
 # Goal
 
-Enhance Ralph Man. Deleting a chat first closes any open connections to that chat so that the file is no longer locked.
+Enhance Ralph Man. Polish the chat interface.
 
 ## Acceptance criteria
-- There are unit tests for this enhancement.
-- All tests pass.
+- If no chat is selected, the chat component has a centered message saying select a chat.
+- The check component takes the full height available to it.
+- The styling of the chat app and the feel of it are well polished and mature.

@@ -14,6 +14,8 @@
     editorMessage: document.getElementById("editor-message"),
     // chat
     chatList: document.getElementById("chat-list"),
+    chatEmpty: document.getElementById("chat-empty"),
+    chatThread: document.getElementById("chat-thread"),
     chatTitle: document.getElementById("chat-title"),
     chatMessages: document.getElementById("chat-messages"),
     chatInput: document.getElementById("chat-input"),

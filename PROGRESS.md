@@ -1,33 +1,38 @@
 # Progress
 
-## Goal
-Enhance Ralph Man: deleting a chat first closes any open connections to that
-chat so the file is no longer locked.
+## Iteration: chat interface polish
 
-## Done
-- `ralphman/chats.py`:
-  - `ChatStore` now caches per-chat SQLite connections (`_chat_connections`,
-    keyed by chat id, with the owning thread tracked in
-    `_chat_connection_threads`).
-  - `delete_chat` closes any open connection to the chat's database
-    (`_close_chat_connections`) before removing the file, so the file is no
-    longer locked (matters on Windows).
-  - Added public `close_chat(chat_id)` to release a chat's connection on
-    demand.
-  - `_connect_chat` reuses the cached connection only from the thread that
-    opened it (SQLite connections are thread-bound); other threads get a
-    fresh connection.
-- `ralphman/tests/test_chats.py`: added unit tests:
-  - delete closes the open connection (connection becomes unusable),
-  - delete removes the file even with an open connection,
-  - delete does not close other chats' connections,
-  - `close_chat` releases the connection without deleting the chat,
-  - `close_chat` on unknown chat is a no-op,
-  - `_connect_chat` reuses the cached connection,
-  - connections are not shared across threads,
-  - a fresh connection is opened after close.
+Implemented all three acceptance criteria for the RalphMan chat view.
 
-## Verification
-- `python -m unittest discover -s tests` in ralphman: 94 tests, OK.
-- Root suites: tests/ (22), tools/ (27+55), test_ralph_feeder: all OK.
-- JS tests (ralphman/tests/run-all.js): 8/8 files passed.
+### 1. Centered "Select a chat" message when no chat is selected
+- `static/index.html`: split the chat panel into `#chat-empty` (centered
+  "Select a chat" placeholder) and `#chat-thread` (header, messages,
+  composer, message line). The empty state is visible by default; the
+  thread starts hidden.
+- `static/js/chat.js`: added `setPanelVisible()`; `open()` shows the
+  thread, deleting the open chat returns to the empty state.
+- `static/js/main.js`: wired `chatEmpty` / `chatThread` elements.
+- `tests/chat.test.js`: three new tests (empty state visible by default,
+  hidden when a chat opens, restored when the open chat is deleted).
+
+### 2. Chat component takes the full height available to it
+- `static/css/components.css`: `#chat-view` and its panels are `height:
+  100%` with `min-height: 0`; `.chat-thread` is a flex column that
+  stretches; `.chat-messages` uses `flex: 1` instead of the old
+  `max-height: 55vh` cap, so the scroll area fills the panel between
+  header and composer.
+
+### 3. Polished, mature styling
+- Chat bubbles: max-width 75%, user messages right-aligned with accent
+  role label, assistant/tool left-aligned, subtle borders, rounded
+  corners, comfortable line-height.
+- Message area: app background with border, 12px padding, 10px gap.
+- Composer: styled textarea matching the app's input look, focus ring
+  via accent border, no manual resize handle.
+- Error/status message line styled consistently with other views.
+
+### Verification
+- `node tests/run-all.js` — 8/8 test files passed (chat suite now 12
+  tests).
+- `python -m unittest discover -s tests` — 94 tests OK.
+- Smoke test: server serves the page containing the empty-state markup.
