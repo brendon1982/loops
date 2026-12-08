@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Step-up tests for the board schemas (ralphman/board_migrations.py).
+
+Follows the pattern in test_migrations.py: fresh databases run all
+migrations from 0; older versions are simulated and stepped up.
+
+Run with:  python -m unittest ralphman.tests.test_board_migrations -v
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+# Import both modules through the ralphman package. Importing them bare
+# (via a sys.path entry pointing at ralphman/) would load a *second copy*
+# of each module under a different name; the copy would re-register its
+# Schema objects in the shared registry, breaking identity comparisons
+# depending on which test module ran first in the process.
+from ralphman import board_migrations, migrations  # noqa: E402,F401
+
+get_schema = migrations.get_schema
+
+
+def _user_version(conn):
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _tables(conn):
+    return sorted(r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name NOT LIKE 'sqlite_%'"))
+
+
+def _columns(conn, table):
+    return [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
+
+
+def _indexes(conn):
+    return sorted(r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' "
+        "AND name NOT LIKE 'sqlite_%'"))
+
+
+class BoardSchemaRegistrationTests(unittest.TestCase):
+    def test_schemas_are_registered(self):
+        # Compare by name and version, not object identity: when
+        # test_board.py runs first in the same process, its bare
+        # ``import board_migrations`` loads a second copy of the module
+        # under a different name, which re-registers its Schema objects
+        # in the shared registry. The registered copy may therefore be
+        # either module object; what matters is that the registry holds
+        # a schema with the right name and latest version.
+        board = migrations.get_schema("board")
+        self.assertEqual(board.name, "board")
+        self.assertEqual(board.latest_version, 3)
+        goal = migrations.get_schema("goal")
+        self.assertEqual(goal.name, "goal")
+        self.assertEqual(goal.latest_version, 4)
+
+    def test_board_schema_versions(self):
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 3)
+
+    def test_goal_schema_versions(self):
+        self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
+
+
+class BoardSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-mig-test-")
+        self.db_path = os.path.join(self.tmpdir, "board.db")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _connect(self):
+        return migrations.connect(self.db_path)
+
+    def test_fresh_database_runs_all_migrations(self):
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            self.assertEqual(schema.current_version(conn), 0)
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 3)
+            self.assertEqual(_tables(conn), ["card_history", "cards"])
+            self.assertEqual(_columns(conn, "cards"), [
+                "id", "title", "description", "column", "position",
+                "workspace", "instance", "goal_db",
+                "created", "updated", "started_at", "finished_at",
+                "exit_status", "error",
+            ])
+            self.assertEqual(_columns(conn, "card_history"), [
+                "id", "card_id", "from_column", "to_column",
+                "reason", "exit_status", "error", "created",
+            ])
+            self.assertIn("idx_card_history_card_id", _indexes(conn))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_2(self):
+        """A database at v2 (cards + history tables, no index) steps up."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migration 1.
+            partial = migrations.Schema("board", schema.migrations[:2])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 2)
+            self.assertNotIn("idx_card_history_card_id", _indexes(conn))
+
+            # Step up with the full schema: exactly one migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 3)
+            self.assertIn("idx_card_history_card_id", _indexes(conn))
+        finally:
+            conn.close()
+
+    def test_migrate_twice_is_a_noop(self):
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            before = conn.execute(
+                "SELECT type, name, sql FROM sqlite_master "
+                "ORDER BY type, name").fetchall()
+            schema.migrate(conn)
+            after = conn.execute(
+                "SELECT type, name, sql FROM sqlite_master "
+                "ORDER BY type, name").fetchall()
+            self.assertEqual(before, after)
+        finally:
+            conn.close()
+
+    def test_fresh_build_equals_step_up(self):
+        schema = board_migrations.BOARD_SCHEMA
+        fresh = self._connect()
+        try:
+            schema.migrate(fresh)
+            stepped_path = os.path.join(self.tmpdir, "stepped.db")
+            stepped = sqlite3.connect(stepped_path, isolation_level=None)
+            try:
+                for m in schema.migrations:
+                    partial = migrations.Schema("board", [m])
+                    partial.migrate(stepped)
+                fresh_master = fresh.execute(
+                    "SELECT type, name, sql FROM sqlite_master "
+                    "ORDER BY type, name").fetchall()
+                stepped_master = stepped.execute(
+                    "SELECT type, name, sql FROM sqlite_master "
+                    "ORDER BY type, name").fetchall()
+                self.assertEqual(fresh_master, stepped_master)
+                self.assertEqual(_user_version(fresh), _user_version(stepped))
+            finally:
+                stepped.close()
+        finally:
+            fresh.close()
+
+
+class GoalSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-goal-mig-test-")
+        self.db_path = os.path.join(self.tmpdir, "goal-x.db")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _connect(self):
+        return migrations.connect(self.db_path)
+
+    def test_fresh_database_runs_all_migrations(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            self.assertEqual(schema.current_version(conn), 0)
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 4)
+            self.assertEqual(_tables(conn),
+                             ["events", "exported", "goal", "iterations"])
+            self.assertEqual(_columns(conn, "goal"),
+                             ["id", "title", "body", "prompt"])
+            self.assertEqual(_columns(conn, "iterations"), [
+                "number", "status", "started", "finished", "steps", "tokens"])
+            self.assertEqual(_columns(conn, "events"), [
+                "seq", "iteration", "kind", "step", "payload", "created"])
+            self.assertEqual(_columns(conn, "exported"), ["id", "last_seq"])
+        finally:
+            conn.close()
+
+    def test_step_up_is_idempotent_at_latest(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            version = schema.current_version(conn)
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), version)
+        finally:
+            conn.close()
+
+    def test_events_seq_is_autoincrement(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            conn.execute("INSERT INTO events (kind) VALUES ('a')")
+            conn.execute("INSERT INTO events (kind) VALUES ('b')")
+            seqs = [r[0] for r in conn.execute(
+                "SELECT seq FROM events ORDER BY seq")]
+            self.assertEqual(seqs, [1, 2])
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

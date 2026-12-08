@@ -1,71 +1,100 @@
-# Goal: Document the SQLite migrations utility for agents and humans
+# Goal 01: Board storage layer (SQLite Kanban catalogue + per-goal databases)
 
-Add the documentation that makes the migrations utility (goals 001–003)
-discoverable and self-explanatory. This codebase is run by autonomous
-agents: an agent working on a future schema change will not automatically
-read `README.md` or module docstrings — it has to open the file it is
-editing. Documentation must therefore live where an agent touching schema
-code will encounter it.
+## Context
 
-## Problem
+We are building a SQLite-backed Kanban board to replace the goals-folder
+workflow. The master plan is in `investigations/kanban-scheduler-plan.md`
+(read it first). This goal is Phase 1: the storage layer only.
 
-After goals 001–003 land, the conventions of the migrations utility
-(linear append-only versioning, never edit a shipped migration, how to
-add a new migration, which helpers exist) exist only in the goal files
-that created them. Goal files are transient — the feeder moves them into
-`GOAL.md` and they are overwritten by the next goal. Nothing durable
-tells a future agent:
+## Hard constraints
 
-- that a migrations utility exists and is the only way to change schema;
-- that shipped migrations must never be edited (a new migration is the
-  fix instead);
-- how to add a migration (version numbering, helper functions, required
-  tests);
-- that fresh databases run all migrations from 0 and there is no schema
-  snapshot.
+- Do NOT modify `ralph_feeder.py`, the `goals/` folder contents (other than
+  this file being consumed by the feeder), or anything in the `ralph/`
+  package. Those are the frozen disaster-recovery path.
+- All SQLite DDL must go through `ralphman/migrations.py` as append-only
+  versioned migrations. Never hand-rolled DDL. Follow the conventions in
+  `ralphman/chat_migrations.py` and the `migrations.py` module docstring.
+- Dependency-free: Python stdlib only (sqlite3, json, etc.).
+- Tests must never touch the real `data/` folder; use temp dirs.
 
-The likely failure mode without documentation: a future agent edits a
-shipped migration in place, or hand-rolls DDL outside the utility.
+## What to build
 
-## Fix
+### 1. `ralphman/board_migrations.py`
 
-Two documentation changes, both small and proportionate:
+Two new schemas registered with the migrations registry:
 
-1. **`ralphman/migrations.py` module docstring** (the highest-value
-   location — an agent about to touch schema code opens the module it is
-   editing). It must state:
-   - the purpose: versioned, transactional SQLite schema migrations;
-   - the conventions: linear, forward-only, append-only; never edit a
-     shipped migration — fix a bad one with a new migration;
-   - how to add a migration: append a new `Migration` with the next
-     version number to the relevant `Schema`, use the helper functions
-     for schema changes, and add a step-up test;
-   - that fresh databases run all migrations from 0 (no snapshot);
-   - a one-line pointer to each registered schema and which database
-     file it owns.
+**Schema `"board"`** (database at `data/board.db`):
+- Table `card_history` — append-only log of every card movement and state
+  change:
+  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
+  - `card_id` TEXT NOT NULL (indexed; not a FK constraint — cards can be
+    deleted, history rows survive)
+  - `from_column` TEXT (NULL for card creation)
+  - `to_column` TEXT NOT NULL
+  - `reason` TEXT NOT NULL — one of `create`, `user`, `scheduler`,
+    `recovery`, `stop`
+  - `exit_status` TEXT, `error` TEXT (populated when the move records a
+    loop outcome)
+  - `created` REAL NOT NULL
+  - Rows are never updated or deleted; card deletion leaves history intact.
+- Table `cards`:
+  - `id` TEXT PRIMARY KEY
+  - `title` TEXT NOT NULL
+  - `description` TEXT NOT NULL DEFAULT ''
+  - `column` TEXT NOT NULL — one of `backlog`, `todo`, `wip`, `done`, `failed`
+  - `position` REAL NOT NULL — ordering within a column (midpoint inserts)
+  - `workspace` TEXT — groundwork for multi-loop; nullable for now
+  - `instance` TEXT — groundwork for multi-loop; nullable for now
+  - `goal_db` TEXT — filesystem path to the card's per-goal database
+  - `created` REAL NOT NULL, `updated` REAL NOT NULL
+  - `started_at` REAL, `finished_at` REAL, `exit_status` TEXT, `error` TEXT
 
-2. **A short "Schema migrations" section in `ralphman/README.md`**
-   (near the Layout section), covering the same ground in prose for
-   humans and agents reading the RalphMan docs: where migrations live,
-   the append-only rule, how to add one, and how to run the migration
-   tests. Keep it under ~20 lines; link to the module docstring rather
-   than duplicating detail.
+**Schema `"goal"`** (database at `data/goals/goal-<id>.db`, one per card):
+- Table `goal`: single-row goal text (title, body, prompt columns or a
+  key/value design — your call, document it).
+- Table `iterations`: `number` INTEGER PRIMARY KEY, `status` TEXT,
+  `started` REAL, `finished` REAL, plus step/token count columns.
+- Table `events`: `seq` INTEGER PRIMARY KEY AUTOINCREMENT, `iteration`
+  INTEGER, `kind` TEXT, `step` INTEGER, `payload` TEXT (JSON), `created` REAL.
+- Table `exported`: high-water mark of events already flushed to the
+  filesystem (single-row table with a `last_seq` column).
 
-Explicitly out of scope:
+### 2. `ralphman/board.py`
 
-- No separate `MIGRATIONS.md` or conventions file — one docstring plus
-  one README section is proportionate; more becomes stale documentation
-  nobody reads.
-- No changes to `PROMPT.md` — project-specific conventions belong in
-  code-adjacent docs, not the permanent system prompt.
+Store module mirroring the structure and style of `ralphman/chats.py`:
+- `BoardStore` class taking a path (default `data/board.db`).
+- CRUD for cards; creating a card also creates its per-goal database and
+  records the path in `goal_db`.
+- `move_card(card_id, column, position=None, reason="user", exit_status=None,
+  error=None)` — when position is None, append to the end of the target
+  column; when given, insert at that position (midpoint between
+  neighbours). Every successful move appends a `card_history` row
+  (from_column, to_column, reason, exit_status, error). Card creation also
+  records a history row (`from_column` NULL, reason `create`).
+- `reorder(card_id, position)` — update position within the current column.
+  Pure reordering within the same column does NOT write history (it is not
+  a movement); note this decision in PROGRESS.md if you disagree.
+- `card_history(card_id)` — full history for one card, oldest first.
+- `board_history(limit, offset)` — board-wide history, newest first, for
+  the board-wide feed.
+- Listing cards grouped by column, ordered by position.
+- Column validation: only the five allowed column names.
 
-## Acceptance criteria
+### 3. Tests
 
-- `ralphman/migrations.py`'s module docstring covers every bullet in
-  Fix item 1.
-- `ralphman/README.md` has a "Schema migrations" section covering the
-  same ground, under ~20 lines, consistent with the docstring.
-- The documentation matches the code as it actually exists after goals
-  001–003 (verify by reading the module, not the goal files).
-- No behavioural changes; the full Python test suite passes
-  (`ralphman/tests` and `test_ralph_feeder.py`).
+- `ralphman/tests/test_board_migrations.py` — step-up tests following the
+  pattern in `ralphman/tests/test_migrations.py`: fresh DB runs all
+  migrations; simulate an older version and step up.
+- `ralphman/tests/test_board.py` — card CRUD, per-goal DB creation, move
+  between columns, midpoint reordering, column validation, grouped
+  listing; history rows written on create and every move with correct
+  from/to/reason; history survives card deletion; `card_history()` and
+  `board_history()` ordering and paging.
+
+## Definition of done
+
+- [ ] `python -m unittest ralphman.tests.test_board_migrations ralphman.tests.test_board -v` passes.
+- [ ] The full existing test suites still pass (`node ralphman/tests/run-all.js`
+      and the python unittest suites) — no regressions.
+- [ ] No changes to `ralph/`, `ralph_feeder.py`, or other goal files.
+- [ ] Update `PROGRESS.md` with what was done and any deviations from this file.

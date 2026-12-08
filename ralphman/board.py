@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Kanban board storage for RalphMan: catalogue + per-goal databases.
+
+Two kinds of SQLite database are used:
+
+* a central board catalogue database (``data/board.db``) listing every
+  card (id, title, column, position, timestamps) plus the append-only
+  ``card_history`` movement log;
+* one database per card (``data/goals/goal-<id>.db``) holding that
+  card's goal text, loop iterations, event stream, and exporter
+  high-water mark.
+
+All access goes through the :class:`BoardStore` abstraction so the
+storage engine can be swapped out later without touching the server or
+the UI. The module mirrors :mod:`chats` in structure and style.
+
+Design notes
+------------
+
+* ``move_card`` appends a ``card_history`` row for every successful
+  movement (and for card creation, with ``from_column`` NULL and reason
+  ``create``). ``reorder`` — a pure position change within the same
+  column — deliberately does NOT write history: it is not a movement,
+  just a re-sequencing of cards already in the same column.
+* ``position`` is REAL, so inserting at a given position is a midpoint
+  insert between neighbours (O(1) writes, no renumbering).
+* Card deletion removes the card row and its goal database file, but
+  ``card_history`` rows survive: the log is append-only and outlives the
+  cards it describes.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sqlite3
+import time
+import uuid
+
+try:
+    from ralphman import board_migrations
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import board_migrations
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+BOARD_DB = os.path.join(DATA_DIR, "board.db")
+
+#: The five allowed columns, in board order.
+COLUMNS = ("backlog", "todo", "wip", "done", "failed")
+
+#: The allowed movement reasons recorded in card_history.
+REASONS = ("create", "user", "scheduler", "recovery", "stop")
+
+_CARD_FIELDS = (
+    "id", "title", "description", "column", "position",
+    "workspace", "instance", "goal_db",
+    "created", "updated", "started_at", "finished_at",
+    "exit_status", "error",
+)
+
+_HISTORY_FIELDS = (
+    "id", "card_id", "from_column", "to_column",
+    "reason", "exit_status", "error", "created",
+)
+
+
+def goal_db_path(card_id: str, directory: str = None) -> str:
+    """Return the per-goal database path for a card id.
+
+    Per-goal databases live in a ``goals`` subfolder of the data folder.
+    """
+    directory = directory or os.path.join(DATA_DIR, "goals")
+    return os.path.join(directory, "goal-%s.db" % card_id)
+
+
+class CardNotFoundError(Exception):
+    """Raised when a card id does not exist in the catalogue."""
+
+
+class BoardStore:
+    """Abstraction over Kanban board persistence.
+
+    The public surface (create/get/update/delete/move/reorder/history) is
+    the contract the server relies on; alternative backends can implement
+    the same methods and be dropped in.
+    """
+
+    def __init__(self, board_path: str = None, directory: str = None):
+        self.board_path = board_path or BOARD_DB
+        self.directory = directory or os.path.join(
+            os.path.dirname(self.board_path), "goals")
+        os.makedirs(os.path.dirname(self.board_path), exist_ok=True)
+        os.makedirs(self.directory, exist_ok=True)
+        self._migrate_board()
+
+    # -- catalogue ---------------------------------------------------------
+
+    def _connect_board(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.board_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    @contextlib.contextmanager
+    def _board(self):
+        """Context manager yielding a board connection, always closed.
+
+        ``with conn:`` on a sqlite3 connection only commits/rolls back a
+        transaction; it does NOT close the connection. Every board access
+        must therefore close the connection explicitly, otherwise the
+        handle stays open until garbage collection and triggers
+        ``ResourceWarning: unclosed database``.
+        """
+        conn = self._connect_board()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _migrate_board(self) -> None:
+        """Bring the board database up to date via migrations."""
+        conn = board_migrations.migrations.connect(self.board_path)
+        try:
+            board_migrations.BOARD_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
+
+    # -- card CRUD ----------------------------------------------------------
+
+    def create_card(self, title: str, description: str = "",
+                    column: str = "backlog", position: float = None,
+                    workspace: str = None, instance: str = None) -> dict:
+        """Create a new card, its per-goal database, and a history row.
+
+        When ``position`` is None the card is appended to the end of the
+        target column; otherwise it is inserted at the given position
+        (midpoint between neighbours). The card's goal database is
+        created eagerly and its path recorded in ``goal_db``.
+        """
+        column = self._validate_column(column)
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Card title must not be empty.")
+        card_id = uuid.uuid4().hex
+        now = time.time()
+        if position is None:
+            position = self._next_position(column)
+        else:
+            position = self._position_at(column, position)
+        goal_db = goal_db_path(card_id, self.directory)
+        with self._board() as conn:
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, position, "
+                "workspace, instance, goal_db, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (card_id, title, description or "", column, position,
+                 workspace, instance, goal_db, now, now),
+            )
+            self._record_history(conn, card_id, None, column, "create",
+                                 exit_status=None, error=None, when=now)
+        # Create and migrate the per-goal database eagerly so the file
+        # exists right after card creation, as the goal_db path promises.
+        self._migrate_goal_db(goal_db)
+        return self.get_card(card_id)
+
+    def get_card(self, card_id: str) -> dict:
+        """Return the catalogue record for a card or raise CardNotFoundError."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT %s FROM cards WHERE id = ?" % ", ".join(_CARD_FIELDS),
+                (card_id,),
+            ).fetchone()
+        if row is None:
+            raise CardNotFoundError("Card not found: %s" % card_id)
+        return dict(row)
+
+    def update_card(self, card_id: str, title: str = None,
+                    description: str = None) -> dict:
+        """Update a card's editable fields. Returns the updated record."""
+        self.get_card(card_id)  # existence check
+        sets = []
+        params = []
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ValueError("Card title must not be empty.")
+            sets.append("title = ?")
+            params.append(title)
+        if description is not None:
+            sets.append("description = ?")
+            params.append(description)
+        if sets:
+            sets.append("updated = ?")
+            params.append(time.time())
+            params.append(card_id)
+            with self._board() as conn:
+                conn.execute("UPDATE cards SET %s WHERE id = ?"
+                             % ", ".join(sets), params)
+        return self.get_card(card_id)
+
+    def delete_card(self, card_id: str) -> None:
+        """Delete a card and its goal database.
+
+        ``card_history`` rows for the card are deliberately kept: the
+        movement log is append-only and survives card deletion.
+        """
+        card = self.get_card(card_id)  # existence check
+        with self._board() as conn:
+            conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+        path = card.get("goal_db") or goal_db_path(card_id, self.directory)
+        self._remove_file(path)
+
+    # -- movement and ordering ----------------------------------------------
+
+    def move_card(self, card_id: str, column: str, position: float = None,
+                  reason: str = "user", exit_status: str = None,
+                  error: str = None) -> dict:
+        """Move a card to ``column``, optionally at ``position``.
+
+        When ``position`` is None the card is appended to the end of the
+        target column; otherwise it is inserted at the given position
+        (midpoint between neighbours). Every successful move appends a
+        ``card_history`` row recording from/to column, reason, exit
+        status, and error.
+        """
+        column = self._validate_column(column)
+        if reason not in REASONS:
+            raise ValueError("Invalid move reason: %r" % reason)
+        card = self.get_card(card_id)
+        now = time.time()
+        if position is None:
+            new_position = self._next_position(column)
+        else:
+            new_position = self._position_at(column, position)
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE cards SET column = ?, position = ?, updated = ? "
+                "WHERE id = ?",
+                (column, new_position, now, card_id),
+            )
+            self._record_history(conn, card_id, card["column"], column,
+                                 reason, exit_status=exit_status,
+                                 error=error, when=now)
+        return self.get_card(card_id)
+
+    def reorder(self, card_id: str, position: float) -> dict:
+        """Set a card's position within its current column.
+
+        Pure reordering within the same column does NOT write history:
+        it is not a movement, just a re-sequencing of cards already in
+        the same column.
+        """
+        self.get_card(card_id)  # existence check
+        new_position = self._position_at(None, position)
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE cards SET position = ?, updated = ? WHERE id = ?",
+                (new_position, time.time(), card_id),
+            )
+        return self.get_card(card_id)
+
+    # -- history ------------------------------------------------------------
+
+    def card_history(self, card_id: str) -> list[dict]:
+        """Return the full movement history for one card, oldest first."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM card_history WHERE card_id = ? "
+                "ORDER BY id ASC" % ", ".join(_HISTORY_FIELDS),
+                (card_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def board_history(self, limit: int = 50, offset: int = 0) -> list[dict]:
+        """Return board-wide movement history, newest first, for paging."""
+        if limit < 0:
+            raise ValueError("limit must not be negative")
+        if offset < 0:
+            raise ValueError("offset must not be negative")
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM card_history ORDER BY id DESC LIMIT ? OFFSET ?"
+                % ", ".join(_HISTORY_FIELDS),
+                (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # -- listing ------------------------------------------------------------
+
+    def list_cards(self) -> list[dict]:
+        """Return all cards, ordered by column (board order) then position."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM cards" % ", ".join(_CARD_FIELDS)
+            ).fetchall()
+        cards = [dict(row) for row in rows]
+        order = {name: i for i, name in enumerate(COLUMNS)}
+        cards.sort(key=lambda c: (order[c["column"]], c["position"], c["id"]))
+        return cards
+
+    def list_cards_by_column(self) -> dict:
+        """Return cards grouped by column, each list ordered by position.
+
+        Every allowed column is present (possibly empty), in board order.
+        """
+        grouped = {name: [] for name in COLUMNS}
+        for card in self.list_cards():
+            grouped[card["column"]].append(card)
+        return grouped
+
+    # -- internals ----------------------------------------------------------
+
+    @staticmethod
+    def _validate_column(column: str) -> str:
+        if column not in COLUMNS:
+            raise ValueError(
+                "Invalid column: %r (allowed: %s)"
+                % (column, ", ".join(COLUMNS)))
+        return column
+
+    def _next_position(self, column: str) -> float:
+        """Return a position after the last card in ``column``."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT MAX(position) FROM cards WHERE column = ?",
+                (column,),
+            ).fetchone()
+        return (row[0] or 0.0) + 1.0
+
+    def _position_at(self, column, position: float) -> float:
+        """Return the position for inserting at ``position``.
+
+        When ``column`` is given, the position is the midpoint between
+        the card currently at that position and its predecessor (or the
+        column's last position when the slot is past the end). When
+        ``column`` is None (reorder within the current column), the
+        position is used as-is.
+        """
+        position = float(position)
+        if column is None:
+            return position
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT position FROM cards WHERE column = ? AND position >= ? "
+                "ORDER BY position ASC LIMIT 1",
+                (column, position),
+            ).fetchone()
+        if row is None:
+            return self._next_position(column)
+        at = row[0]
+        if at <= position:
+            # No card sits exactly at the requested slot; append after it.
+            return at + 1.0
+        with self._board() as conn:
+            prev = conn.execute(
+                "SELECT position FROM cards WHERE column = ? AND position < ? "
+                "ORDER BY position DESC LIMIT 1",
+                (column, position),
+            ).fetchone()
+        if prev is None:
+            return position / 2.0
+        return (prev[0] + at) / 2.0
+
+    def _record_history(self, conn: sqlite3.Connection, card_id: str,
+                        from_column, to_column: str, reason: str,
+                        exit_status=None, error=None, when: float = None):
+        """Append one card_history row inside the caller's transaction."""
+        conn.execute(
+            "INSERT INTO card_history (card_id, from_column, to_column, "
+            "reason, exit_status, error, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (card_id, from_column, to_column, reason, exit_status, error,
+             when if when is not None else time.time()),
+        )
+
+    def _migrate_goal_db(self, path: str) -> None:
+        """Bring a goal database up to date via migrations."""
+        conn = board_migrations.migrations.connect(path)
+        try:
+            board_migrations.GOAL_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _remove_file(path: str, attempts: int = 20,
+                     delay: float = 0.05) -> None:
+        """Remove a file, retrying briefly while it is still locked.
+
+        On Windows the OS may take a moment to release a file handle, so
+        a single ``os.remove`` can fail with a spurious "used by another
+        process" error. Retrying for a short while makes deletion robust
+        without changing behaviour on other platforms.
+        """
+        last_error: OSError = None
+        for attempt in range(attempts):
+            try:
+                os.remove(path)
+                return
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                last_error = exc
+                time.sleep(delay)
+        raise last_error
