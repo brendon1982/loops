@@ -12,6 +12,11 @@ function createChatModule(deps) {
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
     seenSeqs: new Set(), // seqs already rendered, for dedupe on replay
+    // Per-chat expansion state for collapsible tool bubbles, keyed by
+    // message seq. A full re-render (reconnect refetch) restores the
+    // bubbles the user had expanded; opening a different chat starts
+    // fresh (all collapsed) because the set is cleared on chat switch.
+    expandedSeqs: new Set(),
   };
 
   // -- event-stream wiring ------------------------------------------------
@@ -145,6 +150,11 @@ function createChatModule(deps) {
   // tool-call bubbles nested inside an assistant wrapper that already
   // carries the role label).
   function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
+    // Restore the user's expansion state for this message (if any) so a
+    // full re-render (e.g. the reconnect refetch) does not collapse
+    // bubbles the user had opened.
+    const expanded = message.seq !== undefined
+      && state.expandedSeqs.has(message.seq);
     const div = document.createElement("div");
     div.className = "chat-message chat-message-" + message.role
       + " chat-message-collapsible chat-message-collapsible-"
@@ -156,10 +166,16 @@ function createChatModule(deps) {
     const body = document.createElement("pre");
     body.className = "chat-message-body chat-message-detail";
     body.textContent = detailText;
-    body.hidden = true;
+    body.hidden = !expanded;
     const expand = () => {
       body.hidden = !body.hidden;
       toggle.setAttribute("aria-expanded", body.hidden ? "false" : "true");
+      // Track the expansion per message seq so a full re-render can
+      // restore it. Messages without a seq cannot be tracked.
+      if (message.seq !== undefined) {
+        if (body.hidden) state.expandedSeqs.delete(message.seq);
+        else state.expandedSeqs.add(message.seq);
+      }
     };
     toggle.addEventListener("click", expand);
     div.addEventListener("click", (event) => {
@@ -174,7 +190,7 @@ function createChatModule(deps) {
         expand();
       }
     });
-    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
     if (roleLabel) {
       const role = document.createElement("div");
       role.className = "chat-message-role";
@@ -257,6 +273,7 @@ function createChatModule(deps) {
     }
     setPanelVisible(false);
     state.seenSeqs.clear();
+    state.expandedSeqs.clear();
     if (stream) stream.attach(null);
     setTurnRunning(false);
     el.chatTitle.textContent = "Chat";
@@ -356,6 +373,9 @@ function createChatModule(deps) {
   async function open(id) {
     try {
       const chat = await api.getChat(id);
+      // Opening a chat (even the same one again) starts with all tool
+      // bubbles collapsed: expansion state never leaks across opens.
+      state.expandedSeqs.clear();
       state.selected = id;
       el.chatTitle.textContent = chat.title || "Chat";
       renderMessages(chat.messages);

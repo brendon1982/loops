@@ -814,6 +814,136 @@ describe("Chat view", () => {
     expect(messageDivs()).toHaveLength(4);
   });
 
+  it("keeps expanded tool bubbles expanded across a reconnect re-render", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "assistant", content: "",
+            tool_calls: [
+              { id: "call_1", function: {
+                name: "run_command",
+                arguments: JSON.stringify({ command: "ls" }),
+              } },
+            ] },
+          { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // The user expands the tool-call bubble and the tool-result bubble.
+    const messages = messageDivs();
+    messages[0].find((c) => c.hasClass("chat-message-summary")).click();
+    messages[1].click();
+    expect(messages[0].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+    expect(messages[1].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+    // The SSE connection drops and reconnects: the stream refetches the
+    // chat and dispatches "reconnect", triggering a full re-render.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      messages: [
+        { seq: 1, role: "assistant", content: "",
+          tool_calls: [
+            { id: "call_1", function: {
+              name: "run_command",
+              arguments: JSON.stringify({ command: "ls" }),
+            } },
+          ] },
+        { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+      ],
+    });
+    await flush();
+    // The re-rendered bubbles the user had expanded stay expanded.
+    const rerendered = messageDivs();
+    expect(rerendered).toHaveLength(2);
+    expect(rerendered[0].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+    expect(rerendered[1].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+    // aria-expanded reflects the restored state.
+    expect(rerendered[0].find(
+      (c) => c.hasClass("chat-message-summary")).getAttribute("aria-expanded"))
+      .toBe("true");
+  });
+
+  it("collapsing an expanded bubble is remembered across a reconnect", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const bubble = messageDivs()[0];
+    bubble.click(); // expand
+    bubble.click(); // collapse again
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      messages: [
+        { seq: 1, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+      ],
+    });
+    await flush();
+    expect(messageDivs()[0].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+  });
+
+  it("a freshly opened chat starts with all tool bubbles collapsed", async () => {
+    const toolMessages = [
+      { seq: 1, role: "assistant", content: "",
+        tool_calls: [
+          { id: "call_1", function: {
+            name: "run_command",
+            arguments: JSON.stringify({ command: "ls" }),
+          } },
+        ] },
+      { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
+    ];
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: toolMessages,
+      } },
+      { method: "GET", url: "/api/chats/c2", body: {
+        id: "c2", title: "Second", created: 300, updated: 400,
+        messages: toolMessages,
+      } },
+    ]);
+    await chat.refresh();
+    // Open c1 and expand its bubbles.
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    messageDivs()[0].find(
+      (c) => c.hasClass("chat-message-summary")).click();
+    messageDivs()[1].click();
+    expect(messageDivs()[0].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+    // Switch to another chat: expansion state must not leak, so its
+    // bubbles render collapsed even though the seqs match.
+    dom.getElementById("chat-list").children[1].children[0].click();
+    await flush();
+    expect(chat.state.selected).toBe("c2");
+    const messages = messageDivs();
+    expect(messages).toHaveLength(2);
+    expect(messages[0].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+    expect(messages[1].find(
+      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+  });
+
   it("shows API errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },
