@@ -14,12 +14,17 @@ from .constants import (
     BLOCKED_RE,
     COMPLETE_RE,
     DEFAULT_PROGRESS_STEPS,
-    DUPLICATE_BLOCK_AT,
-    DUPLICATE_STOP_AT,
-    DUPLICATE_WARN_AT,
 )
 from .context import append_jsonl
-from .duplicates import DuplicateState, command_key
+from .duplicates import (
+    ACTION_BLOCK,
+    ACTION_STOP,
+    ACTION_WARN,
+    DuplicateState,
+    DuplicateThresholds,
+    command_key,
+    evaluate_call,
+)
 from .normalization import normalize_tool_calls, normalize_tool_result
 from .prompts import progress_message, reflection_message
 
@@ -59,6 +64,7 @@ def run_iteration(
     verbose: bool,
 ) -> IterationResult:
     duplicate_states: dict[str, DuplicateState] = {}
+    thresholds = DuplicateThresholds()
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
         {
@@ -169,12 +175,10 @@ def run_iteration(
                     else:
                         key = command_key(name, arguments)
                         state = duplicate_states.get(key) if key is not None else None
-                        if state is not None and state.same_count >= DUPLICATE_BLOCK_AT - 1:
-                            attempts = state.same_count + state.blocked_count + 1
-                            result = (
-                                "error: duplicate command blocked\n"
-                                f"This command has produced the same result "
-                                f"{state.same_count} times and was not run again.\n"
+                        decision = evaluate_call(state, thresholds=thresholds)
+                        if decision.action in (ACTION_BLOCK, ACTION_STOP):
+                            attempts = decision.count
+                            result = decision.block_text + (
                                 f"intent: {key}\n"
                                 f"command: {command}"
                             )
@@ -192,7 +196,7 @@ def run_iteration(
                                     "count": attempts,
                                 },
                             )
-                            if attempts >= DUPLICATE_STOP_AT:
+                            if decision.action == ACTION_STOP:
                                 result += "\niteration stopped: duplicate loop"
                                 stuck_info = IterationResult(
                                     status="stuck",
@@ -247,11 +251,8 @@ def run_iteration(
                                 state.blocked_count = 0
                             if key is not None:
                                 duplicate_states[key] = state
-                            if state.same_count == DUPLICATE_WARN_AT:
-                                result += (
-                                    "\nwarning: this command and result have now "
-                                    f"occurred {state.same_count} times."
-                                )
+                            if decision.action == ACTION_WARN:
+                                result += decision.warning
                                 append_jsonl(
                                     log_path,
                                     {

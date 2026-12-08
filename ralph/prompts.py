@@ -60,6 +60,26 @@ in this phase. Only update PROGRESS.md and reply with the summary.
 Do not start new work in this phase."""
 
 
+def chat_reflection_message(command: str) -> str:
+    """Reflection injected into a chat turn after a duplicate block.
+
+    Chat-specific: unlike the loop's :func:`reflection_message` it must
+    not reference PROGRESS.md or the promise markers; it asks the model
+    to try a different action or answer the user without tools.
+    """
+    return f"""You are repeating yourself. This tool call has produced the same
+result multiple times and was blocked:
+
+  {command}
+
+Do not run it again. Instead:
+1. Try a genuinely different action (a different command, a different
+   file or line range, or a different approach to the problem).
+2. If no different action can help, answer the user directly in plain
+   text without any tool call, explaining what you found and what is
+   blocking you."""
+
+
 def reflection_message(command: str) -> str:
     return f"""You are stuck. You have run this command repeatedly and received the
 same result:

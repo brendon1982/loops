@@ -470,6 +470,7 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                 shell_kind=shell_kind,
                 command_timeout=float(settings["commandTimeout"]),
                 max_output=int(settings["maxOutput"]),
+                duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),
                 should_cancel=turn.cancel.is_set,

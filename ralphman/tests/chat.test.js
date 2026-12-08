@@ -423,6 +423,31 @@ describe("Chat view", () => {
     expect(chat.state.turnRunning).toBeFalsy();
   });
 
+  it("shows a system line for duplicate ladder events", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // duplicate_warning: the model repeated a call; the turn keeps running.
+    streamStub.emit("duplicate_warning", {
+      chatId: "c1", command: "ls", intent: "run_command:ls", count: 2,
+    });
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Repeated tool call detected: ls");
+    // duplicate_blocked: the call was not executed.
+    streamStub.emit("duplicate_blocked", {
+      chatId: "c1", command: "ls", intent: "run_command:ls", count: 3,
+    });
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Duplicate tool call blocked: ls");
+    // Events for another chat are ignored.
+    streamStub.emit("duplicate_blocked", {
+      chatId: "c2", command: "rm", intent: "run_command:rm", count: 3,
+    });
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Duplicate tool call blocked: ls");
+  });
+
   it("the Stop button asks the server to cancel the running turn", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },

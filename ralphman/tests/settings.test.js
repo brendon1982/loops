@@ -18,6 +18,7 @@ const SETTINGS = {
   interval: 1,
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
+  chatDuplicateStopAt: 8,
 };
 
 describe("Settings view", () => {
@@ -39,6 +40,7 @@ describe("Settings view", () => {
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
+      settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
@@ -91,6 +93,7 @@ describe("Settings view", () => {
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.checked).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
+    expect(el.settingChatDuplicateStopAt.value).toBe("8");
   });
 
   it("populates the chat system prompt field from the settings", async () => {
@@ -189,6 +192,30 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.progressSteps).toBe(8);
+  });
+
+  it("rejects a chat duplicate stop threshold below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingChatDuplicateStopAt.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Chat duplicate stop threshold");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("sends chatDuplicateStopAt in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingChatDuplicateStopAt.value = "12";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.chatDuplicateStopAt).toBe(12);
   });
 
   it("rejects a max output below 500", async () => {

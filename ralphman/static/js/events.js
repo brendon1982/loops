@@ -14,6 +14,7 @@
 // Event types the server publishes on the stream.
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
+  "duplicate_warning", "duplicate_blocked",
 ];
 
 function createEventStream(deps) {

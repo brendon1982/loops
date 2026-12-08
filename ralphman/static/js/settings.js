@@ -30,6 +30,7 @@ function createSettingsModule(deps) {
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
+    el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
   }
 
   function collect() {
@@ -44,6 +45,7 @@ function createSettingsModule(deps) {
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
+      chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
     };
   }
 
@@ -70,6 +72,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isFinite(data.interval) || data.interval < 0) {
       return "Interval must be at least 0.";
+    }
+    if (!Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1) {
+      return "Chat duplicate stop threshold must be at least 1.";
     }
     return "";
   }

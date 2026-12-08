@@ -57,10 +57,12 @@ DEFAULTS = {
         "tools as the Ralph loop: run_command, read_file, write_file and "
         "edit_file. Use them when they help answer the user."
     ),
+    "chatDuplicateStopAt": 8,
 }
 
 # Validation rules mirror ralph.py's parse_args().
-_INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput")
+_INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
+               "chatDuplicateStopAt")
 _FLOAT_FIELDS = ("commandTimeout", "interval")
 
 
@@ -125,6 +127,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max output must be at least 500.")
     if result["interval"] < 0:
         raise ValueError("Interval must be at least 0.")
+    if result["chatDuplicateStopAt"] < 1:
+        raise ValueError("Chat duplicate stop threshold must be at least 1.")
     return result
 
 

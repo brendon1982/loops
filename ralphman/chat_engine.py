@@ -26,6 +26,18 @@ CHAT_SYSTEM_PROMPT = (
     "edit_file. Use them when they help answer the user."
 )
 
+# Chat duplicate ladder: warn/block match the loop, but the stop count is
+# much higher so a user who legitimately repeats a command is not cut off.
+CHAT_DUPLICATE_WARN_AT = 2
+CHAT_DUPLICATE_BLOCK_AT = 3
+CHAT_DUPLICATE_STOP_AT_DEFAULT = 8
+
+STOPPED_DUPLICATE_REPLY = (
+    "I stopped this turn because the same tool call kept returning the "
+    "same result and was blocked repeatedly. Please rephrase the request "
+    "or tell me what you expected, and I will try a different approach."
+)
+
 
 def chat_system_prompt(settings: dict) -> str:
     """Return the system prompt for a chat turn.
@@ -66,7 +78,8 @@ class TurnCancelled(Exception):
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
-                  chat_fn=None, emit=None, should_cancel=None) -> dict:
+                  chat_fn=None, emit=None, should_cancel=None,
+                  duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``ralph.api.chat`` (the same function the loop
@@ -74,17 +87,43 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     ``emit(event_type, payload)`` is called for every lifecycle event
     (``turn_started``, ``message``, ``turn_completed``, ``turn_cancelled``,
-    ``turn_error``); ``message`` events carry the stored message (with its
-    ``seq``). ``should_cancel()`` is checked at the loop top and between
-    tool calls; when it returns True the turn stops and raises
+    ``turn_error``) plus ``duplicate_warning`` / ``duplicate_blocked`` when
+    the duplicate ladder trips; ``message`` events carry the stored message
+    (with its ``seq``). ``should_cancel()`` is checked at the loop top and
+    between tool calls; when it returns True the turn stops and raises
     :class:`TurnCancelled`. A ``cancel_check`` callable is passed to tool
     execution so in-flight ``run_command`` subprocesses are killed.
+
+    Repeated identical tool calls within one turn are detected by the
+    duplicate ladder (warn at 2, block at 3, stop at ``duplicate_stop_at``,
+    default 8). Duplicate state is per-turn only: the same command in a
+    later turn is never blocked.
     """
     if chat_fn is None:
         import ralph
         chat_fn = ralph.chat
     workspace = Path(workspace)
     from tools.registry import execute_tool
+    from ralph.duplicates import (
+        ACTION_BLOCK,
+        ACTION_STOP,
+        ACTION_WARN,
+        DuplicateState,
+        DuplicateThresholds,
+        command_key,
+        evaluate_call,
+    )
+    from ralph.normalization import normalize_tool_result
+    from ralph.prompts import chat_reflection_message
+    from tools.registry import tool_metadata
+
+    thresholds = DuplicateThresholds(
+        warn_at=CHAT_DUPLICATE_WARN_AT,
+        block_at=CHAT_DUPLICATE_BLOCK_AT,
+        stop_at=int(duplicate_stop_at),
+    )
+    # Per-turn scope: never persist duplicate state across turns.
+    duplicate_states: dict = {}
     if api_key is None:
         api_key = api_key_from_env()
     if emit is None:
@@ -115,7 +154,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     reply = ""
     # The chat does not limit how many tool-call rounds a turn may take:
     # the loop keeps running until the model returns a reply without tool
-    # calls.
+    # calls. Repeated identical calls are handled by the duplicate ladder
+    # (warn -> block -> reflect -> stop at the configured threshold).
     while True:
         if should_cancel():
             emit("turn_cancelled", {"chatId": chat_id})
@@ -130,6 +170,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 "tool_calls": tool_calls,
             })
             _add("assistant", content, tool_calls=tool_calls)
+            blocked_commands: list = []
+            stop_requested = False
             for call in tool_calls:
                 if should_cancel():
                     emit("turn_cancelled", {"chatId": chat_id})
@@ -144,23 +186,76 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 except (json.JSONDecodeError, ValueError) as exc:
                     result = "error: tool arguments are not valid JSON: %s" % exc
                 else:
-                    outcome = execute_tool(
-                        name,
-                        arguments,
-                        workspace=workspace,
-                        shell=shell,
-                        shell_kind=shell_kind,
-                        timeout=command_timeout,
-                        max_output=max_output,
-                        cancel_check=should_cancel,
-                    )
-                    result = outcome.result
+                    try:
+                        label = tool_metadata(name, arguments).get("label", name)
+                    except Exception:  # noqa: BLE001 - label is cosmetic
+                        label = name
+                    key = command_key(name, arguments)
+                    state = duplicate_states.get(key)
+                    decision = evaluate_call(state, thresholds=thresholds)
+                    if decision.action in (ACTION_BLOCK, ACTION_STOP):
+                        # Do not execute the tool; mirror the loop's wording.
+                        result = decision.block_text + (
+                            f"intent: {key}\n"
+                            f"command: {label}"
+                        )
+                        emit("duplicate_blocked", {
+                            "chatId": chat_id,
+                            "command": label,
+                            "intent": key,
+                            "count": decision.count,
+                        })
+                        if decision.action == ACTION_STOP:
+                            stop_requested = True
+                        else:
+                            state.blocked_count += 1
+                            duplicate_states[key] = state
+                            blocked_commands.append(label)
+                    else:
+                        outcome = execute_tool(
+                            name,
+                            arguments,
+                            workspace=workspace,
+                            shell=shell,
+                            shell_kind=shell_kind,
+                            timeout=command_timeout,
+                            max_output=max_output,
+                            cancel_check=should_cancel,
+                        )
+                        result = outcome.result
+                        normalized = normalize_tool_result(result)
+                        if state is None or normalized != state.last_result:
+                            state = DuplicateState(last_result=normalized)
+                        else:
+                            state.same_count += 1
+                            state.blocked_count = 0
+                        duplicate_states[key] = state
+                        if decision.action == ACTION_WARN:
+                            result += decision.warning
+                            emit("duplicate_warning", {
+                                "chatId": chat_id,
+                                "command": label,
+                                "intent": key,
+                                "count": state.same_count,
+                            })
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call_id,
                     "content": result,
                 })
                 _add("tool", result, tool_call_id=call_id)
+            if stop_requested:
+                # The ladder hit the chat stop threshold: end the turn with
+                # an explanatory message instead of looping forever.
+                reply = STOPPED_DUPLICATE_REPLY
+                _add("assistant", reply)
+                emit("turn_completed", {"chatId": chat_id})
+                return {"reply": reply}
+            if blocked_commands:
+                reflection = chat_reflection_message(blocked_commands[0])
+                messages.append({"role": "user", "content": reflection})
+                _add("user", reflection)
+                reflected = True
             continue
         reply = content
         break

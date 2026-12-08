@@ -29,6 +29,16 @@ function createChatModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
     });
+    // Duplicate-ladder events: show a system-style line so the user can
+    // see why the turn stalled on repeated tool calls.
+    stream.subscribe("duplicate_warning", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      setMessage("Repeated tool call detected: " + (payload.command || "unknown"));
+    });
+    stream.subscribe("duplicate_blocked", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      setMessage("Duplicate tool call blocked: " + (payload.command || "unknown"));
+    });
     for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
       stream.subscribe(type, (payload) => {
         if (!state.selected || payload.chatId !== state.selected) return;
