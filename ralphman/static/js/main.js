@@ -106,7 +106,9 @@
   runs.wire();
   currentLoop.wire();
   settings.wire();
-  nav.show("goals");
+  // Deep-link support: open the view named by the URL hash (e.g. #chat),
+  // falling back to the goals view for an empty or unknown hash.
+  nav.show(nav.viewFromHash() || "goals");
 
   goals.refresh();
   chat.refresh();

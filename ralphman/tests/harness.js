@@ -154,6 +154,11 @@ class FakeElement {
     return child;
   }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attributes, name)
+      ? this.attributes[name] : null;
+  }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(type, handler) {
     (this.listeners[type] = this.listeners[type] || []).push(handler);
   }
@@ -223,9 +228,11 @@ function buildDom(html) {
     stack[stack.length - 1].appendChild(node);
     if (!voidTags.has(tag) && !full.endsWith("/>")) stack.push(node);
   }
+  const body = root.find((node) => node.tagName === "BODY");
   return {
     root,
     byId,
+    body,
     createElement: (tag) => new FakeElement(tag),
     getElementById: (id) => byId[id] || null,
     querySelectorAll: (selector) => {

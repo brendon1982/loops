@@ -90,6 +90,56 @@ describe("Side navigation", () => {
     expect(nav.isActive("settings")).toBe(true);
     expect(nav.isActive("goals")).toBe(false);
   });
+
+  it("show() updates location.hash to the view name", () => {
+    setup();
+    nav.show("chat");
+    expect(ctx.location.hash).toBe("chat");
+    nav.show("logs");
+    expect(ctx.location.hash).toBe("logs");
+  });
+
+  it("show() sets data-active-view on the body", () => {
+    setup();
+    nav.show("feeder");
+    expect(dom.body.getAttribute("data-active-view")).toBe("feeder");
+    nav.show("goals");
+    expect(dom.body.getAttribute("data-active-view")).toBe("goals");
+  });
+
+  it("show() marks exactly one nav button with aria-current", () => {
+    setup();
+    nav.show("chat");
+    const marked = dom.querySelectorAll("button")
+      .filter((b) => b.getAttribute("aria-current") === "page");
+    expect(marked).toHaveLength(1);
+    expect(marked[0].dataset.view).toBe("chat");
+    // Moving to another view moves the marker.
+    nav.show("logs");
+    const markedAfter = dom.querySelectorAll("button")
+      .filter((b) => b.getAttribute("aria-current") === "page");
+    expect(markedAfter).toHaveLength(1);
+    expect(markedAfter[0].dataset.view).toBe("logs");
+  });
+
+  it("initial load with a known hash selects the matching view", () => {
+    setup();
+    ctx.location.hash = "#chat";
+    nav.show(nav.viewFromHash() || "goals");
+    expect(nav.active()).toBe("chat");
+    expect(dom.getElementById("chat-view").hasClass("hidden")).toBeFalsy();
+    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeTruthy();
+    expect(ctx.location.hash).toBe("chat");
+  });
+
+  it("an unknown hash falls back to the goals view", () => {
+    setup();
+    ctx.location.hash = "#nonsense";
+    nav.show(nav.viewFromHash() || "goals");
+    expect(nav.active()).toBe("goals");
+    expect(dom.getElementById("goals-view").hasClass("hidden")).toBeFalsy();
+    expect(ctx.location.hash).toBe("goals");
+  });
 });
 
 run();

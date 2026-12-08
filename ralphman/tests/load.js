@@ -16,6 +16,9 @@ function loadClientModules() {
     // Resolve fetch lazily so installFetch() can swap it after load.
     fetch: (...args) => globalThis.fetch(...args),
     document: null,   // tests install their own fake DOM before booting
+    // Minimal fake location so nav.js can sync the active view to the URL
+    // hash. Tests can override `hash` before booting to simulate deep links.
+    location: { hash: "" },
     window: {},
     createElement: (tag) => new FakeElement(tag),
     // `const` declarations in vm scripts do not become context properties,
