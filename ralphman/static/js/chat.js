@@ -248,7 +248,10 @@ function createChatModule(deps) {
       div.appendChild(body);
     }
     el.chatMessages.appendChild(div);
-    scrollToBottom();
+    // Stick-to-bottom: only follow new messages when the user is already
+    // at (or near) the bottom. Scrolling up to read history during a
+    // streaming turn must not be interrupted.
+    if (isAtBottom()) scrollToBottom();
   }
 
   // Show either the "Select a chat" empty state or the open chat thread.
@@ -345,6 +348,8 @@ function createChatModule(deps) {
   // Render messages oldest-to-newest: the first message ends up at the top
   // of the scroll area, the newest at the bottom. Resets the seen-seq set
   // so a full re-render (open, reconnect refetch) starts fresh.
+  // Full re-render (open a chat, reconnect refetch): always lands at the
+  // bottom, regardless of where the scroll position was before.
   function renderMessages(messages) {
     el.chatMessages.innerHTML = "";
     state.seenSeqs.clear();
@@ -352,6 +357,17 @@ function createChatModule(deps) {
       appendMessage(message);
     }
     scrollToBottom();
+  }
+
+  // Distance (px) from the bottom that still counts as "at the bottom",
+  // so sub-pixel rounding or a small scrollbar nudge does not unpin the
+  // view while new messages stream in.
+  const BOTTOM_THRESHOLD = 40;
+
+  function isAtBottom() {
+    const node = el.chatMessages;
+    return node.scrollHeight - node.scrollTop - node.clientHeight
+      <= BOTTOM_THRESHOLD;
   }
 
   function scrollToBottom() {

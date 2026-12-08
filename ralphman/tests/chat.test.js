@@ -944,6 +944,63 @@ describe("Chat view", () => {
       (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
   });
 
+  it("keeps the view pinned to the bottom while at the bottom", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const area = dom.getElementById("chat-messages");
+    // Simulate a scrollable thread: content taller than the viewport,
+    // pinned to the bottom.
+    area.clientHeight = 100;
+    area.scrollHeight = 300;
+    area.scrollTop = 200;
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+      content: "streaming" });
+    // The view followed the new content to the bottom.
+    expect(area.scrollTop).toBe(area.scrollHeight);
+  });
+
+  it("does not move the scroll position when the user scrolled up", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const area = dom.getElementById("chat-messages");
+    // The user scrolled up to read history: far from the bottom.
+    area.clientHeight = 100;
+    area.scrollHeight = 300;
+    area.scrollTop = 50;
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+      content: "streaming" });
+    // The message is appended, but the scroll position is untouched.
+    expect(messageDivs()).toHaveLength(3);
+    expect(area.scrollTop).toBe(50);
+  });
+
+  it("scrolls to the bottom when opening a chat even if scrolled up", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    const area = dom.getElementById("chat-messages");
+    // A stale scroll position from a previous view: not at the bottom.
+    area.clientHeight = 100;
+    area.scrollHeight = 300;
+    area.scrollTop = 50;
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // Opening a chat always lands at the bottom.
+    expect(area.scrollTop).toBe(area.scrollHeight);
+  });
+
   it("shows API errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },

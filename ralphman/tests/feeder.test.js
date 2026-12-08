@@ -90,6 +90,32 @@ describe("Feeder panel", () => {
     expect(dom.getElementById("log-output").text()).toBe("first line\nsecond line\n");
   });
 
+  it("keeps the log tail pinned to the bottom while at the bottom", async () => {
+    setup();
+    const log = dom.getElementById("log-output");
+    // Simulate a scrollable log: content taller than the viewport,
+    // pinned to the bottom.
+    log.clientHeight = 100;
+    log.scrollHeight = 300;
+    log.scrollTop = 200;
+    feeder.appendLog("new line\n");
+    // The view followed the new content to the bottom.
+    expect(log.scrollTop).toBe(log.scrollHeight);
+  });
+
+  it("does not move the log scroll position when the user scrolled up", async () => {
+    setup();
+    const log = dom.getElementById("log-output");
+    // The user scrolled up to read history: far from the bottom.
+    log.clientHeight = 100;
+    log.scrollHeight = 300;
+    log.scrollTop = 50;
+    feeder.appendLog("new line\n");
+    // The line is appended, but the scroll position is untouched.
+    expect(log.text()).toContain("new line");
+    expect(log.scrollTop).toBe(50);
+  });
+
   it("clears the log output and resets the offset", async () => {
     setup([{ method: "GET", url: /^\/api\/feeder\/log/,
              body: { offset: 5, eof: 5, text: "data" } }]);
