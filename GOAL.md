@@ -1,18 +1,23 @@
 # Goal
 
-Replace hardcoded colors in the CSS with theme variables.
+Fix the double-boxed "Config" panel in the Logs view run detail.
 
-`ralphman/static/css/chat.css` and `ralphman/static/css/layout.css` repeat
-hardcoded color literals (`#262b34`, `#2b3342`, `#23282f`, `#3a4356`,
-`#d8a53f` in `runs.css`) instead of using the `:root` CSS variables
-defined in `ralphman/static/css/base.css` (`--bg`, `--panel`, `--border`,
-`--text`, `--muted`, `--accent`, `--danger`, `--ok`).
+In `ralphman/static/partials/view-logs.html` the class `run-config` is
+applied to both the wrapper div and the inner `<pre>`:
+
+    <div class="run-config">
+      <h3>Config</h3>
+      <pre id="run-config" class="run-config"></pre>
+    </div>
+
+The CSS rule `.run-config` in `ralphman/static/css/runs.css` (background,
+border, padding, monospace font, `max-height: 40vh`, overflow) matches the
+wrapper div too, producing a box-in-box with the heading rendered in
+monospace inside a scrollable bordered panel.
 
 ## Acceptance criteria
-- New CSS variables are added to `:root` in `base.css` for the repeated
-  surface/hover/selected colors (e.g. hover background, selected
-  background, tool bubble background, assistant event accent).
-- All hardcoded color literals in `chat.css`, `layout.css` and `runs.css`
-  are replaced with the variables; no color literals remain except
-  `#fff` button text and the modal backdrop rgba.
-- The rendered UI is visually identical (same colors) before and after.
+- Only the `<pre>` (or only the wrapper) carries the bordered/monospace
+  panel styling — not both.
+- The "Config" heading renders in the normal UI font, outside the
+  scrollable code box.
+- The config content remains scrollable when it exceeds the max height.

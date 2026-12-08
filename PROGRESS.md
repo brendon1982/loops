@@ -1,17 +1,14 @@
 # Progress
 
-## Done
-- Added new `:root` variables to `base.css`: `--hover-bg` (#262b34),
-  `--selected-bg` (#2b3342), `--selected-border` (#3a4356), `--tool-bg`
-  (#23282f), `--assistant-accent` (#d8a53f).
-- Replaced all hardcoded color literals:
-  - `chat.css`: message background, user bubble bg/border, tool bubble bg (x2).
-  - `layout.css`: nav hover bg, nav active bg.
-  - `runs.css`: assistant event kind color.
-- Verified no color literals remain in chat.css/layout.css/runs.css; only
-  `#fff` (forms.css button text) and modal backdrop rgba remain, as allowed.
-- Ran `python -m unittest discover -s tests` — 22 tests OK.
-- Colors are identical hex values moved into variables, so the rendered UI
-  is visually unchanged.
+## Fix: double-boxed Config panel in Logs view run detail
 
-## Goal complete.
+- Inspected `ralphman/static/partials/view-logs.html` and `ralphman/static/css/runs.css`.
+- Root cause confirmed: `.run-config` class was on both the wrapper `<div>` and the inner `<pre>`, so the bordered/monospace/scrollable panel styling applied twice.
+- Fix: renamed the wrapper div's class to `run-config-section` (no CSS rule targets it, so it is a plain layout container). The `<pre id="run-config" class="run-config">` keeps the panel styling.
+- Verified JS/tests only reference the `run-config` id, not the wrapper class.
+- Ran `node tests/run-all.js` in `ralphman/`: 10/10 test files passed.
+
+Acceptance criteria:
+- Only the `<pre>` carries the bordered/monospace panel styling. ✔
+- "Config" heading renders in the normal UI font, outside the scrollable code box. ✔
+- Config content remains scrollable (`max-height: 40vh; overflow-y: auto` still on `.run-config` for the `<pre>`). ✔
