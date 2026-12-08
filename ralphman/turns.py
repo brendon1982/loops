@@ -39,12 +39,17 @@ class TurnManager:
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}
 
-    def start_turn(self, chat_id: str, run) -> Turn:
+    def start_turn(self, chat_id: str, run, on_error=None) -> Turn:
         """Spawn ``run(turn)`` on a worker thread for ``chat_id``.
 
         ``run`` receives the :class:`Turn` so it can check ``turn.cancel``
         and register in-flight subprocesses. Raises :class:`TurnBusyError`
         when a turn is already running for the chat.
+
+        ``on_error(turn, message)`` is called when the worker catches an
+        unexpected exception outside ``run``'s own handling, so the caller
+        can publish a terminal event (e.g. ``turn_error`` on the bus) and
+        the client is never left waiting for one.
         """
         with self._lock:
             current = self._turns.get(chat_id)
@@ -59,6 +64,14 @@ class TurnManager:
             except BaseException as exc:  # noqa: BLE001 - reported via state
                 turn.error = str(exc) or exc.__class__.__name__
                 turn.state = "error"
+                # Publish a terminal event so clients are never left
+                # waiting for one (the UI would otherwise stay stuck on
+                # "Thinking..."). The caller supplies the publisher.
+                if on_error is not None:
+                    try:
+                        on_error(turn, turn.error)
+                    except BaseException:  # noqa: BLE001 - never crash worker
+                        pass
 
         thread = threading.Thread(target=worker, daemon=True,
                                   name="chat-turn-%s" % chat_id)

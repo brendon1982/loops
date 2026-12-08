@@ -425,9 +425,16 @@ def create_chat(title: str = None) -> dict:
 
 
 def get_chat(chat_id: str) -> dict:
-    """Return the chat record plus its messages (oldest first)."""
+    """Return the chat record plus its messages (oldest first).
+
+    Also carries ``turnRunning``: whether a turn is currently running for
+    the chat. Clients use it to reconcile the turn UI after an SSE
+    reconnect (the terminal event may have been missed while the
+    connection was down).
+    """
     chat = chat_store.get_chat(chat_id)
     chat["messages"] = chat_store.list_messages(chat_id)
+    chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
     return chat
 
 
@@ -477,6 +484,7 @@ def send_chat_message(chat_id: str, text: str) -> dict:
             )
             turn.state = "completed"
         except chat_engine.TurnCancelled:
+            # The engine already published turn_cancelled on its exit path.
             turn.state = "cancelled"
         except Exception as exc:  # noqa: BLE001 - reported via turn state
             turn.error = str(exc) or exc.__class__.__name__
@@ -485,7 +493,14 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                                          {"chatId": chat_id,
                                           "error": turn.error})
 
-    turn_manager_module.manager.start_turn(chat_id, run)
+    def on_error(turn, message):
+        # Safety net for exceptions that escape run()'s own handling
+        # (e.g. BaseException outside the engine's emit path): publish a
+        # terminal event so the client's thinking indicator always clears.
+        event_bus_module.bus.publish(chat_id, "turn_error",
+                                     {"chatId": chat_id, "error": message})
+
+    turn_manager_module.manager.start_turn(chat_id, run, on_error=on_error)
     return chat_store.get_chat(chat_id)
 
 

@@ -1,124 +1,101 @@
-# Goal: Collapse tool-call and tool-result bubbles in the chat UI
+# Fix: thinking indicator never clears when a turn's terminal event is missed
 
 ## Problem
 
-Every chat turn that uses tools renders a long, noisy thread of bubbles:
+After sending a chat message, the "Thinking..." indicator (and the Stop
+button / disabled Send button) never goes away once the assistant reply
+has arrived, even though the turn has clearly finished. The UI is left
+stuck until the user switches chats or reloads the page.
 
-- An **assistant bubble** for each tool-call round. These often have empty
-  text content (the model calls tools without a preamble), so they render
-  as empty bubbles. The stored message does carry `tool_calls`, but
-  `ralphman/static/js/chat.js` `appendMessage()` ignores it and renders
-  only `message.content || ""`.
-- A **tool bubble** for each tool result. These can be very large (full
-  command output, whole file contents), pushing the actual assistant
-  reply far down the scroll area.
+## Root cause (from investigation)
 
-The user wants tool activity to remain **visible** — they want to see which
-tools were called and what they returned — but **collapsed by default**:
-each tool-call / tool-result bubble should show a one-line summary with an
-option to expand and see the full text.
+The thinking indicator is only cleared by a `turn_completed`,
+`turn_cancelled` or `turn_error` event arriving on the SSE stream
+(`ralphman/static/js/chat.js`, `wireStream()`). If that event is missed,
+nothing ever clears the indicator. There are three gaps that combine to
+cause this:
 
-## Current state (from investigation)
+1. **The reconnect refetch is a dead end.** `ralphman/static/js/events.js`
+   `onReconnect()` refetches the chat and dispatches a `"reconnect"`
+   event, but `chat.js` never subscribes to `"reconnect"` — no handler
+   exists anywhere in the app code. The reconciliation path is a no-op.
 
-- `ralphman/chat_engine.py` `run_chat_turn()` persists every intermediate
-  assistant message via `_add("assistant", content, tool_calls=tool_calls)`
-  (content may be `""`) and every tool result via
-  `_add("tool", result, tool_call_id=call_id)`. The stored messages
-  therefore already contain everything needed for a rich UI:
-  - assistant messages with `tool_calls` (list of `{id, function:
-    {name, arguments}}`),
-  - tool messages with `tool_call_id` and the full result text.
-- `ralphman/chats.py` `add_message()` / `list_messages()` persist and
-  return these fields (verify `tool_calls` / `tool_call_id` survive the
-  SQLite round-trip; if they are dropped, that must be fixed first).
-- The frontend `ralphman/static/js/chat.js` `appendMessage()` renders
-  every message uniformly: a role label plus `body.textContent =
-  message.content || ""`. It has no notion of tool calls, tool results,
-  or collapsing.
-- `ralphman/static/js/runs.js` (the loop-run view) already parses
-  `event.tool_calls` and could serve as a reference for how tool calls
-  are presented elsewhere.
-- Styles live in `ralphman/static/css/`; bubbles use the
-  `chat-message chat-message-<role>` classes.
+2. **The refetch carries no turn state.** `GET /api/chats/<id>` returns
+   the chat record plus messages only. It has no "is a turn running"
+   field, so even a `"reconnect"` subscriber could not reconcile the
+   turn UI from it.
 
-## Design decisions (agreed with the user — do not relitigate)
+3. **No terminal event on every exit path.** In `ralphman/server.py`
+   `send_chat_message`'s `run()` wrapper, only `turn_error` is published
+   for exceptions caught there. `ralphman/turns.py` `start_turn`'s
+   `worker()` also catches `BaseException` and sets `turn.state =
+   "error"` but publishes nothing — any exception outside the engine's
+   emit path leaves the client with no terminal event at all.
 
-1. **Keep the bubbles.** Do not hide or skip tool-call / tool-result
-   messages. The user explicitly wants to see what tools are being called
-   and their results.
-2. **Collapsed by default.** Each tool-call bubble and each tool-result
-   bubble shows a **one-line summary** with an affordance (click /
-   button) to expand it and reveal the full text.
-3. **Applies to both tool calls and tool results.** Regular assistant
-   text replies and user messages are rendered exactly as today — full
-   text, no collapsing.
-4. **Frontend-only change** is the expected scope. The data is already
-   stored; no engine or API changes should be needed unless investigation
-   shows `tool_calls` / `tool_call_id` are not persisted or not returned
-   by the API (in which case the minimal persistence/API fix is in
-   scope).
+Additionally, events published while the client's SSE connection is
+down are lost (no replay; the server sends `Connection: close` so each
+reconnect is a fresh subscription), and the client has no polling
+fallback or timeout for the thinking indicator.
 
-## Suggested one-line summaries
+## Why the tests missed it
 
-- **Tool call:** `🔧 run_command` — plus a short hint of the arguments,
-  e.g. the command string for `run_command`, the path for
-  `read_file` / `write_file` / `edit_file`. Truncate the hint to fit one
-  line. If the assistant message also has non-empty text content, that
-  text may be shown as-is above/beside the collapsed call line (the
-  collapsing requirement is about the tool-call payload, not the prose).
-- **Tool result:** first line (or first N characters) of the result,
-  e.g. `✓ run_command → exit 0 (142 lines)` or a truncated preview of the
-  output. Keep it to one line.
-- Multiple tool calls in one assistant message: one summary line per call
-  within the same bubble, or one bubble per call — implementer's choice,
-  but each call must be individually identifiable.
+`ralphman/tests/chat.test.js` emits `turn_cancelled` / `turn_error`
+directly via `streamStub.emit(...)`, and `ralphman/tests/events.test.js`
+verifies the `"reconnect"` event is dispatched — but no test wires the
+two together, and no test covers "terminal event missed / connection
+dropped mid-turn".
 
-## Work to do
+## Required fix
 
-### 1. Verify data availability
+1. **Reconcile on reconnect.** In `chat.js`, subscribe to the stream's
+   `"reconnect"` event. On reconnect, re-render the refetched messages
+   (dedupe by seq) and reconcile the turn UI against the server's
+   authoritative turn state (see point 2).
 
-- Confirm `tool_calls` and `tool_call_id` are stored and returned by
-  `GET /api/chats/<id>` and included in `message` SSE events. Fix
-  `ralphman/chats.py` / `ralphman/server.py` minimally if not.
+2. **Expose turn state in the chat record.** Have `GET /api/chats/<id>`
+   (and the reconnect refetch payload) include whether a turn is
+   currently running for the chat, e.g. a `turnRunning` boolean derived
+   from `turn_manager_module.manager.is_running(chat_id)`. The
+   `"reconnect"` handler in `chat.js` should use it to call
+   `setTurnRunning(...)` and clear the "Thinking..." message when no
+   turn is running.
 
-### 2. Frontend rendering (`ralphman/static/js/chat.js`)
+3. **Always publish a terminal event.** Ensure every exit path of a
+   turn publishes exactly one terminal event:
+   - `turns.py` `worker()`'s `BaseException` handler should publish
+     `turn_error` (with the error message) on the bus, not just set
+     `turn.state`.
+   - Audit `server.py`'s `run()` wrapper so no exception path can end
+     the turn without a published terminal event (avoid double-publishing
+     when the engine already emitted one).
 
-- Extend `appendMessage()` to detect:
-  - assistant messages with `tool_calls` → render a collapsed tool-call
-    bubble (summary line + expand toggle + hidden full payload, e.g.
-    pretty-printed JSON of name + arguments),
-  - tool messages (`role === "tool"`) → render a collapsed tool-result
-    bubble (summary line + expand toggle + hidden full result text).
-- Add the expand/collapse toggle (click on the bubble or a small
-  "expand" control). Expanded state is per-message and need not persist
-  across reloads (nice-to-have: persist in `sessionStorage`).
-- Keep the existing `seq` de-duplication and live-SSE append path
-  working for the new bubble types.
-
-### 3. Styling (`ralphman/static/css/`)
-
-- Add styles for the collapsed tool bubbles: visually distinct from
-  normal bubbles (e.g. muted/monospace), single-line with ellipsis
-  overflow when collapsed, scrollable/preformatted when expanded.
-
-### 4. Tests
-
-- Frontend: if there is existing JS test infrastructure, add tests for
-  the new rendering branches; otherwise add/extend Python tests only for
-  any persistence/API changes made in step 1.
-- Manual check: send a chat message that triggers at least one tool call
-  and confirm the thread shows collapsed one-line bubbles that expand
-  correctly, and that a normal text-only turn is unchanged.
+4. **Client-side safety net (optional but recommended).** Add a
+   lightweight recovery so a missed terminal event cannot wedge the UI
+   forever even if the reconnect refetch also fails — e.g. on
+   `EventSource` reconnect, if the refetch fails, poll
+   `GET /api/chats/<id>` a few times, or clear the turn UI when the
+   server reports no running turn.
 
 ## Acceptance criteria
 
-- [ ] Tool-call messages render as a one-line summary (tool name + short
-      argument hint), not an empty bubble.
-- [ ] Tool-result messages render as a one-line summary, not the full
-      output.
-- [ ] Clicking a collapsed bubble expands it to show the full tool-call
-      arguments / full tool result; clicking again collapses it.
-- [ ] User messages and plain assistant text replies are unchanged.
-- [ ] Live SSE rendering and history reload (reconnect / chat switch)
-      both render the collapsed bubbles correctly.
-- [ ] Existing tests pass; new tests cover any changed code paths.
+- After a normal turn completes, the "Thinking..." indicator, Stop
+  button and disabled Send button all reset — including when the SSE
+  connection dropped during the turn and reconnected afterwards.
+- If the server raises an unexpected exception mid-turn, the client
+  receives a terminal event (or reconciles via reconnect) and the
+  indicator clears with an error message.
+- Switching chats and reopening still resets the turn UI (existing
+  behaviour preserved).
+- New tests cover:
+  - `chat.js` handling of the `"reconnect"` event (messages re-rendered,
+    turn UI reconciled from `turnRunning`).
+  - `turns.py` publishing `turn_error` on an unexpected worker exception.
+  - `GET /api/chats/<id>` including the turn-running flag.
+- All existing tests in `ralphman/tests/` continue to pass.
+
+## Constraints
+
+- Stdlib-only Python; no new dependencies.
+- Keep the existing event-driven architecture (single shared EventSource,
+  per-chat server-side subscription); do not revert to request/response
+  polling as the primary mechanism.

@@ -423,6 +423,100 @@ describe("Chat view", () => {
     expect(chat.state.turnRunning).toBeFalsy();
   });
 
+  it("reconciles messages and turn UI on the reconnect event", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // A turn is in flight: the thinking indicator is showing.
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+    // The SSE connection dropped mid-turn and reconnected: the stream
+    // refetched the chat and dispatches "reconnect" with the refetched
+    // messages (including the turn's messages) and the server's
+    // authoritative turnRunning flag.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      messages: [
+        { seq: 1, role: "user", content: "hello" },
+        { seq: 2, role: "assistant", content: "hi there" },
+        { seq: 3, role: "user", content: "how are you" },
+        { seq: 4, role: "assistant", content: "doing well" },
+      ],
+    });
+    await flush();
+    // Messages are re-rendered from the refetch, deduped by seq.
+    const messages = messageDivs();
+    expect(messages).toHaveLength(4);
+    expect(messages[3].textContent).toContain("doing well");
+    // The turn UI is reconciled: no running turn clears the indicator,
+    // the Stop button and the disabled Send button.
+    expect(chat.state.turnRunning).toBeFalsy();
+    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  });
+
+  it("reconnect with a running turn keeps the turn UI", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    // The turn is still running server-side: the reconnect refetch says
+    // so, and the turn UI must stay as-is.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: true,
+      messages: [
+        { seq: 1, role: "user", content: "hello" },
+        { seq: 2, role: "assistant", content: "hi there" },
+        { seq: 3, role: "user", content: "how are you" },
+      ],
+    });
+    await flush();
+    expect(chat.state.turnRunning).toBeTruthy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+  });
+
+  it("ignores reconnect events for other chats", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("reconnect", {
+      chatId: "c2",
+      turnRunning: false,
+      messages: [{ seq: 1, role: "user", content: "other chat" }],
+    });
+    await flush();
+    // The open chat's messages are untouched.
+    const messages = messageDivs();
+    expect(messages).toHaveLength(2);
+    expect(messages[0].textContent).toContain("hello");
+  });
+
   it("shows a system line for duplicate ladder events", async () => {
     setup();
     await chat.refresh();

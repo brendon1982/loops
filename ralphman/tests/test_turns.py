@@ -195,6 +195,46 @@ class TurnManagerTest(unittest.TestCase):
         self.assertEqual(turn.state, "error")
         self.assertIn("model exploded", turn.error)
 
+    def test_worker_exception_calls_on_error(self):
+        # An exception escaping run() must be reported via on_error so the
+        # caller can publish a terminal event (turn_error) and the client
+        # is never left waiting for one.
+        def boom(*args, **kwargs):
+            raise RuntimeError("worker exploded")
+
+        errors = []
+        self.manager.start_turn(
+            self.chat["id"], lambda t: self._body(t, boom, []),
+            on_error=lambda turn, message: errors.append((turn, message)))
+        self.manager.wait_all(timeout=5)
+        turn = self.manager.get_turn(self.chat["id"])
+        self.assertEqual(turn.state, "error")
+        self.assertEqual(len(errors), 1)
+        self.assertIs(errors[0][0], turn)
+        self.assertIn("worker exploded", errors[0][1])
+
+    def test_worker_exception_without_on_error_is_safe(self):
+        # on_error is optional: a worker exception must not crash the
+        # thread when no publisher is supplied.
+        def boom(*args, **kwargs):
+            raise RuntimeError("worker exploded")
+
+        self.manager.start_turn(self.chat["id"], lambda t: self._body(
+            t, boom, []))
+        self.manager.wait_all(timeout=5)
+        turn = self.manager.get_turn(self.chat["id"])
+        self.assertEqual(turn.state, "error")
+
+    def test_successful_turn_does_not_call_on_error(self):
+        chat_fn, _ = fake_chat_fn([{"content": "hi"}])
+        errors = []
+        self.manager.start_turn(
+            self.chat["id"],
+            lambda t: self._body(t, chat_fn, []),
+            on_error=lambda turn, message: errors.append(message))
+        self.manager.wait_all(timeout=5)
+        self.assertEqual(errors, [])
+
     def test_cancel_all_and_running_chats(self):
         release = threading.Event()
 

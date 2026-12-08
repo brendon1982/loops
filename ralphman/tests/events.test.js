@@ -8,7 +8,7 @@ const { describe, it, expect, installFetch, run, flush } = require("./harness.js
 const { loadClientModules } = require("./load.js");
 
 const CHAT_C1 = {
-  id: "c1", title: "First", created: 100, updated: 200,
+  id: "c1", title: "First", created: 100, updated: 200, turnRunning: false,
   messages: [
     { seq: 1, role: "user", content: "hello" },
     { seq: 2, role: "assistant", content: "hi there" },
@@ -141,6 +141,24 @@ describe("Event stream", () => {
     expect(reconnects).toHaveLength(1);
     expect(reconnects[0].chatId).toBe("c1");
     expect(reconnects[0].messages).toHaveLength(2);
+    // The payload carries the server's authoritative turn state.
+    expect(reconnects[0].turnRunning).toBe(false);
+  });
+
+  it("reconnect payload reports turnRunning from the refetch", async () => {
+    setup([
+      { method: "GET", url: "/api/chats/c1",
+        body: Object.assign({}, CHAT_C1, { turnRunning: true }) },
+    ]);
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const reconnects = [];
+    stream.subscribe("reconnect", (payload) => reconnects.push(payload));
+    stream.attach("c1");
+    sources[0].fireOpen();
+    await flush();
+    await flush();
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].turnRunning).toBe(true);
   });
 
   it("a failed reconnect refetch is swallowed", async () => {

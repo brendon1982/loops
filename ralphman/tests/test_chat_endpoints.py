@@ -118,6 +118,38 @@ class ChatEndpointsTest(unittest.TestCase):
         self.assertEqual([m["content"] for m in body["messages"]],
                          ["old", "new"])
 
+    def test_get_chat_includes_turn_running_flag(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # No turn running: the flag is false.
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertIs(body["turnRunning"], False)
+        # A turn running for the chat: the flag is true.
+        release = threading.Event()
+
+        def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
+            store.add_message(chat_id, "user", user_text)
+            while should_cancel is None or not should_cancel():
+                time.sleep(0.02)
+            raise chat_engine.TurnCancelled("cancelled")
+        server.chat_engine.run_chat_turn = slow_turn
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status, body = _request(self.base + "/api/chats/" + chat_id)
+            if body.get("turnRunning"):
+                break
+            time.sleep(0.02)
+        self.assertIs(body["turnRunning"], True)
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertIs(body["turnRunning"], False)
+
     def test_get_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope")
         self.assertEqual(status, 404)
@@ -261,6 +293,39 @@ class ChatEndpointsTest(unittest.TestCase):
         turn = server.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "error")
         self.assertIn("API unreachable", turn.error)
+
+    def test_unexpected_worker_exception_publishes_turn_error(self):
+        # An exception escaping run()'s own handling (e.g. a BaseException
+        # subclass) must still publish a terminal event on the bus, so the
+        # client's thinking indicator always clears.
+        class Boom(BaseException):
+            pass
+
+        def exploding_turn(**kwargs):
+            raise Boom("worker exploded")
+        server.chat_engine.run_chat_turn = exploding_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        events = []
+        q = server.event_bus_module.bus.subscribe(chat_id)
+        try:
+            status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                                 "POST", {"text": "hi"})
+            self.assertEqual(status, 202)
+            self.assertTrue(self._wait_turn(chat_id))
+            deadline = time.time() + 5
+            while time.time() < deadline and q.empty():
+                time.sleep(0.02)
+            while not q.empty():
+                events.append(q.get_nowait())
+        finally:
+            server.event_bus_module.bus.unsubscribe(chat_id, q)
+        turn_errors = [e for e in events if e["type"] == "turn_error"]
+        self.assertEqual(len(turn_errors), 1)
+        self.assertIn("worker exploded", turn_errors[0]["payload"]["error"])
+        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "error")
 
 
 if __name__ == "__main__":

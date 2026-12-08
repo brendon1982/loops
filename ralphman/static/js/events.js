@@ -39,14 +39,39 @@ function createEventStream(deps) {
     }
   }
 
+  // Refetch the attached chat and dispatch a "reconnect" event so the UI
+  // can reconcile messages (deduped by seq) and turn state. The payload
+  // carries the server's authoritative turnRunning flag. If the refetch
+  // fails, retry a few times before giving up: a terminal event missed
+  // while the connection was down must not wedge the UI forever.
+  const REFETCH_RETRIES = 3;
+  const REFETCH_RETRY_DELAY_MS = 1000;
+
+  function refetchAttempt(attempt) {
+    return api.getChat(state.chatId)
+      .then((chat) => {
+        dispatch("reconnect", {
+          chatId: chat.id,
+          messages: chat.messages,
+          turnRunning: Boolean(chat.turnRunning),
+        });
+      })
+      .catch(() => {
+        if (attempt + 1 < REFETCH_RETRIES) {
+          return new Promise((resolve) => {
+            setTimeout(() => {
+              resolve(refetchAttempt(attempt + 1));
+            }, REFETCH_RETRY_DELAY_MS);
+          });
+        }
+        // The chat may be gone; nothing to reconcile.
+      });
+  }
+
   function onReconnect() {
     if (!state.chatId || state.reconnecting) return;
     state.reconnecting = true;
-    api.getChat(state.chatId)
-      .then((chat) => {
-        dispatch("reconnect", { chatId: chat.id, messages: chat.messages });
-      })
-      .catch(() => { /* the chat may be gone; nothing to reconcile */ })
+    refetchAttempt(0)
       .then(() => { state.reconnecting = false; });
   }
 

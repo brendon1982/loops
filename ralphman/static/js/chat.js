@@ -51,6 +51,17 @@ function createChatModule(deps) {
         refresh();
       });
     }
+    // Reconnect reconciliation: the stream refetched the chat after an
+    // SSE (re)connect. Re-render the messages (deduped by seq) and
+    // reconcile the turn UI against the server's authoritative state, so
+    // a terminal event missed while the connection was down cannot wedge
+    // the "Thinking..." indicator forever.
+    stream.subscribe("reconnect", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      renderMessages(payload.messages || []);
+      setTurnRunning(Boolean(payload.turnRunning));
+      if (!payload.turnRunning) setMessage("");
+    });
   }
 
   function setTurnRunning(running) {
