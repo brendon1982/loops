@@ -1,0 +1,481 @@
+"""The ralph2 loop engine: iterations, tool execution, and event emission.
+
+Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
+
+* no filesystem logging — every event goes to an :class:`~ralph2.sinks.EventSink`;
+* the model client is injected (a callable ``(messages) -> message``), so
+  tests run against a fake client with no network;
+* cancellation is a ``threading.Event`` checked between steps and polled
+  while a ``run_command`` subprocess is in flight (via the shared
+  ``tools/`` ``cancel_check`` hook), so a stop terminates the child
+  process tree and the run returns status ``stopped``.
+
+Reuse: the duplicate-detection ladder, normalisation, prompt helpers, and
+the tool registry are imported from ``ralph/`` and ``tools/`` rather than
+copied, so fixes benefit both loops.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ralph.constants import BLOCKED_RE, COMPLETE_RE
+from ralph.context import build_system_prompt
+from ralph.duplicates import (
+    ACTION_BLOCK,
+    ACTION_STOP,
+    ACTION_WARN,
+    DuplicateState,
+    DuplicateThresholds,
+    command_key,
+    evaluate_call,
+)
+from ralph.normalization import normalize_tool_calls, normalize_tool_result
+from ralph.progress_notes import append_blocked_note, append_stuck_note
+from ralph.prompts import progress_message, reflection_message
+from tools.registry import execute_tool, tool_metadata
+
+from .settings import Settings
+from .sinks import EventSink
+
+#: Loop exit statuses. ``complete`` moves the card to done; ``failed``
+#: (error, max iterations, blocked) and ``stopped`` (user stop) move it
+#: to failed, per the scheduler lifecycle contract.
+STATUS_COMPLETE = "complete"
+STATUS_FAILED = "failed"
+STATUS_STOPPED = "stopped"
+
+
+@dataclass
+class LoopResult:
+    """Outcome of one :func:`run_loop` call."""
+
+    status: str
+    error: str = ""
+    iterations: int = 0
+    final: str = ""
+
+
+@dataclass
+class _RunState:
+    """Mutable per-run bookkeeping shared by the engine helpers."""
+
+    sink: EventSink
+    workspace: Path
+    settings: Settings
+    cancel_event: threading.Event
+    shell: list[str]
+    shell_kind: str
+    shell_label: str
+    steps: int = 0
+    started: float = field(default_factory=time.time)
+
+    def now(self) -> float:
+        return time.time()
+
+    def cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def emit(self, iteration: int, kind: str, step: int | None,
+             payload: dict) -> None:
+        self.sink.emit(iteration, kind, step, payload, self.now())
+
+
+def _default_chat(messages: list[dict], settings: Settings) -> dict:
+    """Production model client: one OpenAI-compatible chat call."""
+    from ralph.api import chat
+
+    return chat(settings.base_url, settings.api_key, settings.model, messages)
+
+
+def run_loop(
+    goal_text: str,
+    workspace: Path | str,
+    sink: EventSink,
+    settings: Settings | None = None,
+    cancel_event: threading.Event | None = None,
+    *,
+    chat=None,
+    shell: list[str] | None = None,
+    shell_kind: str | None = None,
+    shell_label: str | None = None,
+) -> LoopResult:
+    """Run the loop until completion, failure, or cancellation.
+
+    ``goal_text`` overrides the workspace's GOAL.md for this run.
+    ``sink`` receives every event; ``settings`` carries the knobs
+    (defaults in :class:`~ralph2.settings.Settings`). ``cancel_event`` is
+    checked between steps and polled during tool subprocesses; when set,
+    the run stops and returns status ``stopped``.
+
+    ``chat`` is the model client: a callable taking the message list and
+    returning one assistant message dict (``content``, ``tool_calls``).
+    Defaults to the real OpenAI-compatible client from ``ralph.api``.
+    ``shell``/``shell_kind``/``shell_label`` default to the host shell
+    detection from ``tools.run_command``.
+    """
+    workspace = Path(workspace)
+    if not workspace.is_dir():
+        raise ValueError(f"workspace is not a directory: {workspace}")
+    settings = settings or Settings()
+    if cancel_event is None:
+        cancel_event = threading.Event()
+    if chat is None:
+        chat = _default_chat
+    if shell is None:
+        from tools.run_command import detect_shell
+
+        shell, shell_kind, shell_label = detect_shell()
+    shell_kind = shell_kind or "posix"
+    shell_label = shell_label or " ".join(shell)
+
+    state = _RunState(
+        sink=sink,
+        workspace=workspace,
+        settings=settings,
+        cancel_event=cancel_event,
+        shell=shell,
+        shell_kind=shell_kind,
+        shell_label=shell_label,
+    )
+
+    prompt_path = workspace / "PROMPT.md"
+    goal_path = workspace / "GOAL.md"
+    progress_path = workspace / "PROGRESS.md"
+
+    previous_stuck_key: str | None = None
+    iteration = 0
+    try:
+        while iteration < settings.max_iterations:
+            iteration += 1
+            state.sink.iteration_start(iteration, state.now())
+            state.emit(iteration, "iteration_start", None, {
+                "model": settings.model,
+                "shell": state.shell_label,
+            })
+
+            system_prompt = build_system_prompt(
+                workspace, prompt_path, goal_path, progress_path,
+                goal_text, state.shell_label,
+            )
+            state.emit(iteration, "system_prompt", None, {
+                "content": system_prompt,
+            })
+
+            outcome = _run_iteration(state, iteration, system_prompt, chat)
+            status = outcome["status"]
+
+            # Cancellation wins over everything: a stop is reported even
+            # if the iteration happened to finish in the same moment.
+            if state.cancelled() or status == "stopped":
+                state.sink.iteration_finish(
+                    iteration, "stopped", state.now(), steps=state.steps,
+                )
+                return _stopped(state, iteration)
+
+            state.sink.iteration_finish(
+                iteration, status, state.now(), steps=state.steps,
+            )
+
+            if status == "complete":
+                state.emit(iteration, "complete", None,
+                           {"content": outcome.get("final", "")})
+                return LoopResult(STATUS_COMPLETE, iterations=iteration,
+                                  final=outcome.get("final", ""))
+            if status == "blocked":
+                state.emit(iteration, "blocked", None,
+                           {"content": outcome.get("final", "")})
+                return LoopResult(
+                    STATUS_FAILED,
+                    error="blocked: see PROGRESS.md",
+                    iterations=iteration,
+                    final=outcome.get("final", ""),
+                )
+            if status == "stuck":
+                append_stuck_note(
+                    progress_path, iteration,
+                    outcome.get("stuck_command", ""),
+                    outcome.get("stuck_count", 0),
+                    outcome.get("stuck_result", ""),
+                )
+                state.emit(iteration, "stuck", None, {
+                    "command": outcome.get("stuck_command", ""),
+                    "count": outcome.get("stuck_count", 0),
+                })
+                stuck_key = outcome.get("stuck_key")
+                if stuck_key is not None and previous_stuck_key == stuck_key:
+                    append_blocked_note(progress_path, iteration,
+                                        outcome.get("stuck_command", ""))
+                    state.emit(iteration, "blocked", None,
+                               {"reason": "repeated stuck pattern"})
+                    return LoopResult(
+                        STATUS_FAILED,
+                        error="blocked: repeated stuck pattern",
+                        iterations=iteration,
+                    )
+                previous_stuck_key = stuck_key
+            else:
+                previous_stuck_key = None
+                state.emit(iteration, "iteration_end", None,
+                           {"status": status})
+
+            if iteration < settings.max_iterations and settings.interval > 0:
+                if cancel_event.wait(settings.interval):
+                    return _stopped(state, iteration)
+    except Exception as exc:  # noqa: BLE001 — the engine must never raise
+        state.emit(0, "error", None, {"error": f"{type(exc).__name__}: {exc}"})
+        return LoopResult(STATUS_FAILED,
+                          error=f"{type(exc).__name__}: {exc}",
+                          iterations=iteration)
+
+    state.emit(0, "max_iterations", None,
+               {"max_iterations": settings.max_iterations})
+    return LoopResult(
+        STATUS_FAILED,
+        error=f"max iterations ({settings.max_iterations}) reached "
+              "without completion",
+        iterations=iteration,
+    )
+
+
+def _stopped(state: _RunState, iteration: int) -> LoopResult:
+    """Emit the stop events and build the stopped result."""
+    state.emit(iteration, "stopped", None, {"reason": "cancel requested"})
+    return LoopResult(STATUS_STOPPED, iterations=iteration)
+
+
+def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
+                   chat) -> dict:
+    """Run one iteration; returns a dict with ``status`` and details.
+
+    Statuses mirror ``ralph.iteration.IterationResult``: ``complete``,
+    ``blocked``, ``stuck``, ``no_action``, ``empty``, ``step_limit``.
+    """
+    settings = state.settings
+    duplicate_states: dict[str, DuplicateState] = {}
+    thresholds = DuplicateThresholds(
+        warn_at=settings.duplicate_warn_at,
+        block_at=settings.duplicate_block_at,
+        stop_at=settings.duplicate_stop_at,
+    )
+    messages: list[dict] = [
+        {"role": "system", "content": system_prompt},
+        {
+            "role": "user",
+            "content": (
+                "Begin this iteration. Inspect the current workspace, then take "
+                "the next step toward GOAL.md. Use the tools for every action."
+            ),
+        },
+    ]
+
+    # The last `progress_steps` turns form the dedicated end-of-iteration
+    # phase: the model updates PROGRESS.md there instead of doing work.
+    work_steps = max(1, settings.max_steps - settings.progress_steps)
+    progress_phase = False
+
+    for step in range(1, settings.max_steps + 1):
+        if state.cancelled():
+            return {"status": "stopped"}
+        state.steps += 1
+
+        if step > work_steps and not progress_phase:
+            progress_phase = True
+            messages.append({
+                "role": "user",
+                "content": progress_message(settings.progress_steps),
+            })
+            state.emit(iteration, "progress_phase", step, {
+                "progress_steps": settings.progress_steps,
+            })
+
+        message = chat(messages)
+        content = (message.get("content") or "").strip()
+        calls = normalize_tool_calls(message.get("tool_calls") or [], step)
+
+        state.emit(iteration, "model_message", step, {
+            "content": content,
+            "tool_calls": calls,
+        })
+
+        if calls:
+            messages.append({
+                "role": "assistant",
+                "content": content or None,
+                "tool_calls": calls,
+            })
+            outcome = _execute_calls(state, iteration, step, messages, calls,
+                                     duplicate_states, thresholds)
+            if outcome is not None:
+                return outcome
+            continue
+
+        if content:
+            if COMPLETE_RE.search(content):
+                if progress_phase:
+                    state.emit(iteration, "complete_ignored", step,
+                               {"content": content})
+                    continue
+                return {"status": "complete", "final": content}
+            if BLOCKED_RE.search(content):
+                if progress_phase:
+                    state.emit(iteration, "blocked_ignored", step,
+                               {"content": content})
+                    continue
+                return {"status": "blocked", "final": content}
+            state.emit(iteration, "no_action", step, {"content": content})
+            return {"status": "no_action", "final": content}
+
+        state.emit(iteration, "empty_response", step, {})
+        return {"status": "empty", "final": ""}
+
+    state.emit(iteration, "step_limit", None,
+               {"max_steps": settings.max_steps})
+    return {"status": "step_limit", "final": ""}
+
+
+def _execute_calls(state: _RunState, iteration: int, step: int,
+                   messages: list[dict], calls: list[dict],
+                   duplicate_states: dict[str, DuplicateState],
+                   thresholds: DuplicateThresholds) -> dict | None:
+    """Execute one assistant turn's tool calls.
+
+    Returns an iteration-ending result dict (stuck) or None to continue
+    the step loop.
+    """
+    blocked_commands: list[str] = []
+    stuck: dict | None = None
+
+    for call in calls:
+        if state.cancelled():
+            return {"status": "stopped"}
+        call_id = call["id"]
+        name = call["function"]["name"]
+        raw_arguments = call["function"]["arguments"]
+        skipped = False
+
+        if stuck is not None:
+            skipped = True
+            result = ("error: iteration stopped after a duplicate loop; "
+                      "this command was not run")
+            exit_code = None
+            elapsed = 0.0
+            timed_out = False
+            command = ""
+        else:
+            try:
+                arguments = json.loads(raw_arguments or "{}")
+                if not isinstance(arguments, dict):
+                    raise ValueError("arguments must be a JSON object")
+                command = tool_metadata(name, arguments).get("label", name)
+            except (json.JSONDecodeError, ValueError) as exc:
+                result = f"error: tool arguments are not valid JSON: {exc}"
+                exit_code = None
+                elapsed = 0.0
+                timed_out = False
+                command = ""
+                key = None
+            else:
+                key = command_key(name, arguments)
+                decision_state = (duplicate_states.get(key)
+                                  if key is not None else None)
+                decision = evaluate_call(decision_state,
+                                         thresholds=thresholds)
+                if decision.action in (ACTION_BLOCK, ACTION_STOP):
+                    attempts = decision.count
+                    result = decision.block_text + (
+                        f"intent: {key}\n"
+                        f"command: {command}"
+                    )
+                    exit_code = None
+                    elapsed = 0.0
+                    timed_out = False
+                    state.emit(iteration, "duplicate_blocked", step, {
+                        "command": command,
+                        "intent": key,
+                        "count": attempts,
+                    })
+                    if decision.action == ACTION_STOP:
+                        result += "\niteration stopped: duplicate loop"
+                        stuck = {
+                            "status": "stuck",
+                            "final": f"stuck: {command}",
+                            "stuck_key": key,
+                            "stuck_command": command,
+                            "stuck_count": attempts,
+                            "stuck_result": decision_state.last_result,
+                        }
+                        state.emit(iteration, "stuck", step, {
+                            "command": command,
+                            "intent": key,
+                            "count": attempts,
+                        })
+                    else:
+                        decision_state.blocked_count += 1
+                        blocked_commands.append(command)
+                else:
+                    state.emit(iteration, "tool_call", step, {
+                        "call_id": call_id,
+                        "name": name,
+                        "command": command,
+                        "arguments": arguments,
+                    })
+                    outcome = execute_tool(
+                        name,
+                        arguments,
+                        workspace=state.workspace,
+                        shell=state.shell,
+                        shell_kind=state.shell_kind,
+                        timeout=state.settings.command_timeout,
+                        max_output=state.settings.max_output,
+                        cancel_check=state.cancelled,
+                    )
+                    result = outcome.result
+                    exit_code = outcome.exit_code
+                    elapsed = outcome.duration_s
+                    timed_out = outcome.timed_out
+                    normalized = normalize_tool_result(result)
+                    if decision_state is None or normalized != decision_state.last_result:
+                        decision_state = DuplicateState(last_result=normalized)
+                    else:
+                        decision_state.same_count += 1
+                        decision_state.blocked_count = 0
+                    if key is not None:
+                        duplicate_states[key] = decision_state
+                    if decision.action == ACTION_WARN:
+                        result += decision.warning
+                        state.emit(iteration, "duplicate_warning", step, {
+                            "command": command,
+                            "intent": key,
+                            "count": decision_state.same_count,
+                        })
+                    state.emit(iteration, "tool_result", step, {
+                        "call_id": call_id,
+                        "name": name,
+                        "command": command,
+                        "exit_code": exit_code,
+                        "duration_s": round(elapsed, 3),
+                        "timed_out": timed_out,
+                        "result": result,
+                    })
+
+        messages.append({
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": result,
+        })
+
+    if stuck is not None:
+        return stuck
+    if blocked_commands:
+        messages.append({
+            "role": "user",
+            "content": reflection_message(blocked_commands[0]),
+        })
+        state.emit(iteration, "reflection", step,
+                   {"command": blocked_commands[0]})
+    return None

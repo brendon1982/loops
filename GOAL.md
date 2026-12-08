@@ -1,100 +1,64 @@
-# Goal 01: Board storage layer (SQLite Kanban catalogue + per-goal databases)
+# Goal 02: New loop engine `ralph2` with SQLite event sink
 
 ## Context
 
-We are building a SQLite-backed Kanban board to replace the goals-folder
-workflow. The master plan is in `investigations/kanban-scheduler-plan.md`
-(read it first). This goal is Phase 1: the storage layer only.
+We are building a SQLite-backed Kanban board + in-server scheduler. The
+master plan is in `investigations/kanban-scheduler-plan.md` (read it first).
+Goal 01 (board storage layer) is already done — `ralphman/board.py` and
+`ralphman/board_migrations.py` exist. This goal is Phase 2: the new loop
+engine.
 
 ## Hard constraints
 
-- Do NOT modify `ralph_feeder.py`, the `goals/` folder contents (other than
-  this file being consumed by the feeder), or anything in the `ralph/`
-  package. Those are the frozen disaster-recovery path.
-- All SQLite DDL must go through `ralphman/migrations.py` as append-only
-  versioned migrations. Never hand-rolled DDL. Follow the conventions in
-  `ralphman/chat_migrations.py` and the `migrations.py` module docstring.
-- Dependency-free: Python stdlib only (sqlite3, json, etc.).
-- Tests must never touch the real `data/` folder; use temp dirs.
+- Do NOT modify `ralph_feeder.py`, the `goals/` folder contents, or the
+  `ralph/` package. Those are the frozen disaster-recovery path.
+- The new engine lives in a new top-level package `ralph2/`.
+- Reuse, don't copy: import `tools/` (registry, run_command, read_file,
+  write_file, edit_file) and, where practical, the duplicate-detection
+  ladder (`ralph/duplicates.py`) and prompt helpers. If importing from
+  `ralph/` creates awkward coupling, copy the small pieces into `ralph2/`
+  and note it in PROGRESS.md.
+- The engine must never write to the filesystem for logging. All events go
+  to an event sink interface.
+- Dependency-free: Python stdlib only.
 
 ## What to build
 
-### 1. `ralphman/board_migrations.py`
+### 1. Event sink interface (`ralph2/sinks.py`)
 
-Two new schemas registered with the migrations registry:
+- `EventSink` protocol/base class with a method like
+  `emit(iteration, kind, step, payload: dict, created: float)`.
+- `SqliteEventSink` — writes rows into the goal database's `events` table
+  (schema from goal 01) and tracks iteration rows in `iterations`.
+- `MemorySink` — in-memory list sink for tests.
 
-**Schema `"board"`** (database at `data/board.db`):
-- Table `card_history` — append-only log of every card movement and state
-  change:
-  - `id` INTEGER PRIMARY KEY AUTOINCREMENT
-  - `card_id` TEXT NOT NULL (indexed; not a FK constraint — cards can be
-    deleted, history rows survive)
-  - `from_column` TEXT (NULL for card creation)
-  - `to_column` TEXT NOT NULL
-  - `reason` TEXT NOT NULL — one of `create`, `user`, `scheduler`,
-    `recovery`, `stop`
-  - `exit_status` TEXT, `error` TEXT (populated when the move records a
-    loop outcome)
-  - `created` REAL NOT NULL
-  - Rows are never updated or deleted; card deletion leaves history intact.
-- Table `cards`:
-  - `id` TEXT PRIMARY KEY
-  - `title` TEXT NOT NULL
-  - `description` TEXT NOT NULL DEFAULT ''
-  - `column` TEXT NOT NULL — one of `backlog`, `todo`, `wip`, `done`, `failed`
-  - `position` REAL NOT NULL — ordering within a column (midpoint inserts)
-  - `workspace` TEXT — groundwork for multi-loop; nullable for now
-  - `instance` TEXT — groundwork for multi-loop; nullable for now
-  - `goal_db` TEXT — filesystem path to the card's per-goal database
-  - `created` REAL NOT NULL, `updated` REAL NOT NULL
-  - `started_at` REAL, `finished_at` REAL, `exit_status` TEXT, `error` TEXT
+### 2. Loop engine (`ralph2/engine.py`)
 
-**Schema `"goal"`** (database at `data/goals/goal-<id>.db`, one per card):
-- Table `goal`: single-row goal text (title, body, prompt columns or a
-  key/value design — your call, document it).
-- Table `iterations`: `number` INTEGER PRIMARY KEY, `status` TEXT,
-  `started` REAL, `finished` REAL, plus step/token count columns.
-- Table `events`: `seq` INTEGER PRIMARY KEY AUTOINCREMENT, `iteration`
-  INTEGER, `kind` TEXT, `step` INTEGER, `payload` TEXT (JSON), `created` REAL.
-- Table `exported`: high-water mark of events already flushed to the
-  filesystem (single-row table with a `last_seq` column).
+Modelled on `ralph/main.py` + `ralph/iteration.py` but restructured:
+- `run_loop(goal_text, workspace, sink, settings, cancel_event, ...)` runs
+  iterations: build system prompt, send model turns, execute tools via the
+  shared `tools/` registry, detect completion/blocked, run the progress
+  phase.
+- Emits events for: iteration start/finish, model message, tool call, tool
+  result, duplicate-ladder warnings, progress notes, completion, blocked,
+  error.
+- **Cancellation**: checks a `threading.Event` between steps; when set, it
+  terminates any running tool subprocess and returns exit status `stopped`.
+- Returns a result object with `status` in `complete | failed | stopped`
+  and an error message when applicable.
 
-### 2. `ralphman/board.py`
+### 3. Tests (`ralph2/tests/` or `ralphman/tests/test_ralph2_*.py`)
 
-Store module mirroring the structure and style of `ralphman/chats.py`:
-- `BoardStore` class taking a path (default `data/board.db`).
-- CRUD for cards; creating a card also creates its per-goal database and
-  records the path in `goal_db`.
-- `move_card(card_id, column, position=None, reason="user", exit_status=None,
-  error=None)` — when position is None, append to the end of the target
-  column; when given, insert at that position (midpoint between
-  neighbours). Every successful move appends a `card_history` row
-  (from_column, to_column, reason, exit_status, error). Card creation also
-  records a history row (`from_column` NULL, reason `create`).
-- `reorder(card_id, position)` — update position within the current column.
-  Pure reordering within the same column does NOT write history (it is not
-  a movement); note this decision in PROGRESS.md if you disagree.
-- `card_history(card_id)` — full history for one card, oldest first.
-- `board_history(limit, offset)` — board-wide history, newest first, for
-  the board-wide feed.
-- Listing cards grouped by column, ordered by position.
-- Column validation: only the five allowed column names.
-
-### 3. Tests
-
-- `ralphman/tests/test_board_migrations.py` — step-up tests following the
-  pattern in `ralphman/tests/test_migrations.py`: fresh DB runs all
-  migrations; simulate an older version and step up.
-- `ralphman/tests/test_board.py` — card CRUD, per-goal DB creation, move
-  between columns, midpoint reordering, column validation, grouped
-  listing; history rows written on create and every move with correct
-  from/to/reason; history survives card deletion; `card_history()` and
-  `board_history()` ordering and paging.
+- Engine runs against a fake model client (no network) and emits the
+  expected event sequence to a `MemorySink`.
+- Cancellation: setting the cancel event mid-run stops the loop and
+  returns `stopped`.
+- `SqliteEventSink` writes rows that round-trip through the goal DB.
 
 ## Definition of done
 
-- [ ] `python -m unittest ralphman.tests.test_board_migrations ralphman.tests.test_board -v` passes.
-- [ ] The full existing test suites still pass (`node ralphman/tests/run-all.js`
-      and the python unittest suites) — no regressions.
-- [ ] No changes to `ralph/`, `ralph_feeder.py`, or other goal files.
-- [ ] Update `PROGRESS.md` with what was done and any deviations from this file.
+- [ ] New engine tests pass; existing suites still pass (no regressions).
+- [ ] `ralph/`, `ralph_feeder.py`, and other goal files untouched.
+- [ ] The engine is importable and callable from Python with no CLI
+      requirement yet (the scheduler will call it in goal 03).
+- [ ] Update `PROGRESS.md` with what was done and any deviations.

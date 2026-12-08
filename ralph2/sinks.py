@@ -1,0 +1,241 @@
+"""Event sinks for the ralph2 loop engine.
+
+The engine never writes to the filesystem for logging; every event goes
+through an :class:`EventSink`. Two implementations ship here:
+
+* :class:`SqliteEventSink` — writes rows into the goal database's
+  ``events`` table (schema from goal 01, ``ralphman/board_migrations``)
+  and tracks iteration rows in ``iterations``;
+* :class:`MemorySink` — an in-memory list sink for tests.
+
+Thread safety: the loop runs in its own thread while the server may read
+the same database, so the SQLite sink opens a connection per write and
+the memory sink guards its list with a lock.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from typing import Protocol, runtime_checkable
+
+try:
+    from ralphman import board_migrations
+    from ralphman import migrations as _migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import board_migrations
+    import migrations as _migrations
+
+
+@runtime_checkable
+class EventSink(Protocol):
+    """Where the loop engine sends its events.
+
+    Implementations must be safe to call from the loop thread. ``payload``
+    is a JSON-serialisable dict; ``created`` is a ``time.time()`` stamp
+    chosen by the engine so all events of one run share a clock.
+    """
+
+    def emit(self, iteration: int, kind: str, step: int | None,
+             payload: dict, created: float) -> None:
+        """Record one event."""
+        ...
+
+    def iteration_start(self, number: int, created: float) -> None:
+        """Record that iteration ``number`` has begun."""
+        ...
+
+    def iteration_finish(self, number: int, status: str, created: float,
+                         steps: int | None = None,
+                         tokens: int | None = None) -> None:
+        """Record the final status of iteration ``number``."""
+        ...
+
+
+class MemorySink:
+    """In-memory event sink for tests.
+
+    ``events`` is a list of dicts with keys ``iteration``, ``kind``,
+    ``step``, ``payload``, ``created``; ``iterations`` is a list of dicts
+    with keys ``number``, ``status``, ``started``, ``finished``,
+    ``steps``, ``tokens``.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.events: list[dict] = []
+        self.iterations: list[dict] = []
+
+    def emit(self, iteration: int, kind: str, step: int | None,
+             payload: dict, created: float) -> None:
+        with self._lock:
+            self.events.append({
+                "iteration": iteration,
+                "kind": kind,
+                "step": step,
+                "payload": payload,
+                "created": created,
+            })
+
+    def iteration_start(self, number: int, created: float) -> None:
+        with self._lock:
+            self.iterations.append({
+                "number": number,
+                "status": None,
+                "started": created,
+                "finished": None,
+                "steps": None,
+                "tokens": None,
+            })
+
+    def iteration_finish(self, number: int, status: str, created: float,
+                         steps: int | None = None,
+                         tokens: int | None = None) -> None:
+        with self._lock:
+            for row in reversed(self.iterations):
+                if row["number"] == number:
+                    row["status"] = status
+                    row["finished"] = created
+                    row["steps"] = steps
+                    row["tokens"] = tokens
+                    return
+            self.iterations.append({
+                "number": number,
+                "status": status,
+                "started": None,
+                "finished": created,
+                "steps": steps,
+                "tokens": tokens,
+            })
+
+    # -- test helpers ------------------------------------------------------
+
+    def kinds(self, iteration: int | None = None) -> list[str]:
+        """The kinds of recorded events, optionally filtered by iteration."""
+        with self._lock:
+            return [
+                event["kind"] for event in self.events
+                if iteration is None or event["iteration"] == iteration
+            ]
+
+    def find(self, kind: str, iteration: int | None = None) -> dict | None:
+        """The first event of ``kind`` (optionally in one iteration)."""
+        with self._lock:
+            for event in self.events:
+                if event["kind"] == kind and (
+                    iteration is None or event["iteration"] == iteration
+                ):
+                    return event
+        return None
+
+
+class SqliteEventSink:
+    """Event sink writing into a goal database (goal-01 schema).
+
+    Events land in the ``events`` table (``seq``, ``iteration``, ``kind``,
+    ``step``, ``payload`` JSON, ``created``); iteration lifecycle rows are
+    kept in ``iterations``. The database is migrated to the current
+    ``goal`` schema on construction, so a sink can be pointed at a fresh
+    path in tests as well as at a card's real goal DB.
+    """
+
+    def __init__(self, db_path: str) -> None:
+        self.db_path = db_path
+        conn = _migrations.connect(db_path)
+        try:
+            board_migrations.GOAL_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
+
+    def _write(self, statements: list[tuple[str, tuple]]) -> None:
+        """Run one or more statements in a single transaction."""
+        conn = sqlite3.connect(self.db_path, timeout=30)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            for sql, params in statements:
+                conn.execute(sql, params)
+            conn.execute("COMMIT")
+        except BaseException:
+            try:
+                conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+
+    def emit(self, iteration: int, kind: str, step: int | None,
+             payload: dict, created: float) -> None:
+        self._write([(
+            "INSERT INTO events (iteration, kind, step, payload, created) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (iteration, kind, step,
+             json.dumps(payload, ensure_ascii=False), created),
+        )])
+
+    def iteration_start(self, number: int, created: float) -> None:
+        self._write([(
+            "INSERT OR REPLACE INTO iterations "
+            "(number, status, started, finished, steps, tokens) "
+            "VALUES (?, NULL, ?, NULL, NULL, NULL)",
+            (number, created),
+        )])
+
+    def iteration_finish(self, number: int, status: str, created: float,
+                         steps: int | None = None,
+                         tokens: int | None = None) -> None:
+        self._write([(
+            "UPDATE iterations SET status = ?, finished = ?, "
+            "steps = COALESCE(?, steps), tokens = COALESCE(?, tokens) "
+            "WHERE number = ?",
+            (status, created, steps, tokens, number),
+        )])
+
+    # -- read helpers (used by tests and, later, the API) ------------------
+
+    def events(self, after_seq: int = 0) -> list[dict]:
+        """All events with ``seq`` greater than ``after_seq``, in order."""
+        conn = sqlite3.connect(self.db_path, timeout=30)
+        try:
+            rows = conn.execute(
+                "SELECT seq, iteration, kind, step, payload, created "
+                "FROM events WHERE seq > ? ORDER BY seq",
+                (after_seq,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [
+            {
+                "seq": seq,
+                "iteration": iteration,
+                "kind": kind,
+                "step": step,
+                "payload": json.loads(payload) if payload else {},
+                "created": created,
+            }
+            for seq, iteration, kind, step, payload, created in rows
+        ]
+
+    def iterations(self) -> list[dict]:
+        """All iteration rows, ordered by number."""
+        conn = sqlite3.connect(self.db_path, timeout=30)
+        try:
+            rows = conn.execute(
+                "SELECT number, status, started, finished, steps, tokens "
+                "FROM iterations ORDER BY number"
+            ).fetchall()
+        finally:
+            conn.close()
+        return [
+            {
+                "number": number,
+                "status": status,
+                "started": started,
+                "finished": finished,
+                "steps": steps,
+                "tokens": tokens,
+            }
+            for number, status, started, finished, steps, tokens in rows
+        ]

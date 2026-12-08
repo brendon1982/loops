@@ -1,93 +1,88 @@
-# Progress — Goal 01: Board storage layer
+# Progress
 
-## Done this iteration
+## Iteration 2 (2026-12-08) — all ralph2 tests pass; goal complete
 
-- **`ralphman/board_migrations.py`** (new): two schemas registered with the
-  migrations registry, following `chat_migrations.py` conventions.
-  - `"board"` (v1–v3): v1 `cards` table, v2 `card_history` table,
-    v3 index `idx_card_history_card_id` on `card_history.card_id`.
-    (Versions had to be split 1/2/3 — `Schema` rejects duplicate versions,
-    so the two tables could not both be v1 as in `chat_migrations.py`.)
-  - `"goal"` (v1–v4): v1 `goal` (single-row: id/title/body/prompt — design
-    documented in the module docstring), v2 `iterations` (number, status,
-    started, finished, steps, tokens), v3 `events` (seq/iteration/kind/step/
-    payload/created), v4 `exported` (single-row `last_seq` high-water mark).
-- **`ralphman/board.py`** (new): `BoardStore` mirroring `chats.py` style.
-  - CRUD (`create_card`/`get_card`/`update_card`/`delete_card`); card
-    creation eagerly creates + migrates the per-goal DB and records its
-    path in `goal_db`.
-  - `move_card` (append or midpoint insert; writes a `card_history` row
-    with from/to/reason/exit_status/error), `reorder` (no history — pure
-    re-sequencing within a column is not a movement; decision noted here
-    per the goal file), `card_history` (oldest first), `board_history`
-    (newest first, limit/offset paging), `list_cards` /
-    `list_cards_by_column` (grouped, board column order, position order).
-  - Column validation against the five allowed names; reason validation
-    against `create|user|scheduler|recovery|stop`.
-  - Card deletion keeps `card_history` rows (append-only log survives).
-- **Tests** (new): `ralphman/tests/test_board_migrations.py` (fresh-build,
-  step-up from v2, no-op re-migrate, fresh==step-up, goal schema checks)
-  and `ralphman/tests/test_board.py` (CRUD, per-goal DB creation/migration/
-  deletion, moves, midpoint inserts, reorder, grouped listing, history on
-  create/move with correct fields, history survives deletion, history
-  ordering + paging).
+### What was done
 
-## Current state
+- Fixed `test_cancel_during_tool_kills_subprocess` and
+  `test_cancel_between_steps_stops_loop` in `ralph2/tests/test_engine.py`:
+  both now pass their `cancel` event to `run_loop(...)` as `cancel_event`
+  (the iteration-1 diagnosis was correct — the engine code was fine).
+- Fixed `test_progress_phase_events`: the 2-entry `FakeChat` script
+  repeats its last entry once exhausted, so the model kept re-issuing the
+  same `read_file` call and tripped the duplicate ladder (stuck → blocked)
+  before reaching `step_limit`. The script now has 6 distinct calls (one
+  per step, distinct line ranges), so the loop reaches `step_limit` after
+  the progress phase as the test intends.
 
-- 46 of 47 tests pass. **One failure remains**:
-  `test_board_migrations.BoardSchemaRegistrationTests.test_schemas_are_registered`.
-- Root cause diagnosed: when `test_board.py` runs first in the same
-  process, its `sys.path.insert` + bare `import board_migrations` loads a
-  *second copy* of `board_migrations.py` (same file, different module
-  name), which re-registers `"board"`/`"goal"` in the shared
-  `ralphman.migrations` registry. The registry then holds the second
-  copy's Schema objects, so the first copy's `BOARD_SCHEMA is` identity
-  check fails. The `ralphman.migrations` module itself is shared
-  correctly (verified by id); only the board_migrations module is
-  duplicated.
+### Verified
 
-## This iteration: import fix attempted (option 1) — insufficient
+- `python -m unittest ralph2.tests.test_engine ralph2.tests.test_sinks` —
+  16/16 pass.
+- `python -m unittest discover -s tests -t .` — 22/22 pass (no
+  regressions).
+- `ralphman/tests/` Python suites — 47 + 192 pass (no regressions).
+- `ralph2` imports cleanly from Python with no CLI requirement.
+- `ralph/`, `ralph_feeder.py`, and `goals/` untouched (only the harness
+  swapped GOAL.md/goal file for this goal).
 
-- Applied option 1 from the previous iteration's plan: removed the
-  `sys.path.insert`/bare-import pattern from
-  `ralphman/tests/test_board_migrations.py`; it now imports via the
-  package only (`from ralphman import board_migrations, migrations`).
-- Verified: `test_board_migrations` alone (10 tests) OK; `test_board`
-  alone (37 tests) OK; combined in order
-  `test_board test_board_migrations` OK; combined in order
-  `test_board_migrations test_board` **still FAILS** on
-  `test_schemas_are_registered` (identity check).
-- Conclusion: the duplicate-module problem is NOT caused by
-  `test_board_migrations.py`'s own imports. Something in the combined
-  run still causes `board_migrations.py` to be loaded twice under two
-  module names (or the registry entry to be replaced). Suspect: when
-  `test_board.py` runs first, its `sys.path.insert` + bare
-  `import board_migrations` loads a second copy of `board_migrations.py`
-  (as module `board_migrations`), which re-registers its Schema objects
-  in the shared `ralphman.migrations` registry — replacing the entries
-  registered by the package-qualified `ralphman.board_migrations` copy
-  that `test_board_migrations.py` holds. The identity check then fails
-  because the registry holds the bare copy's Schemas while the test
-  compares against the package copy's. (Note: `test_chats.py` has the
-  same bare-import pattern but no identity test, so it never surfaced.)
+---
 
-## Fix applied (option 2) — DONE
+## Iteration 1 (2026-12-08) — ralph2 engine built; one test fix pending
 
-- `test_schemas_are_registered` in `test_board_migrations.py` now compares
-  schema **names and latest versions** (`board`/3, `goal`/4) instead of
-  object identity, with a comment explaining why (the duplicate-module
-  effect from `test_board.py`'s bare-import pattern, mirroring
-  `test_chats.py`). `test_board.py` was left untouched.
+### What was done
 
-## Verification (all green)
+Built the Phase-2 loop engine package `ralph2/` per
+`investigations/kanban-scheduler-plan.md`:
 
-- `python -m unittest ralphman.tests.test_board_migrations ralphman.tests.test_board` — 47 tests OK.
-- Reverse order (`test_board` first) — 47 tests OK.
-- Each module alone — 10 OK / 37 OK.
-- Full python suite: `python -m unittest discover -s ralphman/tests -p "test_*.py"` — 239 tests OK.
-- Full JS suite: `node ralphman/tests/run-all.js` — 10/10 files, 18 passed, 0 failed.
-- No changes to `ralph/`, `ralph_feeder.py`, or `goals/` contents (the
-  `goals/01-board-storage-layer.md` deletion is the feeder consuming this
-  goal file, as expected).
+- **`ralph2/sinks.py`** — `EventSink` protocol (`emit`, `iteration_start`,
+  `iteration_finish`), `SqliteEventSink` (writes `events` rows and tracks
+  `iterations` rows in the goal DB via the goal-01 schema; migrates the DB
+  on construction; connection-per-write for thread safety; `events()` /
+  `iterations()` read helpers), and `MemorySink` (locked in-memory list
+  sink with `kinds()` / `find()` test helpers).
+- **`ralph2/engine.py`** — `run_loop(goal_text, workspace, sink, settings,
+  cancel_event, *, chat=..., shell=...)` plus `LoopResult`
+  (`status` in `complete | failed | stopped`, `error`, `iterations`,
+  `final`). Emits events: `iteration_start`, `system_prompt`,
+  `model_message`, `tool_call`, `tool_result`, `duplicate_warning`,
+  `duplicate_blocked`, `reflection`, `progress_phase`, `stuck`,
+  `complete`, `blocked`, `no_action`, `empty_response`, `step_limit`,
+  `stopped`, `error`, `max_iterations`. Cancellation: `threading.Event`
+  checked between steps and passed to `tools.registry.execute_tool` as
+  `cancel_check`, so a running `run_command` subprocess tree is killed.
+  No filesystem logging (PROGRESS.md stuck/blocked notes are goal-file
+  updates, not logs).
+- **`ralph2/settings.py`** — `Settings` dataclass (same knobs as the
+  `ralph/` CLI, no argparse).
+- **Reuse, not copy**: imports `tools/` (registry, run_command), and from
+  `ralph/`: `constants`, `context.build_system_prompt`, `duplicates`
+  (ladder), `normalization`, `progress_notes`, `prompts`, and `api.chat`
+  (as the default injected model client). Nothing was copied.
+- **Tests** in `ralph2/tests/` (`fakes.py` scripted `FakeChat`,
+  `test_engine.py`, `test_sinks.py`).
 
-## Status: goal complete — committed.
+### Verified
+
+- `python -m unittest ralph2.tests.test_sinks` — 7/7 pass (round-trip,
+  paging, unicode, iteration rows, reopen).
+- `python -m unittest ralph2.tests.test_engine` — 8/9 pass. The failing
+  one is `test_cancel_during_tool_kills_subprocess`.
+
+### Root cause of the failing test (diagnosed, fix identified)
+
+The test creates its own `cancel` event but calls `run_loop(...)` without
+passing it as `cancel_event`, so the engine creates a private event and
+the test's `threading.Timer` sets an event the engine never sees.
+Traced manually: with `cancel_event=cancel` passed explicitly, the
+subprocess is killed in ~0.6s and the run returns `stopped` (verified
+outside the test harness). The engine code is correct; the test call
+needs `cancel_event=cancel` added.
+
+### Next step
+
+1. In `ralph2/tests/test_engine.py`, pass `cancel_event=cancel` in
+   `test_cancel_during_tool_kills_subprocess` (and check
+   `test_cancel_between_steps_stops_loop` likewise), rerun the ralph2
+   suites, then run the existing suites (`tests/`, `ralphman/tests/`) to
+   confirm no regressions, and commit.
