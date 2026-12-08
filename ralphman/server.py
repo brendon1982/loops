@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ from urllib.parse import unquote, urlparse
 
 import settings as loop_settings
 import chat_engine
+import events as event_bus_module
+import turns as turn_manager_module
 from chats import ChatNotFoundError, ChatStore
 
 # --------------------------------------------------------------------------
@@ -122,6 +125,14 @@ def configure(root=None, instance=None):
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
+
+# SSE stream settings: heartbeat interval and the queue pull timeout.
+SSE_HEARTBEAT_SECONDS = 15.0
+# Set by shutdown_all() so held-open SSE handlers exit promptly.
+sse_shutdown = threading.Event()
+
+# Re-exported so tests (and the handler) can catch a busy chat.
+TurnBusyError = turn_manager_module.TurnBusyError
 
 # --------------------------------------------------------------------------
 # Feeder process management
@@ -336,12 +347,17 @@ def stop_feeder_and_loop() -> tuple[bool, str]:
 def shutdown_all() -> None:
     """Stop the feeder and any running loop. Used when RalphMan exits.
 
-    Also closes the chat store so every cached per-chat SQLite connection
-    is released cleanly instead of being finalized by garbage collection
-    (which would emit ``ResourceWarning: unclosed database``).
+    Also cancels every running chat turn, tells the SSE handlers to drain
+    and exit, waits briefly for the turn workers, and closes the chat store
+    so every cached per-chat SQLite connection is released cleanly instead
+    of being finalized by garbage collection (which would emit
+    ``ResourceWarning: unclosed database``).
     """
     feeder_stop()
     stop_loop()
+    turn_manager_module.manager.cancel_all()
+    sse_shutdown.set()
+    turn_manager_module.manager.wait_all(timeout=5.0)
     if chat_store is not None:
         chat_store.close()
 
@@ -416,34 +432,65 @@ def get_chat(chat_id: str) -> dict:
 
 
 def delete_chat(chat_id: str) -> None:
+    """Delete a chat. Chats with a running turn are rejected (409).
+
+    The client is expected to stop the turn first (``POST /stop``) and then
+    delete; rejecting here avoids deleting a chat mid-turn.
+    """
+    if turn_manager_module.manager.is_running(chat_id):
+        raise TurnBusyError("A turn is still running for this chat.")
     chat_store.delete_chat(chat_id)
 
 
 def send_chat_message(chat_id: str, text: str) -> dict:
-    """Append a user message and run one chat turn against the API.
+    """Validate a message and start a chat turn on a worker thread.
 
-    Uses the loop settings (base URL, model, tool limits) and the same
-    tools the Ralph loop uses.
+    Returns the chat record. Raises :class:`ValueError` for an empty
+    message, :class:`ChatNotFoundError` for an unknown chat and
+    :class:`turn_manager_module.TurnBusyError` when a turn is already
+    running for the chat.
     """
     text = (text or "").strip()
     if not text:
         raise ValueError("Message must not be empty.")
+    # Validate the chat exists before spawning anything.
+    chat_store.get_chat(chat_id)
     settings = get_settings()
-    shell, shell_kind, shell_label = _detect_chat_shell()
-    result = chat_engine.run_chat_turn(
-        store=chat_store,
-        chat_id=chat_id,
-        user_text=text,
-        settings=settings,
-        workspace=ROOT_DIR,
-        shell=shell,
-        shell_kind=shell_kind,
-        command_timeout=float(settings["commandTimeout"]),
-        max_output=int(settings["maxOutput"]),
-    )
-    chat = chat_store.get_chat(chat_id)
-    chat["messages"] = chat_store.list_messages(chat_id)
-    return chat
+    shell, shell_kind, _shell_label = _detect_chat_shell()
+
+    def run(turn):
+        try:
+            chat_engine.run_chat_turn(
+                store=chat_store,
+                chat_id=chat_id,
+                user_text=text,
+                settings=settings,
+                workspace=ROOT_DIR,
+                shell=shell,
+                shell_kind=shell_kind,
+                command_timeout=float(settings["commandTimeout"]),
+                max_output=int(settings["maxOutput"]),
+                emit=lambda event_type, payload: event_bus_module.bus.publish(
+                    chat_id, event_type, payload),
+                should_cancel=turn.cancel.is_set,
+            )
+            turn.state = "completed"
+        except chat_engine.TurnCancelled:
+            turn.state = "cancelled"
+        except Exception as exc:  # noqa: BLE001 - reported via turn state
+            turn.error = str(exc) or exc.__class__.__name__
+            turn.state = "error"
+            event_bus_module.bus.publish(chat_id, "turn_error",
+                                         {"chatId": chat_id,
+                                          "error": turn.error})
+
+    turn_manager_module.manager.start_turn(chat_id, run)
+    return chat_store.get_chat(chat_id)
+
+
+def stop_chat_turn(chat_id: str) -> bool:
+    """Request cancellation of the running turn. True if one was running."""
+    return turn_manager_module.manager.stop_turn(chat_id)
 
 
 def _detect_chat_shell():
@@ -719,6 +766,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_json({"settings": get_settings()})
             except ValueError as exc:
                 return self._send_error_json(str(exc), 500)
+        if path == "/api/events":
+            return self._serve_sse()
         if path == "/api/chats":
             return self._send_json({"chats": list_chats()})
         if path.startswith("/api/chats/"):
@@ -786,6 +835,60 @@ class RalphManHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    # -- Server-Sent Events --------------------------------------------------
+
+    def _serve_sse(self):
+        """Stream events for one chat over Server-Sent Events.
+
+        ``GET /api/events?chatId=<id>`` subscribes to a single chat and
+        writes ``event:``/``data:`` frames until the client disconnects
+        (write failure), the shutdown flag is set, or the subscriber's
+        queue is dropped (client too slow). A ``: ping`` comment is sent
+        every :data:`SSE_HEARTBEAT_SECONDS` so idle connections stay alive
+        and dead ones are noticed.
+        """
+        parsed = urlparse(self.path)
+        params = {}
+        for pair in parsed.query.split("&"):
+            if "=" in pair:
+                key, value = pair.split("=", 1)
+                params[key] = value
+        chat_id = unquote(params.get("chatId", ""))
+        if not chat_id:
+            return self._send_error_json("chatId is required.", 400)
+        try:
+            chat_store.get_chat(chat_id)
+        except ChatNotFoundError as exc:
+            return self._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return self._send_error_json(str(exc), 400)
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        bus = event_bus_module.bus
+        q = bus.subscribe(chat_id)
+        try:
+            while not sse_shutdown.is_set():
+                try:
+                    event = q.get(timeout=SSE_HEARTBEAT_SECONDS)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                frame = "event: %s\ndata: %s\n\n" % (
+                    event["type"], json.dumps(event["payload"]))
+                self.wfile.write(frame.encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass  # client is gone; just unsubscribe and exit
+        finally:
+            bus.unsubscribe(chat_id, q)
+
     # -- goals CRUD --------------------------------------------------------
 
 
@@ -827,13 +930,25 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 text = body.get("text", "")
                 if not isinstance(text, str):
                     raise ValueError("Message must be a string.")
-                return self._send_json(send_chat_message(chat_id, text))
+                chat = send_chat_message(chat_id, text)
+                return self._send_json(chat, 202)
+            except ChatNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except TurnBusyError as exc:
+                return self._send_error_json(str(exc), 409)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        if parsed.path.startswith("/api/chats/") and parsed.path.endswith("/stop"):
+            chat_id = unquote(parsed.path[len("/api/chats/"):-len("/stop")])
+            try:
+                chat_store.get_chat(chat_id)
             except ChatNotFoundError as exc:
                 return self._send_error_json(str(exc), 404)
             except ValueError as exc:
                 return self._send_error_json(str(exc), 400)
-            except RuntimeError as exc:
-                return self._send_error_json(str(exc), 502)
+            if stop_chat_turn(chat_id):
+                return self._send_json({"ok": True, "stopping": True})
+            return self._send_error_json("No turn is running for this chat.", 409)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
@@ -881,6 +996,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": True})
             except ChatNotFoundError as exc:
                 return self._send_error_json(str(exc), 404)
+            except TurnBusyError as exc:
+                return self._send_error_json(str(exc), 409)
             except OSError as exc:
                 return self._send_error_json(str(exc), 500)
         return self._send_error_json("Not found", 404)
@@ -917,6 +1034,7 @@ def main():
     configure(root=args.root, instance=args.instance)
 
     ensure_goals_dir()
+    ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)
     try:

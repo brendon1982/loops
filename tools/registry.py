@@ -52,12 +52,19 @@ def execute_tool(
     shell_kind: str,
     timeout: float,
     max_output: int,
+    cancel_check=None,
 ) -> ToolOutcome:
-    """Execute one tool call and return a ToolOutcome."""
+    """Execute one tool call and return a ToolOutcome.
+
+    ``cancel_check`` (optional) is a zero-argument callable; while a
+    ``run_command`` subprocess is in flight it is polled so the caller can
+    cancel the turn and kill the process tree.
+    """
     if name == "run_command":
         command = str(arguments.get("command", ""))
         result, exit_code, elapsed, timed_out = run_command(
-            command, workspace, shell, shell_kind, timeout, max_output
+            command, workspace, shell, shell_kind, timeout, max_output,
+            cancel_check=cancel_check,
         )
         return ToolOutcome(
             result=result,

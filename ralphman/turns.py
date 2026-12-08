@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Turn manager: at most one running chat turn per chat.
+
+A turn runs on its own worker thread so the HTTP request that started it
+can return immediately (202). Each turn owns a :class:`threading.Event`
+cancel flag; :func:`stop_turn` sets it and the engine checks it between
+steps (loop top, between tool calls) and kills in-flight tool
+subprocesses.
+
+Turn states: ``running | completed | cancelled | error``.
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import threading
+
+
+class TurnBusyError(Exception):
+    """Raised when a turn is already running for the chat."""
+
+
+class Turn:
+    """One chat turn: worker thread, cancel flag and state."""
+
+    def __init__(self, chat_id: str):
+        self.chat_id = chat_id
+        self.cancel = threading.Event()
+        self.state = "running"
+        self.thread: threading.Thread | None = None
+        self.error: str | None = None
+
+
+class TurnManager:
+    """Tracks the running turn per chat (at most one each)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._turns: dict[str, Turn] = {}
+
+    def start_turn(self, chat_id: str, run) -> Turn:
+        """Spawn ``run(turn)`` on a worker thread for ``chat_id``.
+
+        ``run`` receives the :class:`Turn` so it can check ``turn.cancel``
+        and register in-flight subprocesses. Raises :class:`TurnBusyError`
+        when a turn is already running for the chat.
+        """
+        with self._lock:
+            current = self._turns.get(chat_id)
+            if current is not None and current.state == "running":
+                raise TurnBusyError("A turn is already running for this chat.")
+            turn = Turn(chat_id)
+            self._turns[chat_id] = turn
+
+        def worker():
+            try:
+                run(turn)
+            except BaseException as exc:  # noqa: BLE001 - reported via state
+                turn.error = str(exc) or exc.__class__.__name__
+                turn.state = "error"
+
+        thread = threading.Thread(target=worker, daemon=True,
+                                  name="chat-turn-%s" % chat_id)
+        turn.thread = thread
+        thread.start()
+        return turn
+
+    def stop_turn(self, chat_id: str) -> bool:
+        """Request cancellation of the running turn. True if one was running."""
+        with self._lock:
+            turn = self._turns.get(chat_id)
+        if turn is None or turn.state != "running":
+            return False
+        turn.cancel.set()
+        return True
+
+    def is_running(self, chat_id: str) -> bool:
+        with self._lock:
+            turn = self._turns.get(chat_id)
+        return turn is not None and turn.state == "running"
+
+    def get_turn(self, chat_id: str) -> Turn | None:
+        with self._lock:
+            return self._turns.get(chat_id)
+
+    def running_chats(self) -> list[str]:
+        with self._lock:
+            return [cid for cid, t in self._turns.items() if t.state == "running"]
+
+    def cancel_all(self) -> None:
+        """Set the cancel flag on every running turn (server shutdown)."""
+        with self._lock:
+            turns = [t for t in self._turns.values() if t.state == "running"]
+        for turn in turns:
+            turn.cancel.set()
+
+    def wait_all(self, timeout: float = 10.0) -> None:
+        """Join every running worker thread (bounded)."""
+        with self._lock:
+            threads = [t.thread for t in self._turns.values()
+                       if t.thread is not None]
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(timeout=max(0.0, timeout))
+
+
+# The process-wide manager used by the server.
+manager = TurnManager()

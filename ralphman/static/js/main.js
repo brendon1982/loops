@@ -20,6 +20,8 @@
     chatMessages: document.getElementById("chat-messages"),
     chatInput: document.getElementById("chat-input"),
     chatMessage: document.getElementById("chat-message"),
+    btnSendChat: document.getElementById("btn-send-chat"),
+    btnStopChat: document.getElementById("btn-stop-chat"),
     // confirm dialogue
     confirmOverlay: document.getElementById("confirm-overlay"),
     confirmMessage: document.getElementById("confirm-message"),
@@ -77,7 +79,12 @@
 
   const confirmDialogue = createConfirmModule({ el });
 
-  const deps = { api, el, confirm: confirmDialogue.ask };
+  // The single Server-Sent Events stream shared by every view. It is
+  // attached to the selected chat by the chat module and closed when the
+  // page is hidden (tab close / navigation away).
+  const stream = createEventStream({ api });
+
+  const deps = { api, el, confirm: confirmDialogue.ask, stream };
 
   const goals = createGoalsModule(deps);
   const chat = createChatModule(deps);
@@ -127,4 +134,8 @@
   setInterval(() => {
     if (nav.active() === "current-loop") currentLoop.refresh();
   }, 10000);
+
+  // Close the event stream when the page is hidden so the server's SSE
+  // handler thread notices the dead connection and exits.
+  window.addEventListener("pagehide", () => stream.close());
 })();

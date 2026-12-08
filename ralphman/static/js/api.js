@@ -36,6 +36,9 @@ const api = {
   sendChatMessage(id, text) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/messages", { text });
   },
+  stopChatTurn(id) {
+    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
+  },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

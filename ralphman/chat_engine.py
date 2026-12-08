@@ -59,14 +59,26 @@ def build_chat_messages(history: list[dict], settings: dict = None) -> list[dict
     return messages
 
 
+class TurnCancelled(Exception):
+    """Raised inside :func:`run_chat_turn` when the turn is cancelled."""
+
+
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
-                  chat_fn=None) -> dict:
+                  chat_fn=None, emit=None, should_cancel=None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``ralph.api.chat`` (the same function the loop
     uses) and can be replaced in tests. Returns the assistant reply text.
+
+    ``emit(event_type, payload)`` is called for every lifecycle event
+    (``turn_started``, ``message``, ``turn_completed``, ``turn_cancelled``,
+    ``turn_error``); ``message`` events carry the stored message (with its
+    ``seq``). ``should_cancel()`` is checked at the loop top and between
+    tool calls; when it returns True the turn stops and raises
+    :class:`TurnCancelled`. A ``cancel_check`` callable is passed to tool
+    execution so in-flight ``run_command`` subprocesses are killed.
     """
     if chat_fn is None:
         import ralph
@@ -75,13 +87,28 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from tools.registry import execute_tool
     if api_key is None:
         api_key = api_key_from_env()
+    if emit is None:
+        emit = lambda event_type, payload: None  # noqa: E731
+    if should_cancel is None:
+        should_cancel = lambda: False  # noqa: E731
+
+    def _add(role, content, **kwargs):
+        """Persist one message and emit it as a ``message`` event.
+
+        The event payload wraps the stored message with its ``chatId`` so
+        subscribers of the shared stream can tell which chat it belongs to.
+        """
+        message = store.add_message(chat_id, role, content, **kwargs)
+        emit("message", dict(message, chatId=chat_id))
+        return message
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
     model = str(settings.get("model") or "")
     if not model:
         model = _resolve_default_model(base_url, api_key)
 
-    store.add_message(chat_id, "user", user_text)
+    emit("turn_started", {"chatId": chat_id})
+    _add("user", user_text)
     history = store.list_messages(chat_id)
     messages = build_chat_messages(history, settings)
 
@@ -90,6 +117,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # the loop keeps running until the model returns a reply without tool
     # calls.
     while True:
+        if should_cancel():
+            emit("turn_cancelled", {"chatId": chat_id})
+            raise TurnCancelled("Turn cancelled.")
         message = chat_fn(base_url, api_key, model, messages)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
@@ -99,8 +129,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 "content": content or None,
                 "tool_calls": tool_calls,
             })
-            store.add_message(chat_id, "assistant", content, tool_calls=tool_calls)
+            _add("assistant", content, tool_calls=tool_calls)
             for call in tool_calls:
+                if should_cancel():
+                    emit("turn_cancelled", {"chatId": chat_id})
+                    raise TurnCancelled("Turn cancelled.")
                 call_id = call.get("id")
                 name = call.get("function", {}).get("name", "")
                 raw_arguments = call.get("function", {}).get("arguments") or "{}"
@@ -119,6 +152,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         shell_kind=shell_kind,
                         timeout=command_timeout,
                         max_output=max_output,
+                        cancel_check=should_cancel,
                     )
                     result = outcome.result
                 messages.append({
@@ -126,12 +160,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     "tool_call_id": call_id,
                     "content": result,
                 })
-                store.add_message(chat_id, "tool", result, tool_call_id=call_id)
+                _add("tool", result, tool_call_id=call_id)
             continue
         reply = content
         break
 
-    store.add_message(chat_id, "assistant", reply)
+    _add("assistant", reply)
+    emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}
 
 

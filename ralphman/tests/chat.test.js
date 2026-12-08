@@ -25,7 +25,32 @@ const CHAT_C1 = {
 };
 
 describe("Chat view", () => {
-  let dom, ctx, chat, confirmModule, fetchMock;
+  let dom, ctx, chat, confirmModule, fetchMock, streamStub;
+
+  // A minimal stand-in for events.js's createEventStream(): records the
+  // chats it was attached to and dispatches emitted events to the chat
+  // module's subscribers, mirroring the real stream's contract.
+  function createStreamStub() {
+    const handlers = {};
+    const attached = [];
+    return {
+      attached,
+      attach(chatId) { attached.push(chatId); },
+      subscribe(type, fn) {
+        (handlers[type] = handlers[type] || []).push(fn);
+      },
+      unsubscribe(type, fn) {
+        const list = handlers[type];
+        if (!list) return;
+        const i = list.indexOf(fn);
+        if (i !== -1) list.splice(i, 1);
+      },
+      emit(type, payload) {
+        for (const fn of (handlers[type] || []).slice()) fn(payload);
+      },
+      close() {},
+    };
+  }
 
   function setup(routes) {
     dom = buildDom(INDEX_HTML);
@@ -43,6 +68,8 @@ describe("Chat view", () => {
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
       chatMessage: dom.getElementById("chat-message"),
+      btnSendChat: dom.getElementById("btn-send-chat"),
+      btnStopChat: dom.getElementById("btn-stop-chat"),
       confirmOverlay: dom.getElementById("confirm-overlay"),
       confirmMessage: dom.getElementById("confirm-message"),
       confirmOk: dom.getElementById("confirm-ok"),
@@ -50,7 +77,12 @@ describe("Chat view", () => {
     };
     confirmModule = ctx.createConfirmModule({ el });
     confirmModule.wire();
-    chat = ctx.createChatModule({ api: ctx.api, el, confirm: confirmModule.ask });
+    // A stub event stream: records attach() calls and lets tests emit
+    // events to the chat module's subscribers.
+    streamStub = createStreamStub();
+    chat = ctx.createChatModule({
+      api: ctx.api, el, confirm: confirmModule.ask, stream: streamStub,
+    });
     chat.wire();
   }
 
@@ -297,18 +329,12 @@ describe("Chat view", () => {
     expect(messageDivs()).toHaveLength(0);
   });
 
-  it("sending a message posts it and re-renders the chat", async () => {
+  it("sending a message posts it and shows the turn-running UI", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
-        body: {
-          id: "c1", title: "First",
-          messages: CHAT_C1.messages.concat([
-            { seq: 3, role: "user", content: "how are you" },
-            { seq: 4, role: "assistant", content: "doing well" },
-          ]),
-        } },
+        status: 202, body: { ok: true } },
     ]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
@@ -317,11 +343,107 @@ describe("Chat view", () => {
     dom.getElementById("btn-send-chat").click();
     await flush();
     await flush();
+    // The POST was issued and the input cleared; the response no longer
+    // carries the full chat, so nothing new is rendered yet.
+    const posts = fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/api\/chats\/c1\/messages$/.test(c.url));
+    expect(posts).toHaveLength(1);
+    expect(dom.getElementById("chat-input").value).toBe("");
+    expect(messageDivs()).toHaveLength(2);
+    // Turn-running UI: Stop visible, Send disabled, thinking indicator.
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+  });
+
+  it("renders messages as stream events arrive, deduped by seq", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    // The turn's messages arrive one at a time on the event stream.
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "user",
+      content: "how are you" });
+    streamStub.emit("message", { chatId: "c2", seq: 9, role: "user",
+      content: "other chat" });
+    streamStub.emit("message", { chatId: "c1", seq: 4, role: "assistant",
+      content: "doing well" });
+    // A replayed seq is deduped, not appended twice.
+    streamStub.emit("message", { chatId: "c1", seq: 4, role: "assistant",
+      content: "doing well" });
     const messages = messageDivs();
     expect(messages).toHaveLength(4);
     expect(messages[2].textContent).toContain("how are you");
     expect(messages[3].textContent).toContain("doing well");
-    expect(dom.getElementById("chat-input").value).toBe("");
+  });
+
+  it("turn lifecycle events drive the Stop button and message line", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+    // turn_cancelled hides the Stop button and reports the cancellation.
+    streamStub.emit("turn_cancelled", { chatId: "c1" });
+    await flush();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("stopped");
+    expect(chat.state.turnRunning).toBeFalsy();
+    // A new turn shows the Stop button again; turn_error reports failure.
+    dom.getElementById("chat-input").value = "again";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+    streamStub.emit("turn_error", { chatId: "c1", error: "boom" });
+    await flush();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("boom");
+    expect(chat.state.turnRunning).toBeFalsy();
+  });
+
+  it("the Stop button asks the server to cancel the running turn", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+      { method: "POST", url: /\/api\/chats\/c1\/stop$/,
+        body: { ok: true, stopping: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    dom.getElementById("btn-stop-chat").click();
+    await flush();
+    const stops = fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/api\/chats\/c1\/stop$/.test(c.url));
+    expect(stops).toHaveLength(1);
   });
 
   it("sending with no chat selected does nothing", async () => {

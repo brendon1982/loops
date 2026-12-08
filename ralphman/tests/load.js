@@ -33,7 +33,17 @@ function loadClientModules() {
     // Minimal fake location so nav.js can sync the active view to the URL
     // hash. Tests can override `hash` before booting to simulate deep links.
     location: { hash: "" },
-    window: {},
+    // Minimal fake window: main.js registers a pagehide listener on it to
+    // close the event stream. Tests can inspect `window.listeners`.
+    window: {
+      listeners: {},
+      addEventListener(type, handler) {
+        (this.listeners[type] = this.listeners[type] || []).push(handler);
+      },
+    },
+    // Tests install their own fake EventSource before booting main.js;
+    // the default throws so a stray stream creation is loud, not silent.
+    EventSource: class { constructor() { throw new Error("EventSource not stubbed"); } },
     createElement: (tag) => new FakeElement(tag),
     // `const` declarations in vm scripts do not become context properties,
     // so expose the modules the tests need explicitly.
@@ -46,15 +56,16 @@ function loadClientModules() {
     // in-app confirmation dialogue instead of the browser dialogs.
   };
   vm.createContext(context);
-  for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "chat.js",
-                      "feeder.js", "runs.js", "current-loop.js", "settings.js"]) {
+  for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "events.js",
+                      "chat.js", "feeder.js", "runs.js", "current-loop.js",
+                      "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
     "Object.assign(__exports, { api, createConfirmModule, createNavModule, " +
-    "createGoalsModule, createChatModule, createFeederModule, createRunsModule, " +
-    "createCurrentLoopModule, createSettingsModule });",
+    "createGoalsModule, createEventStream, createChatModule, createFeederModule, " +
+    "createRunsModule, createCurrentLoopModule, createSettingsModule });",
     context);
   return Object.assign(context, context.__exports);
 }

@@ -97,8 +97,14 @@ def run_command(
     shell_kind: str,
     timeout: float,
     max_output: int,
+    cancel_check=None,
 ) -> tuple[str, int | None, float, bool]:
-    """Run a command and return (model_visible_result, exit_code, seconds, timed_out)."""
+    """Run a command and return (model_visible_result, exit_code, seconds, timed_out).
+
+    ``cancel_check`` (optional) is polled while the command runs; when it
+    returns True the process tree is killed via :func:`kill_tree` and the
+    result is marked ``cancelled: true``.
+    """
     command = command.strip()
     if not command:
         return "error: empty command", None, 0.0, False
@@ -128,15 +134,29 @@ def run_command(
             return f"error: could not start shell: {exc}", None, 0.0, False
 
         timed_out = False
-        try:
-            process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            kill_tree(process)
+        cancelled = False
+        deadline = time.monotonic() + timeout
+        while True:
             try:
-                process.wait(timeout=5)
+                process.wait(timeout=0.25)
+                break
             except subprocess.TimeoutExpired:
-                pass
+                if cancel_check is not None and cancel_check():
+                    cancelled = True
+                    kill_tree(process)
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    kill_tree(process)
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    break
 
         elapsed = time.monotonic() - started
         size = output.tell()
@@ -155,6 +175,8 @@ def run_command(
     ]
     if timed_out:
         header.append(f"timed_out: true (limit {timeout:g}s)")
+    if cancelled:
+        header.append("cancelled: true")
     if size > max_output:
         header.append(f"output_truncated: true ({size} bytes total)")
     header.append("output:")

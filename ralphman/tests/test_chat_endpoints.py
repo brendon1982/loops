@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -23,6 +24,7 @@ import sys
 sys.path.insert(0, sys_path_hack)
 
 import server  # noqa: E402
+import chat_engine  # noqa: E402
 from chats import ChatStore  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
@@ -77,6 +79,15 @@ class ChatEndpointsTest(unittest.TestCase):
             store.add_message(chat_id, "assistant", reply)
             return {"reply": reply}
         server.chat_engine.run_chat_turn = fake_turn
+
+    def _wait_turn(self, chat_id, timeout=5.0):
+        """Wait until no turn is running for ``chat_id``. True if it ended."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not server.turn_manager_module.manager.is_running(chat_id):
+                return True
+            time.sleep(0.02)
+        return False
 
     # -- catalogue ---------------------------------------------------------
 
@@ -145,16 +156,81 @@ class ChatEndpointsTest(unittest.TestCase):
 
     # -- sending messages ---------------------------------------------------
 
-    def test_send_message_runs_turn_and_returns_chat(self):
+    def test_send_message_returns_202_and_turn_completes(self):
         self._fake_turn("pong")
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
         status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
                                 "POST", {"text": "ping"})
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "completed")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
         contents = [m["content"] for m in body["messages"]]
         self.assertEqual(contents, ["ping", "pong"])
+
+    def test_double_send_while_turn_running_is_409(self):
+        def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
+            store.add_message(chat_id, "user", user_text)
+            # Block until the turn is cancelled by the stop endpoint.
+            while should_cancel is None or not should_cancel():
+                time.sleep(0.02)
+            raise chat_engine.TurnCancelled("cancelled")
+        server.chat_engine.run_chat_turn = slow_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        # A second send while the first turn runs must be rejected.
+        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                                "POST", {"text": "again"})
+        self.assertEqual(status, 409)
+        self.assertIn("error", body)
+        # Stop the turn, then it must finish as cancelled.
+        status, body = _request(self.base + "/api/chats/%s/stop" % chat_id,
+                                "POST", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(self._wait_turn(chat_id))
+        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "cancelled")
+
+    def test_stop_without_running_turn_is_409(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, body = _request(self.base + "/api/chats/%s/stop" % chat_id,
+                                "POST", {})
+        self.assertEqual(status, 409)
+        self.assertIn("error", body)
+
+    def test_stop_unknown_chat_is_404(self):
+        status, _ = _request(self.base + "/api/chats/nope/stop", "POST", {})
+        self.assertEqual(status, 404)
+
+    def test_delete_chat_with_running_turn_is_409(self):
+        def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
+            store.add_message(chat_id, "user", user_text)
+            while should_cancel is None or not should_cancel():
+                time.sleep(0.02)
+            raise chat_engine.TurnCancelled("cancelled")
+        server.chat_engine.run_chat_turn = slow_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
+        self.assertEqual(status, 409)
+        self.assertIn("error", body)
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+        status, _ = _request(self.base + "/api/chats/" + chat_id, "DELETE")
+        self.assertEqual(status, 200)
 
     def test_send_empty_message_is_400(self):
         _, created = _request(self.base + "/api/chats", "POST",
@@ -171,17 +247,20 @@ class ChatEndpointsTest(unittest.TestCase):
                              {"text": "hi"})
         self.assertEqual(status, 404)
 
-    def test_turn_failure_is_502(self):
+    def test_turn_failure_marks_turn_error(self):
         def failing_turn(**kwargs):
             raise RuntimeError("API unreachable")
         server.chat_engine.run_chat_turn = failing_turn
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
-        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
-                                "POST", {"text": "hi"})
-        self.assertEqual(status, 502)
-        self.assertIn("API unreachable", body["error"])
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "hi"})
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "error")
+        self.assertIn("API unreachable", turn.error)
 
 
 if __name__ == "__main__":

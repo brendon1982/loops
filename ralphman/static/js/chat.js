@@ -5,13 +5,73 @@
 // newest at the bottom) with a composer to send messages.
 
 function createChatModule(deps) {
-  const { api, el, confirm: confirmFn } = deps;
+  const { api, el, confirm: confirmFn, stream } = deps;
 
   const state = {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
-    sending: false,
+    turnRunning: false, // a turn is running for the selected chat
+    seenSeqs: new Set(), // seqs already rendered, for dedupe on replay
   };
+
+  // -- event-stream wiring ------------------------------------------------
+  // The stream is attached to the selected chat; every `message` event is
+  // appended (deduped by seq) and the turn lifecycle events drive the
+  // thinking indicator and the Stop button.
+
+  function wireStream() {
+    if (!stream) return;
+    stream.subscribe("message", (message) => {
+      if (!state.selected || message.chatId !== state.selected) return;
+      appendMessage(message);
+    });
+    stream.subscribe("turn_started", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      setTurnRunning(true);
+    });
+    for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
+      stream.subscribe(type, (payload) => {
+        if (!state.selected || payload.chatId !== state.selected) return;
+        setTurnRunning(false);
+        if (type === "turn_error") {
+          setMessage(payload.error || "The turn failed.", true);
+        } else if (type === "turn_cancelled") {
+          setMessage("Turn stopped.");
+        }
+        refresh();
+      });
+    }
+  }
+
+  function setTurnRunning(running) {
+    state.turnRunning = running;
+    if (el.btnStopChat) {
+      el.btnStopChat.toggleAttribute("hidden", !running);
+    }
+    if (el.btnSendChat) {
+      el.btnSendChat.disabled = running;
+    }
+  }
+
+  // Append one message to the thread, skipping seqs already rendered.
+  function appendMessage(message) {
+    if (message.seq !== undefined) {
+      if (state.seenSeqs.has(message.seq)) return;
+      state.seenSeqs.add(message.seq);
+    }
+    const div = document.createElement("div");
+    div.className = "chat-message chat-message-" + message.role;
+    const role = document.createElement("div");
+    role.className = "chat-message-role";
+    role.textContent = message.role;
+    const body = document.createElement("pre");
+    body.className = "chat-message-body";
+    body.textContent = message.content || "";
+    div.appendChild(role);
+    div.appendChild(body);
+    el.chatMessages.appendChild(div);
+    scrollToBottom();
+  }
 
   // Show either the "Select a chat" empty state or the open chat thread.
   function setPanelVisible(visible) {
@@ -29,6 +89,9 @@ function createChatModule(deps) {
       return;
     }
     setPanelVisible(false);
+    state.seenSeqs.clear();
+    if (stream) stream.attach(null);
+    setTurnRunning(false);
     el.chatTitle.textContent = "Chat";
     el.chatMessages.innerHTML = "";
     setMessage("");
@@ -96,21 +159,13 @@ function createChatModule(deps) {
   }
 
   // Render messages oldest-to-newest: the first message ends up at the top
-  // of the scroll area, the newest at the bottom.
+  // of the scroll area, the newest at the bottom. Resets the seen-seq set
+  // so a full re-render (open, reconnect refetch) starts fresh.
   function renderMessages(messages) {
     el.chatMessages.innerHTML = "";
+    state.seenSeqs.clear();
     for (const message of messages) {
-      const div = document.createElement("div");
-      div.className = "chat-message chat-message-" + message.role;
-      const role = document.createElement("div");
-      role.className = "chat-message-role";
-      role.textContent = message.role;
-      const body = document.createElement("pre");
-      body.className = "chat-message-body";
-      body.textContent = message.content || "";
-      div.appendChild(role);
-      div.appendChild(body);
-      el.chatMessages.appendChild(div);
+      appendMessage(message);
     }
     scrollToBottom();
   }
@@ -131,6 +186,11 @@ function createChatModule(deps) {
       el.chatTitle.textContent = chat.title || "Chat";
       renderMessages(chat.messages);
       setMessage("");
+      // Attach the shared event stream to the newly opened chat and reset
+      // the turn UI: the server is the source of truth for whether a turn
+      // is running (a turn_started event will re-show the Stop button).
+      if (stream) stream.attach(id);
+      setTurnRunning(false);
       syncPanels();
       renderList();
     } catch (err) {
@@ -162,22 +222,32 @@ function createChatModule(deps) {
     }
   }
 
+  // Send a message: the POST returns 202 immediately; the turn runs on a
+  // worker thread and its messages arrive as `message` events on the
+  // stream. A thinking indicator shows while the turn runs.
   async function send() {
-    if (!state.selected || state.sending) return;
+    if (!state.selected || state.turnRunning) return;
     const text = el.chatInput.value.trim();
     if (!text) return;
-    state.sending = true;
-    el.chatInput.value = "";
     setMessage("");
     try {
-      const chat = await api.sendChatMessage(state.selected, text);
-      renderMessages(chat.messages);
+      await api.sendChatMessage(state.selected, text);
+      el.chatInput.value = "";
+      setTurnRunning(true);
+      setMessage("Thinking...");
     } catch (err) {
       setMessage(err.message, true);
-    } finally {
-      state.sending = false;
     }
-    await refresh();
+  }
+
+  // Ask the server to cancel the running turn at its next step boundary.
+  async function stop() {
+    if (!state.selected || !state.turnRunning) return;
+    try {
+      await api.stopChatTurn(state.selected);
+    } catch (err) {
+      setMessage(err.message, true);
+    }
   }
 
   function wire() {
@@ -186,13 +256,17 @@ function createChatModule(deps) {
       if (state.selected) remove(state.selected);
     });
     document.getElementById("btn-send-chat").addEventListener("click", send);
+    if (el.btnStopChat) {
+      el.btnStopChat.addEventListener("click", stop);
+    }
     el.chatInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         send();
       }
     });
+    wireStream();
   }
 
-  return { refresh, renderList, renderMessages, open, create, remove, send, wire, state };
+  return { refresh, renderList, renderMessages, open, create, remove, send, stop, wire, state };
 }
