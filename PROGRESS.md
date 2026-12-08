@@ -1,28 +1,36 @@
 # Progress
 
-## Iteration: chat system prompt setting — COMPLETE
+## Chat screen bug: empty state and open thread both visible — FIXED
 
-Implemented the "chat system prompt" setting for RalphMan chat:
+### Diagnosis (confirmed)
 
-- **Setting** (`ralphman/settings.py`): added `chatSystemPrompt` to the
-  settings defaults (the built-in prompt), with validation (must be a
-  string, trimmed; empty allowed → falls back to the built-in default).
-- **Flow-through** (`ralphman/chat_engine.py`): new `chat_system_prompt()`
-  helper reads the setting (blank/missing → built-in default);
-  `build_chat_messages()` now takes the settings dict and uses it for the
-  system message, so every turn — including the first turn of a brand-new
-  chat — flows the configured prompt to the model. `run_chat_turn` passes
-  the settings through.
-- **UI**: added a "Chat system prompt" textarea to the settings form
-  (`index.html`, `main.js`, `settings.js` render/collect, CSS in
-  `layout.css`).
-- **Tests**:
-  - Python: `test_settings.py` (defaults, validation, roundtrip) and
-    `test_chat_engine.py` (configured prompt sent first, blank falls back,
-    new chat uses configured prompt, helper behaviour).
-  - JS: `settings.test.js` (field populated from GET, trimmed value sent
-    in save payload, reset restores default).
+`setPanelVisible()` in `ralphman/static/js/chat.js` toggles the `hidden` class
+on `#chat-empty` and `#chat-thread` correctly. However, `.hidden { display:
+none; }` in `static/css/base.css` has lower effective precedence than
+`.chat-empty { display: flex; }` and `.chat-thread { display: flex; }` in
+`static/css/components.css`, which is loaded later with equal specificity, so
+the `hidden` class had no visual effect on those two elements.
 
-Verification:
-- `python -m unittest discover -s tests` in `ralphman/`: 103 tests OK.
-- `node tests/run-all.js` in `ralphman/`: 9/9 files, all tests passed.
+### Changes
+
+- `ralphman/static/css/components.css`: added
+  `.chat-empty.hidden, .chat-thread.hidden { display: none; }` before the
+  `.chat-empty` / `.chat-thread` rules. These selectors have higher
+  specificity (two classes vs one), so the hide rule wins regardless of
+  stylesheet load order.
+- `ralphman/tests/chat.test.js`: added regression test "hides the chat panels
+  via CSS regardless of stylesheet order". It parses `base.css` and
+  `components.css`, and asserts:
+  - `.hidden` in base.css still resolves to `display: none`;
+  - `.chat-empty` / `.chat-thread` still resolve to `display: flex`;
+  - `.chat-empty.hidden` / `.chat-thread.hidden` resolve to `display: none`
+    with specificity at least equal to the plain display rules.
+  The test checks effective display rules, not just class membership, so it
+  fails if the hide rule is removed or overridden again.
+
+### Verification
+
+- Confirmed the regression test fails when the hide rule is removed
+  (temporarily reverted; test reported `null !== 'none'`), then restored.
+- `node ralphman/tests/chat.test.js`: 14 passed, 0 failed.
+- `node ralphman/tests/run-all.js`: 9/9 test files passed (all suites green).

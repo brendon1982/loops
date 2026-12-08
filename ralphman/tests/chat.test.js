@@ -253,6 +253,63 @@ describe("Chat view", () => {
     expect(messageDivs()).toHaveLength(0);
   });
 
+  it("hides the chat panels via CSS regardless of stylesheet order", () => {
+    // Regression test for the bug where `.chat-empty { display: flex; }` /
+    // `.chat-thread { display: flex; }` in components.css (loaded after
+    // base.css) overrode the generic `.hidden { display: none; }` rule, so
+    // the empty state and the open thread were both visible at once.
+    // Class membership alone is not enough: the effective display rule for
+    // the hidden panels must be `none`.
+    const cssDir = path.join(__dirname, "..", "static", "css");
+    const baseCss = fs.readFileSync(path.join(cssDir, "base.css"), "utf-8");
+    const componentsCss = fs.readFileSync(
+      path.join(cssDir, "components.css"), "utf-8");
+
+    // Collect (selector, declarations) pairs from a stylesheet.
+    function rules(css) {
+      const out = [];
+      css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+      const re = /([^{}]+)\{([^{}]*)\}/g;
+      let m;
+      while ((m = re.exec(css)) !== null) {
+        out.push({ selector: m[1].trim(), body: m[2] });
+      }
+      return out;
+    }
+
+    function displayOf(css, selector) {
+      // Last matching rule wins (equal specificity, later in the file).
+      let display = null;
+      for (const rule of rules(css)) {
+        const selectors = rule.selector.split(",").map((s) => s.trim());
+        if (selectors.includes(selector)) {
+          const m = /display\s*:\s*([^;]+)/.exec(rule.body);
+          if (m) display = m[1].trim();
+        }
+      }
+      return display;
+    }
+
+    // Specificity of a simple selector: count of class/attribute selectors.
+    function classCount(selector) {
+      return (selector.match(/\.[\w-]+/g) || []).length;
+    }
+
+    // The generic hide rule exists in base.css.
+    expect(displayOf(baseCss, ".hidden")).toBe("none");
+
+    // components.css must contain hide rules for both panels whose
+    // specificity is at least that of the plain display rules, so the
+    // hidden state wins regardless of load order.
+    for (const panel of [".chat-empty", ".chat-thread"]) {
+      const plainDisplay = displayOf(componentsCss, panel);
+      expect(plainDisplay).toBe("flex");
+      const hiddenDisplay = displayOf(componentsCss, panel + ".hidden");
+      expect(hiddenDisplay).toBe("none");
+      expect(classCount(panel + ".hidden") >= classCount(panel)).toBe(true);
+    }
+  });
+
   it("shows API errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },

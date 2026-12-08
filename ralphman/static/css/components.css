@@ -195,6 +195,11 @@ button:disabled { opacity: 0.5; cursor: default; }
    stretches between the header and the composer. */
 .chat-panel { padding: 0; overflow: hidden; }
 
+/* The `hidden` class must win over the display rules below regardless of
+   stylesheet load order, so the hide selectors are at least as specific. */
+.chat-empty.hidden,
+.chat-thread.hidden { display: none; }
+
 .chat-empty {
   flex: 1;
   display: flex;
