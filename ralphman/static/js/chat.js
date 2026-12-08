@@ -49,9 +49,22 @@ function createChatModule(deps) {
         if (!state.selected || payload.chatId !== state.selected) return;
         setTurnRunning(false);
         if (type === "turn_error") {
+          // Errors stay visible until the next user action.
           setMessage(payload.error || "The turn failed.", "error");
         } else if (type === "turn_cancelled") {
+          // The cancellation line is informational: clear it after a
+          // short delay so the user sees it briefly, then the composer
+          // line goes back to empty.
           setMessage("Turn stopped.");
+          setTimeout(() => {
+            if (state.selected === payload.chatId && !state.turnRunning) {
+              setMessage("");
+            }
+          }, 3000);
+        } else {
+          // turn_completed: the turn is done, so the "Thinking..."
+          // indicator is cleared.
+          setMessage("");
         }
         refresh();
       });

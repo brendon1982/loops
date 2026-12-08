@@ -439,6 +439,10 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-message").textContent)
       .toContain("stopped");
     expect(chat.state.turnRunning).toBeFalsy();
+    // The cancellation line clears after a short delay.
+    await new Promise((resolve) => setTimeout(resolve, 3100));
+    await flush();
+    expect(dom.getElementById("chat-message").textContent).toBe("");
     // A new turn shows the Stop button again; turn_error reports failure.
     dom.getElementById("chat-input").value = "again";
     dom.getElementById("btn-send-chat").click();
@@ -451,6 +455,62 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-message").textContent)
       .toContain("boom");
     expect(chat.state.turnRunning).toBeFalsy();
+  });
+
+  it("clears the thinking indicator when the turn completes", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+    // The turn finished: the composer message line is cleared.
+    streamStub.emit("turn_completed", { chatId: "c1" });
+    await flush();
+    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(chat.state.turnRunning).toBeFalsy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  });
+
+  it("keeps turn_error messages visible until the next user action", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    streamStub.emit("turn_error", { chatId: "c1", error: "boom" });
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("boom");
+    // The error line persists past the cancellation-line delay window.
+    await new Promise((resolve) => setTimeout(resolve, 3100));
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("boom");
+    // Sending a new message clears it.
+    dom.getElementById("chat-input").value = "again";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
   });
 
   it("reconciles messages and turn UI on the reconnect event", async () => {

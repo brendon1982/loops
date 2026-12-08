@@ -50,8 +50,12 @@ function loadClientModules() {
     __exports: {},
     setInterval: () => 0,
     clearInterval: () => {},
-    setTimeout: (fn) => { fn(); return 0; },
-    clearTimeout: () => {},
+    // Real timers: the modules under test use setTimeout for short UI
+    // delays (e.g. the chat's "Turn stopped." line clearing itself), and
+    // tests assert on the state before and after those delays. Running
+    // callbacks synchronously would make such delays untestable.
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (id) => clearTimeout(id),
     // confirm/alert are deliberately NOT provided: the app must use the
     // in-app confirmation dialogue instead of the browser dialogs.
   };

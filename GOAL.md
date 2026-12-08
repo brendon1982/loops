@@ -1,17 +1,17 @@
 # Goal
 
-Make chat auto-scroll stick to the bottom only when the user is already at
-the bottom, so reading history during a streaming turn is not interrupted.
+Clear the "Thinking..." composer line when a chat turn finishes.
 
-In `ralphman/static/js/chat.js`, `scrollToBottom()` runs on every appended
-message and every `renderMessages()`. If the user scrolls up to read
-history while a turn is streaming, the view yanks them back to the bottom.
-The same pattern exists in `ralphman/static/js/feeder.js` `appendLog()`.
+In `ralphman/static/js/chat.js`, `send()` sets `setMessage("Thinking...")`.
+The `turn_completed` handler calls `setTurnRunning(false)` and `refresh()`
+but never `setMessage("")`, and `syncPanels()` only clears the line when no
+chat is selected. As a result "Thinking..." stays under the composer
+indefinitely after a successful turn. The same applies to the "Turn
+stopped." line after `turn_cancelled`, which persists until the next send.
 
 ## Acceptance criteria
-- When the user is scrolled to (or near) the bottom, new messages keep the
-  view pinned to the bottom.
-- When the user has scrolled up, new messages do not move the scroll
-  position.
-- Opening a chat or reconnecting still scrolls to the bottom.
-- The feeder log tail behaves consistently (same stick-to-bottom rule).
+- After `turn_completed`, the composer message line is cleared.
+- After `turn_cancelled`, the "Turn stopped." line is cleared (either
+  immediately or after a short delay, consistently).
+- `turn_error` messages remain visible until the next user action.
+- The "Thinking..." indicator still shows while a turn is running.
