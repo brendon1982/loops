@@ -150,18 +150,29 @@ dates stay as-is. Purely a frontend change.
 - README updates: new views, new endpoints, the "SQLite is source of truth"
   rule, and a note that `ralph/` + feeder are the frozen disaster-recovery path.
 
+## Phase 8b — Git worktree execution
+
+Each loop runs in its own Git worktree on its own branch
+(`ralph/<card-id>`), created from the main checkout. On `complete` the
+scheduler auto-merges the branch into master (the loop's own test runs
+are the gate; review is a future goal) and removes the worktree. On
+`failed`/`stopped` the branch is kept for inspection and the worktree is
+removed. Recovery prunes stale worktrees. See
+`goals/08-git-worktrees.md`.
+
 ## Phase 9 — Cleanup refactor (post-milestone)
 
 Move the migration modules (`migrations.py`, `chat_migrations.py`,
 `board_migrations.py`) out of the `ralphman/` root into a
 `ralphman/migrations/` package. Pure refactor, no behaviour changes;
-see `goals/08-migrations-folder-refactor.md`.
+runs after everything else is green. See
+`goals/09-migrations-folder-refactor.md`.
 
 ## Build order
 
 Phases 1 → 2 → 3 → 4 → 5 are strictly sequential; 6 and 7 are independent of
 each other and can happen anytime after 2. Milestone one is phases 1–5 (board
-+ scheduler + UI working end-to-end); 6–7 are polish; 9 (migrations folder
++ scheduler + UI working end-to-end); 6–7 are polish; 8 (worktree execution) follows; 9 (migrations folder
 refactor) runs last, after everything else is green.
 
 ## Design notes

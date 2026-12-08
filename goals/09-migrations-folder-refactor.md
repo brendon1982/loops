@@ -4,10 +4,12 @@
 
 We are building a SQLite-backed Kanban board + in-server scheduler. The
 master plan is in `investigations/kanban-scheduler-plan.md` (read it first).
-Goals 01–07 are done. This goal is a pure cleanup refactor: the migration
+Goals 01–08 are done. This goal is a pure cleanup refactor: the migration
 modules currently sit in the root of `ralphman/` (`migrations.py`,
 `chat_migrations.py`, `board_migrations.py`). Move them into their own
-`ralphman/migrations/` package. No behaviour changes.
+`ralphman/migrations/` package. No behaviour changes. This goal runs last
+so the refactor covers every migration module, including the worktree
+`branch` column migration from goal 08.
 
 ## Hard constraints
 
