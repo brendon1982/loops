@@ -6,6 +6,7 @@ Run with:  python -m unittest ralphman.tests.test_chats -v
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,87 @@ class ChatStoreTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(path))
         self.store.delete_chat(chat["id"])
         self.assertFalse(os.path.isfile(path))
+
+    # -- closing connections before delete ----------------------------------
+
+    def test_delete_chat_closes_open_connection(self):
+        """Deleting a chat closes its open connection so the file is unlocked."""
+        chat = self.store.create_chat("A")
+        conn = self.store._connect_chat(chat["id"])
+        self.assertIn(chat["id"], self.store._chat_connections)
+        self.store.delete_chat(chat["id"])
+        self.assertNotIn(chat["id"], self.store._chat_connections)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_delete_chat_removes_file_even_with_open_connection(self):
+        """The chat database file is gone even if a connection was left open."""
+        chat = self.store.create_chat("A")
+        path = chat_db_path(chat["id"], self.store.directory)
+        self.store._connect_chat(chat["id"])  # leave a connection open
+        self.store.delete_chat(chat["id"])
+        self.assertFalse(os.path.isfile(path))
+
+    def test_delete_chat_does_not_close_other_chats_connections(self):
+        """Closing one chat's connection leaves other chats untouched."""
+        a = self.store.create_chat("A")
+        b = self.store.create_chat("B")
+        conn_a = self.store._connect_chat(a["id"])
+        conn_b = self.store._connect_chat(b["id"])
+        self.store.delete_chat(a["id"])
+        # conn_a is closed; conn_b still works.
+        self.assertEqual(conn_b.execute("SELECT 1").fetchone()[0], 1)
+        conn_a.close()
+        conn_b.close()
+
+    def test_close_chat_releases_connection(self):
+        """close_chat closes the cached connection without deleting the chat."""
+        chat = self.store.create_chat("A")
+        conn = self.store._connect_chat(chat["id"])
+        self.store.close_chat(chat["id"])
+        self.assertNotIn(chat["id"], self.store._chat_connections)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_close_chat_unknown_chat_is_noop(self):
+        self.store.close_chat("nope")  # must not raise
+
+    def test_connect_chat_reuses_cached_connection(self):
+        """Repeated _connect_chat calls reuse the same open connection."""
+        chat = self.store.create_chat("A")
+        first = self.store._connect_chat(chat["id"])
+        second = self.store._connect_chat(chat["id"])
+        self.assertIs(first, second)
+        first.close()
+
+    def test_connection_not_shared_across_threads(self):
+        """A connection opened in one thread is not reused in another."""
+        import threading
+        chat = self.store.create_chat("A")
+        self.store._connect_chat(chat["id"])  # opened on this thread
+        result = {}
+
+        def worker():
+            conn = self.store._connect_chat(chat["id"])
+            result["value"] = conn.execute("SELECT 1").fetchone()[0]
+            conn.close()
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join()
+        self.assertEqual(result["value"], 1)
+        # The original thread's cached connection is still usable.
+        self.assertEqual(
+            self.store._connect_chat(chat["id"]).execute("SELECT 1").fetchone()[0], 1)
+
+    def test_connection_reopened_after_close(self):
+        """After close_chat, the next operation opens a fresh connection."""
+        chat = self.store.create_chat("A")
+        self.store._connect_chat(chat["id"])
+        self.store.close_chat(chat["id"])
+        self.store.add_message(chat["id"], "user", "still works")
+        self.assertEqual(self.store.list_messages(chat["id"])[0]["content"],
+                         "still works")
 
     # -- messages -----------------------------------------------------------
 

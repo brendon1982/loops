@@ -1,11 +1,7 @@
 # Goal
 
-Enhance Ralph Man. All data should be stored in a data subfolder.
+Enhance Ralph Man. Deleting a chat first closes any open connections to that chat so that the file is no longer locked.
 
 ## Acceptance criteria
-- Chats db is stored in the data folder.
-- Chat Instance DBs are stored in a chats subfolder in the data folder.
-- Feederlog is stored in the data folder.
-- Settings are stored in the data folder.
-- All code referencing these use them from their new locations.
+- There are unit tests for this enhancement.
 - All tests pass.

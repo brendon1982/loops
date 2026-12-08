@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 import uuid
 
@@ -52,6 +53,12 @@ class ChatStore:
             os.path.dirname(self.catalogue_path), "chats")
         os.makedirs(os.path.dirname(self.catalogue_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
+        # Cached per-chat connections, keyed by chat id. They are closed on
+        # delete_chat so the chat's database file is never left locked.
+        self._chat_connections: dict[str, sqlite3.Connection] = {}
+        # The thread that created each cached connection (SQLite connections
+        # may only be used from the thread that opened them).
+        self._chat_connection_threads: dict[str, int] = {}
         self._init_catalogue()
 
     # -- catalogue ---------------------------------------------------------
@@ -118,15 +125,39 @@ class ChatStore:
         return self.get_chat(chat_id)
 
     def delete_chat(self, chat_id: str) -> None:
-        """Delete a chat from the catalogue and remove its message database."""
+        """Delete a chat from the catalogue and remove its message database.
+
+        Any open connections to the chat's database are closed first so the
+        file is no longer locked (which matters on Windows, where an open
+        handle prevents deletion).
+        """
         self.get_chat(chat_id)  # existence check
         with self._connect_catalogue() as conn:
             conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+        # Close any open connections to the chat's database *before* removing
+        # the file so it is no longer locked (an open handle would keep the
+        # file locked and block deletion, notably on Windows).
+        self._close_chat_connections(chat_id)
         path = chat_db_path(chat_id, self.directory)
         try:
             os.remove(path)
         except FileNotFoundError:
             pass
+
+    def _close_chat_connections(self, chat_id: str) -> None:
+        """Close every cached connection to the chat's database.
+
+        Connections are cached per chat so repeated operations reuse them;
+        before deleting a chat's file they must be closed, otherwise the
+        file stays locked and cannot be removed.
+        """
+        conn = self._chat_connections.pop(chat_id, None)
+        self._chat_connection_threads.pop(chat_id, None)
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
     # -- per-chat message database ------------------------------------------
 
@@ -148,10 +179,27 @@ class ChatStore:
             conn.close()
 
     def _connect_chat(self, chat_id: str) -> sqlite3.Connection:
+        """Return a connection to the chat's database, reusing a cached one.
+
+        The connection is cached so callers can hold it open across calls;
+        :meth:`delete_chat` closes it before removing the file.
+        """
         self.get_chat(chat_id)  # existence check
         self._init_chat_db(chat_id)
-        conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
-        conn.row_factory = sqlite3.Row
+        thread_id = threading.get_ident()
+        conn = self._chat_connections.get(chat_id)
+        if conn is not None and self._chat_connection_threads.get(chat_id) != thread_id:
+            # A different thread is asking: SQLite connections are not
+            # shareable across threads, so open a fresh one for this caller
+            # instead of reusing (and corrupting) the cached connection.
+            conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+            conn.row_factory = sqlite3.Row
+            return conn
+        if conn is None:
+            conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+            conn.row_factory = sqlite3.Row
+            self._chat_connections[chat_id] = conn
+            self._chat_connection_threads[chat_id] = thread_id
         return conn
 
     def add_message(self, chat_id: str, role: str, content: str = "",
@@ -197,6 +245,14 @@ class ChatStore:
         with self._connect_chat(chat_id) as conn:
             conn.execute("DELETE FROM messages")
         self._touch(chat_id, time.time())
+
+    def close_chat(self, chat_id: str) -> None:
+        """Close any cached connection to a chat's database.
+
+        After this call the chat's database file is no longer locked by the
+        store and can be removed or moved.
+        """
+        self._close_chat_connections(chat_id)
 
 
 def _message_from_row(row: sqlite3.Row) -> dict:
