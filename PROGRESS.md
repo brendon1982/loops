@@ -1,24 +1,29 @@
 # Progress
 
-Goal: Disable the "Delete Chat" button when no chat is selected.
+## Iteration summary
 
-## Status: implemented and verified
-
-- `ralphman/static/partials/view-chat.html`: `btn-delete-chat` starts with
-  the `disabled` attribute (initial state: no chat selected).
-- `ralphman/static/js/chat.js` `syncPanels()`: sets
-  `el.btnDeleteChat.disabled = !state.selected` on every panel sync, so the
-  button is disabled whenever `state.selected` is null, enabled when a chat
-  is opened, and disabled again when the selection is cleared (chat deleted
-  or panel reset). `syncPanels()` is called from `refresh()`, chat open, and
-  delete flows.
-- Disabled styling comes from the existing global rule
-  `button:disabled { opacity: 0.5; cursor: default; }` in
-  `ralphman/static/css/forms.css` — no new CSS needed.
+The goal was already implemented and committed in `5c1a683`
+("Show tool-call role label once per assistant message, not per bubble").
+This iteration verified the implementation against the acceptance criteria.
 
 ## Verification
 
-- `node ralphman/tests/run-all.js`: 10/10 test files passed.
-- `ralphman/tests/chat.test.js` covers the acceptance criteria directly:
-  disabled initially, enabled when a chat is opened, disabled again after
-  the open chat is deleted.
+- `buildCollapsibleBubble()` now takes an optional `roleLabel`; when
+  `null`, no `.chat-message-role` div is added to the bubble.
+- In `appendMessage()`, the assistant-with-tool-calls branch passes
+  `null` as the role label for each inner collapsible bubble, so the
+  "tool call" label is not repeated per bubble. The wrapper still gets
+  its single "assistant" role label.
+- Standalone tool-result bubbles still pass `"tool result"` and show
+  their label.
+- Test `ralphman/tests/chat.test.js` — "labels an assistant message with
+  multiple tool calls only once" — covers all three acceptance criteria.
+- Ran `node run-all.js` in `ralphman/tests`: 10/10 test files passed,
+  0 failures.
+
+## Acceptance criteria status
+
+- [x] Assistant message with multiple tool calls shows the "tool call"
+  label at most once (inner bubbles carry no label at all).
+- [x] Standalone tool-result bubbles still show their "tool result" label.
+- [x] The wrapper's "assistant" label behaviour is unchanged.
