@@ -1,18 +1,21 @@
 # Progress
 
 ## Done
-- `view-chat.html`: `btn-delete-chat` now ships with the `disabled` attribute
+- `view-chat.html`: `btn-delete-chat` ships with the `disabled` attribute
   (initial state: no chat selected).
-- `main.js`: added `btnDeleteChat` to the `el` map.
-- `chat.js`: `syncPanels()` (the single source of truth for panel state,
-  called from `refresh()`, `open()`, and `remove()`) now sets
+- `main.js`: `btnDeleteChat` is in the `el` map.
+- `chat.js`: `syncPanels()` (single source of truth for panel state, called
+  from `refresh()`, `open()`, and `remove()`) sets
   `el.btnDeleteChat.disabled = !state.selected`, mirroring the
   `setTurnRunning`/`btn-send-chat` pattern.
-- Disabled styling comes free from the existing `button:disabled` rule in
+- Disabled styling comes from the existing `button:disabled` rule in
   `forms.css` (`opacity: 0.5; cursor: default;`).
-- Tests: added `btnDeleteChat` to the test harness `el` map and two new
-  tests in `chat.test.js` (disabled with no selection; enabled on open;
-  disabled again after delete). Full JS suite: 10/10 files pass.
+- Tests: `chat.test.js` covers disabled with no selection, enabled on open,
+  and disabled again after delete.
+
+## Verification (this iteration)
+- Ran the full JS suite: `node ralphman/tests/run-all.js` — 10/10 test
+  files passed (18/18 in the last file; chat tests all green).
 
 ## Acceptance criteria
 - [x] Disabled whenever `state.selected` is null.
