@@ -1,23 +1,15 @@
 # Goal
 
-Fix the double-boxed "Config" panel in the Logs view run detail.
+Add Escape handling and a focus trap to the confirm modal.
 
-In `ralphman/static/partials/view-logs.html` the class `run-config` is
-applied to both the wrapper div and the inner `<pre>`:
-
-    <div class="run-config">
-      <h3>Config</h3>
-      <pre id="run-config" class="run-config"></pre>
-    </div>
-
-The CSS rule `.run-config` in `ralphman/static/css/runs.css` (background,
-border, padding, monospace font, `max-height: 40vh`, overflow) matches the
-wrapper div too, producing a box-in-box with the heading rendered in
-monospace inside a scrollable bordered panel.
+`ralphman/static/js/confirm.js` handles backdrop clicks and the Cancel/OK
+buttons, but the Escape key does not cancel the dialogue, and focus can
+tab out of the modal into the page behind it.
 
 ## Acceptance criteria
-- Only the `<pre>` (or only the wrapper) carries the bordered/monospace
-  panel styling — not both.
-- The "Config" heading renders in the normal UI font, outside the
-  scrollable code box.
-- The config content remains scrollable when it exceeds the max height.
+- Pressing Escape while the confirm modal is open cancels it (equivalent
+  to clicking Cancel).
+- Tab / Shift+Tab focus stays within the modal while it is open.
+- Focus is returned to the opener element when the modal closes (existing
+  behaviour preserved).
+- Escape has no effect when the modal is closed.

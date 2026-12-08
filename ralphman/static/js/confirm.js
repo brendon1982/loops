@@ -18,6 +18,46 @@ function createConfirmModule(deps) {
       // Clicking the backdrop (not the modal itself) cancels.
       if (event.target === el.confirmOverlay) settle(false);
     });
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", onKeydown);
+    }
+  }
+
+  // Escape cancels the dialogue (same as clicking Cancel). Tab / Shift+Tab
+  // are trapped inside the modal so focus cannot reach the page behind it.
+  function onKeydown(event) {
+    if (el.confirmOverlay.hidden) return; // modal closed: ignore keys
+    if (event.key === "Escape") {
+      event.preventDefault();
+      settle(false);
+      return;
+    }
+    if (event.key === "Tab") trapTab(event);
+  }
+
+  // Keeps Tab focus cycling within the modal's focusable elements.
+  function trapTab(event) {
+    const focusables = focusableElements();
+    if (focusables.length === 0) return;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const index = focusables.indexOf(active);
+    event.preventDefault();
+    let next;
+    if (index === -1) {
+      // Focus is outside the modal (or unknown): re-enter at the start.
+      next = focusables[0];
+    } else if (event.shiftKey) {
+      next = focusables[(index - 1 + focusables.length) % focusables.length];
+    } else {
+      next = focusables[(index + 1) % focusables.length];
+    }
+    if (typeof next.focus === "function") next.focus();
+  }
+
+  function focusableElements() {
+    const nodes = el.confirmOverlay.querySelectorAll(
+      "button, [href], input, select, textarea, [tabindex]");
+    return Array.prototype.filter.call(nodes, (node) => !node.disabled);
   }
 
   function settle(result) {

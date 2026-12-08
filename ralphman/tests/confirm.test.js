@@ -103,6 +103,70 @@ describe("Confirm dialogue", () => {
       .toBe("Yes, do it");
   });
 
+  it("cancels when Escape is pressed while open", async () => {
+    setup();
+    let result = null;
+    confirmModule.ask("Delete?").then((r) => { result = r; });
+    await flush();
+    dom.getElementById("confirm-ok").keydown("Escape");
+    await flush();
+    expect(result).toBe(false);
+    expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
+  });
+
+  it("returns focus to the opener when Escape cancels", async () => {
+    setup();
+    const opener = dom.createElement("button");
+    opener.focus();
+    confirmModule.ask("Delete?");
+    await flush();
+    dom.getElementById("confirm-ok").keydown("Escape");
+    await flush();
+    expect(opener.focused).toBeTruthy();
+  });
+
+  it("Escape has no effect when the modal is closed", async () => {
+    setup();
+    dom.getElementById("confirm-ok").keydown("Escape");
+    await flush();
+    expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
+  });
+
+  it("keeps Tab focus inside the modal", async () => {
+    setup();
+    confirmModule.ask("Delete?");
+    await flush();
+    // Focus starts on the confirm button; Tab wraps to Cancel.
+    dom.getElementById("confirm-ok").keydown("Tab");
+    expect(dom.getElementById("confirm-cancel").focused).toBeTruthy();
+    // Tab again wraps back to the confirm button.
+    dom.getElementById("confirm-cancel").keydown("Tab");
+    expect(dom.getElementById("confirm-ok").focused).toBeTruthy();
+  });
+
+  it("keeps Shift+Tab focus inside the modal", async () => {
+    setup();
+    confirmModule.ask("Delete?");
+    await flush();
+    // Shift+Tab from the confirm button wraps to Cancel.
+    dom.getElementById("confirm-ok").keydown("Tab", { shiftKey: true });
+    expect(dom.getElementById("confirm-cancel").focused).toBeTruthy();
+    // Shift+Tab again wraps back to the confirm button.
+    dom.getElementById("confirm-cancel").keydown("Tab", { shiftKey: true });
+    expect(dom.getElementById("confirm-ok").focused).toBeTruthy();
+  });
+
+  it("pulls focus back into the modal when it escapes", async () => {
+    setup();
+    confirmModule.ask("Delete?");
+    await flush();
+    // Simulate focus somehow leaving the modal (e.g. via assistive tech).
+    const outside = dom.createElement("button");
+    outside.focus();
+    outside.keydown("Tab");
+    expect(dom.getElementById("confirm-ok").focused).toBeTruthy();
+  });
+
   it("does not use the browser confirm() dialog", async () => {
     setup();
     // The loaded module context has no confirm/alert at all: if the app

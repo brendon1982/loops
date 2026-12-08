@@ -134,7 +134,16 @@ class FakeElement {
     this.focused = false;
     this.classList = new FakeClassList(this);
   }
-  focus() { this.focused = true; }
+  focus() {
+    this.focused = true;
+    if (this._ownerDocument) this._ownerDocument.activeElement = this;
+  }
+  blur() {
+    this.focused = false;
+    if (this._ownerDocument && this._ownerDocument.activeElement === this) {
+      this._ownerDocument.activeElement = null;
+    }
+  }
   get className() { return Array.from(this.classList.set).join(" "); }
   set className(value) {
     this.classList.set.clear();
@@ -186,6 +195,26 @@ class FakeElement {
   addEventListener(type, handler) {
     (this.listeners[type] = this.listeners[type] || []).push(handler);
   }
+  // Fires a keydown event that bubbles from this element up through its
+  // ancestors and finally the document (like a real browser). Used by tests
+  // to simulate keyboard input (e.g. Escape on the confirm modal).
+  keydown(key, options) {
+    const event = { key, target: this };
+    event.shiftKey = Boolean(options && options.shiftKey);
+    event.defaultPrevented = false;
+    event.preventDefault = () => { event.defaultPrevented = true; };
+    event.stopPropagation = () => { event._stopped = true; };
+    let node = this;
+    while (node) {
+      for (const handler of node.listeners.keydown || []) handler(event);
+      if (event._stopped) break;
+      node = node.parentNode;
+    }
+    if (!event._stopped && this._ownerDocument) {
+      for (const handler of this._ownerDocument.listeners.keydown || []) handler(event);
+    }
+    return event;
+  }
   click() {
     // Real DOM clicks bubble: fire the element's own handlers first, then
     // walk up to ancestors (stoppable via stopPropagation). The event
@@ -200,6 +229,31 @@ class FakeElement {
     }
   }
   // -- test helpers ------------------------------------------------------
+  // Minimal selector support for focus-trap style queries: comma-separated
+  // simple selectors ("tag", ".class", "[attr]"), matched against the
+  // element's descendants in document order.
+  querySelectorAll(selector) {
+    const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
+    const matches = (node) => parts.some((part) => {
+      if (part.startsWith("[")) {
+        const name = /^\[([a-zA-Z0-9-]+)\]$/.exec(part);
+        return name ? node.getAttribute(name[1]) !== null : false;
+      }
+      const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
+      if (!m) throw new Error("FakeElement.querySelectorAll does not support: " + part);
+      return (!m[1] || node.tagName === m[1].toUpperCase()) &&
+             (!m[2] || node.hasClass(m[2]));
+    });
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (matches(child)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
   find(predicate) {
     if (predicate(this)) return this;
     for (const child of this.children) {
@@ -265,11 +319,15 @@ function buildDom(html) {
     if (!voidTags.has(tag) && !full.endsWith("/>")) stack.push(node);
   }
   const body = root.find((node) => node.tagName === "BODY");
-  return {
+  const doc = {
     root,
     byId,
     body,
     activeElement: null,
+    listeners: {},
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    },
     createElement: (tag) => new FakeElement(tag),
     getElementById: (id) => byId[id] || null,
     querySelectorAll: (selector) => {
@@ -305,6 +363,14 @@ function buildDom(html) {
       return out;
     },
   };
+  // Track which document each element belongs to so focus() can update
+  // doc.activeElement (needed to test focus traps).
+  const link = (node) => {
+    node._ownerDocument = doc;
+    for (const child of node.children) link(child);
+  };
+  link(root);
+  return doc;
 }
 
 // ------------------------------------------------------------ fake fetch
