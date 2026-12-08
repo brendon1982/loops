@@ -118,4 +118,44 @@ describe("button cluster styling", () => {
   });
 });
 
+describe("item list selection indicator", () => {
+  // Regression tests for the clipped selection indicator bug.
+  //
+  // `.item-list` sets `overflow-y: auto`, making the <ul> a clipping/scroll
+  // container. The selected item used `outline: 1px solid var(--accent)`,
+  // which paints outside the border box and was clipped on the left/right
+  // (items are full-width) and on top/bottom for the first/last items.
+  // The fix replaces the outline with an inset box-shadow, which paints
+  // inside the border box and can never be clipped. The same applies to
+  // the keyboard focus ring on `.item-button:focus-visible`.
+
+  const css = readCss("lists.css");
+
+  it("styles the selected item with an inset box-shadow, not an outline", () => {
+    const body = ruleBody(css, ".item-list li.selected");
+    expect(body).toBeTruthy();
+    expect(body).toContain("box-shadow: inset 0 0 0 1px var(--accent)");
+    expect(body.includes("outline")).toBeFalsy();
+  });
+
+  it("styles the focus ring with an inset box-shadow, not an outline", () => {
+    const body = ruleBody(css, ".item-list li .item-button:focus-visible");
+    expect(body).toBeTruthy();
+    expect(body).toContain("box-shadow: inset 0 0 0 2px var(--accent)");
+    expect(body).toContain("outline: none");
+    expect(body.includes("outline-offset")).toBeFalsy();
+  });
+
+  it("keeps the .item-list scroll container untouched", () => {
+    // The fix must not change list geometry: the scroll container and
+    // row paddings stay as they were.
+    const body = ruleBody(css, ".item-list");
+    expect(body).toBeTruthy();
+    expect(body).toContain("overflow-y: auto");
+    expect(body).toContain("padding: 0");
+    const liBody = ruleBody(css, ".item-list li");
+    expect(liBody).toContain("padding: 0.5rem 0.6rem");
+  });
+});
+
 run();

@@ -21,7 +21,10 @@
 }
 
 .item-list li:hover { background: #262b34; }
-.item-list li.selected { background: #2b3342; outline: 1px solid var(--accent); }
+.item-list li.selected {
+  background: #2b3342;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 
 /* Selectable list items are real <button>s inside the <li> so they are
    keyboard-focusable and activatable with Enter/Space. The button fills
@@ -43,7 +46,10 @@
   cursor: pointer;
 }
 .item-list li .item-button:hover { filter: none; }
-.item-list li .item-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item-list li .item-button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: none;
+}
 .item-list .meta { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
