@@ -281,7 +281,6 @@ describe("Settings view", () => {
     const views = {
       goals: dom.getElementById("goals-view"),
       feeder: dom.getElementById("feeder-view"),
-      "current-loop": dom.getElementById("current-loop-view"),
       settings: dom.getElementById("settings-view"),
       chat: dom.getElementById("chat-view"),
       logs: dom.getElementById("logs-view"),

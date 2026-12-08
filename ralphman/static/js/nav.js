@@ -6,7 +6,7 @@
 function createNavModule(deps) {
   const { el, onShow } = deps;
 
-  const VIEWS = ["goals", "chat", "feeder", "current-loop", "settings", "logs"];
+  const VIEWS = ["goals", "chat", "feeder", "settings", "logs"];
   let current = null;
 
   function show(view) {

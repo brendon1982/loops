@@ -5,15 +5,12 @@ A dependency free web UI for managing Ralph, built on Python's built-in
 
 ## Features
 
-A side menu switches between five views:
+A side menu switches between four views:
 
 * **Goals** - list, create, view, edit, rename and delete the files in
   the `goals` folder (sibling of this `ralphman` folder).
 * **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
   tail its output live in the browser.
-* **Current Loop** - view the contents of `GOAL.md` and `PROGRESS.md` side
-  by side, with a refresh button, the loop's running state and an automatic
-  refresh every 10 seconds while the view is open.
 * **Settings** - view and edit the loop settings (model, base URL, max
   iterations, max steps, command timeout, max output, interval, verbose)
   stored in `data/settings.json`. The feeder re-reads the file before every
@@ -58,7 +55,7 @@ The automated test suite already redirects everything into temp dirs via
 * `static/index.html` - single page application markup.
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
   (side menu), `goals.js`, `feeder.js`, `runs.js` (loop history),
-  `current-loop.js` (current loop view), `settings.js` (settings view),
+  `settings.js` (settings view),
   `main.js` (wiring/bootstrap).
 * `settings.py` - loop settings storage, validation and flag builder;
   settings live in `data/settings.json`.
@@ -82,7 +79,6 @@ The automated test suite already redirects everything into temp dirs via
 | POST   | /api/feeder/start    | Start the feeder                 |
 | DELETE | /api/feeder/stop     | Stop the feeder                  |
 | GET    | /api/feeder/log      | Tail the feeder log (?offset=N)  |
-| GET    | /api/current-loop    | GOAL.md + PROGRESS.md contents   |
 | GET    | /api/settings        | Current loop settings            |
 | POST   | /api/settings        | Validate and save loop settings  |
 | GET    | /api/runs            | List loop history runs (.ralph)  |

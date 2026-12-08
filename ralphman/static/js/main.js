@@ -42,14 +42,6 @@
     eventFilter: document.getElementById("event-filter"),
     eventFilterCount: document.getElementById("event-filter-count"),
     systemPrompt: document.getElementById("system-prompt"),
-    // current loop
-    currentLoopGoal: document.getElementById("current-loop-goal"),
-    currentLoopGoalTitle: document.getElementById("current-loop-goal-title"),
-    currentLoopProgress: document.getElementById("current-loop-progress"),
-    currentLoopProgressTitle: document.getElementById("current-loop-progress-title"),
-    currentLoopStatus: document.getElementById("current-loop-status"),
-    currentLoopMessage: document.getElementById("current-loop-message"),
-    btnRefreshCurrentLoop: document.getElementById("btn-refresh-current-loop"),
     // settings
     settingsForm: document.getElementById("settings-form"),
     settingModel: document.getElementById("setting-model"),
@@ -71,7 +63,6 @@
       goals: document.getElementById("goals-view"),
       chat: document.getElementById("chat-view"),
       feeder: document.getElementById("feeder-view"),
-      "current-loop": document.getElementById("current-loop-view"),
       settings: document.getElementById("settings-view"),
       logs: document.getElementById("logs-view"),
     },
@@ -91,7 +82,6 @@
   const chat = createChatModule(deps);
   const feeder = createFeederModule(deps);
   const runs = createRunsModule(deps);
-  const currentLoop = createCurrentLoopModule(deps);
   const settings = createSettingsModule(deps);
 
   // The settings view loads its data when the user navigates to it (and on
@@ -112,7 +102,6 @@
   chat.wire();
   feeder.wire();
   runs.wire();
-  currentLoop.wire();
   settings.wire();
   // Deep-link support: open the view named by the URL hash (e.g. #chat),
   // falling back to the goals view for an empty or unknown hash.
@@ -123,7 +112,6 @@
   feeder.refreshStatus();
   feeder.pollLog();
   runs.refresh();
-  currentLoop.refresh();
   settings.refresh();
 
   setInterval(goals.refresh, 5000);
@@ -131,9 +119,6 @@
   setInterval(feeder.pollLog, 2000);
   setInterval(() => {
     if (nav.active() === "logs") runs.refresh();
-  }, 10000);
-  setInterval(() => {
-    if (nav.active() === "current-loop") currentLoop.refresh();
   }, 10000);
 
   // Close the event stream when the page is hidden so the server's SSE

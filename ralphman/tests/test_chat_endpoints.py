@@ -29,7 +29,7 @@ from chats import ChatStore  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "GOAL_FILE", "PROGRESS_FILE", "SETTINGS_FILE", "INSTANCE",
+               "SETTINGS_FILE", "INSTANCE",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store")
 
 

@@ -57,7 +57,7 @@ function loadClientModules() {
   };
   vm.createContext(context);
   for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "events.js",
-                      "chat.js", "feeder.js", "runs.js", "current-loop.js",
+                      "chat.js", "feeder.js", "runs.js",
                       "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
@@ -65,7 +65,7 @@ function loadClientModules() {
   vm.runInContext(
     "Object.assign(__exports, { api, createConfirmModule, createNavModule, " +
     "createGoalsModule, createEventStream, createChatModule, createFeederModule, " +
-    "createRunsModule, createCurrentLoopModule, createSettingsModule });",
+    "createRunsModule, createSettingsModule });",
     context);
   return Object.assign(context, context.__exports);
 }

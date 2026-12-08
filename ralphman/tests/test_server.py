@@ -22,7 +22,7 @@ import server  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "GOAL_FILE", "PROGRESS_FILE", "SETTINGS_FILE", "INSTANCE",
+               "SETTINGS_FILE", "INSTANCE",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store")
 
 
@@ -43,10 +43,6 @@ class ConfigureTest(unittest.TestCase):
                          os.path.join(server.ROOT_DIR, "goals"))
         self.assertEqual(server.RUNS_DIR,
                          os.path.join(server.ROOT_DIR, ".ralph"))
-        self.assertEqual(server.GOAL_FILE,
-                         os.path.join(server.ROOT_DIR, "GOAL.md"))
-        self.assertEqual(server.PROGRESS_FILE,
-                         os.path.join(server.ROOT_DIR, "PROGRESS.md"))
 
     def test_root_sets_workspace_relative_paths(self):
         server.configure(root=self.tmpdir,
@@ -58,10 +54,6 @@ class ConfigureTest(unittest.TestCase):
                          os.path.join(self.tmpdir, ".ralph"))
         self.assertEqual(server.FEEDER_SCRIPT,
                          os.path.join(self.tmpdir, "ralph_feeder.py"))
-        self.assertEqual(server.GOAL_FILE,
-                         os.path.join(self.tmpdir, "GOAL.md"))
-        self.assertEqual(server.PROGRESS_FILE,
-                         os.path.join(self.tmpdir, "PROGRESS.md"))
 
     def test_default_instance_keeps_unsuffixed_files(self):
         server.configure(root=self.tmpdir,

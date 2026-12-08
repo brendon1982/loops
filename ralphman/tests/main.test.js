@@ -38,8 +38,6 @@ describe("main.js wiring", () => {
       { method: "GET", url: "/api/feeder/status", body: { running: false } },
       { method: "GET", url: /^\/api\/feeder\/log/, body: { offset: 0, text: "" } },
       { method: "GET", url: "/api/runs", body: { runs: [] } },
-      { method: "GET", url: "/api/current-loop",
-        body: { goal: null, progress: null, loopRunning: false } },
       { method: "GET", url: "/api/settings",
         body: { settings: SETTINGS, defaults: SETTINGS } },
     ]);

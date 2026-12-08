@@ -26,7 +26,6 @@ const api = {
   startFeeder() { return api.request("POST", "/api/feeder/start"); },
   stopFeeder() { return api.request("DELETE", "/api/feeder/stop"); },
   clearFeederLog() { return api.request("DELETE", "/api/feeder/log"); },
-  currentLoop() { return api.request("GET", "/api/current-loop"); },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listChats() { return api.request("GET", "/api/chats"); },

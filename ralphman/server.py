@@ -81,8 +81,6 @@ FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
 FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
 LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
 SETTINGS_FILE = loop_settings.SETTINGS_FILE
-GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
-PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
 
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
@@ -123,15 +121,13 @@ def configure(root=None, instance=None, data_dir=None):
     global DATA_DIR
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
-    global GOAL_FILE, PROGRESS_FILE, SETTINGS_FILE
+    global SETTINGS_FILE
     global CHAT_DB_FILE, chat_store
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
     FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
-    GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
-    PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -383,37 +379,6 @@ def shutdown_all() -> None:
     turn_manager_module.manager.wait_all(timeout=5.0)
     if chat_store is not None:
         chat_store.close()
-
-
-# --------------------------------------------------------------------------
-# Current loop helpers (GOAL.md / PROGRESS.md)
-# --------------------------------------------------------------------------
-
-def _read_text_file(path: str) -> dict:
-    """Read a workspace file for display. Returns {name, size, content}."""
-    name = os.path.basename(path)
-    if not os.path.isfile(path):
-        return {"name": name, "size": 0, "content": "", "missing": True}
-    size = os.path.getsize(path)
-    if size > MAX_FILE_SIZE:
-        return {"name": name, "size": size, "content": "",
-                "missing": False, "error": "File too large to display (%d bytes)." % size}
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            content = fh.read()
-    except OSError as exc:
-        return {"name": name, "size": size, "content": "",
-                "missing": False, "error": "Could not read file: %s" % exc}
-    return {"name": name, "size": size, "content": content, "missing": False}
-
-
-def current_loop() -> dict:
-    """Return the contents of GOAL.md and PROGRESS.md plus loop status."""
-    return {
-        "goal": _read_text_file(GOAL_FILE),
-        "progress": _read_text_file(PROGRESS_FILE),
-        "loopRunning": loop_running(),
-    }
 
 
 # --------------------------------------------------------------------------
@@ -800,8 +765,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     pass
             return self._send_json(read_log(offset))
-        if path == "/api/current-loop":
-            return self._send_json(current_loop())
         if path == "/api/settings":
             try:
                 return self._send_json({"settings": get_settings()})

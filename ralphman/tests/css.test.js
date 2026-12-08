@@ -93,7 +93,7 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(6);
+    expect(count).toBe(5);
   });
 });
 
