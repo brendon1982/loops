@@ -12,7 +12,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -273,6 +275,36 @@ class SettingsEndpointTest(unittest.TestCase):
         server.configure(root=self.tmpdir, instance="alpha")
         server.SETTINGS_FILE = alpha_path
         self.assertEqual(server.get_settings()["maxSteps"], 3)
+
+
+class StaticCacheControlTest(unittest.TestCase):
+    """Static file responses must carry a Cache-Control header so fixed
+    assets are not served from a stale browser cache."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), server.RalphManHandler)
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever,
+                                      daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+
+    def test_static_response_has_cache_control_header(self):
+        with urllib.request.urlopen(self.base + "/index.html") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
+
+    def test_static_asset_response_has_cache_control_header(self):
+        with urllib.request.urlopen(self.base + "/css/base.css") as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
 
 
 if __name__ == "__main__":

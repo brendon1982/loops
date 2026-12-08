@@ -721,6 +721,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
+        # Static assets (CSS/JS/HTML) must not be served from a stale
+        # browser cache after fixes ship.
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(data)
 

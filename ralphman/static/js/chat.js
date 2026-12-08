@@ -19,6 +19,21 @@ function createChatModule(deps) {
     el.chatThread.classList.toggle("hidden", !visible);
   }
 
+  // Single source of truth for panel visibility: derive it from
+  // state.selected so the panels can never drift out of sync. When no chat
+  // is selected, clear any stale thread content (title, messages, message
+  // line) so a deleted chat leaves no ghost behind.
+  function syncPanels() {
+    if (state.selected) {
+      setPanelVisible(true);
+      return;
+    }
+    setPanelVisible(false);
+    el.chatTitle.textContent = "Chat";
+    el.chatMessages.innerHTML = "";
+    setMessage("");
+  }
+
   async function refresh() {
     const data = await api.listChats();
     state.chats = data.chats;
@@ -27,6 +42,7 @@ function createChatModule(deps) {
       state.selected = null;
     }
     renderList();
+    syncPanels();
   }
 
   function renderList() {
@@ -109,7 +125,7 @@ function createChatModule(deps) {
       el.chatTitle.textContent = chat.title || "Chat";
       renderMessages(chat.messages);
       setMessage("");
-      setPanelVisible(true);
+      syncPanels();
       renderList();
     } catch (err) {
       setMessage(err.message, true);
@@ -133,10 +149,6 @@ function createChatModule(deps) {
       await api.deleteChat(id);
       if (state.selected === id) {
         state.selected = null;
-        el.chatTitle.textContent = "Chat";
-        el.chatMessages.innerHTML = "";
-        setMessage("");
-        setPanelVisible(false);
       }
       await refresh();
     } catch (err) {

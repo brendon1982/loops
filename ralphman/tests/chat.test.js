@@ -111,8 +111,58 @@ describe("Chat view", () => {
     dom.getElementById("confirm-ok").click();
     await flush();
     await flush();
+    // Correct behavior: the empty state is visible again and the thread
+    // is hidden. (The old buggy setPanelVisible produced the opposite.)
     expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
     expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+  });
+
+  it("clears stale thread content when the open chat is deleted", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+      { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    // The deleted chat's content is rendered before deletion.
+    expect(messageDivs()).toHaveLength(2);
+    expect(dom.getElementById("chat-title").textContent).toBe("First");
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    dom.getElementById("confirm-ok").click();
+    await flush();
+    await flush();
+    // No ghost of the deleted chat: messages, title and message line
+    // are all cleared.
+    expect(messageDivs()).toHaveLength(0);
+    expect(dom.getElementById("chat-title").textContent).toBe("Chat");
+    expect(dom.getElementById("chat-message").textContent).toBe("");
+  });
+
+  it("refresh() re-syncs the panels with state.selected", async () => {
+    // The selected chat vanishes from the list (deleted elsewhere), so a
+    // refresh must drop the selection and show the empty state again.
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
+      } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
+    // The chat is gone from the catalogue; refresh must reconcile.
+    await chat.refresh();
+    expect(chat.state.selected).toBe(null);
+    expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+    expect(messageDivs()).toHaveLength(0);
   });
 
   it("cancelling the delete dialogue keeps the chat", async () => {
