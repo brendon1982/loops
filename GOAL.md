@@ -1,17 +1,20 @@
 # Goal
 
-Clear the "Thinking..." composer line when a chat turn finishes.
+Add spacing between multiple tool calls in an assistant message in the chat view.
 
-In `ralphman/static/js/chat.js`, `send()` sets `setMessage("Thinking...")`.
-The `turn_completed` handler calls `setTurnRunning(false)` and `refresh()`
-but never `setMessage("")`, and `syncPanels()` only clears the line when no
-chat is selected. As a result "Thinking..." stays under the composer
-indefinitely after a successful turn. The same applies to the "Turn
-stopped." line after `turn_cancelled`, which persists until the next send.
+In `ralphman/static/js/chat.js` `appendMessage()`, when an assistant message
+carries `tool_calls`, each collapsible bubble is appended as a child of the
+wrapper `.chat-message.chat-message-assistant` div. The wrapper is a plain
+block container with no flex/gap, and `.chat-message-collapsible` in
+`ralphman/static/css/chat.css` has no margin, so consecutive tool-call
+bubbles (and the prose body above them) render flush against each other.
+The 10px `gap` on `.chat-messages` only applies between top-level children.
 
 ## Acceptance criteria
-- After `turn_completed`, the composer message line is cleared.
-- After `turn_cancelled`, the "Turn stopped." line is cleared (either
-  immediately or after a short delay, consistently).
-- `turn_error` messages remain visible until the next user action.
-- The "Thinking..." indicator still shows while a turn is running.
+- Consecutive tool-call bubbles within a single assistant message are
+  visually separated by a consistent gap.
+- The prose body of an assistant message is also separated from the first
+  tool-call bubble below it.
+- The fix does not change spacing between top-level messages in the thread.
+- Existing CSS conventions are respected (selectors no deeper than two
+  levels, no `!important`).
