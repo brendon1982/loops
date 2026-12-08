@@ -1,32 +1,32 @@
 # Progress
 
-## Status: COMPLETE — all tests pass
+## Done (this iteration)
 
-## What was fixed this iteration
-
-1. **Test bug (4 failures):** `IndexRenderTest` and the two HTTP 500 tests
-   called `_render_index()` / `urlopen` *inside* the `with open(...)` block
-   that wrote the modified template, so the write was not yet flushed and the
-   server read the original file. Moved the assertion calls outside the
-   `with` block in `tests/test_server.py`.
-2. **Assembled page must start with `<!DOCTYPE html>`:** removed the leading
-   explanatory comment from `static/index.html` (the skeleton now starts
-   directly with `<!-- partial: head.html -->`) and moved the naming comment
-   in `partials/head.html` to *after* the doctype line.
+- Deleted `static/css/components.css` (the previous iteration's `rm` had
+  silently failed because the shell cwd was already inside `ralphman`,
+  so `ralphman/static/css/components.css` did not exist there).
+- Updated `tests/chat.test.js`: the regression test that reads
+  `components.css` now reads `chat.css` (the file that owns
+  `.chat-empty` / `.chat-thread`); comment updated too.
+- Verified rule-for-rule equivalence: a script compared all rules from
+  the old `layout.css` + `components.css` (via `git show HEAD`) against
+  the concatenation of the new files. Zero missing, zero duplicated;
+  the only "extra" rules are the 7 pre-existing `base.css` rules
+  (`:root`, `*`, `body`, `h1`–`h4`), which base.css owns.
+- Verified `:root` appears only in `base.css`.
+- Verified all 9 CSS files are ≤ 128 lines (only `chat.css` slightly
+  exceeds the ~120 guideline; it is one cohesive component).
+- Verified `static/partials/head.html` links base, layout, then
+  lists, chat, modal, forms, status, runs, current-loop — no
+  `components.css` link.
+- Live server check: all 9 CSS files serve 200 with `text/css`;
+  `components.css` returns 404.
 
 ## Verification
 
-- `cd ralphman && python -m unittest discover -s tests -p "test_*.py"` —
-  113 tests, OK.
-- `cd ralphman && node tests/run-all.js` — 9/9 test files passed.
-- HTTP tests confirm `GET /` and `GET /index.html` return the assembled page
-  with correct headers and no `<!-- partial:` markers; missing/traversal
-  partial markers yield 500.
+- `node tests/run-all.js` → 9/9 test files passed.
+- `python -m unittest discover -s tests -p "test_*.py"` → 113 tests OK.
 
-## Final state
+## Next
 
-- `static/partials/` holds 10 partials (head, nav, 6 views, modal, foot).
-- `static/index.html` is a small skeleton of `<!-- partial: NAME -->` markers.
-- `server.py` `_render_index()` assembles the page, rejects `..`/`/`/`\` in
-  partial names, raises on missing partials (500 via the route).
-- DOM structure and element IDs unchanged; JS tests load the assembled DOM.
+- Commit all changes with a descriptive message.

@@ -1,0 +1,27 @@
+/* status.css — status badges, running/stopped colors, message lines */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+.status {
+  font-size: 0.85rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.status.running,
+.status[data-status="running"] { color: var(--ok); border-color: var(--ok); }
+.status.stopped,
+.status[data-status="stopped"] { color: var(--muted); }
+
+.message {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+.message.error { color: var(--danger); }
+
+.editor-message { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--muted); min-height: 1em; }
+.editor-message.error { color: var(--danger); }

@@ -1,0 +1,34 @@
+/* current-loop.css — current loop file panes */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+.current-loop-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.current-loop-file {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.current-loop-file h3 { margin: 0 0 0.4rem; }
+
+.current-loop-file pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

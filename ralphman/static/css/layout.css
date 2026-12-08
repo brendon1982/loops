@@ -1,3 +1,7 @@
+/* layout.css — page chrome: header, app shell, side nav, main, view grid, panels */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
 header {
   display: flex;
   align-items: center;
@@ -63,76 +67,6 @@ main {
 
 .view-single .panel { height: 100%; }
 
-.current-loop-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-.current-loop-file {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.current-loop-file h3 { margin: 0 0 0.4rem; }
-
-.current-loop-file pre {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  overflow-y: auto;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.6rem;
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.78rem;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.message {
-  margin: 0.4rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-height: 1em;
-}
-
-.message.error { color: var(--danger); }
-
-.settings-view .panel { overflow-y: auto; }
-
-.settings-form {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  max-width: 34rem;
-}
-
-.settings-form label {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.settings-form input[type="text"],
-.settings-form input[type="number"] {
-  width: 100%;
-  max-width: 20rem;
-}
-
-.settings-form input[type="checkbox"] { justify-self: start; }
-
-.settings-form textarea {
-  width: 100%;
-  max-width: 20rem;
-  resize: vertical;
-  font: inherit;
-}
-
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -154,15 +88,3 @@ main {
 }
 
 .panel-footer { margin-top: 0.5rem; }
-
-.run-detail-body {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-.iteration-detail-body {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}

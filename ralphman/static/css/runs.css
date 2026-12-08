@@ -1,0 +1,111 @@
+/* runs.css — run/iteration detail panels, event list and log output */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+.log-output {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.run-config, .system-prompt {
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.events-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.events-header h4 { margin: 0; }
+
+.events-header .event-filter {
+  flex: 1 1 8rem;
+  min-width: 6rem;
+}
+
+.event-filter-count {
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.event-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.event-list li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  background: var(--bg);
+}
+
+.event-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.event-toggle {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.event-list li.collapsed .event-head {
+  margin-bottom: 0;
+}
+
+.event-list li.collapsed .event-body {
+  display: none;
+}
+
+.event-kind {
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.event-tool_result .event-kind { color: var(--ok); }
+.event-assistant .event-kind { color: #d8a53f; }
+
+.event-meta { color: var(--muted); font-size: 0.75rem; }
+
+.event-body {
+  margin: 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+}

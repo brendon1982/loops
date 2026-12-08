@@ -1,0 +1,69 @@
+/* forms.css — settings form, goal editor inputs and shared button styling */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+button:hover { filter: brightness(1.1); }
+button.danger { background: var(--danger); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.settings-view .panel { overflow-y: auto; }
+
+.settings-form {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  max-width: 34rem;
+}
+
+.settings-form label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.settings-form input[type="text"],
+.settings-form input[type="number"] {
+  width: 100%;
+  max-width: 20rem;
+}
+
+.settings-form input[type="checkbox"] { justify-self: start; }
+
+.settings-form textarea {
+  width: 100%;
+  max-width: 20rem;
+  resize: vertical;
+  font: inherit;
+}
+
+.goal-name {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  min-width: 180px;
+}
+
+.goal-content {
+  flex: 1;
+  min-height: 120px;
+  resize: none;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem;
+}

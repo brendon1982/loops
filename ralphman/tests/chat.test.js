@@ -335,7 +335,7 @@ describe("Chat view", () => {
 
   it("hides the chat panels via the hidden attribute, not a CSS class", () => {
     // Regression test for the bug where `.chat-empty { display: flex; }` /
-    // `.chat-thread { display: flex; }` in components.css (loaded after
+    // `.chat-thread { display: flex; }` in chat.css (loaded after
     // base.css) overrode the generic `.hidden { display: none; }` class
     // rule, so the empty state and the open thread were both visible at
     // once. The fix is to use the native `hidden` attribute instead of a
@@ -360,10 +360,10 @@ describe("Chat view", () => {
 
     // The panels still have their plain display rules (the hidden state
     // comes from the attribute, not from CSS).
-    const componentsCss = fs.readFileSync(
-      path.join(cssDir, "components.css"), "utf-8");
+    const chatCss = fs.readFileSync(
+      path.join(cssDir, "chat.css"), "utf-8");
     for (const panel of [".chat-empty", ".chat-thread"]) {
-      expect(componentsCss).toContain(panel);
+      expect(chatCss).toContain(panel);
     }
   });
 
