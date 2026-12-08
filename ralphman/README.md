@@ -66,6 +66,30 @@ The automated test suite already redirects everything into temp dirs via
   `loop.pid`, `chats.db` and per-chat databases in `data/chats/`.
   Created automatically when the server or feeder runs.
 
+## Schema migrations
+
+All SQLite schema changes go through the migrations utility in
+`migrations.py` — never hand-rolled DDL. The actual migrations live in
+`chat_migrations.py`, registered as two schemas: `"chats"`
+(`data/chats.db`) and `"chat-messages"` (`data/chats/chat-<id>.db`).
+
+The rules (full detail in the `migrations.py` module docstring):
+
+* Migrations are linear, forward-only and **append-only**: never edit a
+  shipped migration — fix a bad one by appending a new migration.
+* To add one: append a `Migration` with the next version number to the
+  relevant schema, use the module's schema-change helpers
+  (`add_column`, `drop_column`, `rename_table`, `rename_column`,
+  `create_index`, `rebuild_table`), and add a step-up test.
+* Fresh databases run all migrations from 0; there is no schema
+  snapshot.
+
+Run the migration tests with:
+
+```
+python -m unittest ralphman.tests.test_migrations -v
+```
+
 ## API
 
 | Method | Path                 | Purpose                          |

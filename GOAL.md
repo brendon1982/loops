@@ -1,68 +1,71 @@
-# Goal: SQLite migrations — convert existing chat schemas to migrations
+# Goal: Document the SQLite migrations utility for agents and humans
 
-Migrate `ralphman/chats.py` from `CREATE TABLE IF NOT EXISTS` bootstrap
-to the migrations utility (goals 001 and 002), so all schema changes in
-RalphMan go through versioned, transactional migrations.
+Add the documentation that makes the migrations utility (goals 001–003)
+discoverable and self-explanatory. This codebase is run by autonomous
+agents: an agent working on a future schema change will not automatically
+read `README.md` or module docstrings — it has to open the file it is
+editing. Documentation must therefore live where an agent touching schema
+code will encounter it.
 
 ## Problem
 
-`ralphman/chats.py` creates its two tables with
-`CREATE TABLE IF NOT EXISTS`:
+After goals 001–003 land, the conventions of the migrations utility
+(linear append-only versioning, never edit a shipped migration, how to
+add a new migration, which helpers exist) exist only in the goal files
+that created them. Goal files are transient — the feeder moves them into
+`GOAL.md` and they are overwritten by the next goal. Nothing durable
+tells a future agent:
 
-- `_init_catalogue()` — the `chats` table in `data/chats.db`, called
-  once from `ChatStore.__init__`.
-- `_init_chat_db(chat_id)` — the `messages` table in
-  `data/chats/chat-<id>.db`, called from `create_chat()` and on every
-  `_connect_chat()`.
+- that a migrations utility exists and is the only way to change schema;
+- that shipped migrations must never be edited (a new migration is the
+  fix instead);
+- how to add a migration (version numbering, helper functions, required
+  tests);
+- that fresh databases run all migrations from 0 and there is no schema
+  snapshot.
 
-This means existing databases are silently stale after any schema
-change, and there is no version stamp. Now that the utility exists, the
-existing schemas should become its first migrations.
+The likely failure mode without documentation: a future agent edits a
+shipped migration in place, or hand-rolls DDL outside the utility.
 
 ## Fix
 
-1. **Define two schemas** in the registry:
-   - `"chats"` — the catalogue database. Migration 0001 creates the
-     `chats` table exactly as it is defined today.
-   - `"chat-messages"` — the per-chat message database. Migration 0001
-     creates the `messages` table exactly as it is defined today.
+Two documentation changes, both small and proportionate:
 
-2. **`ChatStore` integration**:
-   - Replace `_init_catalogue()` with a call to the `"chats"` schema's
-     `migrate()` on a catalogue connection (eager, at store init).
-   - Replace the `_init_chat_db()` call inside `_connect_chat()` with
-     the `"chat-messages"` schema's `migrate()` on that connection.
-     Keep the existing lazy pattern (migrate on connect) — it is the
-     right shape for per-chat databases and becomes a cheap no-op once
-     current. `_init_chat_db()` can then be removed or reduced to a
-     migrate call.
-   - `create_chat()` no longer needs its own table-creation step; the
-     first connect migrates.
+1. **`ralphman/migrations.py` module docstring** (the highest-value
+   location — an agent about to touch schema code opens the module it is
+   editing). It must state:
+   - the purpose: versioned, transactional SQLite schema migrations;
+   - the conventions: linear, forward-only, append-only; never edit a
+     shipped migration — fix a bad one with a new migration;
+   - how to add a migration: append a new `Migration` with the next
+     version number to the relevant `Schema`, use the helper functions
+     for schema changes, and add a step-up test;
+   - that fresh databases run all migrations from 0 (no snapshot);
+   - a one-line pointer to each registered schema and which database
+     file it owns.
 
-3. **Behaviour preservation**: the schema produced by running migration
-   0001 must be byte-identical (modulo `sqlite_master` ordering) to
-   what `CREATE TABLE IF NOT EXISTS` produces today. Existing
-   databases created by the old code have `user_version = 0`, so they
-   will be stamped and migrated on first connect — for databases that
-   already match migration 0001 this is a no-op schema-wise.
+2. **A short "Schema migrations" section in `ralphman/README.md`**
+   (near the Layout section), covering the same ground in prose for
+   humans and agents reading the RalphMan docs: where migrations live,
+   the append-only rule, how to add one, and how to run the migration
+   tests. Keep it under ~20 lines; link to the module docstring rather
+   than duplicating detail.
 
-4. **Tests**:
-   - Update `ralphman/tests/test_chats.py` if any test asserts on
-     bootstrap behaviour.
-   - Add a test that a database created by the *old* code path (plain
-     `CREATE TABLE IF NOT EXISTS` with the current DDL, `user_version`
-     0) is correctly recognised and migrated by the new code, with no
-     schema change and no data loss.
-   - Add a test that a fresh `ChatStore` produces databases at the
-     latest version.
+Explicitly out of scope:
+
+- No separate `MIGRATIONS.md` or conventions file — one docstring plus
+  one README section is proportionate; more becomes stale documentation
+  nobody reads.
+- No changes to `PROMPT.md` — project-specific conventions belong in
+  code-adjacent docs, not the permanent system prompt.
 
 ## Acceptance criteria
 
-- No `CREATE TABLE` statements remain in `chats.py`; all DDL lives in
-  migration definitions.
-- Existing chat databases open, read, and write correctly after the
-  change (covered by the old-code-database test above).
-- The catalogue is migrated eagerly at store init; per-chat databases
-  are migrated lazily on connect.
-- The full Python test suite passes (`ralphman/tests` and
-  `test_ralph_feeder.py`).
+- `ralphman/migrations.py`'s module docstring covers every bullet in
+  Fix item 1.
+- `ralphman/README.md` has a "Schema migrations" section covering the
+  same ground, under ~20 lines, consistent with the docstring.
+- The documentation matches the code as it actually exists after goals
+  001–003 (verify by reading the module, not the goal files).
+- No behavioural changes; the full Python test suite passes
+  (`ralphman/tests` and `test_ralph_feeder.py`).

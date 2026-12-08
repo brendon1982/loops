@@ -31,7 +31,35 @@ Design notes / correctness properties
   "current schema snapshot", so the fresh-build path and the upgrade path
   converge.
 * **Linear, forward-only, append-only**: no down migrations, no
-  branching. A bad migration is fixed by a new migration.
+  branching. **Never edit a shipped migration** — a bad one is fixed by
+  appending a new migration, never by rewriting history.
+
+How to add a migration
+----------------------
+
+1. Append a new :class:`Migration` (via the :func:`migration` decorator)
+   with the next version number to the relevant :class:`Schema`'s list
+   in the module that owns it (e.g. ``chat_migrations.py``). Versions
+   are strictly increasing; the schema sorts by version, so declaration
+   order does not matter.
+2. Write the schema change using the helper functions below rather than
+   hand-rolled DDL where a helper exists.
+3. Add a step-up test in ``tests/test_migrations.py`` (or the owning
+   module's test file) that migrates from the previous version and
+   checks the resulting schema.
+
+Fresh databases run all migrations from 0 — there is no separate schema
+snapshot, so the fresh-build path and the upgrade path always converge.
+
+Registered schemas
+------------------
+
+* ``"chats"`` — the catalogue database, ``data/chats.db``;
+* ``"chat-messages"`` — the per-chat message database,
+  ``data/chats/chat-<id>.db``.
+
+(Both are registered by ``chat_migrations.py``; look it up with
+:func:`get_schema`.)
 
 Schema-change helpers
 ---------------------
