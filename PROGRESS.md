@@ -1,29 +1,10 @@
 # Progress
 
-## Done
+## Iteration 1 — COMPLETE
 
-- **layout.css**: replaced ID selectors with classes:
-  - `#feeder-view`, `#current-loop-view`, `#settings-view` → shared
-    `.view-single` (single-column grid, full height, stretch).
-  - `#current-loop-message` / `#settings-message` → shared `.message`
-    with `.message.error` for the danger color.
-  - Settings panel's `overflow-y: auto` preserved via `.settings-view .panel`.
-- **components.css**: also converted its ID selectors to classes (the
-  acceptance criteria require *no* CSS file to contain ID selectors):
-  `#goal-name` → `.goal-name`, `#goal-content` → `.goal-content`,
-  `#editor-message` → `.editor-message`, `#log-output` → `.log-output`,
-  `#run-config`/`#system-prompt` → `.run-config`/`.system-prompt`,
-  `#event-filter` → `.event-filter`, `#chat-view` → `.chat-view`,
-  `#chat-message` → `.chat-message-line` (avoids clashing with the
-  existing `.chat-message` bubble class).
-- **index.html**: added the new classes alongside all existing IDs; no IDs
-  removed or renamed. `main.js` wiring untouched.
-- **tests**: no test asserted on CSS ID selectors (they use
-  `getElementById` against the harness DOM, which is unaffected). The
-  chat.test.js CSS scan only forbids `.hidden` rules — still passes.
-
-## Verification
-
-- `grep -nE "#[a-zA-Z]" ralphman/static/css/*.css` (excluding hex colors):
-  no matches — no ID selectors remain in any CSS file.
-- `cd ralphman && node tests/run-all.js`: 9/9 test files passed.
+- `ralphman/static/css/base.css`: added `display: flex; flex-direction: column; height: 100vh;` to `body`.
+- `ralphman/static/css/layout.css`: replaced `.app { height: calc(100vh - 56px); }` with `flex: 1; min-height: 0;`.
+- Verified no `calc(100vh` remains in any CSS/JS/HTML file (only a stale log file `ralphman/data/feeder.log` mentions it).
+- Verified `main { overflow-y: auto }` and panel `min-height: 0` rules unchanged and still correct under the new flex column layout.
+- No JS changes needed; no tests depend on the old layout math.
+- `cd ralphman && node tests/run-all.js` → 9/9 test files passed.

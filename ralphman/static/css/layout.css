@@ -10,7 +10,8 @@ header {
 
 .app {
   display: flex;
-  height: calc(100vh - 56px);
+  flex: 1;
+  min-height: 0;
 }
 
 nav.side-nav {
