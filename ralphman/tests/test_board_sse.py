@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Tests for the board-scoped SSE channels (server.py ``_serve_sse``).
+
+Covers the ``?channel=board`` and ``?channel=card-<id>`` subscription
+modes of ``GET /api/events``: validation (400/404), streaming of board
+publishes (card create/move/delete, scheduler status), and the
+poll-and-publish of new goal-DB event rows on ``card-<id>`` channels.
+
+The handler is exercised directly with a fake handler object (no
+socket), following the ``test_sse.py`` pattern. ``server.configure()``
+points every runtime file at a temp dir so the real ``data/`` folder is
+never touched.
+
+Run with:  python -m unittest ralphman.tests.test_board_sse -v
+"""
+
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+import sys
+sys.path.insert(0, sys_path_hack)
+
+import events as event_bus_module  # noqa: E402
+import server  # noqa: E402
+
+_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
+               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
+               "INSTANCE",
+               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
+               "settings_store", "BOARD_DB_FILE", "board_store",
+               "scheduler")
+
+#: A syntactically valid but nonexistent card id (32 hex chars).
+UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
+
+
+class FakeWFile(io.BytesIO):
+    """A wfile that records everything written to it."""
+
+    def flush(self):
+        pass
+
+
+class FakeHandler:
+    """Minimal stand-in for RalphManHandler for ``_serve_sse``."""
+
+    def __init__(self, path, wfile=None):
+        self.path = path
+        self.wfile = wfile if wfile is not None else FakeWFile()
+        self.close_connection = False
+        self.error_status = None
+        self.error_message = None
+
+    def send_response(self, status):
+        pass
+
+    def send_header(self, name, value):
+        pass
+
+    def end_headers(self):
+        pass
+
+    def _send_error_json(self, message, status=400):
+        self.error_status = status
+        self.error_message = message
+
+    def _validate_sse_channel(self, channel):
+        return server.RalphManHandler._validate_sse_channel(self, channel)
+
+
+class BoardSSEChannelTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
+        server.configure(root=self.tmpdir,
+                         data_dir=os.path.join(self.tmpdir, "data"))
+        self._saved_heartbeat = server.SSE_HEARTBEAT_SECONDS
+        server.SSE_HEARTBEAT_SECONDS = 0.05
+        # A previous test's shutdown_all() may have set the shutdown
+        # flag; clear it so new handlers actually stream.
+        server.sse_shutdown.clear()
+        # A previous test's shutdown_all() may have left the poller stop
+        # flag set; clear it so card subscriptions can start the poller.
+        server._card_poll_stop.clear()
+        with server._card_poll_lock:
+            server._card_watch.clear()
+
+    def tearDown(self):
+        server.sse_shutdown.set()  # unblock any handler still looping
+        server._stop_card_poller()
+        time.sleep(0.05)  # let the poller thread observe the stop flag
+        server.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
+        for name, value in self._orig.items():
+            setattr(server, name, value)
+        if server.chat_store is not None:
+            server.chat_store.close()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    # -- helpers -----------------------------------------------------------
+
+    def _run_handler(self, handler):
+        thread = threading.Thread(target=server.RalphManHandler._serve_sse,
+                                  args=(handler,), daemon=True)
+        thread.start()
+        return thread
+
+    def _wait_subscribed(self, channel, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if event_bus_module.bus.subscriber_count(channel) >= 1:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def _wait_for(self, predicate, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def _create_card(self, title="Card"):
+        return server.create_board_card(title)
+
+    def _write_goal_event(self, card, kind="step", payload=None):
+        import sqlite3
+        conn = sqlite3.connect(card["goal_db"])
+        try:
+            conn.execute(
+                "INSERT INTO events (iteration, kind, step, payload, "
+                "created) VALUES (?, ?, ?, ?, ?)",
+                (1, kind, 0, json.dumps(payload or {"x": 1}), time.time()))
+            conn.commit()
+        finally:
+            conn.close()
+
+    # -- validation --------------------------------------------------------
+
+    def test_board_channel_is_valid(self):
+        handler = FakeHandler("/api/events?channel=board")
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed("board"))
+            self.assertIsNone(handler.error_status)
+        finally:
+            server.sse_shutdown.set()
+            thread.join(timeout=5)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+
+    def test_invalid_channel_is_400(self):
+        handler = FakeHandler("/api/events?channel=nonsense")
+        server.RalphManHandler._serve_sse(handler)
+        self.assertEqual(handler.error_status, 400)
+
+    def test_unknown_card_channel_is_404(self):
+        handler = FakeHandler("/api/events?channel=card-%s" % UNKNOWN_ID)
+        server.RalphManHandler._serve_sse(handler)
+        self.assertEqual(handler.error_status, 404)
+
+    def test_chat_id_and_channel_together_is_400(self):
+        handler = FakeHandler("/api/events?chatId=abc&channel=board")
+        server.RalphManHandler._serve_sse(handler)
+        self.assertEqual(handler.error_status, 400)
+
+    def test_neither_chat_id_nor_channel_is_400(self):
+        handler = FakeHandler("/api/events")
+        server.RalphManHandler._serve_sse(handler)
+        self.assertEqual(handler.error_status, 400)
+
+    # -- board channel streaming --------------------------------------------
+
+    def test_board_channel_receives_card_lifecycle_publishes(self):
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=board", wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed("board"))
+            card = self._create_card("Live")
+            server.move_board_card(card["id"], column="todo")
+            server.delete_board_card(card["id"])
+            self.assertTrue(self._wait_for(
+                lambda: all(tag in wfile.getvalue() for tag in (
+                    b"event: card_created",
+                    b"event: card_moved",
+                    b"event: card_deleted"))))
+        finally:
+            server.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        self.assertIn(b"event: card_created", data)
+        self.assertIn(b"event: card_moved", data)
+        self.assertIn(b"event: card_deleted", data)
+        self.assertIn(b'"column": "todo"', data)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+
+    def test_board_channel_receives_scheduler_status_publishes(self):
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=board", wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed("board"))
+            ok, _ = server.scheduler_start()
+            self.assertTrue(ok)
+            ok, _ = server.scheduler_stop()
+            self.assertTrue(ok)
+            self.assertTrue(self._wait_for(
+                lambda: wfile.getvalue().count(b"event: scheduler_status") >= 2))
+        finally:
+            server.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        self.assertIn(b'"running": true', data)
+        self.assertIn(b'"running": false', data)
+
+    # -- card channel streaming (poll-and-publish) --------------------------
+
+    def test_card_channel_receives_polled_goal_db_events(self):
+        card = self._create_card("Polled")
+        channel = "card-%s" % card["id"]
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed(channel))
+            # The high-water mark is taken at subscribe time, so the
+            # event row must be written AFTER subscribing.
+            self._write_goal_event(card, kind="iteration",
+                                   payload={"note": "hello"})
+            self.assertTrue(self._wait_for(
+                lambda: b"event: card_event" in wfile.getvalue(),
+                timeout=10.0))
+        finally:
+            server.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        self.assertIn(b"event: card_event", data)
+        self.assertIn(b"hello", data)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count(channel), 0)
+
+    def test_card_channel_ignores_events_written_before_subscribe(self):
+        card = self._create_card("Old")
+        # Write an event row BEFORE anyone subscribes: the high-water
+        # mark at subscribe time must skip it.
+        self._write_goal_event(card, payload={"stale": True})
+        channel = "card-%s" % card["id"]
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed(channel))
+            time.sleep(1.5)  # several poll cycles
+            self.assertNotIn(b"stale", wfile.getvalue())
+        finally:
+            server.sse_shutdown.set()
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

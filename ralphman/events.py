@@ -72,6 +72,11 @@ class EventBus:
         with self._lock:
             return len(self._subscribers.get(chat_id, ()))
 
+    def channels(self) -> list[str]:
+        """Channel names with at least one active subscriber."""
+        with self._lock:
+            return [name for name, subs in self._subscribers.items() if subs]
+
 
 # The process-wide bus used by the server and the turn manager.
 bus = EventBus()
