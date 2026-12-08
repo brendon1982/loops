@@ -1,62 +1,68 @@
-# Goal: SQLite migrations — schema-change helpers
+# Goal: SQLite migrations — convert existing chat schemas to migrations
 
-Add small helper functions to the migrations utility (built in goal
-001) that cover the schema changes we will actually write, so individual
-migrations do not hand-roll SQLite's sharp edges.
+Migrate `ralphman/chats.py` from `CREATE TABLE IF NOT EXISTS` bootstrap
+to the migrations utility (goals 001 and 002), so all schema changes in
+RalphMan go through versioned, transactional migrations.
 
 ## Problem
 
-SQLite schema changes have sharp edges that every future migration will
-hit:
+`ralphman/chats.py` creates its two tables with
+`CREATE TABLE IF NOT EXISTS`:
 
-- Adding a column with a default/backfill, dropping a column, renaming
-  tables/columns are the common cases but each has gotchas.
-- `ALTER TABLE ... DROP COLUMN` / `RENAME COLUMN` only exist in SQLite
-  3.35+; the SQLite bundled with Python depends on the Python version
-  (3.10 ships older). A table-rebuild approach works everywhere and
-  avoids a compatibility matrix.
-- Indexes will be needed eventually and there is currently no mechanism
-  for them at all.
+- `_init_catalogue()` — the `chats` table in `data/chats.db`, called
+  once from `ChatStore.__init__`.
+- `_init_chat_db(chat_id)` — the `messages` table in
+  `data/chats/chat-<id>.db`, called from `create_chat()` and on every
+  `_connect_chat()`.
+
+This means existing databases are silently stale after any schema
+change, and there is no version stamp. Now that the utility exists, the
+existing schemas should become its first migrations.
 
 ## Fix
 
-Extend `ralphman/migrations.py` with helper functions that migrations
-call. Each helper takes an open connection (inside the migration's
-transaction) and does the right thing:
+1. **Define two schemas** in the registry:
+   - `"chats"` — the catalogue database. Migration 0001 creates the
+     `chats` table exactly as it is defined today.
+   - `"chat-messages"` — the per-chat message database. Migration 0001
+     creates the `messages` table exactly as it is defined today.
 
-1. **`add_column(conn, table, column, definition)`** — add a column with
-   a default, backfilling existing rows.
-2. **`drop_column(conn, table, column)`** — drop a column via table
-   rebuild (create new table without the column, copy data, drop old,
-   rename), so it works on all supported SQLite versions.
-3. **`rename_table(conn, old, new)`** and **`rename_column(conn, table,
-   old, new)`** — use native `ALTER TABLE ... RENAME` where available,
-   falling back to rebuild where not.
-4. **`create_index(conn, name, table, columns, unique=False)`** —
-   first-class index creation.
-5. **`rebuild_table(conn, table, new_ddl, copy_sql)`** — the general
-   table-rebuild primitive that the destructive helpers are built on,
-   exposed for migrations that need it directly.
+2. **`ChatStore` integration**:
+   - Replace `_init_catalogue()` with a call to the `"chats"` schema's
+     `migrate()` on a catalogue connection (eager, at store init).
+   - Replace the `_init_chat_db()` call inside `_connect_chat()` with
+     the `"chat-messages"` schema's `migrate()` on that connection.
+     Keep the existing lazy pattern (migrate on connect) — it is the
+     right shape for per-chat databases and becomes a cheap no-op once
+     current. `_init_chat_db()` can then be removed or reduced to a
+     migrate call.
+   - `create_chat()` no longer needs its own table-creation step; the
+     first connect migrates.
 
-Design notes:
+3. **Behaviour preservation**: the schema produced by running migration
+   0001 must be byte-identical (modulo `sqlite_master` ordering) to
+   what `CREATE TABLE IF NOT EXISTS` produces today. Existing
+   databases created by the old code have `user_version = 0`, so they
+   will be stamped and migrated on first connect — for databases that
+   already match migration 0001 this is a no-op schema-wise.
 
-- Check `sqlite3.sqlite_version` if a helper wants to prefer native
-  statements when available; the rebuild path must always work.
-- Document in the module docstring that data backfills run inside the
-  migration transaction and that large-table backfills should batch
-  (irrelevant at current scale, but state the caveat).
-- Keep the helpers small and boring; no autogeneration or diffing.
+4. **Tests**:
+   - Update `ralphman/tests/test_chats.py` if any test asserts on
+     bootstrap behaviour.
+   - Add a test that a database created by the *old* code path (plain
+     `CREATE TABLE IF NOT EXISTS` with the current DDL, `user_version`
+     0) is correctly recognised and migrated by the new code, with no
+     schema change and no data loss.
+   - Add a test that a fresh `ChatStore` produces databases at the
+     latest version.
 
 ## Acceptance criteria
 
-- All helpers exist in `ralphman/migrations.py` and are exercised by
-  tests in `ralphman/tests/test_migrations.py`:
-  - add column with default backfills existing rows;
-  - drop column removes the column and preserves other data;
-  - rename table and rename column update `sqlite_master` correctly;
-  - create index produces the expected index (unique and non-unique);
-  - rebuild_table copies data and preserves the primary key.
-- Helpers work on the oldest SQLite version available in the test
-  environment (no reliance on 3.35+ features).
+- No `CREATE TABLE` statements remain in `chats.py`; all DDL lives in
+  migration definitions.
+- Existing chat databases open, read, and write correctly after the
+  change (covered by the old-code-database test above).
+- The catalogue is migrated eagerly at store init; per-chat databases
+  are migrated lazily on connect.
 - The full Python test suite passes (`ralphman/tests` and
   `test_ralph_feeder.py`).

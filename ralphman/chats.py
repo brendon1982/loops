@@ -23,6 +23,11 @@ import threading
 import time
 import uuid
 
+try:
+    from ralphman import chat_migrations
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import chat_migrations
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CATALOGUE_DB = os.path.join(DATA_DIR, "chats.db")
 
@@ -60,7 +65,7 @@ class ChatStore:
         # closed from whichever thread handles a delete request (on Windows
         # an open handle from another thread would keep the file locked).
         self._chat_connections: dict[str, sqlite3.Connection] = {}
-        self._init_catalogue()
+        self._migrate_catalogue()
 
     # -- catalogue ---------------------------------------------------------
 
@@ -92,16 +97,19 @@ class ChatStore:
         finally:
             conn.close()
 
-    def _init_catalogue(self) -> None:
-        with self._catalogue() as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS chats (
-                       id TEXT PRIMARY KEY,
-                       title TEXT NOT NULL,
-                       created REAL NOT NULL,
-                       updated REAL NOT NULL
-                   )"""
-            )
+    def _migrate_catalogue(self) -> None:
+        """Bring the catalogue database up to date via migrations.
+
+        Runs eagerly at store init. Databases created by the old
+        ``CREATE TABLE IF NOT EXISTS`` bootstrap have ``user_version`` 0,
+        so migration 0001 runs on them; for databases whose schema
+        already matches migration 0001 this is a no-op schema-wise.
+        """
+        conn = chat_migrations.migrations.connect(self.catalogue_path)
+        try:
+            chat_migrations.CHATS_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
 
     def list_chats(self) -> list[dict]:
         """Return all chats, oldest first (by creation time)."""
@@ -122,7 +130,12 @@ class ChatStore:
                 "INSERT INTO chats (id, title, created, updated) VALUES (?, ?, ?, ?)",
                 (chat_id, title, now, now),
             )
-        self._init_chat_db(chat_id)
+        # The per-chat database is created and migrated lazily on first
+        # connect (see _connect_chat); no table-creation step is needed here.
+        # Touching the connection once ensures the database file exists
+        # right after creation, as the old eager bootstrap did.
+        with self._connect_chat(chat_id):
+            pass
         return {"id": chat_id, "title": title, "created": now, "updated": now}
 
     def get_chat(self, chat_id: str) -> dict:
@@ -205,20 +218,17 @@ class ChatStore:
 
     # -- per-chat message database ------------------------------------------
 
-    def _init_chat_db(self, chat_id: str) -> None:
-        conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+    def _migrate_chat_db(self, chat_id: str) -> None:
+        """Bring a chat's message database up to date via migrations.
+
+        Cheap no-op once the database is current; databases created by the
+        old ``CREATE TABLE IF NOT EXISTS`` bootstrap (``user_version`` 0)
+        are stamped and migrated on first connect.
+        """
+        conn = chat_migrations.migrations.connect(
+            chat_db_path(chat_id, self.directory))
         try:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS messages (
-                       seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                       role TEXT NOT NULL,
-                       content TEXT NOT NULL DEFAULT '',
-                       tool_calls TEXT,
-                       tool_call_id TEXT,
-                       created REAL NOT NULL
-                   )"""
-            )
-            conn.commit()
+            chat_migrations.CHAT_MESSAGES_SCHEMA.migrate(conn)
         finally:
             conn.close()
 
@@ -226,12 +236,14 @@ class ChatStore:
         """Return a connection to the chat's database, reusing a cached one.
 
         The connection is cached so callers can hold it open across calls;
-        :meth:`delete_chat` closes it before removing the file.
+        :meth:`delete_chat` closes it before removing the file. The chat's
+        database is migrated lazily here (on first connect), which is the
+        right shape for per-chat databases and a no-op once current.
         """
         self.get_chat(chat_id)  # existence check
-        self._init_chat_db(chat_id)
         conn = self._chat_connections.get(chat_id)
         if conn is None:
+            self._migrate_chat_db(chat_id)
             # check_same_thread=False lets the connection be reused (and
             # closed) from any thread, e.g. the HTTP server thread closing
             # a connection opened by the main thread during delete_chat.

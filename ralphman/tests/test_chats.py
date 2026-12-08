@@ -13,7 +13,45 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+# Import the migrations module the same way chat_migrations.py does, so
+# both refer to the same module object (and the same schema registry).
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import migrations
+
+import chat_migrations  # noqa: E402,F401  (importing registers the schemas)
 from chats import ChatNotFoundError, ChatStore, chat_db_path  # noqa: E402
+
+get_schema = migrations.get_schema
+
+# The DDL the old bootstrap code used (CREATE TABLE IF NOT EXISTS), kept
+# here verbatim so the old-code-database test below can reproduce a
+# database exactly as the pre-migration code would have created it.
+OLD_CATALOGUE_DDL = """CREATE TABLE IF NOT EXISTS chats (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    created REAL NOT NULL,
+    updated REAL NOT NULL
+)"""
+
+OLD_MESSAGES_DDL = """CREATE TABLE IF NOT EXISTS messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    tool_calls TEXT,
+    tool_call_id TEXT,
+    created REAL NOT NULL
+)"""
+
+
+def _table_ddl(conn, table):
+    """Return the stored CREATE statement for ``table`` from sqlite_master."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone()
+    return row[0] if row else None
 
 
 class ChatStoreTest(unittest.TestCase):
@@ -262,6 +300,124 @@ class ChatStoreTest(unittest.TestCase):
         path = chat_db_path(chat["id"], self.store.directory)
         with open(path, "rb") as fh:
             self.assertEqual(fh.read(16), b"SQLite format 3\x00")
+
+    # -- migrations ----------------------------------------------------------
+
+    def _remove_db_files(self, path):
+        """Delete a database file and any WAL/SHM sidecars."""
+        for candidate in (path, path + "-wal", path + "-shm"):
+            try:
+                os.remove(candidate)
+            except FileNotFoundError:
+                pass
+
+    def test_fresh_store_databases_are_at_latest_version(self):
+        """A fresh ChatStore produces databases at the latest schema version."""
+        chats_schema = get_schema("chats")
+        messages_schema = get_schema("chat-messages")
+        conn = sqlite3.connect(self.catalogue)
+        try:
+            self.assertEqual(chats_schema.current_version(conn),
+                             chats_schema.latest_version)
+        finally:
+            conn.close()
+        chat = self.store.create_chat("A")
+        conn = sqlite3.connect(chat_db_path(chat["id"], self.store.directory))
+        try:
+            self.assertEqual(messages_schema.current_version(conn),
+                             messages_schema.latest_version)
+        finally:
+            conn.close()
+
+    def test_catalogue_is_migrated_eagerly_at_init(self):
+        """The catalogue database exists and is migrated at store init."""
+        self.assertTrue(os.path.isfile(self.catalogue))
+        schema = get_schema("chats")
+        conn = sqlite3.connect(self.catalogue)
+        try:
+            self.assertEqual(schema.current_version(conn), schema.latest_version)
+            self.assertIsNotNone(_table_ddl(conn, "chats"))
+        finally:
+            conn.close()
+
+    def test_old_code_catalogue_database_is_migrated_without_change(self):
+        """A catalogue created by the old bootstrap is stamped, schema intact."""
+        self.store.close()
+        # Recreate the catalogue the way the old bootstrap code did: plain
+        # CREATE TABLE IF NOT EXISTS, no user_version stamp. (The setUp
+        # store already migrated this file, so start from a fresh one.)
+        self._remove_db_files(self.catalogue)
+        conn = sqlite3.connect(self.catalogue)
+        try:
+            conn.execute(OLD_CATALOGUE_DDL)
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES ('old1', 'Legacy', 1.0, 2.0)")
+            conn.commit()
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 0)
+            ddl_before = _table_ddl(conn, "chats")
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            schema = get_schema("chats")
+            conn = sqlite3.connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                self.assertEqual(_table_ddl(conn, "chats"), ddl_before)
+                row = conn.execute(
+                    "SELECT title FROM chats WHERE id='old1'").fetchone()
+                self.assertEqual(row[0], "Legacy")  # no data loss
+            finally:
+                conn.close()
+            self.assertEqual(store.list_chats()[0]["id"], "old1")
+        finally:
+            store.close()
+
+    def test_old_code_chat_database_is_migrated_without_change(self):
+        """A per-chat database from the old bootstrap is stamped on connect.
+
+        The schema must be unchanged and existing messages must survive.
+        """
+        self.store.close()
+        chat_id = "legacy01"
+        with self.store._catalogue() as conn:
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES (?, 'Legacy', 1.0, 2.0)", (chat_id,))
+        path = chat_db_path(chat_id, self.store.directory)
+        self._remove_db_files(path)
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute(OLD_MESSAGES_DDL)
+            conn.execute(
+                "INSERT INTO messages (role, content, created) "
+                "VALUES ('user', 'old message', 1.0)")
+            conn.commit()
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 0)
+            ddl_before = _table_ddl(conn, "messages")
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            # The database is migrated lazily on connect; trigger the
+            # store's connect so the legacy database is stamped before
+            # inspecting it.
+            messages = store.list_messages(chat_id)
+            schema = get_schema("chat-messages")
+            conn = sqlite3.connect(path)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                self.assertEqual(_table_ddl(conn, "messages"), ddl_before)
+            finally:
+                conn.close()
+            self.assertEqual(len(messages), 1)
+            self.assertEqual(messages[0]["content"], "old message")
+            # And the migrated database still accepts writes.
+            store.add_message(chat_id, "user", "new message")
+            self.assertEqual(len(store.list_messages(chat_id)), 2)
+        finally:
+            store.close()
 
 
 if __name__ == "__main__":

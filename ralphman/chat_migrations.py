@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Versioned schema migrations for the chat storage databases.
+
+All DDL for the chat databases lives here, as migrations registered in
+the :mod:`migrations` registry:
+
+* ``"chats"`` — the catalogue database (``data/chats.db``);
+* ``"chat-messages"`` — the per-chat message database
+  (``data/chats/chat-<id>.db``).
+
+Conventions
+-----------
+
+* Never edit a shipped migration: a schema change is a new migration
+  appended below (bump the version, add the function, add it to the
+  schema's list).
+* Migration bodies use ``CREATE TABLE IF NOT EXISTS`` so that databases
+  created by the old ``CREATE TABLE IF NOT EXISTS`` bootstrap code
+  (which left ``user_version`` at 0) are stamped by migration 0001 with
+  no schema change — for databases whose schema already matches, the
+  migration is a no-op schema-wise.
+* Fresh databases run all migrations from 0; there is no separate schema
+  snapshot.
+"""
+
+from __future__ import annotations
+
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import migrations
+
+
+@migrations.migration(1, "create chats catalogue table")
+def _create_chats_table(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS chats (
+               id TEXT PRIMARY KEY,
+               title TEXT NOT NULL,
+               created REAL NOT NULL,
+               updated REAL NOT NULL
+           )"""
+    )
+
+
+@migrations.migration(1, "create messages table")
+def _create_messages_table(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS messages (
+               seq INTEGER PRIMARY KEY AUTOINCREMENT,
+               role TEXT NOT NULL,
+               content TEXT NOT NULL DEFAULT '',
+               tool_calls TEXT,
+               tool_call_id TEXT,
+               created REAL NOT NULL
+           )"""
+    )
+
+
+#: The catalogue database schema (``data/chats.db``).
+CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table])
+
+#: The per-chat message database schema (``data/chats/chat-<id>.db``).
+CHAT_MESSAGES_SCHEMA = migrations.Schema("chat-messages", [_create_messages_table])
+
+migrations.register(CHATS_SCHEMA)
+migrations.register(CHAT_MESSAGES_SCHEMA)
