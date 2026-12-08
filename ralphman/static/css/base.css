@@ -11,6 +11,11 @@
 
 * { box-sizing: border-box; }
 
+/* The native `hidden` attribute must win over component `display`
+   declarations (e.g. `.view { display: grid; }`, `.modal-overlay {
+   display: flex; }`), so !important is required. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;

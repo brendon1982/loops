@@ -1,0 +1,100 @@
+"use strict";
+
+// Regression tests for the "hidden attribute is ignored" bug.
+//
+// Commit d24f3e9 replaced the `.hidden { display: none; }` CSS class with
+// the native `hidden` attribute, but never added a `[hidden] { display:
+// none; }` rule. Because the native `hidden` attribute is overridden by
+// any explicit `display` declaration (e.g. `.view { display: grid; }` or
+// `.modal-overlay { display: flex; }`), elements marked `hidden` stayed
+// visible:
+//   - clicking the side menu appeared to do nothing (all views stacked),
+//   - the empty delete-confirmation dialog was visible on page load.
+//
+// The fake DOM in harness.js ignores CSS, so these tests assert on the
+// stylesheets themselves plus the assembled HTML.
+
+const { describe, it, expect, run } = require("./harness.js");
+const { assembleIndexHtml } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const STATIC_DIR = path.join(__dirname, "..", "static");
+const CSS_DIR = path.join(STATIC_DIR, "css");
+
+function readCss(name) {
+  return fs.readFileSync(path.join(CSS_DIR, name), "utf-8");
+}
+
+// Collects the stylesheets the page actually loads, in load order.
+function pageStylesheets() {
+  const head = fs.readFileSync(path.join(STATIC_DIR, "partials", "head.html"), "utf-8");
+  const hrefs = [];
+  const linkRe = /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g;
+  let m;
+  while ((m = linkRe.exec(head)) !== null) hrefs.push(m[1]);
+  return hrefs.map((href) => readCss(path.basename(href)));
+}
+
+// Finds the body of a simple selector rule, e.g. ruleBody(css, ".view").
+function ruleBody(css, selector) {
+  const re = new RegExp(
+    "(?:^|[},])\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+    "\\s*\\{([^}]*)\\}", "m");
+  const m = re.exec(css);
+  return m ? m[1] : null;
+}
+
+describe("hidden attribute CSS", () => {
+  it("defines a [hidden] rule that hides elements with display: none", () => {
+    const all = pageStylesheets().join("\n");
+    const body = ruleBody(all, "[hidden]");
+    expect(body).toBeTruthy();
+    expect(body).toContain("display: none");
+  });
+
+  it("the [hidden] rule wins over component display rules (!important)", () => {
+    // .view { display: grid; } and .modal-overlay { display: flex; } set an
+    // explicit display, which would override a plain `[hidden] { display:
+    // none; }` rule. The fix must therefore use !important.
+    const all = pageStylesheets().join("\n");
+    const body = ruleBody(all, "[hidden]");
+    expect(body).toBeTruthy();
+    expect(body).toContain("!important");
+  });
+
+  it("component stylesheets still set explicit display on views and modals", () => {
+    // Sanity check: the bug only manifests because these rules exist.
+    expect(ruleBody(readCss("layout.css"), ".view")).toContain("display: grid");
+    expect(ruleBody(readCss("modal.css"), ".modal-overlay")).toContain("display: flex");
+  });
+});
+
+describe("page load state", () => {
+  const html = assembleIndexHtml();
+
+  it("marks the confirm modal hidden in the initial HTML", () => {
+    const m = /<div[^>]*id="confirm-overlay"[^>]*>/.exec(html);
+    expect(m).toBeTruthy();
+    expect(m[0]).toContain("hidden");
+  });
+
+  it("marks every view except goals hidden in the initial HTML", () => {
+    const viewRe = /<section[^>]*id="([a-z-]+)-view"[^>]*>/g;
+
+    let m;
+    let count = 0;
+    while ((m = viewRe.exec(html)) !== null) {
+      count++;
+      const tag = m[0];
+      if (m[1] === "goals") {
+        expect(tag.includes("hidden")).toBeFalsy();
+      } else {
+        expect(tag).toContain("hidden");
+      }
+    }
+    expect(count).toBe(6);
+  });
+});
+
+run();

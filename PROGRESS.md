@@ -1,50 +1,54 @@
 # Progress
 
-## Iteration summary
+## Iteration 1 — Investigation (complete)
 
-Implemented the required changes from GOAL.md:
+### What was done
+- Inspected the ralphman app (`ralphman/static/js`, `partials`, `css`) and the JS test suite (`ralphman/tests`).
+- Ran the full JS test suite: `cd ralphman/tests && node run-all.js` — **9/9 files pass, 0 failures**. The existing tests do NOT reproduce the reported bugs (they use a fake DOM that ignores CSS).
 
-1. **`ralphman/server.py`**
-   - `shutdown_all()` now calls `chat_store.close()` (after `feeder_stop()`
-     and `stop_loop()`) so every cached per-chat SQLite connection is
-     closed on server shutdown. `main()`'s `finally` block already calls
-     `shutdown_all()`, so no change was needed there.
-   - `configure()` now closes the existing module-level `chat_store`
-     before replacing it with a new `ChatStore`, so reconfiguring does
-     not leak cached connections.
+### Root causes identified
 
-2. **`ralphman/tests/test_server.py`**
-   - Added `ChatStoreShutdownTest` with two tests:
-     - `test_shutdown_all_closes_cached_connections`: creates a chat,
-       adds a message (caching its connection), runs `shutdown_all()`,
-       asserts `_chat_connections` is empty and the connection is closed.
-     - `test_configure_twice_closes_first_store_connections`: asserts the
-       first store's cached connections are closed after a second
-       `configure()` call.
+**Bug 1: Side menu clicks do not navigate.**
+- Commit `d24f3e9` ("Replace .hidden CSS class with native hidden attribute") removed the `.hidden { display: none; }` rules but never added a `[hidden] { display: none; }` rule.
+- The native `hidden` attribute is overridden by any explicit `display` declaration. Affected elements:
+  - `.view` in `layout.css` (`display: grid`) — all view sections (`#goals-view`, `#chat-view`, etc.) stay visible when `hidden` is toggled.
+  - `.modal-overlay` in `modal.css` (`display: flex`) — the confirm modal is always visible.
+  - `.chat-empty` (`display: flex`) and `.chat-thread` (`display: flex`) in `chat.css`.
+- Result: every view renders stacked on top of each other; clicking a nav button changes `hidden` attributes but nothing visibly changes.
 
-## Verification
+**Bug 2: Empty delete-confirmation dialog on load.**
+- Same root cause: `.modal-overlay { display: flex; }` beats the `hidden` attribute, so `#confirm-overlay` (with empty `#confirm-message`) is visible from page load.
 
-- Full Python suite green: `cd ralphman && python -m unittest discover -s
-  tests -p "test_*.py"` — 115 tests, OK (pytest is not installed in this
-  environment; unittest is the working command).
-- New tests pass individually, including under `-W error::ResourceWarning`.
-- Note: running `test_chat_endpoints` under `-W error::ResourceWarning`
-  still shows two "unclosed database" warnings at interpreter shutdown;
-  these appear to be pre-existing (the test's own store is closed in
-  tearDown) and are outside the server-shutdown path this goal targets.
-  Not investigated further.
+### Fix plan (not yet implemented)
+1. Add `[hidden] { display: none !important; }` to `ralphman/static/css/base.css` (the standard fix; `!important` is required to beat component `display` rules).
+2. Write unit tests that reproduce the bugs. Since the fake DOM ignores CSS, tests should assert on the CSS itself, e.g. a new test file (e.g. `ralphman/tests/css.test.js`) that:
+   - reads `base.css` and asserts a `[hidden]` rule with `display: none` exists (fails before the fix, passes after);
+   - optionally asserts the modal overlay is hidden on load via the assembled HTML (`#confirm-overlay` has the `hidden` attribute) plus the CSS rule.
+3. Run `node run-all.js` to confirm all tests pass.
+4. Commit once verified.
 
-## End-to-end verification (this iteration)
+## Iteration 2 — Fix implemented (nearly complete)
 
-- Ran the real server (`python -W always -m server --port 8766 --root <tmp>`),
-  created a chat and posted a message via the API, then sent SIGINT.
-  No `ResourceWarning: unclosed database` in the server output.
-- Also simulated the Ctrl-C shutdown path directly (serve_forever thread +
-  `shutdown_all()`): after shutdown, `chat_store._chat_connections` is empty
-  and zero "unclosed database" warnings are emitted (only an unrelated
-  test-script socket warning).
-- Full suite re-run: 115 tests, OK.
+### What was done
+- Added `ralphman/tests/css.test.js` — regression tests that reproduce both bugs:
+  - asserts a `[hidden] { display: none !important; }` rule exists in the stylesheets the page loads (failed before the fix, passes after);
+  - sanity-checks that `.view { display: grid; }` and `.modal-overlay { display: flex; }` still exist (the reason `!important` is needed);
+  - asserts the assembled HTML marks `#confirm-overlay` and all views except goals with `hidden` on load.
+- Confirmed the tests fail before the fix (3 failures: missing `[hidden]` rule).
+- Applied the fix: added `[hidden] { display: none !important; }` to `ralphman/static/css/base.css`.
+- Fixed a test bug: the harness `expect` has no `.not`, so `expect(tag).not.toContain(...)` threw; replaced with `expect(tag.includes("hidden")).toBeFalsy()`.
 
-## Next step
+### Current state
+- `node css.test.js`: 4 passed, 1 failed — the last failure was the `.not` bug, which has now been fixed in the file but the suite has NOT been re-run since that edit.
 
-- Commit the changes.
+## Iteration 3 — Verified and complete
+
+### What was done
+- Ran `node css.test.js`: 5 passed, 0 failed.
+- Ran `node run-all.js`: 10/10 test files passed (94 tests total, 0 failures).
+- Confirmed the fix in `ralphman/static/css/base.css` line 17: `[hidden] { display: none !important; }`.
+- Committed all changes.
+
+### Result
+- Bug 1 (side menu clicks do not navigate) and Bug 2 (empty delete-confirmation dialog on load) both fixed by restoring a `[hidden]` CSS rule with `!important` so the native `hidden` attribute beats component `display` declarations.
+- Regression tests in `ralphman/tests/css.test.js` reproduce both bugs (they failed before the fix) and pass after it.
