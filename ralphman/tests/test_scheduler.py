@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Unit tests for the in-server scheduler (ralphman/scheduler.py).
+
+The loop engine is injected as a fake runner, so no network, no model,
+and no subprocesses are involved.
+
+Run with:  python -m unittest ralphman.tests.test_scheduler -v
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import migrations
+
+import board_migrations  # noqa: E402,F401  (importing registers the schemas)
+from board import BoardStore  # noqa: E402
+from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
+
+
+class FakeResult:
+    """Stand-in for ralph2.engine.LoopResult."""
+
+    def __init__(self, status: str, error: str = ""):
+        self.status = status
+        self.error = error
+        self.iterations = 1
+        self.final = ""
+
+
+class FakeRunner:
+    """Scripted loop runner: one result per card, in call order.
+
+    Records every call as ``(card_id, cancel_event)``. When a scripted
+    result is the string ``"wait"``, the runner blocks until its cancel
+    event is set (simulating a loop that observes a user stop), then
+    returns status ``stopped``.
+    """
+
+    def __init__(self, results):
+        self.results = list(results)
+        self.calls = []
+        self._lock = threading.Lock()
+
+    def __call__(self, card, cancel_event):
+        with self._lock:
+            self.calls.append((card["id"], cancel_event))
+            index = len(self.calls) - 1
+        result = self.results[index] if index < len(self.results) \
+            else self.results[-1]
+        if result == "wait":
+            cancel_event.wait(10)
+            return FakeResult("stopped")
+        return result
+
+
+class SchedulerTestBase(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-scheduler-test-")
+        self.store = BoardStore(os.path.join(self.tmpdir, "board.db"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def make_todo(self, title: str, position: float = None) -> dict:
+        card = self.store.create_card(title, column="todo",
+                                      position=position)
+        return card
+
+    def wait_for(self, predicate, timeout: float = 5.0) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+
+class SelectionTest(SchedulerTestBase):
+    def test_picks_lowest_position_todo_card_and_moves_it_to_wip(self):
+        first = self.make_todo("first", position=1.0)
+        second = self.make_todo("second", position=2.0)
+        self.store.create_card("backlog card", column="backlog")
+        # The second card's loop blocks until cancelled, so it stays in
+        # wip while the first card's outcome is asserted.
+        runner = FakeRunner([FakeResult("complete"), "wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(first["id"])["column"] == "done"))
+            # The lowest-position card ran first; the higher one is next.
+            self.assertEqual(runner.calls[0][0], first["id"])
+            self.assertTrue(self.wait_for(
+                lambda: scheduler.current_card_id == second["id"]))
+            self.assertEqual(self.store.get_card(second["id"])["column"], "wip")
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(first["id"])["column"], "done")
+
+    def test_started_at_is_recorded_while_running(self):
+        card = self.make_todo("slow")
+        runner = FakeRunner(["wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: scheduler.current_card_id == card["id"]))
+            running = self.store.get_card(card["id"])
+            self.assertEqual(running["column"], "wip")
+            self.assertIsNotNone(running["started_at"])
+        finally:
+            scheduler.stop()
+        finished = self.store.get_card(card["id"])
+        self.assertIsNotNone(finished["finished_at"])
+
+
+class LifecycleTest(SchedulerTestBase):
+    def test_complete_moves_card_to_done(self):
+        card = self.make_todo("done card")
+        runner = FakeRunner([FakeResult("complete")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "done"))
+        finally:
+            scheduler.stop()
+        finished = self.store.get_card(card["id"])
+        self.assertEqual(finished["exit_status"], "complete")
+        self.assertIsNotNone(finished["finished_at"])
+        history = self.store.card_history(card["id"])
+        self.assertEqual(history[-1]["to_column"], "done")
+        self.assertEqual(history[-1]["reason"], "scheduler")
+
+    def test_failed_moves_card_to_failed_with_error(self):
+        card = self.make_todo("bad card")
+        runner = FakeRunner([FakeResult("failed", error="boom")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "failed"))
+        finally:
+            scheduler.stop()
+        finished = self.store.get_card(card["id"])
+        self.assertEqual(finished["exit_status"], "failed")
+        self.assertEqual(finished["error"], "boom")
+        self.assertIsNotNone(finished["finished_at"])
+
+    def test_stopped_moves_card_to_failed_with_stopped_status(self):
+        card = self.make_todo("stopped card")
+        runner = FakeRunner([FakeResult("stopped")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "failed"))
+        finally:
+            scheduler.stop()
+        finished = self.store.get_card(card["id"])
+        self.assertEqual(finished["exit_status"], "stopped")
+        self.assertIsNotNone(finished["finished_at"])
+
+    def test_scheduler_continues_after_stopped_card(self):
+        first = self.make_todo("first", position=1.0)
+        second = self.make_todo("second", position=2.0)
+        runner = FakeRunner([FakeResult("stopped"), FakeResult("complete")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(second["id"])["column"] == "done"))
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(first["id"])["exit_status"],
+                         "stopped")
+        self.assertEqual(self.store.get_card(second["id"])["exit_status"],
+                         "complete")
+
+    def test_scheduler_continues_after_failed_card(self):
+        first = self.make_todo("first", position=1.0)
+        second = self.make_todo("second", position=2.0)
+        runner = FakeRunner([FakeResult("failed", error="boom"),
+                             FakeResult("complete")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(second["id"])["column"] == "done"))
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(first["id"])["exit_status"],
+                         "failed")
+
+    def test_runner_exception_is_reported_as_failure(self):
+        card = self.make_todo("explodes")
+
+        def exploding(card, cancel_event):
+            raise RuntimeError("engine blew up")
+
+        scheduler = Scheduler(self.store, exploding, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "failed"))
+        finally:
+            scheduler.stop()
+        finished = self.store.get_card(card["id"])
+        self.assertEqual(finished["exit_status"], "failed")
+        self.assertIn("RuntimeError", finished["error"])
+
+
+class StopTest(SchedulerTestBase):
+    def test_stop_current_cancels_loop_and_scheduler_keeps_running(self):
+        card = self.make_todo("slow")
+        runner = FakeRunner(["wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: scheduler.current_card_id == card["id"]))
+            self.assertTrue(scheduler.stop_current())
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "failed"))
+            # The scheduler itself is still running.
+            self.assertTrue(scheduler.is_running)
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(card["id"])["exit_status"],
+                         "stopped")
+
+    def test_stop_cancels_running_loop_and_waits(self):
+        card = self.make_todo("slow")
+        runner = FakeRunner(["wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        self.assertTrue(self.wait_for(
+            lambda: scheduler.current_card_id == card["id"]))
+        cancel_event = runner.calls[0][1]
+        scheduler.stop()
+        # stop() returned: the loop observed the cancel and finished.
+        self.assertTrue(cancel_event.is_set())
+        self.assertFalse(scheduler.is_running)
+        self.assertIsNone(scheduler.current_card_id)
+        finished = self.store.get_card(card["id"])
+        self.assertEqual(finished["column"], "failed")
+        self.assertEqual(finished["exit_status"], "stopped")
+
+    def test_stop_without_running_loop_is_safe(self):
+        scheduler = Scheduler(self.store, FakeRunner([]))
+        scheduler.stop()  # must not raise
+        self.assertFalse(scheduler.is_running)
+
+    def test_start_is_idempotent(self):
+        scheduler = Scheduler(self.store, FakeRunner([]))
+        scheduler.start()
+        thread = scheduler._thread
+        try:
+            scheduler.start()
+            self.assertIs(scheduler._thread, thread)
+        finally:
+            scheduler.stop()
+
+
+class RecoverTest(SchedulerTestBase):
+    def test_recover_moves_stale_wip_cards_to_failed(self):
+        stale = self.make_todo("stale")
+        self.store.move_card(stale["id"], "wip", reason="scheduler")
+        fresh = self.make_todo("fresh")  # stays in todo
+        scheduler = Scheduler(self.store, FakeRunner([]))
+        recovered = scheduler.recover()
+        self.assertEqual(recovered, [stale["id"]])
+        card = self.store.get_card(stale["id"])
+        self.assertEqual(card["column"], "failed")
+        self.assertEqual(card["exit_status"], "failed")
+        self.assertEqual(card["error"], RECOVERY_ERROR)
+        self.assertIsNotNone(card["finished_at"])
+        history = self.store.card_history(stale["id"])
+        self.assertEqual(history[-1]["reason"], "recovery")
+        self.assertEqual(self.store.get_card(fresh["id"])["column"], "todo")
+
+    def test_recover_with_no_wip_cards_is_a_noop(self):
+        self.make_todo("todo card")
+        scheduler = Scheduler(self.store, FakeRunner([]))
+        self.assertEqual(scheduler.recover(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

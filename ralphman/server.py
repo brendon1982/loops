@@ -32,6 +32,13 @@ import events as event_bus_module
 import turns as turn_manager_module
 from chats import ChatNotFoundError, ChatStore
 
+try:
+    from ralphman import board as board_module
+    from ralphman import scheduler as scheduler_module
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import board as board_module
+    import scheduler as scheduler_module
+
 # --------------------------------------------------------------------------
 # Index rendering (skeleton + partials)
 # --------------------------------------------------------------------------
@@ -95,6 +102,15 @@ chat_store = None
 # never touches the real data directory.
 settings_store = None
 
+# Board storage: the Kanban catalogue database and the BoardStore
+# abstraction. Like the other stores it is (re)built by configure().
+BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
+board_store = None
+
+# The in-server scheduler thread (goal 03). Built lazily by
+# get_scheduler(); configure() stops any running instance first.
+scheduler = None
+
 
 def get_chat_store() -> ChatStore:
     """Return the module-level ChatStore, constructing it on first use.
@@ -108,6 +124,19 @@ def get_chat_store() -> ChatStore:
     if chat_store is None:
         chat_store = ChatStore(CHAT_DB_FILE)
     return chat_store
+
+
+def get_board_store() -> board_module.BoardStore:
+    """Return the module-level BoardStore, constructing it on first use.
+
+    Mirrors :func:`get_chat_store`: lazy construction keeps ``import
+    server`` free of side effects, and tests may replace
+    ``server.board_store`` directly; this function honours that.
+    """
+    global board_store
+    if board_store is None:
+        board_store = board_module.BoardStore(BOARD_DB_FILE)
+    return board_store
 
 
 def get_settings_store() -> loop_settings.SettingsStore:
@@ -140,6 +169,7 @@ def configure(root=None, instance=None, data_dir=None):
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global CHAT_DB_FILE, chat_store
     global settings_store
+    global BOARD_DB_FILE, board_store, scheduler
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -162,6 +192,14 @@ def configure(root=None, instance=None, data_dir=None):
     # nothing to close - only the path changes.
     settings_store = loop_settings.SettingsStore(
         path=os.path.join(DATA_DIR, "settings%s.json" % suffix))
+    # Stop any running scheduler before repointing the board store: the
+    # scheduler is a thread in this process, so stopping it cancels any
+    # running loop and waits for it - nothing is orphaned.
+    if scheduler is not None:
+        scheduler.stop()
+    scheduler = None
+    BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
+    board_store = board_module.BoardStore(BOARD_DB_FILE)
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
@@ -387,12 +425,16 @@ def stop_feeder_and_loop() -> tuple[bool, str]:
 def shutdown_all() -> None:
     """Stop the feeder and any running loop. Used when RalphMan exits.
 
-    Also cancels every running chat turn, tells the SSE handlers to drain
-    and exit, waits briefly for the turn workers, and closes the chat store
-    so every cached per-chat SQLite connection is released cleanly instead
-    of being finalized by garbage collection (which would emit
+    Also stops the in-server scheduler (cancelling any running loop and
+    waiting for it, so no tool subprocess is orphaned), cancels every
+    running chat turn, tells the SSE handlers to drain and exit, waits
+    briefly for the turn workers, and closes the chat store so every
+    cached per-chat SQLite connection is released cleanly instead of
+    being finalized by garbage collection (which would emit
     ``ResourceWarning: unclosed database``).
     """
+    if scheduler is not None:
+        scheduler.stop()
     feeder_stop()
     stop_loop()
     turn_manager_module.manager.cancel_all()
@@ -400,6 +442,126 @@ def shutdown_all() -> None:
     turn_manager_module.manager.wait_all(timeout=5.0)
     if chat_store is not None:
         chat_store.close()
+
+
+# --------------------------------------------------------------------------
+# Scheduler (in-server thread, goal 03)
+# --------------------------------------------------------------------------
+
+def _build_loop_settings() -> "ralph2.settings.Settings":
+    """Build a ralph2 Settings from the current settings store.
+
+    The API key follows the same convention as ``ralph/main.py``:
+    ``RALPH_API_KEY`` or ``OPENAI_API_KEY`` from the environment.
+    """
+    from ralph2.settings import Settings
+
+    data = get_settings()
+    return Settings(
+        base_url=data["baseUrl"],
+        api_key=(os.environ.get("RALPH_API_KEY")
+                 or os.environ.get("OPENAI_API_KEY", "")),
+        model=data["model"],
+        max_iterations=data["maxIterations"],
+        max_steps=data["maxSteps"],
+        progress_steps=data["progressSteps"],
+        command_timeout=float(data["commandTimeout"]),
+        max_output=int(data["maxOutput"]),
+        interval=float(data["interval"]),
+    )
+
+
+def _run_card_loop(card: dict, cancel_event: threading.Event):
+    """Production loop runner: run the ralph2 engine for one card.
+
+    Called by the scheduler on its worker thread. The card's goal text
+    comes from its goal database; events go to the goal database via
+    :class:`ralph2.sinks.SqliteEventSink`. Returns a
+    :class:`ralph2.engine.LoopResult`.
+    """
+    import sqlite3
+
+    from ralph2.engine import run_loop
+    from ralph2.sinks import SqliteEventSink
+
+    goal_db = card.get("goal_db")
+    if not goal_db or not os.path.isfile(goal_db):
+        from ralph2.engine import LoopResult
+        return LoopResult("failed", error="goal database not found: %s"
+                          % (goal_db or "<none>"))
+    conn = sqlite3.connect(goal_db)
+    try:
+        row = conn.execute(
+            "SELECT title, body, prompt FROM goal WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    goal_text = ""
+    if row:
+        goal_text = "\n\n".join(part for part in row if part)
+    sink = SqliteEventSink(goal_db)
+    shell, shell_kind, shell_label = _detect_chat_shell()
+    return run_loop(
+        goal_text=goal_text,
+        workspace=ROOT_DIR,
+        sink=sink,
+        settings=_build_loop_settings(),
+        cancel_event=cancel_event,
+        shell=shell,
+        shell_kind=shell_kind,
+        shell_label=shell_label,
+    )
+
+
+def get_scheduler() -> scheduler_module.Scheduler:
+    """Return the module-level Scheduler, constructing it on first use.
+
+    The scheduler is a daemon thread inside this process (never a
+    subprocess), wired with the real board store and the ralph2 loop
+    runner. Tests may replace ``server.scheduler`` directly.
+    """
+    global scheduler
+    if scheduler is None:
+        scheduler = scheduler_module.Scheduler(get_board_store(),
+                                               _run_card_loop)
+    return scheduler
+
+
+def scheduler_status() -> dict:
+    """Scheduler status for the goal 04 API: running? current card?"""
+    sched = get_scheduler()
+    return {
+        "running": sched.is_running,
+        "currentCardId": sched.current_card_id,
+    }
+
+
+def scheduler_start() -> tuple[bool, str]:
+    """Start the scheduler thread. Returns (ok, message)."""
+    sched = get_scheduler()
+    if sched.is_running:
+        return False, "Scheduler is already running."
+    sched.recover()
+    sched.start()
+    return True, "Scheduler started."
+
+
+def scheduler_stop() -> tuple[bool, str]:
+    """Stop the scheduler (cancelling any running loop). (ok, message)."""
+    sched = scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    sched.stop()
+    return True, "Scheduler stopped."
+
+
+def scheduler_stop_current() -> tuple[bool, str]:
+    """Stop the currently running loop; the scheduler keeps running."""
+    sched = scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    if not sched.stop_current():
+        return False, "No loop is running."
+    return True, "Loop stop requested."
 
 
 # --------------------------------------------------------------------------
@@ -1063,6 +1225,9 @@ def main():
     configure(root=args.root, instance=args.instance, data_dir=args.data_dir)
 
     ensure_goals_dir()
+    # Crash recovery: any card left in wip died with the previous server
+    # process; move it to failed so state never silently rots.
+    get_scheduler().recover()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)

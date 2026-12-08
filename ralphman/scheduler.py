@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""In-server scheduler thread: pulls to-do cards and runs the loop engine.
+
+The scheduler is a daemon thread inside the RalphMan server process —
+NOT a subprocess — so nothing can be orphaned when the server shuts
+down. It runs a single loop at a time:
+
+* poll the ``todo`` column, pick the card with the lowest ``position``;
+* move it to ``wip`` (recording ``started_at``);
+* run the loop engine in the scheduler's control (a worker thread the
+  scheduler owns, with a per-run cancel event);
+* apply the lifecycle contract:
+  - engine status ``complete`` → card moves to ``done``
+    (``finished_at``, ``exit_status='complete'``);
+  - engine status ``failed``   → card moves to ``failed``
+    (``finished_at``, ``exit_status='failed'``, ``error``);
+  - engine status ``stopped``  → card moves to ``failed``
+    (``finished_at``, ``exit_status='stopped'``); the scheduler then
+    continues with the next to-do card.
+
+The loop runner is injected (a callable), so tests use a fake engine
+and the server wires in the real ``ralph2`` runner.
+
+Crash recovery: :meth:`Scheduler.recover` is called at server startup
+and moves any card left in ``wip`` (its loop died with the process) to
+``failed`` with an explanatory error, so state never silently rots.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+try:
+    from ralphman import board as board_module
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import board as board_module
+
+#: How long the main loop sleeps between polls of the to-do column.
+POLL_INTERVAL = 1.0
+
+#: Error text used by :meth:`Scheduler.recover` for stale wip cards.
+RECOVERY_ERROR = "loop died with server shutdown"
+
+
+class Scheduler:
+    """Single-loop scheduler thread over a :class:`~ralphman.board.BoardStore`.
+
+    ``loop_runner`` is a callable invoked as::
+
+        loop_runner(card, cancel_event) -> result
+
+    where ``result`` is an object with ``status`` (``complete`` /
+    ``failed`` / ``stopped``) and ``error`` attributes (the
+    :class:`ralph2.engine.LoopResult` shape). The scheduler calls it on
+    its own worker thread and waits for it to finish before moving on.
+    """
+
+    def __init__(self, store, loop_runner, poll_interval: float = POLL_INTERVAL):
+        self.store = store
+        self.loop_runner = loop_runner
+        self.poll_interval = poll_interval
+        self._thread: threading.Thread | None = None
+        self._worker: threading.Thread | None = None
+        self._stop_event = threading.Event()
+        self._cancel_event: threading.Event | None = None
+        self._current_card_id: str | None = None
+        self._lock = threading.Lock()
+
+    # -- lifecycle ----------------------------------------------------------
+
+    @property
+    def is_running(self) -> bool:
+        """True while the scheduler thread is alive."""
+        thread = self._thread
+        return thread is not None and thread.is_alive()
+
+    @property
+    def current_card_id(self) -> str | None:
+        """The id of the card whose loop is currently running, if any."""
+        with self._lock:
+            return self._current_card_id
+
+    def start(self) -> None:
+        """Start the scheduler thread. No-op when already running."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._run, name="ralphman-scheduler", daemon=True)
+            self._thread.start()
+
+    def stop(self, timeout: float = None) -> None:
+        """Stop the scheduler; cancel and wait for any running loop.
+
+        Safe to call when not running. When a loop is in flight its
+        cancel event is set and the scheduler waits for the loop thread
+        to finish before returning, so no tool subprocess is orphaned.
+        """
+        self._stop_event.set()
+        self.stop_current()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+        with self._lock:
+            self._thread = None
+
+    def stop_current(self) -> bool:
+        """Signal the running loop's cancel event (user stop of one loop).
+
+        The scheduler itself keeps running and picks the next to-do card
+        once the loop observes the cancellation. Returns True when a
+        loop was running.
+        """
+        with self._lock:
+            cancel = self._cancel_event
+        if cancel is None:
+            return False
+        cancel.set()
+        return True
+
+    # -- crash recovery -------------------------------------------------------
+
+    def recover(self) -> list[dict]:
+        """Move any card left in ``wip`` to ``failed`` (server startup).
+
+        A card in ``wip`` at startup means its loop died with the
+        previous server process. The card is moved to ``failed`` with
+        reason ``recovery`` and an explanatory error. Returns the list
+        of recovered cards.
+        """
+        recovered = []
+        for card in self.store.list_cards_by_column().get("wip", []):
+            now = time.time()
+            self.store.move_card(card["id"], "failed", reason="recovery",
+                                 exit_status="failed", error=RECOVERY_ERROR)
+            self._set_card_fields(card["id"], finished_at=now,
+                                  exit_status="failed", error=RECOVERY_ERROR)
+            recovered.append(card["id"])
+        return recovered
+
+    # -- main loop -------------------------------------------------------------
+
+    def _run(self) -> None:
+        """The scheduler thread body: poll, run, apply lifecycle, repeat."""
+        while not self._stop_event.is_set():
+            card = self._next_todo_card()
+            if card is None:
+                if self._stop_event.wait(self.poll_interval):
+                    break
+                continue
+            self._run_card(card)
+
+    def _next_todo_card(self) -> dict | None:
+        """Return the to-do card with the lowest position, or None."""
+        todo = self.store.list_cards_by_column().get("todo", [])
+        if not todo:
+            return None
+        return min(todo, key=lambda c: (c["position"], c["id"]))
+
+    def _run_card(self, card: dict) -> None:
+        """Move one card to wip, run its loop, apply the lifecycle rules."""
+        card_id = card["id"]
+        self.store.move_card(card_id, "wip", reason="scheduler")
+        self._set_card_fields(card_id, started_at=time.time())
+        cancel_event = threading.Event()
+        with self._lock:
+            self._cancel_event = cancel_event
+            self._current_card_id = card_id
+        try:
+            result = self._run_in_worker(card, cancel_event)
+        finally:
+            with self._lock:
+                self._cancel_event = None
+                self._current_card_id = None
+        self._apply_result(card_id, result)
+
+    def _run_in_worker(self, card: dict, cancel_event: threading.Event):
+        """Run the loop runner on a worker thread and wait for it.
+
+        The runner executes on a separate thread so that ``stop()`` can
+        cancel the loop and still join the scheduler thread promptly:
+        the scheduler thread blocks on the worker, the worker observes
+        the cancel event, and both finish before ``stop()`` returns.
+        """
+        box: dict = {}
+
+        def target():
+            try:
+                box["result"] = self.loop_runner(card, cancel_event)
+            except BaseException as exc:  # noqa: BLE001 - reported as failure
+                box["error"] = exc
+
+        worker = threading.Thread(target=target, name="ralphman-loop",
+                                  daemon=True)
+        self._worker = worker
+        worker.start()
+        worker.join()
+        self._worker = None
+        if "error" in box:
+            exc = box["error"]
+            return _FailedResult("%s: %s" % (type(exc).__name__, exc))
+        return box.get("result")
+
+    def _apply_result(self, card_id: str, result) -> None:
+        """Move the card per the engine's exit status."""
+        status = getattr(result, "status", None)
+        now = time.time()
+        if status == "complete":
+            self.store.move_card(card_id, "done", reason="scheduler",
+                                 exit_status="complete")
+            self._set_card_fields(card_id, finished_at=now,
+                                  exit_status="complete", error=None)
+        elif status == "stopped":
+            self.store.move_card(card_id, "failed", reason="stop",
+                                 exit_status="stopped")
+            self._set_card_fields(card_id, finished_at=now,
+                                  exit_status="stopped", error=None)
+        else:
+            error = getattr(result, "error", "") or "loop failed"
+            self.store.move_card(card_id, "failed", reason="scheduler",
+                                 exit_status="failed", error=error)
+            self._set_card_fields(card_id, finished_at=now,
+                                  exit_status="failed", error=error)
+
+    # -- internals -------------------------------------------------------------
+
+    def _set_card_fields(self, card_id: str, **fields) -> None:
+        """Update started_at/finished_at/exit_status/error on a card row.
+
+        These lifecycle timestamps are not part of the public
+        ``update_card`` surface (title/description only), so the
+        scheduler writes them directly through the store's connection.
+        """
+        allowed = ("started_at", "finished_at", "exit_status", "error")
+        sets = []
+        params = []
+        for name, value in fields.items():
+            if name not in allowed:
+                raise ValueError("Cannot set field: %s" % name)
+            sets.append("%s = ?" % name)
+            params.append(value)
+        if not sets:
+            return
+        sets.append("updated = ?")
+        params.append(time.time())
+        params.append(card_id)
+        with self.store._board() as conn:
+            conn.execute("UPDATE cards SET %s WHERE id = ?" % ", ".join(sets),
+                         params)
+
+
+class _FailedResult:
+    """Fallback result when the loop runner raised an exception."""
+
+    def __init__(self, error: str):
+        self.status = "failed"
+        self.error = error
+        self.iterations = 0
+        self.final = ""
