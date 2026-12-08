@@ -84,6 +84,14 @@
   padding: 6px 10px;
 }
 
+/* Tool-call bubbles nested inside an assistant wrapper: separate each
+   bubble (and the prose body above them) with a consistent gap. The
+   wrapper is a plain block container, so the 10px gap on .chat-messages
+   does not apply between its children. */
+.chat-message-assistant .chat-message-collapsible {
+  margin-top: 10px;
+}
+
 .chat-message-summary {
   display: block;
   width: 100%;

@@ -1,30 +1,33 @@
 # Progress
 
-## Goal
-Clear the "Thinking..." composer line when a chat turn finishes (see GOAL.md).
+## Iteration 1 — COMPLETE
 
-## Done
-- Edited `ralphman/static/js/chat.js` terminal-event handler:
-  - `turn_completed` now calls `setMessage("")` (clears "Thinking...").
-  - `turn_cancelled` shows "Turn stopped." then clears it via a 3000 ms
-    `setTimeout` guarded by `state.selected === payload.chatId &&
-    !state.turnRunning`.
-  - `turn_error` unchanged (stays visible until next user action).
-- Updated `ralphman/tests/chat.test.js`:
-  - "turn lifecycle events..." test waits 3100 ms after `turn_cancelled`
-    and expects the line to be empty.
-  - Added "clears the thinking indicator when the turn completes".
-  - Added "keeps turn_error messages visible until the next user action".
-- Root cause of the failing test found: `ralphman/tests/load.js` stubbed
-  `setTimeout` to run the callback **synchronously**, so the 3 s clear
-  fired immediately inside the vm context. Fixed load.js to use real
-  timers (`setTimeout: (fn, ms) => setTimeout(fn, ms)` and matching
-  `clearTimeout`).
+Goal: add spacing between multiple tool-call bubbles in an assistant message.
 
-## Verification
-- `node ralphman/tests/chat.test.js`: 40 passed, 0 failed.
-- `node ralphman/tests/run-all.js`: 10/10 test files passed.
-- `python -m unittest discover -s tests` (in ralphman/): 153 tests OK.
+### Analysis
+- `appendMessage()` in `ralphman/static/js/chat.js` builds an assistant
+  wrapper `.chat-message.chat-message-assistant` (plain block container) and
+  appends the prose body plus one `.chat-message-collapsible` bubble per
+  tool call as direct children.
+- `.chat-messages` has `gap: 10px`, but that only applies between top-level
+  children of the thread, not inside the wrapper.
+- `.chat-message-collapsible` had no margin, so nested bubbles rendered flush.
 
-## Status
-Goal fully achieved and verified. Ready to commit.
+### Change
+- `ralphman/static/css/chat.css`: added a scoped rule
+  `.chat-message-assistant .chat-message-collapsible { margin-top: 10px; }`
+  with an explanatory comment.
+
+### Acceptance criteria check
+- Consecutive tool-call bubbles separated by a consistent 10px gap: yes
+  (every nested collapsible gets `margin-top: 10px`).
+- Prose body separated from the first tool-call bubble: yes (the first
+  collapsible's margin-top creates the gap below the body).
+- Top-level message spacing unchanged: yes (rule only matches collapsibles
+  nested inside an assistant wrapper; top-level tool bubbles are not
+  descendants of `.chat-message-assistant`).
+- CSS conventions respected: selector is two levels deep, no `!important`
+  (the only occurrence in the file is in a comment stating the rule).
+
+No JS changes were needed; the DOM structure already supports the scoped
+selector. No existing tests reference chat.css/chat.js.
