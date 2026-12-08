@@ -110,52 +110,90 @@ class ValidateSettingsTest(unittest.TestCase):
             self.assertIn(message, str(ctx.exception))
 
 
-class LoadSaveSettingsTest(unittest.TestCase):
+class SettingsStoreTest(unittest.TestCase):
+    """The SettingsStore abstraction is the only settings data access."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "settings.json")
         self.addCleanup(self.tmp.cleanup)
 
     def test_missing_file_returns_defaults(self):
-        self.assertEqual(loop_settings.load_settings(self.path),
-                         loop_settings.default_settings())
+        store = loop_settings.SettingsStore(path=self.path)
+        self.assertEqual(store.load(), loop_settings.default_settings())
 
     def test_save_then_load_roundtrip(self):
+        store = loop_settings.SettingsStore(path=self.path)
         data = {"model": "m1", "maxIterations": 3, "verbose": False,
                 "chatSystemPrompt": "You are terse."}
-        saved = loop_settings.save_settings(data, self.path)
+        saved = store.save(data)
         self.assertEqual(saved["model"], "m1")
         self.assertEqual(saved["maxIterations"], 3)
         self.assertFalse(saved["verbose"])
         self.assertEqual(saved["chatSystemPrompt"], "You are terse.")
-        loaded = loop_settings.load_settings(self.path)
+        loaded = store.load()
         self.assertEqual(loaded, saved)
         self.assertEqual(loaded["chatSystemPrompt"], "You are terse.")
 
     def test_save_writes_valid_json(self):
-        loop_settings.save_settings({"maxSteps": 7}, self.path)
+        store = loop_settings.SettingsStore(path=self.path)
+        store.save({"maxSteps": 7})
         with open(self.path, "r", encoding="utf-8") as fh:
             on_disk = json.load(fh)
         self.assertEqual(on_disk["maxSteps"], 7)
 
     def test_save_rejects_invalid_values_and_leaves_file_untouched(self):
-        loop_settings.save_settings({"maxSteps": 7}, self.path)
+        store = loop_settings.SettingsStore(path=self.path)
+        store.save({"maxSteps": 7})
         with self.assertRaises(ValueError):
-            loop_settings.save_settings({"maxSteps": 0}, self.path)
-        self.assertEqual(loop_settings.load_settings(self.path)["maxSteps"], 7)
+            store.save({"maxSteps": 0})
+        self.assertEqual(store.load()["maxSteps"], 7)
 
     def test_corrupt_file_raises(self):
+        store = loop_settings.SettingsStore(path=self.path)
         with open(self.path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
         with self.assertRaises(ValueError):
-            loop_settings.load_settings(self.path)
+            store.load()
 
     def test_file_with_unknown_keys_is_cleaned_on_load(self):
+        store = loop_settings.SettingsStore(path=self.path)
         with open(self.path, "w", encoding="utf-8") as fh:
             json.dump({"maxSteps": 9, "junk": True}, fh)
-        loaded = loop_settings.load_settings(self.path)
+        loaded = store.load()
         self.assertEqual(loaded["maxSteps"], 9)
         self.assertNotIn("junk", loaded)
+
+    def test_path_attribute_exposes_resolved_path(self):
+        store = loop_settings.SettingsStore(path=self.path)
+        self.assertEqual(store.path, self.path)
+
+    def test_default_store_uses_settings_file(self):
+        store = loop_settings.SettingsStore()
+        self.assertEqual(store.path, loop_settings.SETTINGS_FILE)
+
+    def test_instance_store_uses_suffixed_path(self):
+        store = loop_settings.SettingsStore(instance="beta")
+        self.assertEqual(store.path, loop_settings.settings_path("beta"))
+        self.assertTrue(store.path.endswith("settings-beta.json"))
+
+    def test_instance_store_roundtrip_is_isolated(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        alpha = loop_settings.SettingsStore(
+            path=os.path.join(tmp, "settings-alpha.json"))
+        beta = loop_settings.SettingsStore(
+            path=os.path.join(tmp, "settings-beta.json"))
+        alpha.save({"maxSteps": 3})
+        self.assertEqual(beta.load(), loop_settings.default_settings())
+        self.assertEqual(alpha.load()["maxSteps"], 3)
+
+    def test_save_creates_missing_directories(self):
+        nested = os.path.join(self.tmp.name, "sub", "dir", "settings.json")
+        store = loop_settings.SettingsStore(path=nested)
+        store.save({"maxSteps": 5})
+        self.assertTrue(os.path.isfile(nested))
+        self.assertEqual(store.load()["maxSteps"], 5)
 
 
 class BuildRalphArgsTest(unittest.TestCase):
@@ -239,8 +277,9 @@ class SettingsPathTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
         path = os.path.join(tmp, "settings-beta.json")
-        loop_settings.save_settings({"maxSteps": 9}, path)
-        self.assertEqual(loop_settings.load_settings(path)["maxSteps"], 9)
+        store = loop_settings.SettingsStore(path=path)
+        store.save({"maxSteps": 9})
+        self.assertEqual(store.load()["maxSteps"], 9)
 
 
 if __name__ == "__main__":

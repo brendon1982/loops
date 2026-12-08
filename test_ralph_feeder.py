@@ -119,13 +119,13 @@ class ConfigureTests(unittest.TestCase):
         self._orig = (ralph_feeder.ROOT, ralph_feeder.GOALS_DIR,
                       ralph_feeder.GOAL_FILE, ralph_feeder.PROGRESS_FILE,
                       ralph_feeder.RALPH_CMD, ralph_feeder.INSTANCE,
-                      ralph_feeder.LOOP_PID_FILE, ralph_feeder.SETTINGS_FILE)
+                      ralph_feeder.LOOP_PID_FILE, ralph_feeder.SETTINGS_STORE)
 
     def tearDown(self):
         (ralph_feeder.ROOT, ralph_feeder.GOALS_DIR, ralph_feeder.GOAL_FILE,
          ralph_feeder.PROGRESS_FILE, ralph_feeder.RALPH_CMD,
          ralph_feeder.INSTANCE, ralph_feeder.LOOP_PID_FILE,
-         ralph_feeder.SETTINGS_FILE) = self._orig
+         ralph_feeder.SETTINGS_STORE) = self._orig
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_workspace_sets_root_relative_paths(self):
@@ -152,13 +152,13 @@ class ConfigureTests(unittest.TestCase):
         ralph_feeder.configure(workspace=self.tmpdir, instance="beta")
         self.assertEqual(ralph_feeder.INSTANCE, "beta")
         self.assertTrue(ralph_feeder.LOOP_PID_FILE.endswith("loop-beta.pid"))
-        self.assertTrue(ralph_feeder.SETTINGS_FILE.endswith("settings-beta.json"))
+        self.assertTrue(ralph_feeder.SETTINGS_STORE.path.endswith("settings-beta.json"))
 
     def test_no_instance_keeps_unsuffixed_files(self):
         ralph_feeder.configure(workspace=self.tmpdir)
         self.assertIsNone(ralph_feeder.INSTANCE)
         self.assertTrue(ralph_feeder.LOOP_PID_FILE.endswith("loop.pid"))
-        self.assertTrue(ralph_feeder.SETTINGS_FILE.endswith("settings.json"))
+        self.assertTrue(ralph_feeder.SETTINGS_STORE.path.endswith("settings.json"))
 
     def test_configure_restores_defaults_without_arguments(self):
         ralph_feeder.configure(workspace=self.tmpdir, instance="beta")
@@ -166,7 +166,7 @@ class ConfigureTests(unittest.TestCase):
         self.assertEqual(ralph_feeder.ROOT,
                          os.path.dirname(os.path.abspath(ralph_feeder.__file__)))
         self.assertTrue(ralph_feeder.LOOP_PID_FILE.endswith("loop.pid"))
-        self.assertTrue(ralph_feeder.SETTINGS_FILE.endswith("settings.json"))
+        self.assertTrue(ralph_feeder.SETTINGS_STORE.path.endswith("settings.json"))
 
 
 class ParseArgsTests(unittest.TestCase):
@@ -212,23 +212,24 @@ class LoopPidFileTests(unittest.TestCase):
 class LoadLoopSettingsTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
-        self._orig = ralph_feeder.SETTINGS_FILE
+        self._orig = ralph_feeder.SETTINGS_STORE
 
     def tearDown(self):
-        ralph_feeder.SETTINGS_FILE = self._orig
+        ralph_feeder.SETTINGS_STORE = self._orig
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_reads_instance_settings_file(self):
         path = os.path.join(self.tmpdir, "settings-beta.json")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write('{"maxSteps": 7}')
-        ralph_feeder.SETTINGS_FILE = path
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(path=path)
         settings, error = ralph_feeder.load_loop_settings()
         self.assertIsNone(error)
         self.assertEqual(settings["maxSteps"], 7)
 
     def test_missing_file_returns_defaults(self):
-        ralph_feeder.SETTINGS_FILE = os.path.join(self.tmpdir, "nope.json")
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(
+            path=os.path.join(self.tmpdir, "nope.json"))
         settings, error = ralph_feeder.load_loop_settings()
         self.assertIsNone(error)
         self.assertEqual(settings, loop_settings.default_settings())
@@ -237,7 +238,7 @@ class LoadLoopSettingsTests(unittest.TestCase):
         path = os.path.join(self.tmpdir, "settings-beta.json")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
-        ralph_feeder.SETTINGS_FILE = path
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(path=path)
         settings, error = ralph_feeder.load_loop_settings()
         self.assertIsNone(settings)
         self.assertIsNotNone(error)
@@ -249,14 +250,14 @@ class RunRalphLoopTests(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = (ralph_feeder.ROOT, ralph_feeder.RALPH_CMD,
-                      ralph_feeder.SETTINGS_FILE, ralph_feeder.LOOP_PID_FILE)
+                      ralph_feeder.SETTINGS_STORE, ralph_feeder.LOOP_PID_FILE)
         self._orig_popen = ralph_feeder.subprocess.Popen
         self._orig_name = ralph_feeder.os.name
         ralph_feeder.os.name = "posix"  # force the bash branch (easy to fake)
 
     def tearDown(self):
         (ralph_feeder.ROOT, ralph_feeder.RALPH_CMD,
-         ralph_feeder.SETTINGS_FILE, ralph_feeder.LOOP_PID_FILE) = self._orig
+         ralph_feeder.SETTINGS_STORE, ralph_feeder.LOOP_PID_FILE) = self._orig
         ralph_feeder.subprocess.Popen = self._orig_popen
         ralph_feeder.os.name = self._orig_name
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -279,7 +280,8 @@ class RunRalphLoopTests(unittest.TestCase):
         ralph_feeder.ROOT = self.tmpdir
         ralph_feeder.RALPH_CMD = os.path.join(self.tmpdir, "ralph.sh")
         open(ralph_feeder.RALPH_CMD, "w").close()
-        ralph_feeder.SETTINGS_FILE = os.path.join(self.tmpdir, "settings.json")
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(
+            path=os.path.join(self.tmpdir, "settings.json"))
         ralph_feeder.LOOP_PID_FILE = os.path.join(self.tmpdir, "loop.pid")
         captured = {}
         self._fake_popen(captured)
@@ -304,7 +306,7 @@ class RunRalphLoopTests(unittest.TestCase):
         bad = os.path.join(self.tmpdir, "settings-beta.json")
         with open(bad, "w", encoding="utf-8") as fh:
             fh.write("{not json")
-        ralph_feeder.SETTINGS_FILE = bad
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(path=bad)
         captured = {}
         self._fake_popen(captured)
         self.assertFalse(ralph_feeder.run_ralph_loop())
@@ -313,7 +315,8 @@ class RunRalphLoopTests(unittest.TestCase):
         ralph_feeder.ROOT = self.tmpdir
         ralph_feeder.RALPH_CMD = os.path.join(self.tmpdir, "ralph.sh")
         open(ralph_feeder.RALPH_CMD, "w").close()
-        ralph_feeder.SETTINGS_FILE = os.path.join(self.tmpdir, "settings.json")
+        ralph_feeder.SETTINGS_STORE = loop_settings.SettingsStore(
+            path=os.path.join(self.tmpdir, "settings.json"))
         pid_file = os.path.join(self.tmpdir, "loop-beta.pid")
         ralph_feeder.LOOP_PID_FILE = pid_file
         captured = {}

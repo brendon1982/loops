@@ -80,7 +80,6 @@ DATA_DIR = os.path.join(APP_DIR, "data")
 FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
 FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
 LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
-SETTINGS_FILE = loop_settings.SETTINGS_FILE
 
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
@@ -90,6 +89,11 @@ INSTANCE = None
 # importing this module never touches the real data directory.
 CHAT_DB_FILE = os.path.join(DATA_DIR, "chats.db")
 chat_store = None
+
+# Settings storage: the SettingsStore abstraction. Like the chat store it
+# is created lazily (see get_settings_store()) so importing this module
+# never touches the real data directory.
+settings_store = None
 
 
 def get_chat_store() -> ChatStore:
@@ -104,6 +108,19 @@ def get_chat_store() -> ChatStore:
     if chat_store is None:
         chat_store = ChatStore(CHAT_DB_FILE)
     return chat_store
+
+
+def get_settings_store() -> loop_settings.SettingsStore:
+    """Return the module-level SettingsStore, constructing it on first use.
+
+    Mirrors :func:`get_chat_store`: lazy construction keeps ``import
+    server`` free of side effects, and tests may replace
+    ``server.settings_store`` directly; this function honours that.
+    """
+    global settings_store
+    if settings_store is None:
+        settings_store = loop_settings.SettingsStore()
+    return settings_store
 
 
 def configure(root=None, instance=None, data_dir=None):
@@ -121,8 +138,8 @@ def configure(root=None, instance=None, data_dir=None):
     global DATA_DIR
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
-    global SETTINGS_FILE
     global CHAT_DB_FILE, chat_store
+    global settings_store
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -134,13 +151,17 @@ def configure(root=None, instance=None, data_dir=None):
     FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
     FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
     LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
-    SETTINGS_FILE = os.path.join(DATA_DIR, "settings%s.json" % suffix)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     # Close the previous store's cached per-chat connections before
     # replacing it, so reconfiguring does not leak SQLite handles.
     if chat_store is not None:
         chat_store.close()
     chat_store = ChatStore(CHAT_DB_FILE)
+    # Rebuild the settings store so its path is re-resolved for the new
+    # data directory / instance. Settings are stateless files, so there is
+    # nothing to close - only the path changes.
+    settings_store = loop_settings.SettingsStore(
+        path=os.path.join(DATA_DIR, "settings%s.json" % suffix))
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
@@ -387,7 +408,7 @@ def shutdown_all() -> None:
 
 def get_settings() -> dict:
     """Return the current loop settings (defaults merged in)."""
-    return loop_settings.load_settings(SETTINGS_FILE)
+    return get_settings_store().load()
 
 
 def save_settings(data) -> dict:
@@ -396,7 +417,7 @@ def save_settings(data) -> dict:
     Changes apply to the next loop: the feeder re-reads the settings file
     before every loop it starts, so saving while a loop runs is allowed.
     """
-    return loop_settings.save_settings(data, SETTINGS_FILE)
+    return get_settings_store().save(data)
 
 
 # --------------------------------------------------------------------------

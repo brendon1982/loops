@@ -43,6 +43,11 @@ POLL_INTERVAL = 2.0  # seconds between checks when the goals folder is empty
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
 
+# Settings store: constructed by configure() for the current instance.
+# Tests may replace ralph_feeder.SETTINGS_STORE directly; load_loop_settings()
+# honours that.
+SETTINGS_STORE = None
+
 
 def instance_suffix(instance=None):
     """Return the file-name suffix for an instance, or '' for the default.
@@ -68,7 +73,7 @@ def configure(workspace=None, goals=None, instance=None):
     restored (script directory, unsuffixed file names).
     """
     global ROOT, GOALS_DIR, GOAL_FILE, PROGRESS_FILE, RALPH_CMD
-    global INSTANCE, LOOP_PID_FILE, SETTINGS_FILE
+    global INSTANCE, LOOP_PID_FILE, SETTINGS_STORE
     ROOT = os.path.abspath(workspace) if workspace else \
         os.path.dirname(os.path.abspath(__file__))
     data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -81,7 +86,10 @@ def configure(workspace=None, goals=None, instance=None):
     INSTANCE = instance
     suffix = instance_suffix(instance)
     LOOP_PID_FILE = os.path.join(data_dir, "loop%s.pid" % suffix)
-    SETTINGS_FILE = os.path.join(data_dir, "settings%s.json" % suffix)
+    # The settings store owns the settings file path (instance suffixing is
+    # derived inside the store via settings_path()).
+    SETTINGS_STORE = loop_settings.SettingsStore(
+        path=os.path.join(data_dir, "settings%s.json" % suffix))
 
 
 def parse_args(argv=None):
@@ -169,7 +177,7 @@ def load_loop_settings():
     loop is running apply to the next loop.
     """
     try:
-        return loop_settings.load_settings(SETTINGS_FILE), None
+        return SETTINGS_STORE.load(), None
     except ValueError as exc:
         return None, str(exc)
 
@@ -222,7 +230,7 @@ def main(argv=None):
     log("Monitoring goals folder: %s" % GOALS_DIR)
     if INSTANCE:
         log("Instance: %s (loop pid file: %s, settings: %s)"
-            % (INSTANCE, LOOP_PID_FILE, SETTINGS_FILE))
+            % (INSTANCE, LOOP_PID_FILE, SETTINGS_STORE.path))
     if not os.path.isdir(GOALS_DIR):
         os.makedirs(GOALS_DIR)
         log("Created goals folder.")
