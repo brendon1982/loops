@@ -88,21 +88,44 @@ PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
 INSTANCE = None
 
 # Chat storage: the catalogue database and the ChatStore abstraction.
+# The store is created lazily (see get_chat_store()) so that merely
+# importing this module never touches the real data directory.
 CHAT_DB_FILE = os.path.join(DATA_DIR, "chats.db")
-chat_store = ChatStore(CHAT_DB_FILE)
+chat_store = None
 
 
-def configure(root=None, instance=None):
+def get_chat_store() -> ChatStore:
+    """Return the module-level ChatStore, constructing it on first use.
+
+    Lazy construction keeps ``import server`` free of side effects: no
+    data directory and no catalogue database are created until a chat is
+    actually accessed (or ``configure()`` is called). Tests may replace
+    ``server.chat_store`` directly; this function honours that.
+    """
+    global chat_store
+    if chat_store is None:
+        chat_store = ChatStore(CHAT_DB_FILE)
+    return chat_store
+
+
+def configure(root=None, instance=None, data_dir=None):
     """Point RalphMan at a workspace root (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
     defaults are restored (server's parent directory, unsuffixed files),
     so running one server per instance needs no flags at all.
+
+    ``data_dir`` optionally relocates the data directory (pid/log files,
+    settings and chat databases). When ``None`` the module default
+    ``APP_DIR/data`` is used, exactly as before. Tests pass a temp dir so
+    they never write into the real data directory.
     """
+    global DATA_DIR
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global GOAL_FILE, PROGRESS_FILE, SETTINGS_FILE
     global CHAT_DB_FILE, chat_store
+    DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
@@ -115,7 +138,7 @@ def configure(root=None, instance=None):
     FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
     FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
     LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
-    SETTINGS_FILE = loop_settings.settings_path(instance)
+    SETTINGS_FILE = os.path.join(DATA_DIR, "settings%s.json" % suffix)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     # Close the previous store's cached per-chat connections before
     # replacing it, so reconfiguring does not leak SQLite handles.
@@ -417,11 +440,11 @@ def save_settings(data) -> dict:
 
 def list_chats() -> list[dict]:
     """Return the chat catalogue, oldest first."""
-    return chat_store.list_chats()
+    return get_chat_store().list_chats()
 
 
 def create_chat(title: str = None) -> dict:
-    return chat_store.create_chat(title)
+    return get_chat_store().create_chat(title)
 
 
 def get_chat(chat_id: str) -> dict:
@@ -432,8 +455,9 @@ def get_chat(chat_id: str) -> dict:
     reconnect (the terminal event may have been missed while the
     connection was down).
     """
-    chat = chat_store.get_chat(chat_id)
-    chat["messages"] = chat_store.list_messages(chat_id)
+    store = get_chat_store()
+    chat = store.get_chat(chat_id)
+    chat["messages"] = store.list_messages(chat_id)
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
     return chat
 
@@ -446,7 +470,7 @@ def delete_chat(chat_id: str) -> None:
     """
     if turn_manager_module.manager.is_running(chat_id):
         raise TurnBusyError("A turn is still running for this chat.")
-    chat_store.delete_chat(chat_id)
+    get_chat_store().delete_chat(chat_id)
 
 
 def send_chat_message(chat_id: str, text: str) -> dict:
@@ -461,14 +485,15 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     if not text:
         raise ValueError("Message must not be empty.")
     # Validate the chat exists before spawning anything.
-    chat_store.get_chat(chat_id)
+    store = get_chat_store()
+    store.get_chat(chat_id)
     settings = get_settings()
     shell, shell_kind, _shell_label = _detect_chat_shell()
 
     def run(turn):
         try:
             chat_engine.run_chat_turn(
-                store=chat_store,
+                store=store,
                 chat_id=chat_id,
                 user_text=text,
                 settings=settings,
@@ -501,7 +526,7 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                                      {"chatId": chat_id, "error": message})
 
     turn_manager_module.manager.start_turn(chat_id, run, on_error=on_error)
-    return chat_store.get_chat(chat_id)
+    return store.get_chat(chat_id)
 
 
 def stop_chat_turn(chat_id: str) -> bool:
@@ -873,7 +898,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if not chat_id:
             return self._send_error_json("chatId is required.", 400)
         try:
-            chat_store.get_chat(chat_id)
+            get_chat_store().get_chat(chat_id)
         except ChatNotFoundError as exc:
             return self._send_error_json(str(exc), 404)
         except ValueError as exc:
@@ -957,7 +982,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/chats/") and parsed.path.endswith("/stop"):
             chat_id = unquote(parsed.path[len("/api/chats/"):-len("/stop")])
             try:
-                chat_store.get_chat(chat_id)
+                get_chat_store().get_chat(chat_id)
             except ChatNotFoundError as exc:
                 return self._send_error_json(str(exc), 404)
             except ValueError as exc:
@@ -1046,8 +1071,12 @@ def main():
     parser.add_argument("--instance", default=None,
                         help="Instance name; suffixes the pid/log/settings "
                              "files so multiple servers can run side by side.")
+    parser.add_argument("--data-dir", default=None,
+                        help="Data directory for pid/log/settings/chat "
+                             "files (default: ralphman/data). Useful for "
+                             "throwaway smoke-test instances.")
     args = parser.parse_args()
-    configure(root=args.root, instance=args.instance)
+    configure(root=args.root, instance=args.instance, data_dir=args.data_dir)
 
     ensure_goals_dir()
     ThreadingHTTPServer.daemon_threads = True

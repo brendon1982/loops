@@ -30,9 +30,27 @@ A side menu switches between five views:
 cd ralphman
 python server.py            # serves http://127.0.0.1:8000
 python server.py --port 9000
+python server.py --instance beta            # suffixed pid/log/settings/chat files
+python server.py --instance smoke --data-dir "%TEMP%\ralphman-smoke"
 ```
 
 Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
+
+### Manual smoke tests
+
+Ad-hoc end-to-end checks should not write into the real `data/` folder.
+Either:
+
+* pass `--data-dir <temp dir>` (optionally with `--instance <name>`) so all
+  runtime files land in a throwaway directory, or
+* use a throwaway instance name and delete the leftovers afterwards:
+  `data/chats-<instance>.db`, `data/chats-<instance>.log`,
+  `data/chats-<instance>.pid`, `data/loop-<instance>.pid`,
+  `data/settings-<instance>.json` and the `data/chats/chat-*.db` files
+  created for its chats.
+
+The automated test suite already redirects everything into temp dirs via
+`server.configure(root=..., data_dir=...)` and never touches `data/`.
 
 ## Layout
 

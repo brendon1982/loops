@@ -2,42 +2,59 @@
 
 ## Iteration 1 (complete)
 
-Implemented the full fix for the stuck "Thinking..." indicator.
+Implemented the full GOAL.md work list:
 
-### Changes
+1. **`server.configure()` gains `data_dir=None`** (`ralphman/server.py`).
+   When given, `DATA_DIR` is recomputed from it and all derived paths
+   (`FEEDER_LOG`, `FEEDER_PID_FILE`, `LOOP_PID_FILE`, `SETTINGS_FILE`,
+   `CHAT_DB_FILE`) are built inside it. `SETTINGS_FILE` is now computed
+   directly from `DATA_DIR` + instance suffix instead of
+   `loop_settings.settings_path()` (which wrote into the settings module's
+   own data dir). Default behaviour (no args) is unchanged:
+   `APP_DIR/data`, unsuffixed files. Docstring documents the parameter.
+2. **Lazy `chat_store`**: module-level `chat_store = None` plus
+   `get_chat_store()` which constructs on first use. All internal
+   references (`list_chats`, `create_chat`, `get_chat`, `delete_chat`,
+   `send_chat_message`, `_serve_sse`, `/stop` handler) now go through
+   `get_chat_store()`. `import server` no longer creates `ralphman/data/`.
+   `server.chat_store` remains a public attribute tests can replace.
+3. **`--data-dir` CLI flag** added to `main()` and passed to `configure()`.
+4. **`tests/test_server.py`**: `DATA_DIR` added to `_PATH_ATTRS`; every
+   `configure(root=...)` call now passes `data_dir=<tmpdir>/data`; new
+   tests for `data_dir` relocation and instance suffixing; settings tests
+   no longer need to override `SETTINGS_FILE` manually.
+5. **`tests/test_chat_endpoints.py`**: simplified to use
+   `configure(root=..., data_dir=...)` instead of overriding
+   `CHAT_DB_FILE`/`chat_store`; `tearDown` tolerates `chat_store is None`.
+   Assertions unchanged.
+6. **README.md**: documented the manual smoke-test convention
+   (`--data-dir` / throwaway instance + cleanup list).
+7. **Stray cleanup**: deleted `chats-alpha.db`, `chats-beta.db`,
+   `chats-e2echeck.db`, `chats-e2echeck2.db`, the 14 "shutdown test"
+   catalogue entries + their `data/chats/chat-*.db` files, the two "e2e"
+   chat DBs, and one orphan empty chat DB. **Preserved** the real user
+   chat `chat-fb0319f3866a404a840c6d7a7d788964.db` (real conversation
+   about tools/context window) and its catalogue entry in `chats.db`.
 
-- **`ralphman/turns.py`**: `start_turn()` accepts an optional `on_error(turn,
-  message)` callback; the worker's `BaseException` handler invokes it (guarded
-  so a failing callback cannot crash the worker).
-- **`ralphman/server.py`**:
-  - `get_chat()` now includes `turnRunning` (from
-    `turn_manager_module.manager.is_running(chat_id)`), so `GET /api/chats/<id>`
-    carries authoritative turn state for reconnect reconciliation.
-  - `send_chat_message()` passes an `on_error` that publishes `turn_error` on
-    the event bus, so every exit path publishes exactly one terminal event
-    (engine-emitted events are not duplicated: `run()`'s own handlers cover
-    the normal paths, `on_error` only fires for exceptions escaping them).
-- **`ralphman/static/js/events.js`**: the reconnect refetch payload now carries
-  `turnRunning`; on refetch failure it retries up to 3 times (1s apart) before
-  giving up (client-side safety net).
-- **`ralphman/static/js/chat.js`**: subscribes to the stream's `"reconnect"`
-  event: re-renders the refetched messages (deduped by seq via
-  `renderMessages`) and reconciles the turn UI with `setTurnRunning(...)`;
-  clears the "Thinking..." message when no turn is running.
+## Verification done
 
-### Tests added
+- `python -m unittest discover -s tests` in `ralphman/`: 153 tests OK,
+  run twice in a row.
+- Leak check: `ls data/` before/after two full suite runs — identical,
+  no new `chats*.db` or `data/chats/` entries.
 
-- `tests/chat.test.js`: reconnect reconciles messages + turn UI (turn ended),
-  reconnect with running turn keeps the UI, reconnect for other chats ignored.
-- `tests/events.test.js`: reconnect payload carries `turnRunning` (false and
-  true cases).
-- `tests/test_turns.py`: `on_error` called with turn + message on worker
-  exception; safe without `on_error`; not called on success.
-- `tests/test_chat_endpoints.py`: `GET /api/chats/<id>` includes
-  `turnRunning` (false → true → false across a turn); unexpected
-  `BaseException` in the turn publishes exactly one `turn_error` on the bus.
+## Iteration 2 (complete)
 
-### Verification
+Remaining verification from iteration 1, all run and passing:
 
-- `python -m unittest discover -s tests -p "test_*.py"`: 151 tests, OK.
-- `node tests/run-all.js`: 11/11 files passed (chat 29, events 11, etc.).
+- `node tests/run-all.js` in `ralphman/`: 11/11 test files passed.
+- `python -m unittest discover -s tests` at workspace root: 22 tests OK.
+- `python -m unittest discover -s tests` in `ralphman/`: 153 tests OK,
+  run twice in a row, with before/after `ls data/ data/chats/` diff
+  showing no new files (NO LEAK on both runs).
+
+Optional polish (GOAL item 4, shared `tests/base.py`) intentionally
+skipped — the mechanical `data_dir=` migration already achieves the
+hygiene goal.
+
+Goal fully achieved; committed.

@@ -30,7 +30,7 @@ from chats import ChatStore  # noqa: E402
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
                "GOAL_FILE", "PROGRESS_FILE", "SETTINGS_FILE", "INSTANCE",
-               "CHAT_DB_FILE", "chat_store")
+               "DATA_DIR", "CHAT_DB_FILE", "chat_store")
 
 
 def _request(url, method="GET", body=None):
@@ -51,10 +51,10 @@ class ChatEndpointsTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
         self._orig_turn = server.chat_engine.run_chat_turn
-        server.configure(root=self.tmpdir)
-        # Keep the catalogue inside the temp dir.
-        server.CHAT_DB_FILE = os.path.join(self.tmpdir, "chats.db")
-        server.chat_store = ChatStore(server.CHAT_DB_FILE)
+        # Keep every runtime file (catalogue, settings, pid/log) inside
+        # the temp dir so the real data directory is never touched.
+        server.configure(root=self.tmpdir,
+                         data_dir=os.path.join(self.tmpdir, "data"))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           server.RalphManHandler)
         self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
@@ -69,7 +69,8 @@ class ChatEndpointsTest(unittest.TestCase):
         server.chat_engine.run_chat_turn = self._orig_turn
         for name, value in self._orig.items():
             setattr(server, name, value)
-        server.chat_store.close()
+        if server.chat_store is not None:
+            server.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _fake_turn(self, reply="fake reply"):
