@@ -15,6 +15,7 @@ service) without touching the server or the UI.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -68,8 +69,31 @@ class ChatStore:
         conn.row_factory = sqlite3.Row
         return conn
 
+    def _catalogue(self):
+        """Context manager yielding a catalogue connection, always closed.
+
+        ``with conn:`` on a sqlite3 connection only commits/rolls back a
+        transaction; it does NOT close the connection. Every catalogue
+        access must therefore close the connection explicitly, otherwise
+        the handle stays open until garbage collection and triggers
+        ``ResourceWarning: unclosed database``.
+        """
+        return self._catalogue_conn()
+
+    @contextlib.contextmanager
+    def _catalogue_conn(self):
+        conn = self._connect_catalogue()
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def _init_catalogue(self) -> None:
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             conn.execute(
                 """CREATE TABLE IF NOT EXISTS chats (
                        id TEXT PRIMARY KEY,
@@ -81,7 +105,7 @@ class ChatStore:
 
     def list_chats(self) -> list[dict]:
         """Return all chats, oldest first (by creation time)."""
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             rows = conn.execute(
                 "SELECT id, title, created, updated FROM chats "
                 "ORDER BY created ASC, id ASC"
@@ -93,7 +117,7 @@ class ChatStore:
         chat_id = uuid.uuid4().hex
         now = time.time()
         title = (title or "").strip() or "Chat %d" % (len(self.list_chats()) + 1)
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             conn.execute(
                 "INSERT INTO chats (id, title, created, updated) VALUES (?, ?, ?, ?)",
                 (chat_id, title, now, now),
@@ -103,7 +127,7 @@ class ChatStore:
 
     def get_chat(self, chat_id: str) -> dict:
         """Return the catalogue record for a chat or raise ChatNotFoundError."""
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             row = conn.execute(
                 "SELECT id, title, created, updated FROM chats WHERE id = ?",
                 (chat_id,),
@@ -117,7 +141,7 @@ class ChatStore:
         if not title:
             raise ValueError("Title must not be empty.")
         self.get_chat(chat_id)  # existence check
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             conn.execute(
                 "UPDATE chats SET title = ?, updated = ? WHERE id = ?",
                 (title, time.time(), chat_id),
@@ -132,7 +156,7 @@ class ChatStore:
         handle prevents deletion).
         """
         self.get_chat(chat_id)  # existence check
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
         # Close any open connections to the chat's database *before* removing
         # the file so it is no longer locked (an open handle would keep the
@@ -242,7 +266,7 @@ class ChatStore:
 
     def _touch(self, chat_id: str, when: float) -> None:
         """Update the catalogue's updated timestamp for a chat."""
-        with self._connect_catalogue() as conn:
+        with self._catalogue() as conn:
             conn.execute("UPDATE chats SET updated = ? WHERE id = ?",
                          (when, chat_id))
 
@@ -260,6 +284,18 @@ class ChatStore:
         with self._connect_chat(chat_id) as conn:
             conn.execute("DELETE FROM messages")
         self._touch(chat_id, time.time())
+
+    def close(self) -> None:
+        """Close every cached connection held by the store.
+
+        Cached per-chat connections are only closed when a chat is deleted;
+        otherwise they stay open for the lifetime of the store and trigger
+        ``ResourceWarning: unclosed database`` when the store is discarded
+        (e.g. at the end of a test). Call this when the store is no longer
+        needed.
+        """
+        for chat_id in list(self._chat_connections):
+            self._close_chat_connections(chat_id)
 
     def close_chat(self, chat_id: str) -> None:
         """Close any cached connection to a chat's database.

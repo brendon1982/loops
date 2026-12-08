@@ -52,6 +52,7 @@ class ChatEngineTest(unittest.TestCase):
         self.shell_kind = "posix" if os.name != "nt" else "cmd"
 
     def tearDown(self):
+        self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _turn(self, chat_fn, text="hello"):

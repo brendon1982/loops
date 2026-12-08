@@ -23,6 +23,7 @@ class ChatStoreTest(unittest.TestCase):
         self.store = ChatStore(self.catalogue)
 
     def tearDown(self):
+        self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     # -- catalogue ---------------------------------------------------------

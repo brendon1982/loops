@@ -67,6 +67,7 @@ class ChatEndpointsTest(unittest.TestCase):
         server.chat_engine.run_chat_turn = self._orig_turn
         for name, value in self._orig.items():
             setattr(server, name, value)
+        server.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _fake_turn(self, reply="fake reply"):

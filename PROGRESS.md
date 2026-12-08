@@ -1,19 +1,28 @@
 # Progress
 
-## Iteration: remove chat tool-call round limit
+## Goal
+Fix `ResourceWarning: unclosed database` warnings when running the chat engine tests.
 
-- Inspected `ralphman/chat_engine.py`: `run_chat_turn` capped tool rounds at
-  `MAX_TOOL_ROUNDS = 8` and stopped with a "(chat turn stopped after N tool
-  rounds)" message.
-- Removed the cap: the loop is now `while True` and keeps executing tool calls
-  until the model returns a reply without tool calls. Deleted the
-  `MAX_TOOL_ROUNDS` constant and the stop message.
-- Added unit test `test_tool_rounds_are_not_limited` in
-  `ralphman/tests/test_chat_engine.py`: a turn with 20 tool rounds completes
-  and the final reply is returned.
-- Verified: `python -m unittest tests.test_chat_engine` -> 13 tests OK;
-  `tests.test_chat_endpoints`, `tests.test_chats`, `tests.test_settings`
-  (78 tests) and `tests.test_server` (13 tests) all pass.
+## Investigation
+- Root cause 1: `ChatStore` caches per-chat sqlite connections in
+  `_chat_connections` and only closes them on `delete_chat`. Tests create
+  chats and never delete them, so connections stay open until GC.
+- Root cause 2: catalogue access used `with self._connect_catalogue() as conn:`
+  — but `with conn:` on a sqlite3 connection only commits/rolls back a
+  transaction; it does NOT close the connection. Every catalogue operation
+  leaked an open connection.
 
-Goal achieved: the chat no longer limits how many tool calls can be made,
-with passing unit tests.
+## Fix (ralphman/chats.py)
+- Added `_catalogue()` context manager that yields a catalogue connection,
+  commits on success, rolls back on error, and always closes it. Replaced all
+  `with self._connect_catalogue()` usages with it.
+- Added `ChatStore.close()` to close all cached per-chat connections.
+- Tests (`test_chat_engine.py`, `test_chats.py`, `test_chat_endpoints.py`)
+  now call `store.close()` in `tearDown`.
+
+## Verification
+- `python -m unittest tests.test_chat_engine` — 13 tests OK, no warnings.
+- Full python suite `python -m unittest discover -s tests -p "test_*.py"` —
+  104 tests OK, no warnings.
+
+Status: COMPLETE.
