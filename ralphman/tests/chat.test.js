@@ -514,6 +514,130 @@ describe("Chat view", () => {
     }
   });
 
+  it("renders tool-call messages as collapsed one-line bubbles", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "list files" },
+          { seq: 2, role: "assistant", content: "",
+            tool_calls: [
+              { id: "call_1", function: {
+                name: "run_command",
+                arguments: JSON.stringify({ command: "ls -la" }),
+              } },
+            ] },
+          { seq: 3, role: "tool", tool_call_id: "call_1",
+            content: "total 0\n-rw-r--r-- 1 a a 0 Dec 8 10:00 f.txt" },
+          { seq: 4, role: "assistant", content: "There is one file." },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(4);
+    // The assistant message with tool_calls is not an empty bubble: it
+    // contains a collapsed one-line summary of the call.
+    const callBubble = messages[1];
+    expect(callBubble.textContent).toContain("run_command");
+    expect(callBubble.textContent).toContain("ls -la");
+    // The full arguments payload is present but hidden until expanded.
+    const callDetail = callBubble.find(
+      (c) => c.hasClass("chat-message-detail"));
+    expect(callDetail).toBeTruthy();
+    expect(callDetail.hidden).toBeTruthy();
+    expect(callDetail.textContent).toContain("ls -la");
+    // The tool-result bubble shows a one-line summary, not the full text.
+    const resultBubble = messages[2];
+    expect(resultBubble.hasClass("chat-message-collapsible")).toBeTruthy();
+    expect(resultBubble.textContent).toContain("total 0");
+    expect(resultBubble.textContent).toContain("2 lines");
+    // The full result text is present but hidden until expanded.
+    const detail = resultBubble.find((c) => c.hasClass("chat-message-detail"));
+    expect(detail).toBeTruthy();
+    expect(detail.hidden).toBeTruthy();
+    expect(detail.textContent).toContain("f.txt");
+    // The plain assistant reply is unchanged: full text, no collapsing.
+    expect(messages[3].hasClass("chat-message-collapsible")).toBeFalsy();
+    expect(messages[3].textContent).toContain("There is one file.");
+  });
+
+  it("expands and collapses a tool bubble on click", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "assistant", content: "",
+            tool_calls: [
+              { id: "call_1", function: {
+                name: "read_file",
+                arguments: JSON.stringify({ path: "GOAL.md" }),
+              } },
+            ] },
+          { seq: 2, role: "tool", tool_call_id: "call_1",
+            content: "# Goal\nsecond line" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    const callBubble = messages[0];
+    const resultBubble = messages[1];
+    // The call summary hints at the path argument.
+    expect(callBubble.textContent).toContain("read_file");
+    expect(callBubble.textContent).toContain("GOAL.md");
+    // Clicking the summary toggles the hidden detail payload.
+    const summary = callBubble.find((c) => c.hasClass("chat-message-summary"));
+    const detail = callBubble.find((c) => c.hasClass("chat-message-detail"));
+    expect(detail.hidden).toBeTruthy();
+    summary.click();
+    expect(detail.hidden).toBeFalsy();
+    summary.click();
+    expect(detail.hidden).toBeTruthy();
+    // Clicking the bubble itself (not the summary) also toggles.
+    resultBubble.click();
+    const resultDetail = resultBubble.find(
+      (c) => c.hasClass("chat-message-detail"));
+    expect(resultDetail.hidden).toBeFalsy();
+    resultBubble.click();
+    expect(resultDetail.hidden).toBeTruthy();
+  });
+
+  it("renders tool bubbles arriving as live stream events", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+      content: "",
+      tool_calls: [{ id: "call_9", function: {
+        name: "run_command",
+        arguments: JSON.stringify({ command: "echo hi" }),
+      } }] });
+    streamStub.emit("message", { chatId: "c1", seq: 4, role: "tool",
+      tool_call_id: "call_9", content: "hi" });
+    const messages = messageDivs();
+    expect(messages).toHaveLength(4);
+    expect(messages[2].textContent).toContain("echo hi");
+    expect(messages[3].hasClass("chat-message-collapsible")).toBeTruthy();
+    expect(messages[3].textContent).toContain("\u2713 hi");
+    // A replayed seq is deduped, not appended twice.
+    streamStub.emit("message", { chatId: "c1", seq: 4, role: "tool",
+      tool_call_id: "call_9", content: "hi" });
+    expect(messageDivs()).toHaveLength(4);
+  });
+
   it("shows API errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },

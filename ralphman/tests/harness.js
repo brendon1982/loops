@@ -170,6 +170,13 @@ class FakeElement {
     this.children.push(child);
     return child;
   }
+  insertBefore(child, reference) {
+    child.parentNode = this;
+    const index = reference ? this.children.indexOf(reference) : -1;
+    if (index === -1) this.children.push(child);
+    else this.children.splice(index, 0, child);
+    return child;
+  }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attributes, name)

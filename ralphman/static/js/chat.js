@@ -63,22 +63,158 @@ function createChatModule(deps) {
     }
   }
 
+  // -- tool-call / tool-result bubbles ------------------------------------
+  // Tool activity stays visible but collapsed by default: each bubble
+  // shows a one-line summary with a toggle to reveal the full payload.
+
+  const SUMMARY_MAX = 120;
+
+  function truncate(text, max) {
+    text = String(text).replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
+  }
+
+  // Short argument hint for a tool call: the command for run_command,
+  // the path for file tools, otherwise a compact JSON of the arguments.
+  function toolCallHint(name, args) {
+    if (!args || typeof args !== "object") return "";
+    if (name === "run_command" && typeof args.command === "string") {
+      return args.command;
+    }
+    for (const key of ["path", "file_path", "filename"]) {
+      if (typeof args[key] === "string") return args[key];
+    }
+    try {
+      return JSON.stringify(args);
+    } catch (err) {
+      return "";
+    }
+  }
+
+  // One collapsed line per tool call: "\ud83d\udd27 name \u2014 hint".
+  function toolCallSummary(call) {
+    const fn = call.function || {};
+    const name = fn.name || "tool";
+    let args = fn.arguments;
+    if (typeof args === "string") {
+      try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
+    }
+    const hint = toolCallHint(name, args);
+    return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, SUMMARY_MAX) : "");
+  }
+
+  // Full payload shown when a tool-call bubble is expanded.
+  function toolCallDetail(call) {
+    const fn = call.function || {};
+    let args = fn.arguments;
+    if (typeof args === "string") {
+      try { args = JSON.stringify(JSON.parse(args), null, 2); } catch (err) { /* raw */ }
+    } else if (args !== undefined && args !== null) {
+      try { args = JSON.stringify(args, null, 2); } catch (err) { /* raw */ }
+    }
+    return "tool_call: " + (fn.name || "tool") + "\n" + (args || "");
+  }
+
+  // One-line summary for a tool result: first line of the output, with a
+  // line count when the result spans multiple lines.
+  function toolResultSummary(content) {
+    const text = String(content || "");
+    const lines = text.split("\n");
+    let summary = truncate(lines[0] || "(empty result)", SUMMARY_MAX);
+    if (lines.length > 1) {
+      summary += " (" + lines.length + " lines)";
+    }
+    return "\u2713 " + summary;
+  }
+
+  // Build a collapsed bubble: a summary line plus a hidden full payload.
+  // Clicking the bubble (or pressing Enter/Space on it) toggles the
+  // payload. The summary is a real <button> so it is keyboard-accessible.
+  function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
+    const div = document.createElement("div");
+    div.className = "chat-message chat-message-" + message.role
+      + " chat-message-collapsible chat-message-collapsible-"
+      + message.role;
+    const role = document.createElement("div");
+    role.className = "chat-message-role";
+    role.textContent = roleLabel;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "chat-message-summary";
+    toggle.textContent = summaryText;
+    const body = document.createElement("pre");
+    body.className = "chat-message-body chat-message-detail";
+    body.textContent = detailText;
+    body.hidden = true;
+    const expand = () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute("aria-expanded", body.hidden ? "false" : "true");
+    };
+    toggle.addEventListener("click", expand);
+    div.addEventListener("click", (event) => {
+      // The summary button handles its own click; ignore bubbled clicks
+      // from it so the toggle does not fire twice.
+      if (event.target === toggle) return;
+      expand();
+    });
+    toggle.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        expand();
+      }
+    });
+    toggle.setAttribute("aria-expanded", "false");
+    div.appendChild(role);
+    div.appendChild(toggle);
+    div.appendChild(body);
+    return div;
+  }
+
   // Append one message to the thread, skipping seqs already rendered.
   function appendMessage(message) {
     if (message.seq !== undefined) {
       if (state.seenSeqs.has(message.seq)) return;
       state.seenSeqs.add(message.seq);
     }
-    const div = document.createElement("div");
-    div.className = "chat-message chat-message-" + message.role;
-    const role = document.createElement("div");
-    role.className = "chat-message-role";
-    role.textContent = message.role;
-    const body = document.createElement("pre");
-    body.className = "chat-message-body";
-    body.textContent = message.content || "";
-    div.appendChild(role);
-    div.appendChild(body);
+    let div;
+    if (message.role === "assistant" && Array.isArray(message.tool_calls)
+        && message.tool_calls.length > 0) {
+      // Assistant message carrying tool calls: prose (if any) renders as
+      //-is above one collapsed summary line per call.
+      div = document.createElement("div");
+      div.className = "chat-message chat-message-assistant";
+      if (message.content) {
+        const body = document.createElement("pre");
+        body.className = "chat-message-body";
+        body.textContent = message.content;
+        div.appendChild(body);
+      }
+      for (const call of message.tool_calls) {
+        div.appendChild(buildCollapsibleBubble(
+          message, "tool call", toolCallSummary(call), toolCallDetail(call)));
+      }
+      // The wrapper carries the role label; the inner collapsible bubbles
+      // are nested inside it.
+      const role = document.createElement("div");
+      role.className = "chat-message-role";
+      role.textContent = message.role;
+      div.insertBefore(role, div.children[0]);
+    } else if (message.role === "tool") {
+      div = buildCollapsibleBubble(
+        message, "tool result", toolResultSummary(message.content),
+        message.content || "");
+    } else {
+      div = document.createElement("div");
+      div.className = "chat-message chat-message-" + message.role;
+      const role = document.createElement("div");
+      role.className = "chat-message-role";
+      role.textContent = message.role;
+      const body = document.createElement("pre");
+      body.className = "chat-message-body";
+      body.textContent = message.content || "";
+      div.appendChild(role);
+      div.appendChild(body);
+    }
     el.chatMessages.appendChild(div);
     scrollToBottom();
   }

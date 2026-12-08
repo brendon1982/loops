@@ -1,137 +1,124 @@
-# Goal
+# Goal: Collapse tool-call and tool-result bubbles in the chat UI
 
-Stream chat updates to the browser via Server-Sent Events (message
-granularity, not token streaming) and let the user stop the currently
-running chat turn, with proper lifecycle management of client-side and
-server-side connections. Stay dependency-free: stdlib on the server,
-native browser APIs on the client.
+## Problem
 
-## Background (already investigated — do not re-investigate)
+Every chat turn that uses tools renders a long, noisy thread of bubbles:
 
-Current chat flow:
+- An **assistant bubble** for each tool-call round. These often have empty
+  text content (the model calls tools without a preamble), so they render
+  as empty bubbles. The stored message does carry `tool_calls`, but
+  `ralphman/static/js/chat.js` `appendMessage()` ignores it and renders
+  only `message.content || ""`.
+- A **tool bubble** for each tool result. These can be very large (full
+  command output, whole file contents), pushing the actual assistant
+  reply far down the scroll area.
 
-* `POST /api/chats/<id>/messages` in `ralphman/server.py` calls
-  `send_chat_message()` → `chat_engine.run_chat_turn()` **synchronously
-  in the request thread**. The client (`ralphman/static/js/chat.js`
-  `send()`) awaits the entire turn — every model round-trip plus every
-  tool execution — before rendering anything. A turn with several tool
-  calls can take minutes with zero feedback.
-* `run_chat_turn()` in `ralphman/chat_engine.py` is a `while True` loop:
-  model call → maybe tool calls → repeat. It already calls
-  `store.add_message()` at every natural emission point (user message,
-  assistant-with-tool-calls, each tool result, final reply), and
-  `chat_fn` is injectable for tests.
-* Messages are persisted with a monotonic `seq` (`ralphman/chats.py`),
-  a natural event id for dedupe/replay.
-* The server is `ThreadingHTTPServer` (one thread per connection), so a
-  held-open SSE connection does not block other requests.
-* `ChatStore` uses cached per-chat connections opened with
-  `check_same_thread=False`, so a worker thread writing while request
-  threads read is already supported.
-* `tools/run_command.py` already has `kill_tree()` for killing a
-  command's process tree.
-* `ralph/api.py` `api_request()` uses blocking `urllib.request.urlopen`
-  (600s timeout, retry loop). It cannot be cleanly interrupted without
-  closing the socket.
+The user wants tool activity to remain **visible** — they want to see which
+tools were called and what they returned — but **collapsed by default**:
+each tool-call / tool-result bubble should show a one-line summary with an
+option to expand and see the full text.
 
-Key design decisions (settled):
+## Current state (from investigation)
 
-* **One global SSE stream** (`GET /api/events`) multiplexing all chats,
-  with `chatId` on each event — not per-chat streams. One connection,
-  no churn when switching chats.
-* **Turns move to worker threads.** `POST /messages` returns 202
-  immediately; at most one running turn per chat (409 on double-send).
-* **Cancellation granularity:** a cancel flag checked between engine
-  steps (loop top, between tool calls) plus killing in-flight tool
-  subprocesses via `kill_tree()`. An in-flight model request in
-  `ralph/api.py` is allowed to run to completion in v1 — do NOT attempt
-  socket-level interruption of `urlopen` in this goal.
-* **Reconnect handling:** `EventSource` auto-reconnects natively; on
-  (re)connect the client refetches the affected chat via
-  `GET /api/chats/<id>` and reconciles by `seq`. No `Last-Event-ID`
-  replay needed.
-* **Heartbeats:** send a `: ping` comment every ~15s; a write failure
-  (`BrokenPipeError`/`ConnectionResetError`) means the client is gone —
-  unsubscribe and exit the handler thread.
-* `BaseHTTPRequestHandler`'s HTTP/1.0 default is fine for SSE as long as
-  no `Content-Length` is sent and the stream is flushed. No need to
-  change `protocol_version`.
+- `ralphman/chat_engine.py` `run_chat_turn()` persists every intermediate
+  assistant message via `_add("assistant", content, tool_calls=tool_calls)`
+  (content may be `""`) and every tool result via
+  `_add("tool", result, tool_call_id=call_id)`. The stored messages
+  therefore already contain everything needed for a rich UI:
+  - assistant messages with `tool_calls` (list of `{id, function:
+    {name, arguments}}`),
+  - tool messages with `tool_call_id` and the full result text.
+- `ralphman/chats.py` `add_message()` / `list_messages()` persist and
+  return these fields (verify `tool_calls` / `tool_call_id` survive the
+  SQLite round-trip; if they are dropped, that must be fixed first).
+- The frontend `ralphman/static/js/chat.js` `appendMessage()` renders
+  every message uniformly: a role label plus `body.textContent =
+  message.content || ""`. It has no notion of tool calls, tool results,
+  or collapsing.
+- `ralphman/static/js/runs.js` (the loop-run view) already parses
+  `event.tool_calls` and could serve as a reference for how tool calls
+  are presented elsewhere.
+- Styles live in `ralphman/static/css/`; bubbles use the
+  `chat-message chat-message-<role>` classes.
 
-## Required changes
+## Design decisions (agreed with the user — do not relitigate)
 
-1. **`ralphman/events.py` (new)** — thread-safe pub/sub event bus:
-   per-chat subscriber queues (`queue.Queue` per subscriber, guarded by
-   a lock). API: `subscribe(chat_id)`, `unsubscribe(...)`,
-   `publish(chat_id, event_type, payload)`. ~60 lines, stdlib only.
-2. **`ralphman/turns.py` (new)** — turn manager: tracks at most one
-   running turn per chat; holds the worker thread, a `threading.Event`
-   cancel flag, and turn state (`running | completed | cancelled |
-   error`). `start_turn()` spawns the worker; `stop_turn(chat_id)` sets
-   the cancel flag.
-3. **`ralphman/chat_engine.py`** — instrument `run_chat_turn()`:
-   accept a callback (or emit via the bus) so every persisted message
-   emits a `message` event with its `seq`; emit `turn_started`,
-   `turn_completed`, `turn_error`, `turn_cancelled`. Accept a
-   `should_cancel` callable, checked at the loop top and between tool
-   calls; wire cancellation into tool execution so `run_command`
-   subprocesses are killed via the existing `kill_tree()`.
-4. **`ralphman/server.py`**
-   - `GET /api/events`: SSE endpoint — `Content-Type: text/event-stream`,
-     `Cache-Control: no-cache`, subscribe, loop pulling from the queue
-     with a timeout, write `event:`/`data:` frames, heartbeat comment on
-     timeout, exit on write failure or shutdown flag.
-   - `POST /api/chats/<id>/messages` becomes async: validate, reject if
-     a turn is already running (409), spawn the worker, return 202.
-   - `POST /api/chats/<id>/stop`: set the cancel flag; 200 if a turn
-     was running, 409 if not.
-   - Guard `delete_chat` against chats with running turns (cancel first
-     or reject).
-   - Set `daemon_threads = True` on the server; extend `shutdown_all()`
-     to cancel all running turns and flip the SSE drain flag.
-5. **`ralphman/static/js/events.js` (new, or extend `api.js`)** — owns
-   the single `EventSource`, dispatches by `chatId`, refetches the
-   affected chat on reconnect, exposes a tiny subscribe API. Close the
-   stream on `pagehide`.
-6. **`ralphman/static/js/chat.js`** — `send()` no longer awaits the full
-   turn: post, show a "thinking" indicator, render messages as
-   `message` events arrive (append/dedupe by `seq`). Show a **Stop**
-   button while a turn is running; hide it on
-   `turn_completed`/`turn_error`/`turn_cancelled`.
-7. **`ralphman/static/js/main.js`** — create the event stream at
-   startup; close on `pagehide`.
-8. **Tests**
-   - Event bus: subscribe/publish/unsubscribe, subscriber removal on
-     queue overflow.
-   - Turn manager: fake `chat_fn` (injection point exists), assert
-     event ordering, assert stop cancels between steps, assert 409 on
-     double-send and on delete-during-turn.
-   - SSE handler: heartbeat emission, clean exit on write failure.
-   - Client: extend the existing JS harness (`ralphman/tests/`) to test
-     the chat module's event-driven rendering with a stubbed stream.
+1. **Keep the bubbles.** Do not hide or skip tool-call / tool-result
+   messages. The user explicitly wants to see what tools are being called
+   and their results.
+2. **Collapsed by default.** Each tool-call bubble and each tool-result
+   bubble shows a **one-line summary** with an affordance (click /
+   button) to expand it and reveal the full text.
+3. **Applies to both tool calls and tool results.** Regular assistant
+   text replies and user messages are rendered exactly as today — full
+   text, no collapsing.
+4. **Frontend-only change** is the expected scope. The data is already
+   stored; no engine or API changes should be needed unless investigation
+   shows `tool_calls` / `tool_call_id` are not persisted or not returned
+   by the API (in which case the minimal persistence/API fix is in
+   scope).
 
-## Out of scope
+## Suggested one-line summaries
 
-* Token-level streaming (no changes to `ralph/api.py`'s request/response
-  model).
-* Socket-level interruption of an in-flight model request.
-* Migrating the existing `setInterval` polling (feeder log/status) to
-  the event stream.
+- **Tool call:** `🔧 run_command` — plus a short hint of the arguments,
+  e.g. the command string for `run_command`, the path for
+  `read_file` / `write_file` / `edit_file`. Truncate the hint to fit one
+  line. If the assistant message also has non-empty text content, that
+  text may be shown as-is above/beside the collapsed call line (the
+  collapsing requirement is about the tool-call payload, not the prose).
+- **Tool result:** first line (or first N characters) of the result,
+  e.g. `✓ run_command → exit 0 (142 lines)` or a truncated preview of the
+  output. Keep it to one line.
+- Multiple tool calls in one assistant message: one summary line per call
+  within the same bubble, or one bubble per call — implementer's choice,
+  but each call must be individually identifiable.
+
+## Work to do
+
+### 1. Verify data availability
+
+- Confirm `tool_calls` and `tool_call_id` are stored and returned by
+  `GET /api/chats/<id>` and included in `message` SSE events. Fix
+  `ralphman/chats.py` / `ralphman/server.py` minimally if not.
+
+### 2. Frontend rendering (`ralphman/static/js/chat.js`)
+
+- Extend `appendMessage()` to detect:
+  - assistant messages with `tool_calls` → render a collapsed tool-call
+    bubble (summary line + expand toggle + hidden full payload, e.g.
+    pretty-printed JSON of name + arguments),
+  - tool messages (`role === "tool"`) → render a collapsed tool-result
+    bubble (summary line + expand toggle + hidden full result text).
+- Add the expand/collapse toggle (click on the bubble or a small
+  "expand" control). Expanded state is per-message and need not persist
+  across reloads (nice-to-have: persist in `sessionStorage`).
+- Keep the existing `seq` de-duplication and live-SSE append path
+  working for the new bubble types.
+
+### 3. Styling (`ralphman/static/css/`)
+
+- Add styles for the collapsed tool bubbles: visually distinct from
+  normal bubbles (e.g. muted/monospace), single-line with ellipsis
+  overflow when collapsed, scrollable/preformatted when expanded.
+
+### 4. Tests
+
+- Frontend: if there is existing JS test infrastructure, add tests for
+  the new rendering branches; otherwise add/extend Python tests only for
+  any persistence/API changes made in step 1.
+- Manual check: send a chat message that triggers at least one tool call
+  and confirm the thread shows collapsed one-line bubbles that expand
+  correctly, and that a normal text-only turn is unchanged.
 
 ## Acceptance criteria
 
-- Sending a chat message returns immediately; assistant and tool
-  messages appear in the UI as each one is persisted, without a page
-  refresh.
-- A Stop button appears while a turn runs; clicking it cancels the turn
-  at the next step boundary, kills any in-flight `run_command`
-  subprocess, and the UI shows the turn as cancelled.
-- Sending a second message while a turn is running returns 409;
-  deleting a chat with a running turn is rejected (or cancels first).
-- Closing the browser tab causes the server's SSE handler thread to
-  exit within one heartbeat interval (~15s), with no leaked threads.
-- Server shutdown (Ctrl-C) cancels running turns, drains SSE handlers,
-  and exits cleanly.
-- No new dependencies anywhere: stdlib only on the server, native
-  `EventSource` on the client.
-- Existing tests still pass: `cd ralphman && python -m pytest tests/ -q`
-  and the JS test harness, including the new tests.
+- [ ] Tool-call messages render as a one-line summary (tool name + short
+      argument hint), not an empty bubble.
+- [ ] Tool-result messages render as a one-line summary, not the full
+      output.
+- [ ] Clicking a collapsed bubble expands it to show the full tool-call
+      arguments / full tool result; clicking again collapses it.
+- [ ] User messages and plain assistant text replies are unchanged.
+- [ ] Live SSE rendering and history reload (reconnect / chat switch)
+      both render the collapsed bubbles correctly.
+- [ ] Existing tests pass; new tests cover any changed code paths.
