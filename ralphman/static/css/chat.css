@@ -167,3 +167,4 @@
 }
 
 .chat-message-line.error { color: var(--danger); }
+.chat-message-line.warning { color: var(--warn); }

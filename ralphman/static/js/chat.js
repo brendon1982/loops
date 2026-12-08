@@ -33,18 +33,18 @@ function createChatModule(deps) {
     // see why the turn stalled on repeated tool calls.
     stream.subscribe("duplicate_warning", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Repeated tool call detected: " + (payload.command || "unknown"));
+      setMessage("Repeated tool call detected: " + (payload.command || "unknown"), "warning");
     });
     stream.subscribe("duplicate_blocked", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Duplicate tool call blocked: " + (payload.command || "unknown"));
+      setMessage("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
     });
     for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
       stream.subscribe(type, (payload) => {
         if (!state.selected || payload.chatId !== state.selected) return;
         setTurnRunning(false);
         if (type === "turn_error") {
-          setMessage(payload.error || "The turn failed.", true);
+          setMessage(payload.error || "The turn failed.", "error");
         } else if (type === "turn_cancelled") {
           setMessage("Turn stopped.");
         }
@@ -341,9 +341,16 @@ function createChatModule(deps) {
     el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
   }
 
-  function setMessage(text, isError) {
+  // The message line can carry a severity class ("error", "warning") so
+  // duplicate-ladder lines stand out from plain informational text. The
+  // class is always reset first, so a subsequent setMessage() call can
+  // never leave a stale severity class behind.
+  function setMessage(text, severity) {
     el.chatMessage.textContent = text;
-    el.chatMessage.classList.toggle("error", Boolean(isError));
+    el.chatMessage.classList.remove("error", "warning");
+    if (severity === "error" || severity === "warning") {
+      el.chatMessage.classList.add(severity);
+    }
   }
 
   async function open(id) {
@@ -361,7 +368,7 @@ function createChatModule(deps) {
       syncPanels();
       renderList();
     } catch (err) {
-      setMessage(err.message, true);
+      setMessage(err.message, "error");
     }
   }
 
@@ -371,7 +378,7 @@ function createChatModule(deps) {
       await refresh();
       await open(chat.id);
     } catch (err) {
-      setMessage(err.message, true);
+      setMessage(err.message, "error");
     }
   }
 
@@ -385,7 +392,7 @@ function createChatModule(deps) {
       }
       await refresh();
     } catch (err) {
-      setMessage(err.message, true);
+      setMessage(err.message, "error");
     }
   }
 
@@ -403,7 +410,7 @@ function createChatModule(deps) {
       setTurnRunning(true);
       setMessage("Thinking...");
     } catch (err) {
-      setMessage(err.message, true);
+      setMessage(err.message, "error");
     }
   }
 
@@ -413,7 +420,7 @@ function createChatModule(deps) {
     try {
       await api.stopChatTurn(state.selected);
     } catch (err) {
-      setMessage(err.message, true);
+      setMessage(err.message, "error");
     }
   }
 

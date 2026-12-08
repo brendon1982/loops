@@ -1,29 +1,33 @@
 # Progress
 
-## Iteration summary
+## Iteration 1 — complete
 
-The goal was already implemented and committed in `5c1a683`
-("Show tool-call role label once per assistant message, not per bubble").
-This iteration verified the implementation against the acceptance criteria.
+Implemented visual distinction for duplicate tool-call lines in the chat
+composer message line.
 
-## Verification
+Changes:
+- `ralphman/static/js/chat.js`
+  - `setMessage(text, isError)` refactored to `setMessage(text, severity)`.
+    It now removes both `error` and `warning` classes on every call before
+    applying the requested severity, so no stale class can survive a
+    subsequent `setMessage()` call.
+  - `duplicate_warning` handler now calls `setMessage(..., "warning")`.
+  - `duplicate_blocked` handler now calls `setMessage(..., "error")`.
+  - All previous `setMessage(msg, true)` call sites updated to
+    `setMessage(msg, "error")` for consistency.
+  - Handlers still write to the single message line during a running turn
+    (no turnRunning gating added), so the lines appear while the turn runs.
+- `ralphman/static/css/chat.css`: added `.chat-message-line.warning`.
+- `ralphman/static/css/base.css`: added `--warn: #e0a03c` variable.
 
-- `buildCollapsibleBubble()` now takes an optional `roleLabel`; when
-  `null`, no `.chat-message-role` div is added to the bubble.
-- In `appendMessage()`, the assistant-with-tool-calls branch passes
-  `null` as the role label for each inner collapsible bubble, so the
-  "tool call" label is not repeated per bubble. The wrapper still gets
-  its single "assistant" role label.
-- Standalone tool-result bubbles still pass `"tool result"` and show
-  their label.
-- Test `ralphman/tests/chat.test.js` — "labels an assistant message with
-  multiple tool calls only once" — covers all three acceptance criteria.
-- Ran `node run-all.js` in `ralphman/tests`: 10/10 test files passed,
-  0 failures.
+Verification:
+- `node --check ralphman/static/js/chat.js` passes.
+- `python -m unittest tests.test_duplicate_flow` passes.
 
-## Acceptance criteria status
-
-- [x] Assistant message with multiple tool calls shows the "tool call"
-  label at most once (inner bubbles carry no label at all).
-- [x] Standalone tool-result bubbles still show their "tool result" label.
-- [x] The wrapper's "assistant" label behaviour is unchanged.
+Acceptance criteria:
+- Duplicate warning/blocked lines are visually distinct (warning amber /
+  error red vs muted gray informational text). ✔
+- Distinction survives subsequent `setMessage()` calls (classes reset each
+  call). ✔
+- Lines still appear while the turn is running (handlers unchanged in that
+  respect). ✔
