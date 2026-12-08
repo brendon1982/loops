@@ -183,6 +183,26 @@ class ChatEngineTest(unittest.TestCase):
         tool_sent = [m for m in calls["messages"] if m["role"] == "tool"]
         self.assertEqual(len(tool_sent), 1)
 
+    def test_tool_rounds_are_not_limited(self):
+        # The chat must not cap the number of tool-call rounds: a turn with
+        # more than the old limit (8) of tool rounds must still complete.
+        rounds = 20
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call%d" % i,
+                "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing.txt"}'},
+            }]} for i in range(rounds)
+        ] + [{"content": "finally done"}]
+        chat_fn, calls = fake_chat_fn(responses)
+        result = self._turn(chat_fn)
+        self.assertEqual(result["reply"], "finally done")
+        self.assertEqual(calls["count"], rounds + 1)
+        messages = self.store.list_messages(self.chat["id"])
+        tool_messages = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), rounds)
+
     def test_invalid_tool_arguments_produce_error_result(self):
         responses = [
             {"content": "", "tool_calls": [{

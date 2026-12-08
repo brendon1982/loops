@@ -36,9 +36,6 @@ def chat_system_prompt(settings: dict) -> str:
     prompt = str((settings or {}).get("chatSystemPrompt") or "").strip()
     return prompt or CHAT_SYSTEM_PROMPT
 
-MAX_TOOL_ROUNDS = 8
-
-
 def api_key_from_env() -> str:
     """Same environment lookup the Ralph loop uses."""
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
@@ -89,7 +86,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     messages = build_chat_messages(history, settings)
 
     reply = ""
-    for _round in range(MAX_TOOL_ROUNDS):
+    # The chat does not limit how many tool-call rounds a turn may take:
+    # the loop keeps running until the model returns a reply without tool
+    # calls.
+    while True:
         message = chat_fn(base_url, api_key, model, messages)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
@@ -130,8 +130,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             continue
         reply = content
         break
-    else:
-        reply = reply or "(chat turn stopped after %d tool rounds)" % MAX_TOOL_ROUNDS
 
     store.add_message(chat_id, "assistant", reply)
     return {"reply": reply}
