@@ -1,7 +1,3 @@
-ralphman/loop.pid
-ralphman/feeder.pid
-ralphman/feeder.log
 __pycache__/
 .ralph/
-ralphman/chats*.db
-ralphman/chat-*.db
+ralphman/data/

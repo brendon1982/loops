@@ -16,7 +16,7 @@ A side menu switches between five views:
   refresh every 10 seconds while the view is open.
 * **Settings** - view and edit the loop settings (model, base URL, max
   iterations, max steps, command timeout, max output, interval, verbose)
-  stored in `settings.json`. The feeder re-reads the file before every
+  stored in `data/settings.json`. The feeder re-reads the file before every
   loop, so changes made while a loop is running apply to the next loop.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
   config, per-iteration system prompts and the detailed JSON-L event logs.
@@ -43,11 +43,13 @@ Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
   `current-loop.js` (current loop view), `settings.js` (settings view),
   `main.js` (wiring/bootstrap).
 * `settings.py` - loop settings storage, validation and flag builder;
-  settings live in `settings.json` next to this file.
+  settings live in `data/settings.json`.
 * `static/css/` - stylesheets: `base.css`, `layout.css`, `components.css`.
 * `tests/` - behavior-based client tests with a DSL harness
   (`harness.js`); run with `node tests/run-all.js`.
-* `feeder.log` / `feeder.pid` - runtime files created when the feeder runs.
+* `data/` - all runtime data: `settings.json`, `feeder.log`, `feeder.pid`,
+  `loop.pid`, `chats.db` and per-chat databases in `data/chats/`.
+  Created automatically when the server or feeder runs.
 
 ## API
 

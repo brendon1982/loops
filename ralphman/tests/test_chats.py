@@ -90,14 +90,14 @@ class ChatStoreTest(unittest.TestCase):
     def test_each_chat_has_its_own_database(self):
         a = self.store.create_chat("A")
         b = self.store.create_chat("B")
-        self.assertNotEqual(chat_db_path(a["id"], self.tmpdir),
-                            chat_db_path(b["id"], self.tmpdir))
-        self.assertTrue(os.path.isfile(chat_db_path(a["id"], self.tmpdir)))
-        self.assertTrue(os.path.isfile(chat_db_path(b["id"], self.tmpdir)))
+        self.assertNotEqual(chat_db_path(a["id"], self.store.directory),
+                            chat_db_path(b["id"], self.store.directory))
+        self.assertTrue(os.path.isfile(chat_db_path(a["id"], self.store.directory)))
+        self.assertTrue(os.path.isfile(chat_db_path(b["id"], self.store.directory)))
 
     def test_delete_chat_removes_its_database(self):
         chat = self.store.create_chat("A")
-        path = chat_db_path(chat["id"], self.tmpdir)
+        path = chat_db_path(chat["id"], self.store.directory)
         self.assertTrue(os.path.isfile(path))
         self.store.delete_chat(chat["id"])
         self.assertFalse(os.path.isfile(path))
@@ -166,7 +166,7 @@ class ChatStoreTest(unittest.TestCase):
 
     def test_message_database_is_sqlite(self):
         chat = self.store.create_chat()
-        path = chat_db_path(chat["id"], self.tmpdir)
+        path = chat_db_path(chat["id"], self.store.directory)
         with open(path, "rb") as fh:
             self.assertEqual(fh.read(16), b"SQLite format 3\x00")
 

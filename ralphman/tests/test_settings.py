@@ -207,6 +207,7 @@ class SettingsPathTest(unittest.TestCase):
         path = loop_settings.settings_path()
         self.assertTrue(path.endswith("settings.json"))
         self.assertEqual(path, loop_settings.SETTINGS_FILE)
+        self.assertEqual(os.path.dirname(path), loop_settings.DATA_DIR)
 
     def test_instance_path_is_suffixed(self):
         path = loop_settings.settings_path("beta")

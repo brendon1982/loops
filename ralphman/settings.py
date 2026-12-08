@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Loop settings storage and validation for RalphMan.
 
-Settings live in ``ralphman/settings.json`` and are the single source of
+Settings live in ``ralphman/data/settings.json`` and are the single source of
 truth for the flags the feeder passes to ``ralph.cmd``. The defaults match
 the values ``ralph.cmd`` used to hard-code, so behaviour is unchanged when
 no settings file exists.
@@ -17,8 +17,8 @@ import os
 import tempfile
 from urllib.parse import urlparse
 
-SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "settings.json")
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 
 
 def instance_suffix(instance) -> str:
@@ -39,8 +39,7 @@ def instance_suffix(instance) -> str:
 
 def settings_path(instance=None) -> str:
     """Return the settings file path for an instance."""
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "settings%s.json" % instance_suffix(instance))
+    return os.path.join(DATA_DIR, "settings%s.json" % instance_suffix(instance))
 
 # Defaults: the values ralph.cmd used to hard-code.
 DEFAULTS = {
@@ -141,6 +140,7 @@ def save_settings(data, path: str = None) -> dict:
     settings = validate_settings(data)
     path = path or SETTINGS_FILE
     directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix="settings-", suffix=".tmp",
                                     dir=directory)
     try:

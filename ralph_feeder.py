@@ -71,16 +71,17 @@ def configure(workspace=None, goals=None, instance=None):
     global INSTANCE, LOOP_PID_FILE, SETTINGS_FILE
     ROOT = os.path.abspath(workspace) if workspace else \
         os.path.dirname(os.path.abspath(__file__))
+    data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "ralphman", "data")
+    os.makedirs(data_dir, exist_ok=True)
     GOALS_DIR = os.path.abspath(goals) if goals else os.path.join(ROOT, "goals")
     GOAL_FILE = os.path.join(ROOT, "GOAL.md")
     PROGRESS_FILE = os.path.join(ROOT, "PROGRESS.md")
     RALPH_CMD = os.path.join(ROOT, "ralph.cmd")
     INSTANCE = instance
     suffix = instance_suffix(instance)
-    ralphman_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "ralphman")
-    LOOP_PID_FILE = os.path.join(ralphman_dir, "loop%s.pid" % suffix)
-    SETTINGS_FILE = os.path.join(ralphman_dir, "settings%s.json" % suffix)
+    LOOP_PID_FILE = os.path.join(data_dir, "loop%s.pid" % suffix)
+    SETTINGS_FILE = os.path.join(data_dir, "settings%s.json" % suffix)
 
 
 def parse_args(argv=None):

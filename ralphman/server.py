@@ -39,9 +39,10 @@ ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
 GOALS_DIR = os.path.join(ROOT_DIR, "goals")
 RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
-FEEDER_LOG = os.path.join(APP_DIR, "feeder.log")
-FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder.pid")
-LOOP_PID_FILE = os.path.join(APP_DIR, "loop.pid")
+DATA_DIR = os.path.join(APP_DIR, "data")
+FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
+FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
+LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
 SETTINGS_FILE = loop_settings.SETTINGS_FILE
 GOAL_FILE = os.path.join(ROOT_DIR, "GOAL.md")
 PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
@@ -50,7 +51,7 @@ PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
 INSTANCE = None
 
 # Chat storage: the catalogue database and the ChatStore abstraction.
-CHAT_DB_FILE = os.path.join(APP_DIR, "chats.db")
+CHAT_DB_FILE = os.path.join(DATA_DIR, "chats.db")
 chat_store = ChatStore(CHAT_DB_FILE)
 
 
@@ -65,7 +66,6 @@ def configure(root=None, instance=None):
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global GOAL_FILE, PROGRESS_FILE, SETTINGS_FILE
     global CHAT_DB_FILE, chat_store
-    global SETTINGS_FILE
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
@@ -74,11 +74,12 @@ def configure(root=None, instance=None):
     PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)
-    FEEDER_LOG = os.path.join(APP_DIR, "feeder%s.log" % suffix)
-    FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder%s.pid" % suffix)
-    LOOP_PID_FILE = os.path.join(APP_DIR, "loop%s.pid" % suffix)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
+    FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
+    LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
     SETTINGS_FILE = loop_settings.settings_path(instance)
-    CHAT_DB_FILE = os.path.join(APP_DIR, "chats%s.db" % suffix)
+    CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     chat_store = ChatStore(CHAT_DB_FILE)
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents

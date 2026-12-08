@@ -20,7 +20,8 @@ import server  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "GOAL_FILE", "PROGRESS_FILE", "SETTINGS_FILE", "INSTANCE")
+               "GOAL_FILE", "PROGRESS_FILE", "SETTINGS_FILE", "INSTANCE",
+               "CHAT_DB_FILE", "chat_store")
 
 
 class ConfigureTest(unittest.TestCase):
@@ -63,25 +64,25 @@ class ConfigureTest(unittest.TestCase):
         server.configure(root=self.tmpdir)
         self.assertIsNone(server.INSTANCE)
         self.assertEqual(server.FEEDER_LOG,
-                         os.path.join(server.APP_DIR, "feeder.log"))
+                         os.path.join(server.DATA_DIR, "feeder.log"))
         self.assertEqual(server.FEEDER_PID_FILE,
-                         os.path.join(server.APP_DIR, "feeder.pid"))
+                         os.path.join(server.DATA_DIR, "feeder.pid"))
         self.assertEqual(server.LOOP_PID_FILE,
-                         os.path.join(server.APP_DIR, "loop.pid"))
+                         os.path.join(server.DATA_DIR, "loop.pid"))
         self.assertEqual(server.SETTINGS_FILE,
-                         os.path.join(server.APP_DIR, "settings.json"))
+                         os.path.join(server.DATA_DIR, "settings.json"))
 
     def test_instance_suffixes_runtime_files(self):
         server.configure(root=self.tmpdir, instance="beta")
         self.assertEqual(server.INSTANCE, "beta")
         self.assertEqual(server.FEEDER_LOG,
-                         os.path.join(server.APP_DIR, "feeder-beta.log"))
+                         os.path.join(server.DATA_DIR, "feeder-beta.log"))
         self.assertEqual(server.FEEDER_PID_FILE,
-                         os.path.join(server.APP_DIR, "feeder-beta.pid"))
+                         os.path.join(server.DATA_DIR, "feeder-beta.pid"))
         self.assertEqual(server.LOOP_PID_FILE,
-                         os.path.join(server.APP_DIR, "loop-beta.pid"))
+                         os.path.join(server.DATA_DIR, "loop-beta.pid"))
         self.assertEqual(server.SETTINGS_FILE,
-                         os.path.join(server.APP_DIR, "settings-beta.json"))
+                         os.path.join(server.DATA_DIR, "settings-beta.json"))
 
     def test_instances_do_not_share_paths(self):
         server.configure(root=self.tmpdir, instance="alpha")
@@ -97,9 +98,9 @@ class ConfigureTest(unittest.TestCase):
         server.configure()
         self.assertEqual(server.ROOT_DIR, os.path.dirname(server.APP_DIR))
         self.assertEqual(server.FEEDER_LOG,
-                         os.path.join(server.APP_DIR, "feeder.log"))
+                         os.path.join(server.DATA_DIR, "feeder.log"))
         self.assertEqual(server.SETTINGS_FILE,
-                         os.path.join(server.APP_DIR, "settings.json"))
+                         os.path.join(server.DATA_DIR, "settings.json"))
 
 
 class MainArgsTest(unittest.TestCase):

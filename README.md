@@ -143,8 +143,9 @@ python ralph_feeder.py --workspace C:/path/to/workspace --instance alpha
 * `--goals <dir>` - the goals folder to monitor. Defaults to
   `<workspace>/goals`.
 * `--instance <name>` - suffixes the singleton files so instances do not
-  collide: `ralphman/loop-<name>.pid` and `ralphman/settings-<name>.json`.
-  Without the flag the unsuffixed `loop.pid` / `settings.json` are used.
+  collide: `ralphman/data/loop-<name>.pid` and
+  `ralphman/data/settings-<name>.json`. Without the flag the unsuffixed
+  `loop.pid` / `settings.json` are used (inside `ralphman/data/`).
 
 RalphMan can likewise manage a specific workspace:
 
@@ -154,8 +155,8 @@ python server.py --port 8001 --root C:/path/to/workspace --instance alpha
 ```
 
 `--root` selects the workspace (goals, `.ralph` history, `GOAL.md`,
-`PROGRESS.md`) and `--instance` suffixes `feeder-<name>.log`,
-`feeder-<name>.pid`, `loop-<name>.pid` and `settings-<name>.json`. With no
+`PROGRESS.md`) and `--instance` suffixes `feeder-<name>.log`, `feeder-<name>.pid`,
+`loop-<name>.pid` and `settings-<name>.json` (all inside `ralphman/data/`). With no
 flags the server manages its own parent directory with the unsuffixed file
 names, so running one server per instance on different ports also works.
 

@@ -3,9 +3,10 @@
 
 Two SQLite databases are used:
 
-* a central catalogue database (``chats.db``) listing every chat
+* a central catalogue database (``data/chats.db``) listing every chat
   (id, title, created/updated timestamps);
-* one database per chat (``chat-<id>.db``) holding that chat's messages.
+* one database per chat (``data/chats/chat-<id>.db``) holding that
+  chat's messages.
 
 All access goes through the :class:`ChatStore` abstraction so the storage
 engine can be swapped out later (e.g. a different database or a remote
@@ -20,13 +21,16 @@ import sqlite3
 import time
 import uuid
 
-CATALOGUE_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "chats.db")
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+CATALOGUE_DB = os.path.join(DATA_DIR, "chats.db")
 
 
 def chat_db_path(chat_id: str, directory: str = None) -> str:
-    """Return the per-chat database path for a chat id."""
-    directory = directory or os.path.dirname(CATALOGUE_DB)
+    """Return the per-chat database path for a chat id.
+
+    Per-chat databases live in a ``chats`` subfolder of the data folder.
+    """
+    directory = directory or os.path.join(DATA_DIR, "chats")
     return os.path.join(directory, "chat-%s.db" % chat_id)
 
 
@@ -44,7 +48,9 @@ class ChatStore:
 
     def __init__(self, catalogue_path: str = None, directory: str = None):
         self.catalogue_path = catalogue_path or CATALOGUE_DB
-        self.directory = directory or os.path.dirname(self.catalogue_path)
+        self.directory = directory or os.path.join(
+            os.path.dirname(self.catalogue_path), "chats")
+        os.makedirs(os.path.dirname(self.catalogue_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
         self._init_catalogue()
 
