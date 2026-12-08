@@ -1,0 +1,194 @@
+"use strict";
+
+// Tests for the chat view module (static/js/chat.js): chat list with
+// delete, new chat, opening a chat loads its messages oldest-to-newest,
+// and sending a message.
+
+const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const INDEX_HTML = fs.readFileSync(
+  path.join(__dirname, "..", "static", "index.html"), "utf-8");
+
+const CHATS = [
+  { id: "c1", title: "First", created: 100, updated: 200 },
+  { id: "c2", title: "Second", created: 300, updated: 400 },
+];
+
+const CHAT_C1 = {
+  id: "c1", title: "First", created: 100, updated: 200,
+  messages: [
+    { seq: 1, role: "user", content: "hello" },
+    { seq: 2, role: "assistant", content: "hi there" },
+  ],
+};
+
+describe("Chat view", () => {
+  let dom, ctx, chat, fetchMock;
+
+  function setup(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchMock = installFetch(routes || [
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    const el = {
+      chatList: dom.getElementById("chat-list"),
+      chatTitle: dom.getElementById("chat-title"),
+      chatMessages: dom.getElementById("chat-messages"),
+      chatInput: dom.getElementById("chat-input"),
+      chatMessage: dom.getElementById("chat-message"),
+    };
+    chat = ctx.createChatModule({ api: ctx.api, el });
+    chat.wire();
+  }
+
+  function messageDivs() {
+    return dom.getElementById("chat-messages").children;
+  }
+
+  it("renders the chat catalogue in the list", async () => {
+    setup();
+    await chat.refresh();
+    const items = dom.getElementById("chat-list").children;
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain("First");
+    expect(items[1].textContent).toContain("Second");
+  });
+
+  it("shows an empty-state message when there are no chats", async () => {
+    setup([{ method: "GET", url: "/api/chats", body: { chats: [] } }]);
+    await chat.refresh();
+    expect(dom.getElementById("chat-list").textContent)
+      .toContain("No chats yet");
+  });
+
+  it("has a New Chat button that creates and opens a chat", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "POST", url: "/api/chats",
+        status: 201, body: { id: "c3", title: "New Chat" } },
+      { method: "GET", url: "/api/chats/c3",
+        body: { id: "c3", title: "New Chat", messages: [] } },
+    ]);
+    dom.getElementById("btn-new-chat").click();
+    await flush();
+    await flush();
+    expect(chat.state.selected).toBe("c3");
+    expect(dom.getElementById("chat-title").textContent).toBe("New Chat");
+  });
+
+  it("selecting a chat loads its messages oldest-to-newest", async () => {
+    setup();
+    await chat.refresh();
+    const firstItem = dom.getElementById("chat-list").children[0];
+    firstItem.click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    const messages = messageDivs();
+    expect(messages).toHaveLength(2);
+    // Oldest first: the first message in the scroll area is the oldest.
+    expect(messages[0].textContent).toContain("hello");
+    expect(messages[1].textContent).toContain("hi there");
+    expect(messages[0].textContent).toContain("user");
+    expect(messages[1].textContent).toContain("assistant");
+    // The scroll area is pinned to the bottom (newest visible).
+    expect(dom.getElementById("chat-messages").scrollTop)
+      .toBe(dom.getElementById("chat-messages").scrollHeight);
+  });
+
+  it("deleting a chat from the list removes it", async () => {
+    // The fake fetch matches routes in order, so the list route returns
+    // the post-delete catalogue after the first call.
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
+      } },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    const firstItem = dom.getElementById("chat-list").children[0];
+    const deleteButton = firstItem.children.find(
+      (c) => c.tagName === "BUTTON");
+    expect(deleteButton).toBeTruthy();
+    deleteButton.click();
+    await flush();
+    await flush();
+    expect(chat.state.chats).toHaveLength(1);
+    expect(chat.state.chats[0].id).toBe("c2");
+  });
+
+  it("deleting the open chat clears the chat panel", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+      { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    await flush();
+    expect(chat.state.selected).toBe(null);
+    expect(messageDivs()).toHaveLength(0);
+  });
+
+  it("sending a message posts it and re-renders the chat", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        body: {
+          id: "c1", title: "First",
+          messages: CHAT_C1.messages.concat([
+            { seq: 3, role: "user", content: "how are you" },
+            { seq: 4, role: "assistant", content: "doing well" },
+          ]),
+        } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(4);
+    expect(messages[2].textContent).toContain("how are you");
+    expect(messages[3].textContent).toContain("doing well");
+    expect(dom.getElementById("chat-input").value).toBe("");
+  });
+
+  it("sending with no chat selected does nothing", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-input").value = "hello?";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    expect(messageDivs()).toHaveLength(0);
+  });
+
+  it("shows API errors in the message line", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", status: 404,
+        body: { error: "Chat not found" } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].click();
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Chat not found");
+  });
+});
+
+run();

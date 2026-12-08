@@ -26,6 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
 import settings as loop_settings
+import chat_engine
+from chats import ChatNotFoundError, ChatStore
 
 # --------------------------------------------------------------------------
 # Paths
@@ -47,6 +49,10 @@ PROGRESS_FILE = os.path.join(ROOT_DIR, "PROGRESS.md")
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
 
+# Chat storage: the catalogue database and the ChatStore abstraction.
+CHAT_DB_FILE = os.path.join(APP_DIR, "chats.db")
+chat_store = ChatStore(CHAT_DB_FILE)
+
 
 def configure(root=None, instance=None):
     """Point RalphMan at a workspace root (and optional instance name).
@@ -58,6 +64,8 @@ def configure(root=None, instance=None):
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global GOAL_FILE, PROGRESS_FILE, SETTINGS_FILE
+    global CHAT_DB_FILE, chat_store
+    global SETTINGS_FILE
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
@@ -70,6 +78,8 @@ def configure(root=None, instance=None):
     FEEDER_PID_FILE = os.path.join(APP_DIR, "feeder%s.pid" % suffix)
     LOOP_PID_FILE = os.path.join(APP_DIR, "loop%s.pid" % suffix)
     SETTINGS_FILE = loop_settings.settings_path(instance)
+    CHAT_DB_FILE = os.path.join(APP_DIR, "chats%s.db" % suffix)
+    chat_store = ChatStore(CHAT_DB_FILE)
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
@@ -339,6 +349,63 @@ def save_settings(data) -> dict:
     return loop_settings.save_settings(data, SETTINGS_FILE)
 
 
+# --------------------------------------------------------------------------
+# Chat helpers
+# --------------------------------------------------------------------------
+
+def list_chats() -> list[dict]:
+    """Return the chat catalogue, oldest first."""
+    return chat_store.list_chats()
+
+
+def create_chat(title: str = None) -> dict:
+    return chat_store.create_chat(title)
+
+
+def get_chat(chat_id: str) -> dict:
+    """Return the chat record plus its messages (oldest first)."""
+    chat = chat_store.get_chat(chat_id)
+    chat["messages"] = chat_store.list_messages(chat_id)
+    return chat
+
+
+def delete_chat(chat_id: str) -> None:
+    chat_store.delete_chat(chat_id)
+
+
+def send_chat_message(chat_id: str, text: str) -> dict:
+    """Append a user message and run one chat turn against the API.
+
+    Uses the loop settings (base URL, model, tool limits) and the same
+    tools the Ralph loop uses.
+    """
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Message must not be empty.")
+    settings = get_settings()
+    shell, shell_kind, shell_label = _detect_chat_shell()
+    result = chat_engine.run_chat_turn(
+        store=chat_store,
+        chat_id=chat_id,
+        user_text=text,
+        settings=settings,
+        workspace=ROOT_DIR,
+        shell=shell,
+        shell_kind=shell_kind,
+        command_timeout=float(settings["commandTimeout"]),
+        max_output=int(settings["maxOutput"]),
+    )
+    chat = chat_store.get_chat(chat_id)
+    chat["messages"] = chat_store.list_messages(chat_id)
+    return chat
+
+
+def _detect_chat_shell():
+    """Detect the shell the same way the Ralph loop does."""
+    from tools.run_command import detect_shell
+    return detect_shell()
+
+
 def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
     """Return log text starting at byte offset, plus the new offset."""
     try:
@@ -606,6 +673,16 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_json({"settings": get_settings()})
             except ValueError as exc:
                 return self._send_error_json(str(exc), 500)
+        if path == "/api/chats":
+            return self._send_json({"chats": list_chats()})
+        if path.startswith("/api/chats/"):
+            chat_id = unquote(path[len("/api/chats/"):])
+            try:
+                return self._send_json(get_chat(chat_id))
+            except ChatNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
         if path == "/api/runs":
             return self._send_json({"runs": list_runs()})
         if path.startswith("/api/runs/"):
@@ -670,6 +747,29 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_json({"ok": True, "settings": saved})
             except ValueError as exc:
                 return self._send_error_json(str(exc), 400)
+        if parsed.path == "/api/chats":
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                title = body.get("title", "")
+                if not isinstance(title, str):
+                    raise ValueError("Title must be a string.")
+                return self._send_json(create_chat(title), 201)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        if parsed.path.startswith("/api/chats/") and parsed.path.endswith("/messages"):
+            chat_id = unquote(parsed.path[len("/api/chats/"):-len("/messages")])
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                text = body.get("text", "")
+                if not isinstance(text, str):
+                    raise ValueError("Message must be a string.")
+                return self._send_json(send_chat_message(chat_id, text))
+            except ChatNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+            except RuntimeError as exc:
+                return self._send_error_json(str(exc), 502)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
@@ -710,6 +810,15 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/feeder/log":
             clear_log()
             return self._send_json({"ok": True})
+        if parsed.path.startswith("/api/chats/"):
+            chat_id = unquote(parsed.path[len("/api/chats/"):])
+            try:
+                delete_chat(chat_id)
+                return self._send_json({"ok": True})
+            except ChatNotFoundError as exc:
+                return self._send_error_json(str(exc), 404)
+            except OSError as exc:
+                return self._send_error_json(str(exc), 500)
         return self._send_error_json("Not found", 404)
 
 

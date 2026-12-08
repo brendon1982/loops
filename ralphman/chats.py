@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Chat storage for RalphMan: catalogue + per-chat message databases.
+
+Two SQLite databases are used:
+
+* a central catalogue database (``chats.db``) listing every chat
+  (id, title, created/updated timestamps);
+* one database per chat (``chat-<id>.db``) holding that chat's messages.
+
+All access goes through the :class:`ChatStore` abstraction so the storage
+engine can be swapped out later (e.g. a different database or a remote
+service) without touching the server or the UI.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import time
+import uuid
+
+CATALOGUE_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "chats.db")
+
+
+def chat_db_path(chat_id: str, directory: str = None) -> str:
+    """Return the per-chat database path for a chat id."""
+    directory = directory or os.path.dirname(CATALOGUE_DB)
+    return os.path.join(directory, "chat-%s.db" % chat_id)
+
+
+class ChatNotFoundError(Exception):
+    """Raised when a chat id does not exist in the catalogue."""
+
+
+class ChatStore:
+    """Abstraction over chat persistence.
+
+    The public surface (list/create/get/delete/add_message) is the contract
+    the server relies on; alternative backends can implement the same
+    methods and be dropped in.
+    """
+
+    def __init__(self, catalogue_path: str = None, directory: str = None):
+        self.catalogue_path = catalogue_path or CATALOGUE_DB
+        self.directory = directory or os.path.dirname(self.catalogue_path)
+        os.makedirs(self.directory, exist_ok=True)
+        self._init_catalogue()
+
+    # -- catalogue ---------------------------------------------------------
+
+    def _connect_catalogue(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.catalogue_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_catalogue(self) -> None:
+        with self._connect_catalogue() as conn:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS chats (
+                       id TEXT PRIMARY KEY,
+                       title TEXT NOT NULL,
+                       created REAL NOT NULL,
+                       updated REAL NOT NULL
+                   )"""
+            )
+
+    def list_chats(self) -> list[dict]:
+        """Return all chats, oldest first (by creation time)."""
+        with self._connect_catalogue() as conn:
+            rows = conn.execute(
+                "SELECT id, title, created, updated FROM chats "
+                "ORDER BY created ASC, id ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_chat(self, title: str = None) -> dict:
+        """Create a new empty chat. Returns the chat record."""
+        chat_id = uuid.uuid4().hex
+        now = time.time()
+        title = (title or "").strip() or "Chat %d" % (len(self.list_chats()) + 1)
+        with self._connect_catalogue() as conn:
+            conn.execute(
+                "INSERT INTO chats (id, title, created, updated) VALUES (?, ?, ?, ?)",
+                (chat_id, title, now, now),
+            )
+        self._init_chat_db(chat_id)
+        return {"id": chat_id, "title": title, "created": now, "updated": now}
+
+    def get_chat(self, chat_id: str) -> dict:
+        """Return the catalogue record for a chat or raise ChatNotFoundError."""
+        with self._connect_catalogue() as conn:
+            row = conn.execute(
+                "SELECT id, title, created, updated FROM chats WHERE id = ?",
+                (chat_id,),
+            ).fetchone()
+        if row is None:
+            raise ChatNotFoundError("Chat not found: %s" % chat_id)
+        return dict(row)
+
+    def rename_chat(self, chat_id: str, title: str) -> dict:
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Title must not be empty.")
+        self.get_chat(chat_id)  # existence check
+        with self._connect_catalogue() as conn:
+            conn.execute(
+                "UPDATE chats SET title = ?, updated = ? WHERE id = ?",
+                (title, time.time(), chat_id),
+            )
+        return self.get_chat(chat_id)
+
+    def delete_chat(self, chat_id: str) -> None:
+        """Delete a chat from the catalogue and remove its message database."""
+        self.get_chat(chat_id)  # existence check
+        with self._connect_catalogue() as conn:
+            conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+        path = chat_db_path(chat_id, self.directory)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+    # -- per-chat message database ------------------------------------------
+
+    def _init_chat_db(self, chat_id: str) -> None:
+        conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+        try:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS messages (
+                       seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                       role TEXT NOT NULL,
+                       content TEXT NOT NULL DEFAULT '',
+                       tool_calls TEXT,
+                       tool_call_id TEXT,
+                       created REAL NOT NULL
+                   )"""
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _connect_chat(self, chat_id: str) -> sqlite3.Connection:
+        self.get_chat(chat_id)  # existence check
+        self._init_chat_db(chat_id)
+        conn = sqlite3.connect(chat_db_path(chat_id, self.directory))
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def add_message(self, chat_id: str, role: str, content: str = "",
+                    tool_calls=None, tool_call_id: str = None) -> dict:
+        """Append one message to a chat. Returns the stored message."""
+        if role not in ("system", "user", "assistant", "tool"):
+            raise ValueError("Invalid message role: %r" % role)
+        now = time.time()
+        with self._connect_chat(chat_id) as conn:
+            cursor = conn.execute(
+                "INSERT INTO messages (role, content, tool_calls, tool_call_id, created) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (role, content or "",
+                 json.dumps(tool_calls) if tool_calls else None,
+                 tool_call_id, now),
+            )
+            row = conn.execute(
+                "SELECT seq, role, content, tool_calls, tool_call_id, created "
+                "FROM messages WHERE seq = ?",
+                (cursor.lastrowid,),
+            ).fetchone()
+        message = _message_from_row(row)
+        self._touch(chat_id, now)
+        return message
+
+    def _touch(self, chat_id: str, when: float) -> None:
+        """Update the catalogue's updated timestamp for a chat."""
+        with self._connect_catalogue() as conn:
+            conn.execute("UPDATE chats SET updated = ? WHERE id = ?",
+                         (when, chat_id))
+
+    def list_messages(self, chat_id: str) -> list[dict]:
+        """Return the chat's messages, oldest first."""
+        with self._connect_chat(chat_id) as conn:
+            rows = conn.execute(
+                "SELECT seq, role, content, tool_calls, tool_call_id, created "
+                "FROM messages ORDER BY seq ASC"
+            ).fetchall()
+        return [_message_from_row(row) for row in rows]
+
+    def clear_messages(self, chat_id: str) -> None:
+        """Delete every message in a chat (the chat itself remains)."""
+        with self._connect_chat(chat_id) as conn:
+            conn.execute("DELETE FROM messages")
+        self._touch(chat_id, time.time())
+
+
+def _message_from_row(row: sqlite3.Row) -> dict:
+    message = {
+        "seq": row["seq"],
+        "role": row["role"],
+        "content": row["content"],
+        "created": row["created"],
+    }
+    if row["tool_calls"]:
+        try:
+            message["tool_calls"] = json.loads(row["tool_calls"])
+        except ValueError:
+            message["tool_calls"] = []
+    if row["tool_call_id"]:
+        message["tool_call_id"] = row["tool_call_id"]
+    return message

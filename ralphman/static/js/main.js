@@ -12,6 +12,12 @@
     goalName: document.getElementById("goal-name"),
     goalContent: document.getElementById("goal-content"),
     editorMessage: document.getElementById("editor-message"),
+    // chat
+    chatList: document.getElementById("chat-list"),
+    chatTitle: document.getElementById("chat-title"),
+    chatMessages: document.getElementById("chat-messages"),
+    chatInput: document.getElementById("chat-input"),
+    chatMessage: document.getElementById("chat-message"),
     // feeder
     feederStatus: document.getElementById("feeder-status"),
     logOutput: document.getElementById("log-output"),
@@ -52,6 +58,7 @@
     // nav
     views: {
       goals: document.getElementById("goals-view"),
+      chat: document.getElementById("chat-view"),
       feeder: document.getElementById("feeder-view"),
       "current-loop": document.getElementById("current-loop-view"),
       settings: document.getElementById("settings-view"),
@@ -63,6 +70,7 @@
   const deps = { api, el };
 
   const goals = createGoalsModule(deps);
+  const chat = createChatModule(deps);
   const feeder = createFeederModule(deps);
   const runs = createRunsModule(deps);
   const currentLoop = createCurrentLoopModule(deps);
@@ -76,11 +84,13 @@
     el,
     onShow: (view) => {
       if (view === "settings") settings.refresh();
+      if (view === "chat") chat.refresh();
     },
   });
 
   nav.wire();
   goals.wire();
+  chat.wire();
   feeder.wire();
   runs.wire();
   currentLoop.wire();
@@ -88,6 +98,7 @@
   nav.show("goals");
 
   goals.refresh();
+  chat.refresh();
   feeder.refreshStatus();
   feeder.pollLog();
   runs.refresh();

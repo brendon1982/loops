@@ -35,6 +35,7 @@ describe("main.js wiring", () => {
     ctx.document = dom;
     fetchMock = installFetch([
       { method: "GET", url: "/api/goals", body: { goals: [] } },
+      { method: "GET", url: "/api/chats", body: { chats: [] } },
       { method: "GET", url: "/api/feeder/status", body: { running: false } },
       { method: "GET", url: /^\/api\/feeder\/log/, body: { offset: 0, text: "" } },
       { method: "GET", url: "/api/runs", body: { runs: [] } },

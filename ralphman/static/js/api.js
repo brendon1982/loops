@@ -29,6 +29,13 @@ const api = {
   currentLoop() { return api.request("GET", "/api/current-loop"); },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
+  listChats() { return api.request("GET", "/api/chats"); },
+  createChat(title) { return api.request("POST", "/api/chats", { title }); },
+  getChat(id) { return api.request("GET", "/api/chats/" + encodeURIComponent(id)); },
+  deleteChat(id) { return api.request("DELETE", "/api/chats/" + encodeURIComponent(id)); },
+  sendChatMessage(id, text) {
+    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/messages", { text });
+  },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

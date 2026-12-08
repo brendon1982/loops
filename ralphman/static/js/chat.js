@@ -1,0 +1,165 @@
+"use strict";
+
+// Chat view: list of chats (with delete), new chat, and the active chat's
+// messages shown oldest-to-newest (oldest at the top of the scroll area,
+// newest at the bottom) with a composer to send messages.
+
+function createChatModule(deps) {
+  const { api, el } = deps;
+
+  const state = {
+    chats: [],
+    selected: null,   // id of the currently open chat (null = none)
+    sending: false,
+  };
+
+  async function refresh() {
+    const data = await api.listChats();
+    state.chats = data.chats;
+    // The selected chat may have been deleted elsewhere; drop the selection.
+    if (state.selected && !state.chats.some((c) => c.id === state.selected)) {
+      state.selected = null;
+    }
+    renderList();
+  }
+
+  function renderList() {
+    el.chatList.innerHTML = "";
+    if (state.chats.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No chats yet. Click 'New Chat' to start one.";
+      el.chatList.appendChild(li);
+      return;
+    }
+    for (const chat of state.chats) {
+      const li = document.createElement("li");
+      if (chat.id === state.selected) li.classList.add("selected");
+      const title = document.createElement("span");
+      title.className = "chat-item-title";
+      title.textContent = chat.title || "Chat";
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = formatDate(chat.updated);
+      const del = document.createElement("button");
+      del.className = "danger chat-delete";
+      del.textContent = "Delete";
+      del.addEventListener("click", (event) => {
+        if (event && event.stopPropagation) event.stopPropagation();
+        remove(chat.id);
+      });
+      li.appendChild(title);
+      li.appendChild(meta);
+      li.appendChild(del);
+      li.addEventListener("click", () => open(chat.id));
+      el.chatList.appendChild(li);
+    }
+  }
+
+  function formatDate(epochSeconds) {
+    if (!epochSeconds) return "";
+    const date = new Date(epochSeconds * 1000);
+    return date.toLocaleDateString() + " " + date.toLocaleTimeString();
+  }
+
+  // Render messages oldest-to-newest: the first message ends up at the top
+  // of the scroll area, the newest at the bottom.
+  function renderMessages(messages) {
+    el.chatMessages.innerHTML = "";
+    for (const message of messages) {
+      const div = document.createElement("div");
+      div.className = "chat-message chat-message-" + message.role;
+      const role = document.createElement("div");
+      role.className = "chat-message-role";
+      role.textContent = message.role;
+      const body = document.createElement("pre");
+      body.className = "chat-message-body";
+      body.textContent = message.content || "";
+      div.appendChild(role);
+      div.appendChild(body);
+      el.chatMessages.appendChild(div);
+    }
+    scrollToBottom();
+  }
+
+  function scrollToBottom() {
+    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+  }
+
+  function setMessage(text, isError) {
+    el.chatMessage.textContent = text;
+    el.chatMessage.classList.toggle("error", Boolean(isError));
+  }
+
+  async function open(id) {
+    try {
+      const chat = await api.getChat(id);
+      state.selected = id;
+      el.chatTitle.textContent = chat.title || "Chat";
+      renderMessages(chat.messages);
+      setMessage("");
+      renderList();
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function create() {
+    try {
+      const chat = await api.createChat("New Chat");
+      await refresh();
+      await open(chat.id);
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function remove(id) {
+    if (!confirm("Delete this chat?")) return;
+    try {
+      await api.deleteChat(id);
+      if (state.selected === id) {
+        state.selected = null;
+        el.chatTitle.textContent = "Chat";
+        el.chatMessages.innerHTML = "";
+      }
+      await refresh();
+    } catch (err) {
+      setMessage(err.message, true);
+    }
+  }
+
+  async function send() {
+    if (!state.selected || state.sending) return;
+    const text = el.chatInput.value.trim();
+    if (!text) return;
+    state.sending = true;
+    el.chatInput.value = "";
+    setMessage("");
+    try {
+      const chat = await api.sendChatMessage(state.selected, text);
+      renderMessages(chat.messages);
+    } catch (err) {
+      setMessage(err.message, true);
+    } finally {
+      state.sending = false;
+    }
+    await refresh();
+  }
+
+  function wire() {
+    document.getElementById("btn-new-chat").addEventListener("click", create);
+    document.getElementById("btn-delete-chat").addEventListener("click", () => {
+      if (state.selected) remove(state.selected);
+    });
+    document.getElementById("btn-send-chat").addEventListener("click", send);
+    el.chatInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        send();
+      }
+    });
+  }
+
+  return { refresh, renderList, renderMessages, open, create, remove, send, wire, state };
+}

@@ -178,3 +178,56 @@ button:disabled { opacity: 0.5; cursor: default; }
   max-height: 200px;
   overflow-y: auto;
 }
+
+/* ---------------------------------------------------------------- chat */
+
+.chat-list-panel { max-width: 420px; }
+
+.chat-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+.chat-delete { margin-left: 8px; }
+
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 55vh;
+  min-height: 200px;
+  padding: 8px;
+  background: #1c2027;
+  border-radius: 6px;
+}
+
+.chat-message {
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #262b34;
+}
+
+.chat-message-user { background: #2b3342; }
+.chat-message-tool { background: #23282f; }
+
+.chat-message-role {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.chat-message-body {
+  margin: 2px 0 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-composer {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: flex-end;
+}
+
+.chat-composer textarea { flex: 1; resize: vertical; }

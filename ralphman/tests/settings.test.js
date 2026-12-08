@@ -221,6 +221,7 @@ describe("Settings view", () => {
       feeder: dom.getElementById("feeder-view"),
       "current-loop": dom.getElementById("current-loop-view"),
       settings: dom.getElementById("settings-view"),
+      chat: dom.getElementById("chat-view"),
       logs: dom.getElementById("logs-view"),
     };
     const navButtons = dom.querySelectorAll("button");

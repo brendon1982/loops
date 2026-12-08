@@ -16,6 +16,7 @@
   <div class="app">
     <nav class="side-nav">
       <button data-view="goals" class="active">Goals</button>
+      <button data-view="chat">Chat</button>
       <button data-view="feeder">Feeder</button>
       <button data-view="current-loop">Current Loop</button>
       <button data-view="settings">Settings</button>
@@ -43,6 +44,29 @@
           </div>
           <textarea id="goal-content" spellcheck="false"></textarea>
           <p id="editor-message"></p>
+        </div>
+      </section>
+
+      <section id="chat-view" class="view hidden">
+        <div class="panel chat-list-panel">
+          <div class="panel-header">
+            <h2>Chats</h2>
+            <button id="btn-new-chat">New Chat</button>
+          </div>
+          <ul id="chat-list" class="item-list"></ul>
+        </div>
+        <div class="panel chat-panel">
+          <div class="panel-header">
+            <h2 id="chat-title">Chat</h2>
+            <button id="btn-delete-chat" class="danger">Delete Chat</button>
+          </div>
+          <div id="chat-messages" class="chat-messages"></div>
+          <div class="chat-composer">
+            <textarea id="chat-input" rows="3"
+                      placeholder="Type a message..."></textarea>
+            <button id="btn-send-chat">Send</button>
+          </div>
+          <p id="chat-message"></p>
         </div>
       </section>
 
@@ -173,6 +197,7 @@
   <script src="js/api.js"></script>
   <script src="js/nav.js"></script>
   <script src="js/goals.js"></script>
+  <script src="js/chat.js"></script>
   <script src="js/feeder.js"></script>
   <script src="js/runs.js"></script>
   <script src="js/current-loop.js"></script>
