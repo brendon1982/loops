@@ -69,11 +69,53 @@ describe("Goals panel", () => {
         body: { name: "GOAL.md", size: 10, content: "hello world" } },
     ]);
     await goals.refresh();
-    dom.getElementById("goal-list").children[0].click();
+    dom.getElementById("goal-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("editor-panel").hidden).toBeFalsy();
     expect(dom.getElementById("goal-name").value).toBe("GOAL.md");
     expect(dom.getElementById("goal-content").value).toBe("hello world");
+  });
+
+  it("renders each goal as a keyboard-focusable button inside its li", async () => {
+    setup([{
+      method: "GET", url: "/api/goals",
+      body: { goals: [{ name: "GOAL.md", size: 10, modified: 1 }] },
+    }]);
+    await goals.refresh();
+    const li = dom.getElementById("goal-list").children[0];
+    const button = li.children[0];
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.hasClass("item-button")).toBeTruthy();
+    expect(button.text()).toContain("GOAL.md");
+  });
+
+  it("opens a goal when its button is activated", async () => {
+    setup([
+      { method: "GET", url: "/api/goals",
+        body: { goals: [{ name: "GOAL.md", size: 10, modified: 1 }] } },
+      { method: "GET", url: "/api/goals/GOAL.md",
+        body: { name: "GOAL.md", size: 10, content: "hello world" } },
+    ]);
+    await goals.refresh();
+    const button = dom.getElementById("goal-list").children[0].children[0];
+    button.click();
+    await flush();
+    expect(dom.getElementById("editor-panel").hidden).toBeFalsy();
+    expect(dom.getElementById("goal-name").value).toBe("GOAL.md");
+  });
+
+  it("marks the selected goal's li with the selected class", async () => {
+    setup([
+      { method: "GET", url: "/api/goals",
+        body: { goals: [{ name: "GOAL.md", size: 10, modified: 1 }] } },
+      { method: "GET", url: "/api/goals/GOAL.md",
+        body: { name: "GOAL.md", size: 10, content: "hello" } },
+    ]);
+    await goals.refresh();
+    dom.getElementById("goal-list").children[0].children[0].click();
+    await flush();
+    const li = dom.getElementById("goal-list").children[0];
+    expect(li.hasClass("selected")).toBeTruthy();
   });
 
   it("creates a new goal when saving in new-goal mode", async () => {
@@ -179,7 +221,7 @@ describe("Goals panel", () => {
       { method: "GET", url: "/api/goals", body: { goals: [] } },
     ]);
     await goals.refresh();
-    dom.getElementById("goal-list").children[0].click();
+    dom.getElementById("goal-list").children[0].children[0].click();
     await flush();
     // The editor shows the original text, not the template.
     expect(dom.getElementById("goal-content").value).toBe(original);

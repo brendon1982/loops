@@ -38,14 +38,20 @@ function createGoalsModule(deps) {
     for (const goal of state.goals) {
       const li = document.createElement("li");
       if (goal.name === state.selected) li.classList.add("selected");
+      // A real <button> inside the <li> keeps the item keyboard-focusable
+      // and activatable with Enter/Space (native button behavior).
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "item-button";
       const name = document.createElement("span");
       name.textContent = goal.name;
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = formatSize(goal.size);
-      li.appendChild(name);
-      li.appendChild(meta);
-      li.addEventListener("click", () => open(goal.name));
+      button.appendChild(name);
+      button.appendChild(meta);
+      button.addEventListener("click", () => open(goal.name));
+      li.appendChild(button);
       el.goalList.appendChild(li);
     }
   }

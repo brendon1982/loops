@@ -1,40 +1,45 @@
 # Goal
 
-Remove brittle layout math from the RalphMan frontend: replace the
-hard-coded `calc(100vh - 56px)` header height with a flex/grid layout that
-adapts to the actual header size.
+Add ARIA semantics to the interactive patterns in the RalphMan frontend:
+the confirm modal, the clickable list items, and the nav buttons.
 
 ## Background (already investigated — do not re-investigate)
 
-`ralphman/static/css/layout.css` defines:
+The frontend is plain HTML/CSS/JS (`ralphman/static/index.html`, `js/`).
+Current gaps:
 
-```css
-.app {
-  display: flex;
-  height: calc(100vh - 56px);
-}
-```
-
-The `56px` hard-codes the rendered header height (padding + font size +
-border). Any change to header content or styling silently breaks the layout.
-No dependencies or build step are involved; this is a pure CSS change.
+1. **Confirm modal** (`#confirm-overlay` / `.modal` in `index.html`,
+   controlled by `ralphman/static/js/confirm.js`): a plain div with no
+   `role="dialog"`, no `aria-modal`, and no focus management — focus stays
+   behind the overlay when it opens.
+2. **Clickable list items**: goals (`#goal-list`), chats (`#chat-list`) and
+   runs (`#run-list`) render `<li>` elements with click handlers attached in
+   `goals.js`, `chat.js` and `runs.js`. They are not discoverable by
+   keyboard or assistive tech and look non-interactive to agents.
+3. **Nav buttons**: `nav.js` toggles only an `.active` class (the
+   `aria-current` part is covered by goal 126; do not duplicate it here).
 
 ## Required changes
 
-1. **`ralphman/static/css/layout.css`**
-   - Make the page a full-height flex column: `body { display: flex;
-     flex-direction: column; height: 100vh; }` (or equivalent grid with
-     `grid-template-rows: auto 1fr`).
-   - Change `.app` to `flex: 1; min-height: 0;` and drop the `calc()`.
-   - Verify the existing `overflow-y: auto` on `main` and the panel
-     `min-height: 0` rules still produce correct scrolling.
-2. **No JS changes expected.** If any test or JS depends on the old layout
-   math, adjust it.
+1. **`ralphman/static/index.html`**
+   - Add `role="dialog"`, `aria-modal="true"` and
+     `aria-labelledby="confirm-message"` to the confirm modal.
+2. **`ralphman/static/js/confirm.js`**
+   - When the modal opens, move focus to `#confirm-ok`; when it closes,
+     return focus to the element that opened it (store it on open).
+3. **`ralphman/static/js/goals.js`, `chat.js`, `runs.js`**
+   - Render selectable list items as `<button>` elements inside the `<li>`
+     (or give the `<li>` `role="button"` and `tabindex="0"` with Enter/Space
+     handling — prefer real buttons). Keep the existing click behavior and
+     the `.selected` styling working.
+4. **`ralphman/tests/*.js`**
+   - Update/extend tests for the new markup and focus behavior.
 
 ## Acceptance criteria
 
 - `cd ralphman && node tests/run-all.js` passes with all test files green.
-- No `calc(100vh` remains in any CSS file.
-- Layout renders correctly: header at natural height, nav and main fill the
-  remaining viewport, long content scrolls inside `main` and panels rather
-  than the page.
+- The confirm modal has `role="dialog"`, `aria-modal="true"`, and receives
+  focus on open; focus returns to the opener on close.
+- Goal, chat and run list items are keyboard-focusable and activatable with
+  Enter/Space.
+- Existing selection styling (`.selected`) still applies.

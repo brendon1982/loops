@@ -57,12 +57,20 @@ function createChatModule(deps) {
     for (const chat of state.chats) {
       const li = document.createElement("li");
       if (chat.id === state.selected) li.classList.add("selected");
+      // A real <button> inside the <li> keeps the item keyboard-focusable
+      // and activatable with Enter/Space (native button behavior).
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "item-button";
       const title = document.createElement("span");
       title.className = "chat-item-title";
       title.textContent = chat.title || "Chat";
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = formatDate(chat.updated);
+      button.appendChild(title);
+      button.appendChild(meta);
+      button.addEventListener("click", () => open(chat.id));
       const del = document.createElement("button");
       del.className = "danger chat-delete";
       del.textContent = "Delete";
@@ -70,10 +78,8 @@ function createChatModule(deps) {
         if (event && event.stopPropagation) event.stopPropagation();
         remove(chat.id);
       });
-      li.appendChild(title);
-      li.appendChild(meta);
+      li.appendChild(button);
       li.appendChild(del);
-      li.addEventListener("click", () => open(chat.id));
       el.chatList.appendChild(li);
     }
   }

@@ -131,7 +131,14 @@ class FakeElement {
     this.scrollHeight = 0;
     this.disabled = false;
     this._hidden = false;
+    this.focused = false;
     this.classList = new FakeClassList(this);
+  }
+  focus() { this.focused = true; }
+  get className() { return Array.from(this.classList.set).join(" "); }
+  set className(value) {
+    this.classList.set.clear();
+    for (const c of String(value).split(/\s+/)) if (c) this.classList.set.add(c);
   }
   get textContent() {
     if (this.children.length === 0) return this._text;
@@ -173,7 +180,17 @@ class FakeElement {
     (this.listeners[type] = this.listeners[type] || []).push(handler);
   }
   click() {
-    for (const handler of this.listeners.click || []) handler({ target: this });
+    // Real DOM clicks bubble: fire the element's own handlers first, then
+    // walk up to ancestors (stoppable via stopPropagation). The event
+    // object is shared so handlers see the same target/stopPropagation.
+    const event = { target: this };
+    event.stopPropagation = () => { event._stopped = true; };
+    let node = this;
+    while (node) {
+      for (const handler of node.listeners.click || []) handler(event);
+      if (event._stopped) break;
+      node = node.parentNode;
+    }
   }
   // -- test helpers ------------------------------------------------------
   find(predicate) {
@@ -245,6 +262,7 @@ function buildDom(html) {
     root,
     byId,
     body,
+    activeElement: null,
     createElement: (tag) => new FakeElement(tag),
     getElementById: (id) => byId[id] || null,
     querySelectorAll: (selector) => {

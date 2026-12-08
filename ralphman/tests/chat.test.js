@@ -68,6 +68,35 @@ describe("Chat view", () => {
     expect(items[1].textContent).toContain("Second");
   });
 
+  it("renders each chat as a keyboard-focusable button inside its li", async () => {
+    setup();
+    await chat.refresh();
+    const li = dom.getElementById("chat-list").children[0];
+    const button = li.children[0];
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.hasClass("item-button")).toBeTruthy();
+    expect(button.text()).toContain("First");
+  });
+
+  it("opens a chat when its button is activated", async () => {
+    setup();
+    await chat.refresh();
+    const button = dom.getElementById("chat-list").children[0].children[0];
+    button.click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
+  });
+
+  it("marks the selected chat's li with the selected class", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const li = dom.getElementById("chat-list").children[0];
+    expect(li.hasClass("selected")).toBeTruthy();
+  });
+
   it("shows an empty-state message when there are no chats", async () => {
     setup([{ method: "GET", url: "/api/chats", body: { chats: [] } }]);
     await chat.refresh();
@@ -88,7 +117,7 @@ describe("Chat view", () => {
   it("hides the empty state and shows the thread when a chat is opened", async () => {
     setup();
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("chat-empty").hidden).toBeTruthy();
     expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
@@ -102,7 +131,7 @@ describe("Chat view", () => {
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     dom.getElementById("btn-delete-chat").click();
     await flush();
@@ -125,7 +154,7 @@ describe("Chat view", () => {
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     // The deleted chat's content is rendered before deletion.
     expect(messageDivs()).toHaveLength(2);
@@ -154,7 +183,7 @@ describe("Chat view", () => {
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
     // The chat is gone from the catalogue; refresh must reconcile.
@@ -172,7 +201,7 @@ describe("Chat view", () => {
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     dom.getElementById("btn-delete-chat").click();
     await flush();
@@ -208,7 +237,7 @@ describe("Chat view", () => {
     setup();
     await chat.refresh();
     const firstItem = dom.getElementById("chat-list").children[0];
-    firstItem.click();
+    firstItem.children[0].click();
     await flush();
     expect(chat.state.selected).toBe("c1");
     const messages = messageDivs();
@@ -236,8 +265,10 @@ describe("Chat view", () => {
     ]);
     await chat.refresh();
     const firstItem = dom.getElementById("chat-list").children[0];
+    // The delete button is a direct child of the li, next to the item
+    // button that opens the chat.
     const deleteButton = firstItem.children.find(
-      (c) => c.tagName === "BUTTON");
+      (c) => c.hasClass("chat-delete"));
     expect(deleteButton).toBeTruthy();
     deleteButton.click();
     await flush();
@@ -256,7 +287,7 @@ describe("Chat view", () => {
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     dom.getElementById("btn-delete-chat").click();
     await flush();
@@ -281,7 +312,7 @@ describe("Chat view", () => {
         } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     dom.getElementById("chat-input").value = "how are you";
     dom.getElementById("btn-send-chat").click();
@@ -344,7 +375,7 @@ describe("Chat view", () => {
         body: { error: "Chat not found" } },
     ]);
     await chat.refresh();
-    dom.getElementById("chat-list").children[0].click();
+    dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("chat-message").textContent)
       .toContain("Chat not found");

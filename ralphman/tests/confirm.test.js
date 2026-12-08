@@ -33,6 +33,44 @@ describe("Confirm dialogue", () => {
     expect(dom.getElementById("confirm-overlay").hidden).toBeTruthy();
   });
 
+  it("is marked up as a modal dialog labelled by its message", () => {
+    setup();
+    const modal = dom.getElementById("confirm-overlay")
+      .find((node) => node.hasClass("modal"));
+    expect(modal.getAttribute("role")).toBe("dialog");
+    expect(modal.getAttribute("aria-modal")).toBe("true");
+    expect(modal.getAttribute("aria-labelledby")).toBe("confirm-message");
+  });
+
+  it("moves focus to the confirm button when it opens", async () => {
+    setup();
+    confirmModule.ask("Delete?");
+    await flush();
+    expect(dom.getElementById("confirm-ok").focused).toBeTruthy();
+  });
+
+  it("returns focus to the opener when it closes", async () => {
+    setup();
+    const opener = dom.createElement("button");
+    dom.activeElement = opener;
+    confirmModule.ask("Delete?");
+    await flush();
+    dom.getElementById("confirm-ok").click();
+    await flush();
+    expect(opener.focused).toBeTruthy();
+  });
+
+  it("returns focus to the opener when it is cancelled", async () => {
+    setup();
+    const opener = dom.createElement("button");
+    dom.activeElement = opener;
+    confirmModule.ask("Delete?");
+    await flush();
+    dom.getElementById("confirm-cancel").click();
+    await flush();
+    expect(opener.focused).toBeTruthy();
+  });
+
   it("shows the message and resolves true when confirmed", async () => {
     setup();
     let result = null;

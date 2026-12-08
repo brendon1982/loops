@@ -36,15 +36,21 @@ function createRunsModule(deps) {
     for (const run of state.runs) {
       const li = document.createElement("li");
       if (run.id === state.selectedRun) li.classList.add("selected");
+      // A real <button> inside the <li> keeps the item keyboard-focusable
+      // and activatable with Enter/Space (native button behavior).
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "item-button";
       const name = document.createElement("span");
       name.className = "run-name";
       name.textContent = formatRunId(run.id);
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = run.iterations + (run.iterations === 1 ? " iteration" : " iterations");
-      li.appendChild(name);
-      li.appendChild(meta);
-      li.addEventListener("click", () => openRun(run.id));
+      button.appendChild(name);
+      button.appendChild(meta);
+      button.addEventListener("click", () => openRun(run.id));
+      li.appendChild(button);
       el.runList.appendChild(li);
     }
   }
@@ -90,9 +96,15 @@ function createRunsModule(deps) {
     el.iterationList.innerHTML = "";
     for (const it of iterations) {
       const li = document.createElement("li");
-      li.textContent = "Iteration " + it;
       li.dataset.iteration = String(it);
-      li.addEventListener("click", () => openIteration(it));
+      // A real <button> inside the <li> keeps the item keyboard-focusable
+      // and activatable with Enter/Space (native button behavior).
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "item-button";
+      button.textContent = "Iteration " + it;
+      button.addEventListener("click", () => openIteration(it));
+      li.appendChild(button);
       el.iterationList.appendChild(li);
     }
   }

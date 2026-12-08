@@ -9,6 +9,7 @@ function createConfirmModule(deps) {
   const { el } = deps;
 
   let pending = null; // { resolve } of the awaiting caller
+  let opener = null;  // element that had focus when the modal opened
 
   function wire() {
     el.confirmOk.addEventListener("click", () => settle(true));
@@ -23,6 +24,10 @@ function createConfirmModule(deps) {
     el.confirmOverlay.hidden = true;
     const caller = pending;
     pending = null;
+    // Return focus to whatever opened the dialogue, if we still know it.
+    const restore = opener;
+    opener = null;
+    if (restore && typeof restore.focus === "function") restore.focus();
     if (caller) caller.resolve(result);
   }
 
@@ -32,9 +37,15 @@ function createConfirmModule(deps) {
   function ask(message, options) {
     options = options || {};
     if (pending) settle(false);
+    // Remember the element that opened the dialogue so focus can be
+    // returned to it when the modal closes.
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    opener = active && typeof active.focus === "function" ? active : null;
     el.confirmMessage.textContent = message;
     el.confirmOk.textContent = options.confirmLabel || "Delete";
     el.confirmOverlay.hidden = false;
+    // Move focus into the modal so keyboard users land on the action.
+    if (typeof el.confirmOk.focus === "function") el.confirmOk.focus();
     return new Promise((resolve) => {
       pending = { resolve };
     });

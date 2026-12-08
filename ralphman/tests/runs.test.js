@@ -70,6 +70,48 @@ describe("Logs panel (loop history)", () => {
     expect(items[1].text()).toContain("1 iteration");
   });
 
+  it("renders each run as a keyboard-focusable button inside its li", async () => {
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [{ id: "20261207-180000-000000", iterations: [1], modified: 1 }] },
+    }]);
+    await runs.refresh();
+    const li = dom.getElementById("run-list").children[0];
+    const button = li.children[0];
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.hasClass("item-button")).toBeTruthy();
+    expect(button.text()).toContain("2026-12-07 18:00:00");
+  });
+
+  it("opens a run when its button is activated", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    const button = dom.getElementById("run-list").children[0].children[0];
+    button.click();
+    await flush();
+    expect(dom.getElementById("run-detail").hidden).toBeFalsy();
+    expect(dom.getElementById("run-title").text()).toContain("2026-12-07 18:16:19");
+  });
+
+  it("marks the selected run's li with the selected class", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const li = dom.getElementById("run-list").children[0];
+    expect(li.hasClass("selected")).toBeTruthy();
+  });
+
   it("shows an empty state when there are no runs", async () => {
     setup([{ method: "GET", url: "/api/runs", body: { runs: [] } }]);
     await runs.refresh();
@@ -85,7 +127,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("run-detail").hidden).toBeFalsy();
     expect(dom.getElementById("run-title").text()).toContain("2026-12-07 18:16:19");
@@ -101,7 +143,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(3);
@@ -126,7 +168,7 @@ describe("Logs panel (loop history)", () => {
         body: iteration },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
@@ -142,7 +184,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
     for (const li of events) {
@@ -158,7 +200,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const li = dom.getElementById("iteration-events").children[0];
     const head = li.children[0];
@@ -176,7 +218,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("system-prompt").text())
       .toContain("You are Ralph, an autonomous coding agent.");
@@ -197,9 +239,9 @@ describe("Logs panel (loop history)", () => {
         body: iteration2 },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    dom.getElementById("iteration-list").children[1].click();
+    dom.getElementById("iteration-list").children[1].children[0].click();
     await flush();
     expect(dom.getElementById("iteration-title").text()).toBe("Iteration 2");
     expect(dom.getElementById("system-prompt").text()).toContain("prompt two");
@@ -213,7 +255,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     dom.getElementById("btn-close-run").click();
     expect(dom.getElementById("run-detail").hidden).toBeTruthy();
@@ -226,7 +268,7 @@ describe("Logs panel (loop history)", () => {
         body: { error: "Run not found" } },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     expect(dom.getElementById("run-config").text()).toContain("Run not found");
   });
@@ -238,7 +280,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const filter = dom.getElementById("event-filter");
     filter.value = "ls -la";
@@ -259,7 +301,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     runs.setEventFilter("INSPECT");
     const events = dom.getElementById("iteration-events").children;
@@ -279,7 +321,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     runs.setEventFilter("zzz-no-match");
     const events = dom.getElementById("iteration-events").children;
@@ -295,7 +337,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     runs.setEventFilter("exit_code");
     expect(dom.getElementById("iteration-events").children).toHaveLength(1);
@@ -319,10 +361,10 @@ describe("Logs panel (loop history)", () => {
         body: iteration2 },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     runs.setEventFilter("ls -la");
-    dom.getElementById("iteration-list").children[1].click();
+    dom.getElementById("iteration-list").children[1].children[0].click();
     await flush();
     expect(runs.state.eventFilter).toBe("");
     expect(dom.getElementById("event-filter").value).toBe("");
@@ -337,7 +379,7 @@ describe("Logs panel (loop history)", () => {
         body: SAMPLE_ITERATION },
     ]);
     await runs.refresh();
-    dom.getElementById("run-list").children[0].click();
+    dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const filter = dom.getElementById("event-filter");
     filter.value = "run_command";
