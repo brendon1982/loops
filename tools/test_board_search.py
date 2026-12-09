@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.board_search import (  # noqa: E402
+    DEFAULT_SEARCH_LIMIT,
     MAX_SEARCH_LIMIT,
     board_search,
 )
@@ -166,6 +167,11 @@ class BoardSearchLimitTests(SearchToolTestCase):
         for i in range(count):
             self.store.create_card("Card %03d widget" % i)
 
+    def test_default_limit_constant_is_pinned(self):
+        # Change-detector: the shipped default constant is what
+        # production uses (behaviour is tested via injected limits).
+        self.assertEqual(DEFAULT_SEARCH_LIMIT, 20)
+
     def test_explicit_limit_truncates_with_marker(self):
         self._seed_cards(5)
         result = board_search(self.store, "widget", limit=2)
@@ -253,17 +259,19 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
         self.assertNotIn("truncated", outcome.result)
 
     def test_injected_default_above_maximum_is_clamped(self):
-        self._seed_cards(MAX_SEARCH_LIMIT + 10)
+        # The clamp is observable in the header's effective limit even
+        # with a handful of rows; seeding MAX_SEARCH_LIMIT+10 cards
+        # would create 100+ goal databases and take seconds.
+        self._seed_cards(6)
         outcome = execute_tool(
             "board_search", {"query": "widget"},
             workspace=self.workspace, shell=self.shell,
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=self.board_path, search_limit=99999,
         )
-        self.assertIn("%d card(s), truncated" % MAX_SEARCH_LIMIT,
-                      outcome.result)
-        self.assertIn("... truncated: more matches exist (limit=%d)"
-                      % MAX_SEARCH_LIMIT, outcome.result)
+        self.assertIn("6 card(s)", outcome.result)
+        self.assertIn("limit=%d)" % MAX_SEARCH_LIMIT, outcome.result)
+        self.assertNotIn("truncated", outcome.result)
 
     def test_explicit_limit_still_overrides_injected_default(self):
         self._seed_cards(5)

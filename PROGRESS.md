@@ -1,100 +1,51 @@
-# Progress — Goal 02: Expose board tool limits in the settings menu
+# Goal 03: Use injected limits to make the board limit tests fast
 
-## Done this iteration
+## Status: COMPLETE
 
-1. **Settings keys** (`ralphman/settings.py`):
-   - Added `boardQueryLimit` (default 100) and `boardSearchLimit`
-     (default 20) to `DEFAULTS`.
-   - Added both to `_INT_FIELDS` (integer validation).
-   - Added range checks: both must be >= 1 ("Board query limit must be
-     at least 1." / "Board search limit must be at least 1.").
-   - No `build_ralph_args` change (chat-only keys, see decision below).
+## Changes (tests only — no production behaviour changes)
 
-2. **Chat turn path**:
-   - `ralphman/chat_api.py`: passes `query_limit=int(settings["boardQueryLimit"])`
-     and `search_limit=int(settings["boardSearchLimit"])` into
-     `chat_engine.run_chat_turn(...)`.
-   - `ralphman/chat_engine.py`: `run_chat_turn` accepts new optional
-     kwargs `query_limit` / `search_limit` (default `None`, like the
-     existing knobs) and forwards them into `execute_tool(...)` via
-     `tool_kwargs` when not None. Verified `tools/core.py::make_execute_tool`
-     already accepts `query_limit=` / `search_limit=` (goal 01).
+### tools/test_board_query.py
+- `BoardQueryLimitTests.test_default_limit_truncates_with_marker`: no
+  longer seeds `MAX_QUERY_LIMIT + 10` (510) cards. Now seeds 6 cards and
+  dispatches through `execute_tool` with `query_limit=5`, asserting the
+  truncation marker, the exact row count (5 rows + header + marker = 7
+  lines), and a cheap change-detector `assertEqual(DEFAULT_QUERY_LIMIT,
+  100)` (imported from `tools.board_query`).
+- `test_explicit_limit_truncates_with_marker`,
+  `test_limit_is_capped_at_maximum`,
+  `test_no_truncation_marker_when_under_limit`: unchanged (already seed
+  only 3–5 cards and call `board_query` directly — fast).
+- `BoardQueryInjectedLimitTests.test_injected_default_above_maximum_is_clamped`:
+  was also seeding 510 cards (same ~20s cost). Now seeds 6 cards with
+  `query_limit=99999` and asserts the header shows the clamped
+  `limit=500` with no truncation — the clamp is fully observable in the
+  effective-limit header without seeding 500+ cards.
 
-3. **Settings menu UI**:
-   - `view-settings.html`: added "Board query limit" and "Board search
-     limit" number inputs (`setting-board-query-limit`,
-     `setting-board-search-limit`, min=1) after Max edit hunks.
-   - `main.js`: registered both elements in the `el` registry.
-   - `settings.js`: render/collect/validate both fields, mirroring the
-     Python rules (integer, >= 1).
+### tools/test_board_search.py
+- `BoardSearchLimitTests` already seeded only 3–5 cards, so its three
+  tests were left alone. Added a cheap change-detector
+  `test_default_limit_constant_is_pinned` asserting
+  `DEFAULT_SEARCH_LIMIT == 20`.
+- `BoardSearchInjectedLimitTests.test_injected_default_above_maximum_is_clamped`:
+  was seeding `MAX_SEARCH_LIMIT + 10` (110) cards; now seeds 6 cards
+  with `search_limit=99999` and asserts the clamped `limit=100` header.
 
-4. **Tests written (not yet run)**:
-   - `ralphman/tests/test_settings.py`: `test_board_limit_defaults`
-     (defaults 100/20) and `test_board_limit_fields_must_be_integers`
-     (rejects "10", True, 0 for both fields).
-   - `ralphman/tests/settings.test.js`: SETTINGS fixture extended with
-     `boardQueryLimit: 100` / `boardSearchLimit: 20`; element registry
-     extended; populate-form assertions; two new rejection tests
-     ("Board query limit" / "Board search limit" below 1); save-payload
-     assertions (25 / 5).
+## Timings (Windows, `python -m unittest`, before → after)
 
-## CLI channel decision (goal item 5)
+- `tools.test_board_query.BoardQueryLimitTests`: **21.5s → ~0.3s**
+  (baseline measured twice: 21.56s / 21.47s).
+- All four limit-related classes (query + search, limit + injected):
+  18 tests in **4.1s** after the change (the remaining time is the
+  unavoidable per-card goal-db creation in the other small tests).
+- Full `tools.test_board_query tools.test_board_search`: 60 tests in
+  **7.0s**, all passing.
 
-The board tools are chat-only: `ChannelParityTest` in
-`ralphman/tests/test_settings.py` iterates its own `EXPECTED` map and
-`Settings` dataclass fields — it does NOT scan `ralphman/settings.py`
-`DEFAULTS` for extra keys, so adding `boardQueryLimit` /
-`boardSearchLimit` to DEFAULTS does not require (and must not get)
-matching `ralphman/loop/settings.py` fields or `ralph/cli.py` flags.
-Decision: no loop settings or CLI flags; documented here. (Confirm by
-running the parity test next iteration.)
+## Acceptance criteria
 
-## Verification (this iteration)
-
-5. **Chat-engine pass-through tests** (`ralphman/tests/test_chat_engine.py`):
-   - `test_board_query_limit_setting_reaches_execute_tool`: seeds 5 cards
-     via `BoardStore(board_path=<tmpdir>/ralphman/data/board.db)`, runs a
-     turn with `query_limit=2`, asserts the tool result contains
-     "query ok (2 row(s), truncated, limit=2)" and the truncation marker.
-   - `test_board_search_limit_setting_reaches_execute_tool`: same idea for
-     `board_search` with `search_limit=2` (asserts
-     "search ok (2 card(s), truncated, limit=2)").
-   - Note: `BoardStore` has no `close()`; connections are per-operation.
-6. **chat_api forwarding test** (`ralphman/tests/test_chat_endpoints.py`):
-   - `test_send_forwards_board_limit_settings_to_turn`: stubs
-     `run_chat_turn`, POSTs a message, asserts `query_limit == 100` and
-     `search_limit == 20` (the DEFAULTS values) reach the turn kwargs.
-7. **Test runs (all green)**:
-   - `python -m unittest ralphman.tests.test_settings` — 50 tests OK
-     (includes `ChannelParityTest`, confirming no loop settings / CLI
-     flags are needed for the new keys).
-   - `python -m unittest ralphman.tests.test_chat_engine` — 24 tests OK.
-   - `python -m unittest ralphman.tests.test_chat_endpoints` — 18 tests OK.
-   - `node ralphman/tests/run-all.js` — 11/11 files, 30/30 settings tests.
-   - `python run_tests.py` — full suite PASS (tests, feeder, tools,
-     ralphman, loop, js; total 119s).
-
-## Acceptance criteria status
-
-- [x] `boardQueryLimit` / `boardSearchLimit` in defaults, validation, and
-      the settings menu (load, save, validate).
-- [x] A chat turn dispatches `board_query` / `board_search` with the
-      configured limits (proven by the new engine + endpoint tests).
-- [x] Python and JS settings tests pass, including new coverage.
-- [x] The full Python test suite passes.
-
-Goal complete.
-
-## Notes / gotchas
-
-- `board_query` resolves `db="board"` to `store.board_path`, which is
-  `resolve_board_path(None, workspace)` = `<workspace>/ralphman/data/board.db`;
-  `BoardStore(path)` creates/migrates it on construction.
-- `board_search` uses the FTS5 `card_search` index, populated by
-  `BoardStore.create_card` (`_index_card`).
-- Result strings to assert on: `query ok (N row(s)..., limit=L)` and
-  `search ok (N card(s)..., limit=L)`.
-- Workspace has uncommitted changes from this iteration (settings.py,
-  chat_api.py, chat_engine.py, view-settings.html, main.js, settings.js,
-  test_settings.py, settings.test.js) plus the pre-existing GOAL.md /
-  PROGRESS.md edits and the deleted `goals/02-board-limits-in-settings-menu.md`.
+- [x] No limit test seeds more than ~10 cards (max is now 6);
+      truncation/clamping fully asserted via injected limits.
+- [x] `DEFAULT_QUERY_LIMIT == 100` and `DEFAULT_SEARCH_LIMIT == 20`
+      pinned by cheap change-detector assertions.
+- [x] `python -m unittest tools.test_board_query tools.test_board_search`
+      passes; the previously slow class runs in well under 5 seconds.
+- [x] No production behaviour changes (only test files touched).
