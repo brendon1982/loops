@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Smoke test for the goal-11 module split of ``server.py``.
+
+Imports every module the monolith was split into and asserts the public
+names each one owns still exist, so a bad split (a moved function that
+went missing, a renamed global, a broken import) fails fast.
+
+Run with:  python -m unittest ralphman.tests.test_module_split -v
+"""
+
+import os
+import sys
+import unittest
+
+sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, sys_path_hack)
+sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
+
+import board_api  # noqa: E402
+import chat_api  # noqa: E402
+import goals_api  # noqa: E402
+import index_render  # noqa: E402
+import paths  # noqa: E402
+import processes  # noqa: E402
+import scheduler_service  # noqa: E402
+import server  # noqa: E402
+import sse  # noqa: E402
+
+
+class ModuleSplitSmokeTest(unittest.TestCase):
+    def assert_names(self, module, names):
+        for name in names:
+            self.assertTrue(hasattr(module, name),
+                            "%s missing from %s" % (name, module.__name__))
+
+    def test_paths(self):
+        self.assert_names(paths, [
+            "configure", "get_chat_store", "get_board_store",
+            "get_settings_store",
+            "APP_DIR", "STATIC_DIR", "ROOT_DIR", "GOALS_DIR", "RUNS_DIR",
+            "FEEDER_SCRIPT", "FEEDER_LOG", "FEEDER_PID_FILE",
+            "LOOP_PID_FILE", "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
+            "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
+            "scheduler", "log_exporter",
+        ])
+
+    def test_processes(self):
+        self.assert_names(processes, [
+            "feeder_start", "feeder_stop", "feeder_running",
+            "stop_loop", "loop_running", "stop_feeder_and_loop",
+            "shutdown_all",
+        ])
+
+    def test_scheduler_service(self):
+        self.assert_names(scheduler_service, [
+            "_build_loop_settings", "_run_card_loop", "get_scheduler",
+            "get_log_exporter", "scheduler_status", "scheduler_start",
+            "scheduler_stop", "scheduler_stop_current",
+        ])
+
+    def test_board_api(self):
+        self.assert_names(board_api, [
+            "validate_card_id", "board_snapshot", "create_board_card",
+            "get_board_card", "update_board_card", "delete_board_card",
+            "move_board_card", "stop_board_card", "card_events",
+            "card_history", "board_history",
+            "BOARD_CHANNEL", "CARD_CHANNEL_PREFIX",
+        ])
+
+    def test_sse(self):
+        self.assert_names(sse, [
+            "serve_sse", "validate_sse_channel",
+            "SSE_HEARTBEAT_SECONDS", "sse_shutdown",
+        ])
+
+    def test_chat_api(self):
+        self.assert_names(chat_api, [
+            "list_chats", "create_chat", "get_chat", "delete_chat",
+            "send_chat_message", "stop_chat_turn", "get_settings",
+            "chat_engine", "turn_manager_module", "event_bus_module",
+        ])
+
+    def test_goals_api(self):
+        self.assert_names(goals_api, [
+            "ensure_goals_dir", "list_goals", "read_goal", "read_log",
+            "list_runs", "read_run", "validate_run_id",
+            "MAX_FILE_SIZE", "LOG_TAIL_BYTES",
+        ])
+
+    def test_index_render(self):
+        self.assert_names(index_render, ["_render_index"])
+
+    def test_server_keeps_handler_and_main(self):
+        self.assert_names(server, ["RalphManHandler", "main"])
+
+
+if __name__ == "__main__":
+    unittest.main()

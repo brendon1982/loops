@@ -1,0 +1,204 @@
+"""Chat helpers.
+
+Section extracted from ``server.py`` (goal 11 refactor): chat store
+access, message send/stop, and chat listing. Path/store access goes
+through ``paths``; turns run on the shared turn manager.
+"""
+
+from __future__ import annotations
+
+import json
+from urllib.parse import unquote
+
+import chat_engine
+from chats import ChatNotFoundError
+import events as event_bus_module
+import paths
+import turns as turn_manager_module
+
+# Re-exported so tests (and the handler) can catch a busy chat.
+TurnBusyError = turn_manager_module.TurnBusyError
+
+
+def list_chats() -> list[dict]:
+    """Return the chat catalogue, oldest first."""
+    return paths.get_chat_store().list_chats()
+
+
+def create_chat(title: str = None) -> dict:
+    return paths.get_chat_store().create_chat(title)
+
+
+def get_chat(chat_id: str) -> dict:
+    """Return the chat record plus its messages (oldest first).
+
+    Also carries ``turnRunning``: whether a turn is currently running for
+    the chat. Clients use it to reconcile the turn UI after an SSE
+    reconnect (the terminal event may have been missed while the
+    connection was down).
+    """
+    store = paths.get_chat_store()
+    chat = store.get_chat(chat_id)
+    chat["messages"] = store.list_messages(chat_id)
+    chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
+    return chat
+
+
+def delete_chat(chat_id: str) -> None:
+    """Delete a chat. Chats with a running turn are rejected (409).
+
+    The client is expected to stop the turn first (``POST /stop``) and then
+    delete; rejecting here avoids deleting a chat mid-turn.
+    """
+    if turn_manager_module.manager.is_running(chat_id):
+        raise TurnBusyError("A turn is still running for this chat.")
+    paths.get_chat_store().delete_chat(chat_id)
+
+
+def send_chat_message(chat_id: str, text: str) -> dict:
+    """Validate a message and start a chat turn on a worker thread.
+
+    Returns the chat record. Raises :class:`ValueError` for an empty
+    message, :class:`ChatNotFoundError` for an unknown chat and
+    :class:`turn_manager_module.TurnBusyError` when a turn is already
+    running for the chat.
+    """
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Message must not be empty.")
+    # Validate the chat exists before spawning anything.
+    store = paths.get_chat_store()
+    store.get_chat(chat_id)
+    settings = get_settings()
+    shell, shell_kind, _shell_label = _detect_chat_shell()
+
+    def run(turn):
+        try:
+            chat_engine.run_chat_turn(
+                store=store,
+                chat_id=chat_id,
+                user_text=text,
+                settings=settings,
+                workspace=paths.ROOT_DIR,
+                shell=shell,
+                shell_kind=shell_kind,
+                command_timeout=float(settings["commandTimeout"]),
+                max_output=int(settings["maxOutput"]),
+                max_tokens=int(settings["maxTokens"]),
+                poll_interval=float(settings["pollInterval"]),
+                kill_grace_timeout=float(settings["killGraceTimeout"]),
+                taskkill_timeout=float(settings["taskkillTimeout"]),
+                max_write_size=int(settings["maxWriteSize"]),
+                max_edit_hunks=int(settings["maxEditHunks"]),
+                duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
+                emit=lambda event_type, payload: event_bus_module.bus.publish(
+                    chat_id, event_type, payload),
+                should_cancel=turn.cancel.is_set,
+            )
+            turn.state = "completed"
+        except chat_engine.TurnCancelled:
+            # The engine already published turn_cancelled on its exit path.
+            turn.state = "cancelled"
+        except Exception as exc:  # noqa: BLE001 - reported via turn state
+            turn.error = str(exc) or exc.__class__.__name__
+            turn.state = "error"
+            event_bus_module.bus.publish(chat_id, "turn_error",
+                                         {"chatId": chat_id,
+                                          "error": turn.error})
+
+    def on_error(turn, message):
+        # Safety net for exceptions that escape run()'s own handling
+        # (e.g. BaseException outside the engine's emit path): publish a
+        # terminal event so the client's thinking indicator always clears.
+        event_bus_module.bus.publish(chat_id, "turn_error",
+                                     {"chatId": chat_id, "error": message})
+
+    turn_manager_module.manager.start_turn(chat_id, run, on_error=on_error)
+    return store.get_chat(chat_id)
+
+
+def stop_chat_turn(chat_id: str) -> bool:
+    """Request cancellation of the running turn. True if one was running."""
+    return turn_manager_module.manager.stop_turn(chat_id)
+
+
+def _detect_chat_shell():
+    """Detect the shell the same way the Ralph loop does."""
+    from tools.run_command import detect_shell
+    return detect_shell()
+
+
+def get_settings() -> dict:
+    """Return the current loop settings (defaults merged in)."""
+    return paths.get_settings_store().load()
+
+
+# --------------------------------------------------------------------------
+# HTTP route bodies (goal 11 refactor: moved verbatim out of server.py)
+# --------------------------------------------------------------------------
+
+def handle_chats_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/chats and /api/chats/<id>."""
+    if path == "/api/chats":
+        return handler._send_json({"chats": list_chats()})
+    if path.startswith("/api/chats/"):
+        chat_id = unquote(path[len("/api/chats/"):])
+        try:
+            return handler._send_json(get_chat(chat_id))
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+
+
+def handle_chats_post(handler, path: str, parsed) -> None:
+    """Serve POST /api/chats, .../messages and .../stop."""
+    if path == "/api/chats":
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            title = body.get("title", "")
+            if not isinstance(title, str):
+                raise ValueError("Title must be a string.")
+            return handler._send_json(create_chat(title), 201)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/messages"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/messages")])
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            text = body.get("text", "")
+            if not isinstance(text, str):
+                raise ValueError("Message must be a string.")
+            chat = send_chat_message(chat_id, text)
+            return handler._send_json(chat, 202)
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except TurnBusyError as exc:
+            return handler._send_error_json(str(exc), 409)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/stop"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/stop")])
+        try:
+            paths.get_chat_store().get_chat(chat_id)
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+        if stop_chat_turn(chat_id):
+            return handler._send_json({"ok": True, "stopping": True})
+        return handler._send_error_json("No turn is running for this chat.", 409)
+
+
+def handle_chats_delete(handler, path: str, parsed) -> None:
+    """Serve DELETE /api/chats/<id>."""
+    chat_id = unquote(path[len("/api/chats/"):])
+    try:
+        delete_chat(chat_id)
+        return handler._send_json({"ok": True})
+    except ChatNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except TurnBusyError as exc:
+        return handler._send_error_json(str(exc), 409)
+    except OSError as exc:
+        return handler._send_error_json(str(exc), 500)

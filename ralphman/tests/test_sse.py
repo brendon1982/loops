@@ -17,10 +17,14 @@ import tempfile
 import threading
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, sys_path_hack)
+sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import events as event_bus_module  # noqa: E402
+import paths  # noqa: E402
 import server  # noqa: E402
+import sse  # noqa: E402
 from chats import ChatStore  # noqa: E402
 
 
@@ -71,16 +75,16 @@ class SSEHandlerTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
         self.chat = self.store.create_chat("SSE")
-        self._saved_store = server.chat_store
-        server.chat_store = self.store
-        self._saved_heartbeat = server.SSE_HEARTBEAT_SECONDS
-        self._saved_shutdown = server.sse_shutdown
-        server.sse_shutdown = threading.Event()
+        self._saved_store = paths.chat_store
+        paths.chat_store = self.store
+        self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
+        self._saved_shutdown = sse.sse_shutdown
+        sse.sse_shutdown = threading.Event()
 
     def tearDown(self):
-        server.sse_shutdown.set()  # unblock any handler still looping
-        server.chat_store = self._saved_store
-        server.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
+        sse.sse_shutdown.set()  # unblock any handler still looping
+        paths.chat_store = self._saved_store
+        sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _run_handler(self, handler):
@@ -114,7 +118,7 @@ class SSEHandlerTest(unittest.TestCase):
     # -- streaming ----------------------------------------------------------
 
     def test_streams_events_and_heartbeats(self):
-        server.SSE_HEARTBEAT_SECONDS = 0.05
+        sse.SSE_HEARTBEAT_SECONDS = 0.05
         wfile = FakeWFile()
         handler = FakeHandler("/api/events?chatId=%s" % self.chat["id"], wfile)
         thread = self._run_handler(handler)
@@ -130,10 +134,10 @@ class SSEHandlerTest(unittest.TestCase):
                 if b"event: message" in data and b": ping" in data:
                     break
                 time.sleep(0.01)
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         self.assertFalse(thread.is_alive())
         data = wfile.getvalue()
@@ -145,7 +149,7 @@ class SSEHandlerTest(unittest.TestCase):
             event_bus_module.bus.subscriber_count(self.chat["id"]), 0)
 
     def test_exits_cleanly_on_write_failure(self):
-        server.SSE_HEARTBEAT_SECONDS = 0.05
+        sse.SSE_HEARTBEAT_SECONDS = 0.05
         wfile = FakeWFile(fail_after=1)  # first write (headers-free body) ok
         handler = FakeHandler("/api/events?chatId=%s" % self.chat["id"], wfile)
         thread = self._run_handler(handler)
@@ -160,18 +164,18 @@ class SSEHandlerTest(unittest.TestCase):
                 time.sleep(0.01)
             thread.join(timeout=5)
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         self.assertFalse(thread.is_alive())  # exited, no exception leaked
         self.assertEqual(
             event_bus_module.bus.subscriber_count(self.chat["id"]), 0)
 
     def test_shutdown_flag_stops_the_loop(self):
-        server.SSE_HEARTBEAT_SECONDS = 0.05
+        sse.SSE_HEARTBEAT_SECONDS = 0.05
         handler = FakeHandler("/api/events?chatId=%s" % self.chat["id"])
         thread = self._run_handler(handler)
         self.assertTrue(self._wait_subscribed(self.chat["id"]))
-        server.sse_shutdown.set()
+        sse.sse_shutdown.set()
         thread.join(timeout=5)
         self.assertFalse(thread.is_alive())
         self.assertEqual(

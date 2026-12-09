@@ -27,9 +27,14 @@ import unittest
 sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 import sys
 sys.path.insert(0, sys_path_hack)
+sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+import board_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
+import paths  # noqa: E402
+import scheduler_service  # noqa: E402
 import server  # noqa: E402
+import sse  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
@@ -79,29 +84,29 @@ class FakeHandler:
 class BoardSSEChannelTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
-        self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
-        server.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
-        self._saved_heartbeat = server.SSE_HEARTBEAT_SECONDS
-        server.SSE_HEARTBEAT_SECONDS = 0.05
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        paths.configure(root=self.tmpdir,
+                        data_dir=os.path.join(self.tmpdir, "data"))
+        self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
+        sse.SSE_HEARTBEAT_SECONDS = 0.05
         # A previous test's shutdown_all() may have set the shutdown
         # flag; clear it so new handlers actually stream.
-        server.sse_shutdown.clear()
+        sse.sse_shutdown.clear()
         # A previous test's shutdown_all() may have left the poller stop
         # flag set; clear it so card subscriptions can start the poller.
-        server._card_poll_stop.clear()
-        with server._card_poll_lock:
-            server._card_watch.clear()
+        board_api._card_poll_stop.clear()
+        with board_api._card_poll_lock:
+            board_api._card_watch.clear()
 
     def tearDown(self):
-        server.sse_shutdown.set()  # unblock any handler still looping
-        server._stop_card_poller()
+        sse.sse_shutdown.set()  # unblock any handler still looping
+        board_api._stop_card_poller()
         time.sleep(0.05)  # let the poller thread observe the stop flag
-        server.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
+        sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
         for name, value in self._orig.items():
-            setattr(server, name, value)
-        if server.chat_store is not None:
-            server.chat_store.close()
+            setattr(paths, name, value)
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     # -- helpers -----------------------------------------------------------
@@ -129,7 +134,7 @@ class BoardSSEChannelTest(unittest.TestCase):
         return False
 
     def _create_card(self, title="Card"):
-        return server.create_board_card(title)
+        return board_api.create_board_card(title)
 
     def _write_goal_event(self, card, kind="step", payload=None):
         import sqlite3
@@ -152,7 +157,7 @@ class BoardSSEChannelTest(unittest.TestCase):
             self.assertTrue(self._wait_subscribed("board"))
             self.assertIsNone(handler.error_status)
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         self.assertEqual(
             event_bus_module.bus.subscriber_count("board"), 0)
@@ -186,15 +191,15 @@ class BoardSSEChannelTest(unittest.TestCase):
         try:
             self.assertTrue(self._wait_subscribed("board"))
             card = self._create_card("Live")
-            server.move_board_card(card["id"], column="todo")
-            server.delete_board_card(card["id"])
+            board_api.move_board_card(card["id"], column="todo")
+            board_api.delete_board_card(card["id"])
             self.assertTrue(self._wait_for(
                 lambda: all(tag in wfile.getvalue() for tag in (
                     b"event: card_created",
                     b"event: card_moved",
                     b"event: card_deleted"))))
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         data = wfile.getvalue()
         self.assertIn(b"event: card_created", data)
@@ -210,14 +215,14 @@ class BoardSSEChannelTest(unittest.TestCase):
         thread = self._run_handler(handler)
         try:
             self.assertTrue(self._wait_subscribed("board"))
-            ok, _ = server.scheduler_start()
+            ok, _ = scheduler_service.scheduler_start()
             self.assertTrue(ok)
-            ok, _ = server.scheduler_stop()
+            ok, _ = scheduler_service.scheduler_stop()
             self.assertTrue(ok)
             self.assertTrue(self._wait_for(
                 lambda: wfile.getvalue().count(b"event: scheduler_status") >= 2))
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         data = wfile.getvalue()
         self.assertIn(b'"running": true', data)
@@ -241,7 +246,7 @@ class BoardSSEChannelTest(unittest.TestCase):
                 lambda: b"event: card_event" in wfile.getvalue(),
                 timeout=10.0))
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
         data = wfile.getvalue()
         self.assertIn(b"event: card_event", data)
@@ -263,7 +268,7 @@ class BoardSSEChannelTest(unittest.TestCase):
             time.sleep(1.5)  # several poll cycles
             self.assertNotIn(b"stale", wfile.getvalue())
         finally:
-            server.sse_shutdown.set()
+            sse.sse_shutdown.set()
             thread.join(timeout=5)
 
 

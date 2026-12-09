@@ -1,0 +1,165 @@
+"""Paths - workspace/data path constants, the lazy stores, and configure().
+
+Section extracted from ``server.py`` (goal 11 refactor). Owns every
+module-level path constant, the lazily built stores (chat, settings,
+board), the in-server scheduler/log-exporter slots, and ``configure()``
+which recomputes them all. Other modules read these values through
+``paths`` (attribute access, so ``configure()`` is always honoured).
+"""
+
+from __future__ import annotations
+
+import os
+
+import settings as loop_settings
+from chats import ChatStore
+
+try:
+    from ralphman import board as board_module
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import board as board_module
+
+# ``board`` may already be imported under its plain name (the server runs
+# with ralphman/ itself on sys.path); prefer that module object so the
+# exception classes raised by the store are the ones caught here.
+if board_module is not globals().get("board"):
+    try:
+        import board as _plain_board
+        if _plain_board is not board_module:
+            board_module = _plain_board
+    except ImportError:
+        pass
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(APP_DIR, "static")
+ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
+GOALS_DIR = os.path.join(ROOT_DIR, "goals")
+RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
+DATA_DIR = os.path.join(APP_DIR, "data")
+FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
+FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
+LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
+
+# Instance name: None means the default (unsuffixed) file names.
+INSTANCE = None
+
+# Chat storage: the catalogue database and the ChatStore abstraction.
+# The store is created lazily (see get_chat_store()) so that merely
+# importing this module never touches the real data directory.
+CHAT_DB_FILE = os.path.join(DATA_DIR, "chats.db")
+chat_store = None
+
+# Settings storage: the SettingsStore abstraction. Like the chat store it
+# is created lazily (see get_settings_store()) so importing this module
+# never touches the real data directory.
+settings_store = None
+
+# Board storage: the Kanban catalogue database and the BoardStore
+# abstraction. Like the other stores it is (re)built by configure().
+BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
+board_store = None
+
+# The in-server scheduler thread (goal 03). Built lazily by
+# get_scheduler(); configure() stops any running instance first.
+scheduler = None
+
+# The in-server log exporter thread (goal 06): mirrors goal-database
+# events out to the .ralph tree. Started/stopped with the server.
+log_exporter = None
+
+
+def get_chat_store() -> ChatStore:
+    """Return the module-level ChatStore, constructing it on first use.
+
+    Lazy construction keeps ``import paths`` free of side effects: no
+    data directory and no catalogue database are created until a chat is
+    actually accessed (or ``configure()`` is called). Tests may replace
+    ``paths.chat_store`` directly; this function honours that.
+    """
+    global chat_store
+    if chat_store is None:
+        chat_store = ChatStore(CHAT_DB_FILE)
+    return chat_store
+
+
+def get_board_store() -> board_module.BoardStore:
+    """Return the module-level BoardStore, constructing it on first use.
+
+    Mirrors :func:`get_chat_store`: lazy construction keeps ``import
+    paths`` free of side effects, and tests may replace
+    ``paths.board_store`` directly; this function honours that.
+    """
+    global board_store
+    if board_store is None:
+        board_store = board_module.BoardStore(BOARD_DB_FILE)
+    return board_store
+
+
+def get_settings_store() -> loop_settings.SettingsStore:
+    """Return the module-level SettingsStore, constructing it on first use.
+
+    Mirrors :func:`get_chat_store`: lazy construction keeps ``import
+    paths`` free of side effects, and tests may replace
+    ``paths.settings_store`` directly; this function honours that.
+    """
+    global settings_store
+    if settings_store is None:
+        settings_store = loop_settings.SettingsStore()
+    return settings_store
+
+
+def configure(root=None, instance=None, data_dir=None):
+    """Point RalphMan at a workspace root (and optional instance name).
+
+    Recomputes the module-level path constants. With no arguments the
+    defaults are restored (server's parent directory, unsuffixed files),
+    so running one server per instance needs no flags at all.
+
+    ``data_dir`` optionally relocates the data directory (pid/log files,
+    settings and chat databases). When ``None`` the module default
+    ``APP_DIR/data`` is used, exactly as before. Tests pass a temp dir so
+    they never write into the real data directory.
+    """
+    global DATA_DIR
+    global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
+    global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
+    global CHAT_DB_FILE, chat_store
+    global settings_store
+    global BOARD_DB_FILE, board_store, scheduler, log_exporter
+    DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
+    ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
+    GOALS_DIR = os.path.join(ROOT_DIR, "goals")
+    RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+    FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
+    INSTANCE = instance
+    suffix = loop_settings.instance_suffix(instance)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
+    FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
+    LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
+    CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
+    # Close the previous store's cached per-chat connections before
+    # replacing it, so reconfiguring does not leak SQLite handles.
+    if chat_store is not None:
+        chat_store.close()
+    chat_store = ChatStore(CHAT_DB_FILE)
+    # Rebuild the settings store so its path is re-resolved for the new
+    # data directory / instance. Settings are stateless files, so there is
+    # nothing to close - only the path changes.
+    settings_store = loop_settings.SettingsStore(
+        path=os.path.join(DATA_DIR, "settings%s.json" % suffix))
+    # Stop any running scheduler before repointing the board store: the
+    # scheduler is a thread in this process, so stopping it cancels any
+    # running loop and waits for it - nothing is orphaned.
+    if scheduler is not None:
+        scheduler.stop()
+    scheduler = None
+    # Stop the exporter before repointing the board store: it reads the
+    # store to enumerate goal databases, and its final flush should land
+    # against the old target root.
+    if log_exporter is not None:
+        log_exporter.stop()
+    log_exporter = None
+    BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
+    board_store = board_module.BoardStore(BOARD_DB_FILE)

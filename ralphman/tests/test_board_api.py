@@ -23,7 +23,9 @@ from http.server import ThreadingHTTPServer
 sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 import sys
 sys.path.insert(0, sys_path_hack)
+sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+import paths  # noqa: E402
 import server  # noqa: E402
 import board as board_module  # noqa: E402
 import scheduler as scheduler_module  # noqa: E402
@@ -55,8 +57,8 @@ def _request(url, method="GET", body=None):
 class BoardApiTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
-        self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
-        server.configure(root=self.tmpdir,
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           server.RalphManHandler)
@@ -69,12 +71,12 @@ class BoardApiTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
-        if server.scheduler is not None:
-            server.scheduler.stop()
+        if paths.scheduler is not None:
+            paths.scheduler.stop()
         for name, value in self._orig.items():
-            setattr(server, name, value)
-        if server.chat_store is not None:
-            server.chat_store.close()
+            setattr(paths, name, value)
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     # -- helpers -----------------------------------------------------------
@@ -330,9 +332,9 @@ class BoardApiTest(unittest.TestCase):
             cancel_event.wait(timeout=5)
             return _FakeResult(result_status)
 
-        server.scheduler = scheduler_module.Scheduler(
-            server.get_board_store(), fake_runner, poll_interval=0.05)
-        server.scheduler.start()
+        paths.scheduler = scheduler_module.Scheduler(
+            paths.get_board_store(), fake_runner, poll_interval=0.05)
+        paths.scheduler.start()
         self.assertTrue(started.wait(timeout=10),
                         "fake scheduler never started the loop")
 
@@ -346,8 +348,8 @@ class BoardApiTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertTrue(body["ok"])
         finally:
-            server.scheduler.stop()
-            server.scheduler = None
+            paths.scheduler.stop()
+            paths.scheduler = None
 
     def test_stop_wrong_card_is_409(self):
         card = self._create_card()
@@ -360,8 +362,8 @@ class BoardApiTest(unittest.TestCase):
             self.assertEqual(status, 409)
             self.assertFalse(body["ok"])
         finally:
-            server.scheduler.stop()
-            server.scheduler = None
+            paths.scheduler.stop()
+            paths.scheduler = None
 
     def test_stop_unknown_card_is_404(self):
         status, _ = _request(
@@ -468,16 +470,16 @@ class BoardApiTest(unittest.TestCase):
         def fake_runner(card_arg, cancel_event):
             return _FakeResult("complete")
 
-        server.scheduler = scheduler_module.Scheduler(
-            server.get_board_store(), fake_runner, poll_interval=0.05)
-        server.scheduler.start()
+        paths.scheduler = scheduler_module.Scheduler(
+            paths.get_board_store(), fake_runner, poll_interval=0.05)
+        paths.scheduler.start()
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
-            if server.get_board_store().get_card(card["id"])["column"] == "done":
+            if paths.get_board_store().get_card(card["id"])["column"] == "done":
                 break
             time.sleep(0.02)
-        server.scheduler.stop()
-        server.scheduler = None
+        paths.scheduler.stop()
+        paths.scheduler = None
         status, body = _request(
             self.base + "/api/board/cards/%s/history" % card["id"])
         self.assertEqual(status, 200)

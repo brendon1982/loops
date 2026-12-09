@@ -1,0 +1,170 @@
+"""Scheduler wiring (in-server thread, goal 03).
+
+Section extracted from ``server.py`` (goal 11 refactor): the loop
+settings builder, the production card-loop runner, the lazily built
+scheduler/log-exporter threads, and the scheduler start/stop/status
+helpers. Path/store access goes through ``paths``.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+
+import paths
+
+try:
+    from ralphman import log_exporter as log_exporter_module
+    from ralphman import scheduler as scheduler_module
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import log_exporter as log_exporter_module
+    import scheduler as scheduler_module
+
+
+def _build_loop_settings() -> "ralph2.settings.Settings":
+    """Build a ralph2 Settings from the current settings store.
+
+    The API key follows the same convention as ``ralph/main.py``:
+    ``RALPH_API_KEY`` or ``OPENAI_API_KEY`` from the environment.
+    """
+    from ralph2.settings import Settings
+
+    import chat_api
+    data = chat_api.get_settings()
+    return Settings(
+        base_url=data["baseUrl"],
+        api_key=(os.environ.get("RALPH_API_KEY")
+                 or os.environ.get("OPENAI_API_KEY", "")),
+        model=data["model"],
+        max_iterations=data["maxIterations"],
+        max_steps=data["maxSteps"],
+        progress_steps=data["progressSteps"],
+        command_timeout=float(data["commandTimeout"]),
+        max_output=int(data["maxOutput"]),
+        max_tokens=int(data["maxTokens"]),
+        poll_interval=float(data["pollInterval"]),
+        kill_grace_timeout=float(data["killGraceTimeout"]),
+        taskkill_timeout=float(data["taskkillTimeout"]),
+        max_write_size=int(data["maxWriteSize"]),
+        max_edit_hunks=int(data["maxEditHunks"]),
+        interval=float(data["interval"]),
+    )
+
+
+def _run_card_loop(card: dict, cancel_event: threading.Event):
+    """Production loop runner: run the ralph2 engine for one card.
+
+    Called by the scheduler on its worker thread. The card's goal text
+    comes from its goal database; events go to the goal database via
+    :class:`ralph2.sinks.SqliteEventSink`. Returns a
+    :class:`ralph2.engine.LoopResult`.
+    """
+    import sqlite3
+
+    from ralph2.engine import run_loop
+    from ralph2.sinks import SqliteEventSink
+
+    goal_db = card.get("goal_db")
+    if not goal_db or not os.path.isfile(goal_db):
+        from ralph2.engine import LoopResult
+        return LoopResult("failed", error="goal database not found: %s"
+                          % (goal_db or "<none>"))
+    conn = sqlite3.connect(goal_db)
+    try:
+        row = conn.execute(
+            "SELECT title, body, prompt FROM goal WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    goal_text = ""
+    if row:
+        goal_text = "\n\n".join(part for part in row if part)
+    sink = SqliteEventSink(goal_db)
+    shell, shell_kind, shell_label = _detect_chat_shell()
+    return run_loop(
+        goal_text=goal_text,
+        workspace=paths.ROOT_DIR,
+        sink=sink,
+        settings=_build_loop_settings(),
+        cancel_event=cancel_event,
+        shell=shell,
+        shell_kind=shell_kind,
+        shell_label=shell_label,
+    )
+
+
+def get_scheduler() -> scheduler_module.Scheduler:
+    """Return the module-level Scheduler, constructing it on first use.
+
+    The scheduler is a daemon thread inside this process (never a
+    subprocess), wired with the real board store and the ralph2 loop
+    runner. Tests may replace ``paths.scheduler`` directly.
+    """
+    if paths.scheduler is None:
+        paths.scheduler = scheduler_module.Scheduler(paths.get_board_store(),
+                                                     _run_card_loop)
+    return paths.scheduler
+
+
+def get_log_exporter() -> log_exporter_module.LogExporter:
+    """Return the module-level LogExporter, constructing it on first use.
+
+    The exporter is a daemon thread inside this process, wired with the
+    real board store and the workspace's ``.ralph`` directory. Tests may
+    replace ``paths.log_exporter`` directly.
+    """
+    if paths.log_exporter is None:
+        paths.log_exporter = log_exporter_module.LogExporter(
+            paths.get_board_store(), target_root=paths.RUNS_DIR)
+    return paths.log_exporter
+
+
+def scheduler_status() -> dict:
+    """Scheduler status for the goal 04 API: running? current card?"""
+    sched = get_scheduler()
+    return {
+        "running": sched.is_running,
+        "currentCardId": sched.current_card_id,
+    }
+
+
+def scheduler_start() -> tuple[bool, str]:
+    """Start the scheduler thread. Returns (ok, message)."""
+    import board_api
+
+    sched = get_scheduler()
+    if sched.is_running:
+        return False, "Scheduler is already running."
+    sched.recover()
+    sched.start()
+    board_api._publish_board("scheduler_status",
+                             {"running": True, "currentCardId": None})
+    return True, "Scheduler started."
+
+
+def scheduler_stop() -> tuple[bool, str]:
+    """Stop the scheduler (cancelling any running loop). (ok, message)."""
+    import board_api
+
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    sched.stop()
+    board_api._publish_board("scheduler_status",
+                             {"running": False, "currentCardId": None})
+    return True, "Scheduler stopped."
+
+
+def scheduler_stop_current() -> tuple[bool, str]:
+    """Stop the currently running loop; the scheduler keeps running."""
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    if not sched.stop_current():
+        return False, "No loop is running."
+    return True, "Loop stop requested."
+
+
+def _detect_chat_shell():
+    """Detect the shell the same way the Ralph loop does."""
+    from tools.run_command import detect_shell
+    return detect_shell()

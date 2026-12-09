@@ -1,121 +1,87 @@
-# Goal 10: Introduce settings for all tools
+# Goal 11: Refactor — split `ralphman/server.py` into smaller modules
 
 ## Context
 
-The loop's tools (`tools/run_command.py`, `tools/read_file.py`,
-`tools/write_file.py`, `tools/edit_file.py`) and the model client
-(`ralph/api.py`) contain a mix of hard-coded constants and values that
-are already configurable through *some* channels but not others. The
-configuration surface is currently inconsistent:
+`ralphman/server.py` is ~1800 lines and has grown into a monolith: HTTP
+handler, process management, scheduler wiring, board API helpers, SSE
+plumbing, settings helpers, and chat helpers all live in one file. The
+existing section banners (index rendering, paths, feeder process
+management, scheduler, board API helpers, loop settings helpers, chat
+helpers) already mark the natural seams.
 
-- `ralph/cli.py` exposes flags + `RALPH_*` env vars for some values
-  (`--command-timeout`, `--max-output`, ...).
-- `ralph2/settings.py` (`Settings`) carries a parallel set of knobs for
-  the ralph2 engine.
-- `ralphman/settings.py` (`DEFAULTS` / `settings.json`) is the UI-facing
-  source of truth the feeder passes to `ralph.cmd`.
-- Several tool-level values are hard-coded in the tool modules with no
-  way to configure them at all.
-
-This goal reviews every tool and the model client for values that might
-need to be configured, introduces them as settings, and unifies the
-configuration flow so there is one source of truth per value.
+This goal is a pure cleanup refactor: split `server.py` into smaller,
+focused modules along those seams. No behaviour changes. This goal runs
+last so it covers everything the earlier goals added to the server.
 
 ## Hard constraints
 
 - Do NOT modify `ralph_feeder.py` or the `goals/` folder contents.
+- Pure refactor: no behaviour changes, no new features, no API changes.
+  The HTTP surface, CLI (`python server.py --host ... --port ...`), and
+  every public function name must keep working.
 - Dependency-free: Python stdlib only.
-- Backwards compatible: existing settings files, CLI flags, and env vars
-  must keep working. New settings get sensible defaults equal to the
-  current hard-coded values, so behaviour is unchanged when nothing is
-  configured.
-- All existing tests must pass; add tests for every new setting.
+- All existing tests must pass unchanged (modulo import paths in tests).
+- Keep both import styles working where they exist today: the server
+  runs with `ralphman/` itself on sys.path (`import board`,
+  `import events`, ...), and tests import via `from ralphman import ...`.
 
 ## What to do
 
-### 1. Review the tools and catalogue configurable values
+### 1. Split along the existing section banners
 
-Go through each tool module and the API client. The review must at least
-cover (verify each one, and add anything else you find):
+Suggested target layout (names are suggestions; document any deviation):
 
-**`tools/run_command.py`**
-- `timeout` — already a setting (`commandTimeout` / `--command-timeout`);
-  verify it flows through every entry point (CLI, ralph2 engine,
-  feeder).
-- `max_output` — already a setting (`maxOutput` / `--max-output`); same
-  verification.
-- Poll interval while a subprocess is in flight (currently `0.25`s).
-- Grace-period timeouts when killing a process tree (currently `5`s
-  after terminate, `10`s for the `taskkill` call itself).
-- The head/tail split ratio for truncated output (currently
-  `max_output // 3` for the head).
+- `ralphman/paths.py` — the paths section: `configure()`, all path
+  constants and resolvers, `instance_suffix` handling.
+- `ralphman/processes.py` — feeder process management: pid file
+  helpers, `feeder_start`/`feeder_stop`/`feeder_running`,
+  `stop_loop`/`loop_running`, `stop_feeder_and_loop`, `shutdown_all`.
+- `ralphman/scheduler_service.py` (or similar) — the scheduler wiring:
+  `_build_loop_settings`, `_run_card_loop`, `get_scheduler`,
+  `scheduler_status`/`scheduler_start`/`scheduler_stop`/
+  `scheduler_stop_current`.
+- `ralphman/board_api.py` — board API helpers: card CRUD wrappers,
+  movement, history, the card-event poller, goal-DB text/event readers.
+- `ralphman/sse.py` — the SSE machinery: channel validation,
+  subscribe/unsubscribe, the poller lifecycle if it stays server-side,
+  and the `_serve_sse` handler body (the handler method can remain on
+  the handler class and delegate).
+- `ralphman/chat_api.py` — chat helpers: chat store access, message
+  send/stop, chat listing.
+- `ralphman/index_render.py` — index rendering (skeleton + partials).
+- `ralphman/server.py` — keeps `RalphManHandler` (routing in
+  `do_GET`/`do_POST`/`do_PUT`/`do_DELETE`, static file serving), the
+  settings helpers, and `main()`. The handler becomes a thin router that
+  delegates to the new modules.
 
-**`tools/read_file.py`**
-- `DEFAULT_MAX_BYTES` (currently `8000`) — should default to the
-  configured `max_output` rather than a module constant when the caller
-  does not supply one.
-- Any other limits worth exposing (e.g. a maximum line count).
+### 2. Rules for the split
 
-**`tools/write_file.py`**
-- A maximum file size for a single write (currently unbounded). A
-  `max_write_size` setting protects against the model attempting
-  multi-megabyte writes in one call.
+- Move code, do not rewrite it. Renames are limited to what the module
+  boundary forces; keep function signatures identical.
+- Shared state (module-level globals like the stores, `sse_shutdown`,
+  the poller state) must move to exactly one owner module; other modules
+  import it. No duplicated state, no circular imports — if a cycle
+  appears, break it by moving the shared piece down a layer.
+- `server.py` may re-export moved names for backwards compatibility if
+  tests or other modules import them from `server`; prefer updating the
+  importers instead, and only re-export where genuinely needed.
+- Keep the section-banner comments as module docstrings in the new
+  files.
 
-**`tools/edit_file.py`**
-- A maximum number of hunks per call, and/or a maximum content size, if
-  the review finds the tool can be abused with very large payloads.
+### 3. Tests
 
-**`ralph/api.py` (model client)**
-- `max_tokens` — now a `Settings` knob; make sure it also flows through
-  the CLI and the RalphMan settings file.
-- `temperature` (currently hard-coded `0`) and `tool_choice` (currently
-  hard-coded `"auto"`) — expose as settings if the review concludes they
-  are worth configuring; document the decision either way.
-
-For each value, decide: is it worth configuring? If yes, add it; if no,
-note why in the PR/commit message. The point is a *reviewed* set, not
-"everything becomes a setting".
-
-### 2. Introduce the new settings
-
-- Add each accepted value to `ralph2/settings.py` (`Settings`) with a
-  default equal to today's hard-coded value.
-- Add the matching key to `ralphman/settings.py` (`DEFAULTS`,
-  validation rules, and the settings UI payload in `ralphman/server.py`
-  if the UI renders loop settings).
-- Add the matching CLI flag + `RALPH_*` env var in `ralph/cli.py` where
-  the CLI is the entry point.
-- Flow each value through `tools/registry.py` `execute_tool()` so the
-  tool modules receive it as a parameter instead of reading a module
-  constant. Tool functions keep their current defaults so direct callers
-  (and tests) are unaffected.
-
-### 3. Unify the configuration flow
-
-- `ralphman/settings.py` remains the single source of truth for the
-  feeder path; `ralph2/settings.py` for the engine path; the CLI flags
-  for the standalone path. Document in the module docstrings which
-  channel owns which values, and make sure the feeder passes every new
-  setting through to the loop (check `ralph_feeder.py`'s flag list — if
-  it needs new flags, that is an allowed exception to the "do not
-  modify" constraint above; call it out explicitly in the commit).
-- A settings key that exists in one channel but not another must fail
-  loudly in tests, not silently.
-
-### 4. Tests
-
-- Unit tests per new setting: default value, override value, and
-  validation (out-of-range rejected).
-- An end-to-end-ish test that a settings change (e.g. a smaller
-  `max_write_size`) actually changes tool behaviour through
-  `execute_tool()`.
-- Existing tests must pass unchanged.
+- All existing tests must pass unchanged (modulo import paths).
+- Add a smoke test that imports every new module and asserts the public
+  names exist, so a bad split fails fast.
+- If any test monkeypatches a server global (e.g. `server.chat_store`),
+  update the patch target to the new owner module and note it in the
+  commit message.
 
 ## Definition of done
 
-- Every tool and the model client has been reviewed; the set of new
-  settings is justified (or the rejection is documented).
-- New settings work through all three configuration channels
-  (settings.json, Settings dataclass, CLI flags/env vars).
-- Defaults preserve today's behaviour exactly.
+- `server.py` is under ~400 lines and contains only the handler,
+  routing, settings helpers, and `main()`.
+- No module exceeds ~500 lines.
+- No behaviour changes: the HTTP API, CLI, and all tests behave exactly
+  as before.
 - All tests pass.

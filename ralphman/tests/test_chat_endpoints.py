@@ -3,7 +3,7 @@
 
 The HTTP handler is exercised through a real ThreadingHTTPServer bound to
 an ephemeral port; the chat turn is faked by replacing
-``server.chat_engine.run_chat_turn``.
+``chat_api.chat_engine.run_chat_turn``.
 
 Run with:  python -m unittest ralphman.tests.test_chat_endpoints -v
 """
@@ -22,7 +22,10 @@ from http.server import ThreadingHTTPServer
 sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 import sys
 sys.path.insert(0, sys_path_hack)
+sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+import chat_api  # noqa: E402
+import paths  # noqa: E402
 import server  # noqa: E402
 import chat_engine  # noqa: E402
 from chats import ChatStore  # noqa: E402
@@ -50,11 +53,11 @@ def _request(url, method="GET", body=None):
 class ChatEndpointsTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
-        self._orig = {name: getattr(server, name) for name in _PATH_ATTRS}
-        self._orig_turn = server.chat_engine.run_chat_turn
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        self._orig_turn = chat_api.chat_engine.run_chat_turn
         # Keep every runtime file (catalogue, settings, pid/log) inside
         # the temp dir so the real data directory is never touched.
-        server.configure(root=self.tmpdir,
+        paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           server.RalphManHandler)
@@ -67,11 +70,11 @@ class ChatEndpointsTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
-        server.chat_engine.run_chat_turn = self._orig_turn
+        chat_api.chat_engine.run_chat_turn = self._orig_turn
         for name, value in self._orig.items():
             setattr(server, name, value)
-        if server.chat_store is not None:
-            server.chat_store.close()
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _fake_turn(self, reply="fake reply"):
@@ -80,13 +83,13 @@ class ChatEndpointsTest(unittest.TestCase):
             store.add_message(chat_id, "user", user_text)
             store.add_message(chat_id, "assistant", reply)
             return {"reply": reply}
-        server.chat_engine.run_chat_turn = fake_turn
+        chat_api.chat_engine.run_chat_turn = fake_turn
 
     def _wait_turn(self, chat_id, timeout=5.0):
         """Wait until no turn is running for ``chat_id``. True if it ended."""
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if not server.turn_manager_module.manager.is_running(chat_id):
+            if not chat_api.turn_manager_module.manager.is_running(chat_id):
                 return True
             time.sleep(0.02)
         return False
@@ -113,8 +116,8 @@ class ChatEndpointsTest(unittest.TestCase):
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
-        server.chat_store.add_message(chat_id, "user", "old")
-        server.chat_store.add_message(chat_id, "assistant", "new")
+        paths.chat_store.add_message(chat_id, "user", "old")
+        paths.chat_store.add_message(chat_id, "assistant", "new")
         status, body = _request(self.base + "/api/chats/" + chat_id)
         self.assertEqual(status, 200)
         self.assertEqual([m["content"] for m in body["messages"]],
@@ -136,7 +139,7 @@ class ChatEndpointsTest(unittest.TestCase):
             while should_cancel is None or not should_cancel():
                 time.sleep(0.02)
             raise chat_engine.TurnCancelled("cancelled")
-        server.chat_engine.run_chat_turn = slow_turn
+        chat_api.chat_engine.run_chat_turn = slow_turn
         status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
                              "POST", {"text": "ping"})
         self.assertEqual(status, 202)
@@ -177,7 +180,7 @@ class ChatEndpointsTest(unittest.TestCase):
                               {"title": "T"})
         chat_id = created["id"]
         # Open (and cache) a connection by reading the chat's messages.
-        server.chat_store.list_messages(chat_id)
+        paths.chat_store.list_messages(chat_id)
         status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
@@ -199,7 +202,7 @@ class ChatEndpointsTest(unittest.TestCase):
                                 "POST", {"text": "ping"})
         self.assertEqual(status, 202)
         self.assertTrue(self._wait_turn(chat_id))
-        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "completed")
         status, body = _request(self.base + "/api/chats/" + chat_id)
         contents = [m["content"] for m in body["messages"]]
@@ -212,7 +215,7 @@ class ChatEndpointsTest(unittest.TestCase):
             while should_cancel is None or not should_cancel():
                 time.sleep(0.02)
             raise chat_engine.TurnCancelled("cancelled")
-        server.chat_engine.run_chat_turn = slow_turn
+        chat_api.chat_engine.run_chat_turn = slow_turn
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
@@ -229,7 +232,7 @@ class ChatEndpointsTest(unittest.TestCase):
                                 "POST", {})
         self.assertEqual(status, 200)
         self.assertTrue(self._wait_turn(chat_id))
-        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "cancelled")
 
     def test_stop_without_running_turn_is_409(self):
@@ -251,7 +254,7 @@ class ChatEndpointsTest(unittest.TestCase):
             while should_cancel is None or not should_cancel():
                 time.sleep(0.02)
             raise chat_engine.TurnCancelled("cancelled")
-        server.chat_engine.run_chat_turn = slow_turn
+        chat_api.chat_engine.run_chat_turn = slow_turn
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
@@ -284,7 +287,7 @@ class ChatEndpointsTest(unittest.TestCase):
     def test_turn_failure_marks_turn_error(self):
         def failing_turn(**kwargs):
             raise RuntimeError("API unreachable")
-        server.chat_engine.run_chat_turn = failing_turn
+        chat_api.chat_engine.run_chat_turn = failing_turn
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
@@ -292,7 +295,7 @@ class ChatEndpointsTest(unittest.TestCase):
                              "POST", {"text": "hi"})
         self.assertEqual(status, 202)
         self.assertTrue(self._wait_turn(chat_id))
-        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "error")
         self.assertIn("API unreachable", turn.error)
 
@@ -305,12 +308,12 @@ class ChatEndpointsTest(unittest.TestCase):
 
         def exploding_turn(**kwargs):
             raise Boom("worker exploded")
-        server.chat_engine.run_chat_turn = exploding_turn
+        chat_api.chat_engine.run_chat_turn = exploding_turn
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
         chat_id = created["id"]
         events = []
-        q = server.event_bus_module.bus.subscribe(chat_id)
+        q = chat_api.event_bus_module.bus.subscribe(chat_id)
         try:
             status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
                                  "POST", {"text": "hi"})
@@ -322,11 +325,11 @@ class ChatEndpointsTest(unittest.TestCase):
             while not q.empty():
                 events.append(q.get_nowait())
         finally:
-            server.event_bus_module.bus.unsubscribe(chat_id, q)
+            chat_api.event_bus_module.bus.unsubscribe(chat_id, q)
         turn_errors = [e for e in events if e["type"] == "turn_error"]
         self.assertEqual(len(turn_errors), 1)
         self.assertIn("worker exploded", turn_errors[0]["payload"]["error"])
-        turn = server.turn_manager_module.manager.get_turn(chat_id)
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "error")
 
 
