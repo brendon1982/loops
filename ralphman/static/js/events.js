@@ -11,10 +11,18 @@
 // reconcile by seq. No Last-Event-ID replay is needed: the refetch is
 // the source of truth.
 
-// Event types the server publishes on the stream.
+// Event types the server publishes on the chat stream.
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
   "duplicate_warning", "duplicate_blocked",
+];
+
+// Event types the server publishes on board-scoped channels: card
+// lifecycle and scheduler status on "board", goal-DB event rows
+// ("card_event") on "card-<id>".
+const BOARD_EVENTS = [
+  "card_created", "card_updated", "card_moved", "card_deleted",
+  "card_stop_requested", "scheduler_status", "card_event",
 ];
 
 function createEventStream(deps) {
@@ -23,6 +31,7 @@ function createEventStream(deps) {
   const state = {
     source: null,        // the EventSource (null until first subscribe)
     chatId: null,        // the chat the stream is attached to
+    channel: null,       // the board channel the stream is attached to
     handlers: {},        // eventType -> [fn]
     reconnecting: false, // guard against refetch storms
   };
@@ -108,6 +117,31 @@ function createEventStream(deps) {
     if (chatId) connect();
   }
 
+  // Attach the stream to a board-scoped channel ("board" or "card-<id>").
+  // Board channels are independent of the chat attachment: the board view
+  // keeps its own channel while the chat view keeps the chat stream. Only
+  // one channel can be open at a time, so switching channels re-creates
+  // the EventSource (the same discipline as attach()).
+  function attachChannel(channel) {
+    if (state.channel === channel && state.source) return;
+    close();
+    state.channel = channel;
+    if (channel) connectChannel(channel);
+  }
+
+  function connectChannel(channel) {
+    if (state.source) return;
+    const url = "/api/events?channel=" + encodeURIComponent(channel);
+    state.source = new EventSource(url);
+    for (const eventType of BOARD_EVENTS) {
+      state.source.addEventListener(eventType, (event) => {
+        let payload = {};
+        try { payload = JSON.parse(event.data); } catch (_) { /* keep {} */ }
+        dispatch(eventType, payload);
+      });
+    }
+  }
+
   function subscribe(eventType, fn) {
     (state.handlers[eventType] = state.handlers[eventType] || []).push(fn);
   }
@@ -119,5 +153,5 @@ function createEventStream(deps) {
     if (index !== -1) handlers.splice(index, 1);
   }
 
-  return { state, attach, subscribe, unsubscribe, close };
+  return { state, attach, attachChannel, subscribe, unsubscribe, close };
 }

@@ -1,0 +1,69 @@
+<!-- view-board.html — the Board (Kanban) view section -->
+      <section id="board-view" class="view board-view" hidden>
+        <div class="panel board-panel">
+          <div class="panel-header">
+            <h2>Board</h2>
+            <div class="btn-cluster">
+              <button id="btn-scheduler-start">Start Scheduler</button>
+              <button id="btn-scheduler-stop" class="danger">Stop Scheduler</button>
+            </div>
+          </div>
+          <p id="scheduler-status" class="scheduler-status">Scheduler stopped</p>
+          <div class="board-new">
+            <input id="board-new-title" type="text" placeholder="New card title">
+            <input id="board-new-description" type="text" placeholder="Description (optional)">
+            <textarea id="board-new-goal" rows="2" placeholder="Goal text (optional)"></textarea>
+            <button id="btn-new-card">New Card</button>
+          </div>
+          <div class="board-columns">
+            <div class="board-column" data-column="backlog">
+              <h3>Backlog</h3>
+              <div id="board-col-backlog" class="board-column-list"></div>
+            </div>
+            <div class="board-column" data-column="todo">
+              <h3>To-do</h3>
+              <div id="board-col-todo" class="board-column-list"></div>
+            </div>
+            <div class="board-column" data-column="wip">
+              <h3>Wip</h3>
+              <div id="board-col-wip" class="board-column-list"></div>
+            </div>
+            <div class="board-column" data-column="done">
+              <h3>Done</h3>
+              <div id="board-col-done" class="board-column-list"></div>
+            </div>
+            <div class="board-column" data-column="failed">
+              <h3>Failed</h3>
+              <div id="board-col-failed" class="board-column-list"></div>
+            </div>
+          </div>
+          <p id="board-message" class="board-message-line"></p>
+        </div>
+        <div class="panel board-detail-panel">
+          <div id="board-detail-empty" class="chat-empty">
+            <p class="chat-empty-text">Select a card</p>
+          </div>
+          <div id="board-detail" class="board-detail" hidden>
+            <div class="panel-header">
+              <h2 id="board-title">Card</h2>
+              <div class="btn-cluster">
+                <button id="btn-edit-card">Edit</button>
+                <button id="btn-delete-card" class="danger" disabled>Delete</button>
+              </div>
+            </div>
+            <div id="board-edit-form" class="board-edit-form" hidden>
+              <input id="board-edit-title" type="text" placeholder="Title">
+              <input id="board-edit-description" type="text" placeholder="Description">
+              <textarea id="board-edit-goal" rows="4" placeholder="Goal text"></textarea>
+              <button id="btn-save-card">Save</button>
+            </div>
+            <div class="board-tabs">
+              <button id="board-tab-events" class="board-tab active">Events</button>
+              <button id="board-tab-history" class="board-tab">History</button>
+            </div>
+            <div id="board-events" class="board-events"></div>
+            <div id="board-history" class="board-history" hidden></div>
+            <p id="board-thinking" class="board-thinking" hidden>Thinking...</p>
+          </div>
+        </div>
+      </section>

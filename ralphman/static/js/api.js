@@ -38,6 +38,40 @@ const api = {
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },
+  listBoard() { return api.request("GET", "/api/board"); },
+  getCard(id) { return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)); },
+  createCard(title, description, goal) {
+    return api.request("POST", "/api/board/cards",
+      { title, description: description || "", goal: goal || "" });
+  },
+  updateCard(id, payload) {
+    return api.request("PUT", "/api/board/cards/" + encodeURIComponent(id), payload);
+  },
+  deleteCard(id) {
+    return api.request("DELETE", "/api/board/cards/" + encodeURIComponent(id));
+  },
+  moveCard(id, column, position) {
+    const body = { column };
+    if (position !== undefined && position !== null) body.position = position;
+    return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/move", body);
+  },
+  stopCard(id) {
+    return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/stop", {});
+  },
+  cardEvents(id, afterSeq) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)
+      + "/events?after_seq=" + (afterSeq || 0));
+  },
+  cardHistory(id) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/history");
+  },
+  boardHistory(limit, offset) {
+    return api.request("GET", "/api/board/history?limit=" + (limit || 50)
+      + "&offset=" + (offset || 0));
+  },
+  schedulerStatus() { return api.request("GET", "/api/scheduler/status"); },
+  startScheduler() { return api.request("POST", "/api/scheduler/start"); },
+  stopScheduler() { return api.request("DELETE", "/api/scheduler/stop"); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

@@ -1,0 +1,288 @@
+/* board.css — Kanban board columns, cards, and the card detail panel */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+.board-view { height: 100%; min-height: 0; }
+
+.board-view .panel { height: 100%; min-height: 0; }
+
+.board-panel { padding: 0.75rem; overflow: hidden; }
+
+/* The five columns sit in a horizontal grid; each scrolls independently. */
+.board-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(140px, 1fr));
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+}
+
+.board-column h3 { margin: 0 0 0.4rem; }
+
+.board-column-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Cards: backlog and to-do cards are draggable; wip/done/failed are
+   read-only (no drag handle styling needed — the module sets draggable). */
+.board-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.board-card[draggable="true"] { cursor: grab; }
+
+.board-card-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-card-desc {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-card-stop,
+.board-card-delete {
+  margin-top: 4px;
+  font-size: 0.7rem;
+  padding: 2px 6px;
+}
+
+/* New-card form and scheduler status line. */
+.board-new {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 0.5rem;
+}
+
+.board-new input,
+.board-new textarea {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+.scheduler-status {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.scheduler-status.running { color: var(--ok); }
+
+.board-message-line {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+.board-message-line.error { color: var(--danger); }
+.board-message-line.warning { color: var(--warn); }
+
+/* -- card detail panel ------------------------------------------------------ */
+
+.board-detail-panel { padding: 0; overflow: hidden; }
+
+.board-detail {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem;
+}
+
+.board-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 0.5rem;
+}
+
+.board-edit-form input,
+.board-edit-form textarea {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+.board-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 0.5rem;
+}
+
+.board-tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
+}
+
+.board-tab.active {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The events thread mirrors the chat thread: scrollable, oldest at the
+   top, newest at the bottom. */
+.board-events {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.board-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.board-history-row {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+}
+
+.board-history-text {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-history-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Event bubbles: distinct styling per kind. */
+.board-event {
+  max-width: 85%;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--hover-bg);
+  border: 1px solid var(--border);
+}
+
+.board-event-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board-event-body {
+  margin: 3px 0 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-event-model_message { border-left: 3px solid var(--assistant-accent); }
+
+.board-event-collapsible {
+  background: var(--tool-bg);
+  max-width: 100%;
+  padding: 5px 9px;
+}
+
+.board-event-summary {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.board-event-summary:hover { color: var(--text); }
+
+.board-event-detail {
+  max-height: 300px;
+  overflow: auto;
+}
+
+.board-event-warning { border-left: 3px solid var(--warn); }
+
+.board-event-error { border-left: 3px solid var(--danger); }
+
+.board-event-ok { border-left: 3px solid var(--ok); }
+
+.board-event-note {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.board-thinking {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-style: italic;
+}

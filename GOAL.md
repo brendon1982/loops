@@ -1,68 +1,76 @@
-# Goal 04: Board API endpoints + SSE channels
+# Goal 05: Board UI (Kanban view + chat-style card detail)
 
 ## Context
 
 We are building a SQLite-backed Kanban board + in-server scheduler. The
 master plan is in `investigations/kanban-scheduler-plan.md` (read it first).
-Goals 01–03 are done (storage, `ralph2` engine, scheduler). This goal is
-Phase 4: the HTTP API and live events.
+Goals 01–04 are done (storage, engine, scheduler, API/SSE). This goal is
+Phase 5: the frontend.
 
 ## Hard constraints
 
 - Do NOT modify `ralph_feeder.py`, the `goals/` folder contents, or the
   `ralph/` package.
-- Follow the existing `server.py` routing style and the `events.py` SSE
-  bus patterns. Dependency-free: stdlib only.
-- History rows are written by the board store (goal 01), not by the API
-  layer — endpoints only read them.
-- Tests must not touch the real `data/` folder.
+- Dependency-free frontend: plain HTML/CSS/JS matching the existing
+  `ralphman/static/` conventions — module pattern like `chat.js`, shared
+  `api.js` client, styles in `static/css/`, nav entry in `nav.js`.
+- JS behavior tests use the existing harness (`ralphman/tests/harness.js`,
+  run with `node ralphman/tests/run-all.js`).
+- The Board view is powered exclusively by the SQLite-backed API
+  (`/api/board`, `/api/board/cards/<id>/events`, `/api/scheduler/*`) and
+  SSE — never by filesystem data.
 
 ## What to build
 
-### 1. Board endpoints in `ralphman/server.py`
+### 1. Board view (`static/js/board.js`, markup in `index.html`, nav entry)
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | /api/board | All cards grouped by column, ordered by position |
-| POST | /api/board/cards | Create a card in backlog (title, description, goal text) |
-| GET | /api/board/cards/<id> | Card metadata + goal text |
-| PUT | /api/board/cards/<id> | Edit card (backlog cards only: title, description, goal text) |
-| DELETE | /api/board/cards/<id> | Delete card and its goal DB (refuse if in wip) |
-| POST | /api/board/cards/<id>/move | Change column and/or position (body: column, position) |
-| POST | /api/board/cards/<id>/stop | Stop the running loop for this card (wip only) |
-| GET | /api/board/cards/<id>/events | Paged event stream from the goal DB (?after_seq=N) |
-| GET | /api/board/cards/<id>/history | Full movement history for a card (oldest first) |
-| GET | /api/board/history | Board-wide movement history (newest first, ?limit=&offset=) |
-| GET | /api/scheduler/status | Scheduler running? current card id? |
-| POST | /api/scheduler/start | Start the scheduler |
-| DELETE | /api/scheduler/stop | Stop the scheduler |
+- Five columns: backlog, to-do, wip, done, failed.
+- Cards show title (and truncated description); ordered by position.
+- Drag-and-drop between columns; reorder within to-do. Moves call
+  `POST /api/board/cards/<id>/move`. The server is authoritative —
+  reconcile on SSE `board` events.
+- Backlog cards: click to edit (title, description, goal text) via
+  `PUT /api/board/cards/<id>`. New card button posts to
+  `POST /api/board/cards`. Delete via the delete endpoint (with the
+  existing confirm dialog).
+- Wip/done/failed cards are read-only.
+- Scheduler controls: start/stop buttons wired to
+  `POST /api/scheduler/start` / `DELETE /api/scheduler/stop`, with status
+  from `GET /api/scheduler/status`.
+- Stop button on the wip card wired to
+  `POST /api/board/cards/<id>/stop`.
 
-Validation rules:
-- Only `backlog` cards are editable; moving a card out of backlog is
-  allowed; moving a `wip` card manually is refused (only the scheduler
-  moves cards in/out of wip).
-- Unknown card ids → 404; invalid column → 400.
+### 2. Card detail panel (chat-style)
 
-### 2. SSE channels
-
-Extend the event bus usage with board-scoped channels:
-- `board` channel: published on every card create/move/delete and scheduler
-  status change.
-- `card-<id>` channel: published on every new event row for that card's
-  goal DB (the engine/scheduler publish after writing; or poll-and-publish
-  from the server — pick one and document it).
-- Clients subscribe via the existing `GET /api/events` mechanism.
+- Opens when a card is selected; renders the goal's events from
+  `GET /api/board/cards/<id>/events?after_seq=N` and appends live via the
+  `card-<id>` SSE channel, deduped by `seq` — the same replay/dedupe
+  pattern as `chat.js`.
+- Visual language borrowed from the chat: collapsible tool-call bubbles,
+  thinking indicator while the loop runs, distinct styling per event kind
+  (model message, tool call, tool result, duplicate warning, progress
+  note, completion/blocked/error).
+- Reuse or extract shared rendering helpers from `chat.js` where sensible;
+  do not fork the chat code into an unmaintainable copy.
+- **History section**: in the card detail panel, a History tab/section
+  showing the card's full movement history from
+  `GET /api/board/cards/<id>/history` — column transitions (from → to),
+  reason (create/user/scheduler/recovery/stop), exit status and error when
+  present, with timestamps. Newest at the bottom, chat-style. Optionally a
+  board-wide activity feed from `GET /api/board/history`.
 
 ### 3. Tests
 
-- `ralphman/tests/test_board_api.py` (or extend `test_server.py` patterns):
-  every endpoint's happy path plus the validation rules above.
-- History endpoints: per-card history oldest-first; board-wide history
-  newest-first with paging; history rows present after create, moves, and
-  loop outcomes; history survives card deletion.
+- JS behavior tests for the board module via the harness: rendering
+  columns, drag-drop move calls, backlog editing, scheduler controls,
+  card detail event rendering and SSE append/dedupe, and the history
+  section rendering (transitions, reasons, timestamps).
 
 ## Definition of done
 
-- [ ] New API tests pass; existing suites still pass (no regressions).
+- [ ] `node ralphman/tests/run-all.js` passes (new + existing tests).
+- [ ] Manual smoke test: create a card in backlog, move it to to-do, start
+      the scheduler, watch it run live in the card detail panel, see it
+      land in done or failed.
 - [ ] `ralph/`, `ralph_feeder.py`, and other goal files untouched.
 - [ ] Update `PROGRESS.md`.

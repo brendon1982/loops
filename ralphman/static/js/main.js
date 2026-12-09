@@ -23,6 +23,37 @@
     btnSendChat: document.getElementById("btn-send-chat"),
     btnDeleteChat: document.getElementById("btn-delete-chat"),
     btnStopChat: document.getElementById("btn-stop-chat"),
+    // board
+    boardColumns: {
+      backlog: document.getElementById("board-col-backlog"),
+      todo: document.getElementById("board-col-todo"),
+      wip: document.getElementById("board-col-wip"),
+      done: document.getElementById("board-col-done"),
+      failed: document.getElementById("board-col-failed"),
+    },
+    boardMessage: document.getElementById("board-message"),
+    boardDetail: document.getElementById("board-detail"),
+    boardDetailEmpty: document.getElementById("board-detail-empty"),
+    boardTitle: document.getElementById("board-title"),
+    boardEditForm: document.getElementById("board-edit-form"),
+    boardEditTitle: document.getElementById("board-edit-title"),
+    boardEditDescription: document.getElementById("board-edit-description"),
+    boardEditGoal: document.getElementById("board-edit-goal"),
+    boardEvents: document.getElementById("board-events"),
+    boardHistory: document.getElementById("board-history"),
+    boardThinking: document.getElementById("board-thinking"),
+    boardTabEvents: document.getElementById("board-tab-events"),
+    boardTabHistory: document.getElementById("board-tab-history"),
+    boardNewTitle: document.getElementById("board-new-title"),
+    boardNewDescription: document.getElementById("board-new-description"),
+    boardNewGoal: document.getElementById("board-new-goal"),
+    btnNewCard: document.getElementById("btn-new-card"),
+    btnEditCard: document.getElementById("btn-edit-card"),
+    btnDeleteCard: document.getElementById("btn-delete-card"),
+    btnSaveCard: document.getElementById("btn-save-card"),
+    btnSchedulerStart: document.getElementById("btn-scheduler-start"),
+    btnSchedulerStop: document.getElementById("btn-scheduler-stop"),
+    schedulerStatus: document.getElementById("scheduler-status"),
     // confirm dialogue
     confirmOverlay: document.getElementById("confirm-overlay"),
     confirmMessage: document.getElementById("confirm-message"),
@@ -63,6 +94,7 @@
     views: {
       goals: document.getElementById("goals-view"),
       chat: document.getElementById("chat-view"),
+      board: document.getElementById("board-view"),
       feeder: document.getElementById("feeder-view"),
       settings: document.getElementById("settings-view"),
       logs: document.getElementById("logs-view"),
@@ -81,6 +113,7 @@
 
   const goals = createGoalsModule(deps);
   const chat = createChatModule(deps);
+  const board = createBoardModule(deps);
   const feeder = createFeederModule(deps);
   const runs = createRunsModule(deps);
   const settings = createSettingsModule(deps);
@@ -94,6 +127,10 @@
     onShow: (view) => {
       if (view === "settings") settings.refresh();
       if (view === "chat") chat.refresh();
+      if (view === "board") {
+        board.refresh();
+        board.refreshScheduler();
+      }
     },
   });
 
@@ -101,6 +138,7 @@
   nav.wire();
   goals.wire();
   chat.wire();
+  board.wire();
   feeder.wire();
   runs.wire();
   settings.wire();
@@ -110,6 +148,8 @@
 
   goals.refresh();
   chat.refresh();
+  board.refresh();
+  board.refreshScheduler();
   feeder.refreshStatus();
   feeder.pollLog();
   runs.refresh();
@@ -121,6 +161,10 @@
   setInterval(() => {
     if (nav.active() === "logs") runs.refresh();
   }, 10000);
+  // The board view keeps its scheduler status fresh while it is shown.
+  setInterval(() => {
+    if (nav.active() === "board") board.refreshScheduler();
+  }, 5000);
 
   // Close the event stream when the page is hidden so the server's SSE
   // handler thread notices the dead connection and exits.

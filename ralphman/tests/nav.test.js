@@ -21,6 +21,7 @@ describe("Side navigation", () => {
         feeder: dom.getElementById("feeder-view"),
         settings: dom.getElementById("settings-view"),
         chat: dom.getElementById("chat-view"),
+        board: dom.getElementById("board-view"),
         logs: dom.getElementById("logs-view"),
       },
       navButtons: dom.querySelectorAll("button"),

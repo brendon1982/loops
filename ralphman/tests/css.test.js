@@ -93,7 +93,7 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(5);
+    expect(count).toBe(6);
   });
 });
 
@@ -108,10 +108,10 @@ describe("button cluster styling", () => {
     expect(body).toContain("flex-wrap: wrap");
   });
 
-  it("applies btn-cluster to the goals editor, feeder and settings clusters", () => {
+  it("applies btn-cluster to the goals editor, board, feeder and settings clusters", () => {
     const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
     const matches = html.match(clusterRe) || [];
-    expect(matches.length).toBe(3);
+    expect(matches.length).toBe(5);
     expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
     expect(html.includes('<div id="feeder-controls" class="btn-cluster">')).toBeTruthy();
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();

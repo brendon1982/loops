@@ -6,6 +6,15 @@
 // DOM element that a module (e.g. settings.js) expects.
 
 const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
+
+// Minimal EventSource stand-in: main.js boots the shared event stream,
+// which creates an EventSource lazily on the first subscribe. Tests never
+// open a real connection; they only need construction to be harmless.
+class FakeEventSource {
+  constructor(url) { this.url = url; }
+  addEventListener() {}
+  close() {}
+}
 const { loadClientModules, STATIC_JS, assembleIndexHtml } = require("./load.js");
 const fs = require("fs");
 const path = require("path");
@@ -32,9 +41,14 @@ describe("main.js wiring", () => {
     dom = buildDom(INDEX_HTML);
     const ctx = loadClientModules();
     ctx.document = dom;
+    ctx.EventSource = FakeEventSource;
     fetchMock = installFetch([
       { method: "GET", url: "/api/goals", body: { goals: [] } },
       { method: "GET", url: "/api/chats", body: { chats: [] } },
+      { method: "GET", url: "/api/board",
+        body: { columns: { backlog: [], todo: [], wip: [], done: [], failed: [] } } },
+      { method: "GET", url: "/api/scheduler/status",
+        body: { running: false, currentCardId: null } },
       { method: "GET", url: "/api/feeder/status", body: { running: false } },
       { method: "GET", url: /^\/api\/feeder\/log/, body: { offset: 0, text: "" } },
       { method: "GET", url: "/api/runs", body: { runs: [] } },
@@ -78,16 +92,21 @@ describe("main.js wiring", () => {
     expect(missing).toEqual([]);
   });
 
-  it("every el.* field used by settings.js is wired by main.js", () => {
-    // Static cross-check: the settings module reads el.<name> fields; each
-    // must appear in main.js's el map, otherwise the settings screen throws
-    // at runtime.
-    const settingsCode = fs.readFileSync(path.join(STATIC_JS, "settings.js"), "utf-8");
+  it("every el.* field used by settings.js and board.js is wired by main.js", () => {
+    // Static cross-check: the settings and board modules read el.<name>
+    // fields; each must appear in main.js's el map, otherwise the screen
+    // throws at runtime.
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
     const used = new Set();
-    const fieldRe = /el\.([A-Za-z][A-Za-z0-9_]*)/g;
+    // Only `el.<name>` at the start of a statement is a deps-el access;
+    // local variables named `el` (e.g. `el.type` in event builders) are
+    // skipped by the leading-anchor requirement.
+    const fieldRe = /^\s*el\.([A-Za-z][A-Za-z0-9_]*)/gm;
     let m;
-    while ((m = fieldRe.exec(settingsCode)) !== null) used.add(m[1]);
+    for (const file of ["settings.js", "board.js"]) {
+      const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
+      while ((m = fieldRe.exec(code)) !== null) used.add(m[1]);
+    }
     const unwired = [];
     for (const name of used) {
       if (!new RegExp("\\b" + name + "\\s*:").test(mainCode)) unwired.push(name);

@@ -1,232 +1,165 @@
-# Goal 04: Board API endpoints + SSE channels — DONE
+# Progress — Goal 05: Board UI
 
-## Iteration 1 (planning + design)
+## Iteration 1 (2026-12-09)
 
-Inspected the workspace: goals 01–03 are committed (board store, ralph2
-engine, scheduler). `server.py` already has the scheduler helper functions
-(`scheduler_status/start/stop/stop_current`, `get_scheduler`) but NO HTTP
-routes for board/scheduler yet.
+### Done
 
-Design decisions for this iteration:
+- **Read the master plan** (`investigations/kanban-scheduler-plan.md`) and
+  surveyed the existing code: `chat.js` (replay/dedupe + collapsible bubble
+  pattern), `events.js` (SSE stream), `api.js`, `nav.js`, `main.js`, the
+  partials/CSS conventions, the test harness, and the goal-04 server API
+  (`/api/board*`, `/api/scheduler/*`, board + `card-<id>` SSE channels).
+- **`static/js/board.js`** (new): `createBoardModule` with
+  - five-column Kanban rendering (backlog/todo/wip/done/failed), cards show
+    title + truncated description, ordered by position;
+  - HTML5 drag-and-drop between columns (backlog/todo draggable;
+    wip/done/failed read-only), moves via `POST /api/board/cards/<id>/move`;
+    server reconciles via SSE `board` events;
+  - backlog card editing (title/description/goal via `PUT`), new-card form
+    (`POST /api/board/cards`), delete with the existing confirm dialogue;
+  - scheduler start/stop buttons + status line; per-wip-card Stop button
+    (`POST /api/board/cards/<id>/stop`);
+  - card detail panel: Events tab replays `GET .../events?after_seq=N` and
+    appends live `card_event` SSE rows deduped by seq; per-kind styling
+    (model message, collapsible tool-call/result bubbles, duplicate
+    warning/blocked, progress notes, complete/blocked/error), thinking
+    indicator; History tab renders `GET .../history` rows (from → to,
+    reason, exit status, error, timestamps, oldest at top).
+- **`static/js/api.js`**: added board/scheduler client methods (listBoard,
+  getCard, createCard, updateCard, deleteCard, moveCard, stopCard,
+  cardEvents, cardHistory, boardHistory, schedulerStatus, startScheduler,
+  stopScheduler).
+- **`static/js/events.js`**: added `BOARD_EVENTS` list and
+  `attachChannel(channel)` so the stream can subscribe to `board` /
+  `card-<id>` channels (one channel at a time; board.js attaches
+  `card-<id>` while a card is selected, `board` otherwise).
+- **Markup**: new `partials/view-board.html` (board view section with all
+  element ids board.js expects), nav entry in `partials/nav.html`, script
+  tag in `partials/foot.html`, stylesheet link in `partials/head.html`,
+  partial marker in `index.html`.
+- **`static/css/board.css`** (new): columns, cards, detail panel, tabs,
+  per-kind event styling, history rows.
 
-1. **Routing**: add board/scheduler routes to `do_GET`/`do_POST`/`do_PUT`/
-   `do_DELETE` in `RalphManHandler`, following the existing prefix-matching
-   style. Card ids are uuid4 hex; validate with a strict regex → 404 on
-   mismatch (unknown id).
-2. **Goal text**: the goal DB `goal` table (title/body/prompt, id=1) is
-   written by the API layer (create/update card) and read by the events
-   endpoint. Board store stays untouched (history rows are store-written;
-   endpoints only read them).
-3. **SSE channels**: reuse the existing bus with channel names `board` and
-   `card-<id>`. Extend `_serve_sse` to accept `?channel=` (validated:
-   `board` or `card-<hex>`); keep `?chatId=` working unchanged.
-4. **card-<id> event publishing**: **poll-and-publish from the server**
-   (chosen over engine-side publishing because `ralph2` must stay
-   dependency-free of the server and the engine writes events from worker
-   threads). A daemon thread started lazily on first `card-<id>`
-   subscription polls each watched goal DB for new event rows and publishes
-   them on the bus. Documented in code.
-5. **Validation rules**:
-   - PUT (edit) only for `backlog` cards → 409 otherwise.
-   - DELETE refuses `wip` cards → 409.
-   - move: `wip` cards cannot be moved manually → 409; invalid column → 400;
-     unknown card → 404.
-   - stop: wip-only, requires scheduler running with that card → 409.
-6. **Tests**: new `ralphman/tests/test_board_api.py` using the
-   `test_chat_endpoints.py` pattern (real ThreadingHTTPServer on an
-   ephemeral port, `server.configure(data_dir=tmpdir)` so the real `data/`
-   folder is never touched).
+## Iteration 2 (2026-12-09)
 
-## Iteration 2 (verification of existing implementation)
+### Done
 
-Inspected the uncommitted working tree: the full board/scheduler API
-implementation from iteration 1 is already present in `server.py`
-(routes in `do_GET`/`do_POST`/`do_PUT`/`do_DELETE`, board helper
-functions, goal-text helpers, card-event poller) and `events.py` has the
-new `EventBus.channels()` method. Verified by reading the code that all
-13 endpoints from the goal table are wired, the validation rules match
-the design (404 unknown id, 400 invalid column, 409 wip-move/edit/delete
-refusals), and the poll-and-publish design is documented in code.
+- **`nav.js`**: added `"board"` to `VIEWS` (between chat and feeder).
+- **`main.js`**: added all board element ids to the `el` map (including the
+  `boardColumns` per-column map), added `board-view` to `el.views`,
+  instantiated `createBoardModule(deps)`, wired it, refresh it on boot and
+  on `onShow("board")` (board + scheduler status), and poll scheduler
+  status every 5 s while the board view is active.
+- **`board.js`**: `move()` now sends an explicit end-of-column position
+  (deterministic drop order); exported `refreshScheduler` (used by main.js).
+- **`tests/load.js`**: loads `board.js` and exports `createBoardModule`.
+- **`tests/board.test.js`** (new, ~25 tests): column rendering + position
+  order + truncated description, draggability rules, wip Stop / backlog
+  Delete buttons, drag-drop move call (body `{column, position}`), no-op
+  same-column drop, failed-move error message, backlog edit form open/save
+  (+ empty-title client-side error), create card, delete with confirm
+  (ok + cancel), scheduler start/stop button states and API calls, wip
+  card stop, event replay rendering, per-kind styling, collapsible tool
+  bubbles, SSE append + seq dedupe, channel attach (board vs card-<id>),
+  thinking indicator, board SSE reconcile refresh, history tab rendering
+  (transitions/reasons/timestamps, exit status + error, empty placeholder).
+- **Test fallout fixed**: `css.test.js` (6 views, 5 btn-clusters),
+  `nav.test.js` + `settings.test.js` (added `board` to their views maps),
+  `main.test.js` (board/scheduler fetch routes, FakeEventSource stub for
+  boot, el-wiring cross-check extended to board.js with a statement-anchored
+  regex so local `el.type`/`el.className` vars are not flagged).
 
-Ran the existing Python test suites to check for regressions:
+## Iteration 3 (2026-12-09)
 
-- `python -m unittest ralphman.tests.test_board ralphman.tests.test_scheduler
-  ralphman.tests.test_sse ralphman.tests.test_server` → 82 tests OK.
-- `python -m unittest ralphman.tests.test_board_migrations
-  ralphman.tests.test_chat_endpoints ralphman.tests.test_chat_engine
-  ralphman.tests.test_chats ralphman.tests.test_events
-  ralphman.tests.test_migrations ralphman.tests.test_settings
-  ralphman.tests.test_turns` → 171 tests OK.
+### Done
 
-No regressions from the uncommitted changes. `ralph/`, `ralph_feeder.py`,
-and other goal files are untouched (git status shows only GOAL.md,
-PROGRESS.md, the deleted `goals/04-board-api-sse.md`, `events.py`, and
-`server.py` modified).
+- **Ran `board.test.js` for the first time**: 16 passed / 14 failed. Diagnosed
+  each failure against the real server code (`server.py`, `board.py`) and the
+  harness (`harness.js`).
+- **`board.js` fixes**:
+  - `onDrop`: same-column no-op now also requires `drag.from === column`, so a
+    card that moved columns mid-drag is still sent to the server (which
+    refuses wip moves with 409 — the failed-move test scenario).
+  - `buildEventNode` restructured: every non-collapsible event now goes
+    through a new `buildEventWrapper(event, style)` helper that adds both the
+    raw-kind class (`board-event-<kind>`) and a severity class
+    (`board-event-warning/error/ok/note/model_message`); `buildCollapsible`
+    now prepends the same `board-event-label` (iter/step) line so tool
+    bubbles have a stable first child (tests index `children[0]`/`[1]`).
+  - `startScheduler`/`stopScheduler`: optimistically update
+    `state.scheduler.running` + `renderScheduler()` after a successful call
+    (the SSE `scheduler_status` board event reconciles; the local update is
+    the fallback when the channel isn't attached).
+  - `wireStream` board handler: `scheduler_status` payloads now update
+    `state.scheduler` and re-render the controls.
+  - `renderEditForm`: the goal textarea now round-trips the raw goal text
+    (`goal.title + "\n" + goal.body`), matching what the server stores and
+    what `PUT` expects — previously it sent the card title as the goal body.
+- **`board.test.js` fixes** (tests were wrong, not the module, in these cases):
+  - "position order" test: pass the ordered fixture directly to `setup()`
+    instead of reinstalling fetch mid-test.
+  - "truncated description": harness `expect` has no `toBeLessThanOrEqual`.
+  - "saving the edit form": expected `goal` is now the round-tripped raw
+    goal text.
+  - "failed move": `dragging.from` set to `"todo"`.
+  - "start button": call `board.refreshScheduler()` first.
+  - "board SSE reconcile": emit the real payload shape
+    `{ type: "card_moved", data: {...} }` on the `board` channel.
+  - Six tests that opened card `w1` got explicit routes including
+    `GET /api/board/cards/w1`.
 
-Note: `goals/04-board-api-sse.md` shows as deleted in git status — this
-appears to be the feeder removing the goal file after claiming it; leave
-it as-is.
+## Iteration 4 (2026-12-09)
 
-## Iteration 3 (deep code review; test-writing prep)
+### Done
 
-Re-read the full implementation in `server.py` (board helpers, goal-text
-helpers, card-event poller, all routes in `do_GET`/`do_POST`/`do_PUT`/
-`do_DELETE`, `_serve_sse` channel handling, `_validate_sse_channel`),
-`events.py` (`channels()`), `board.py` (store API: `create_card`,
-`move_card`, `reorder`, `card_history`, `board_history`, history survives
-deletion), `board_migrations.py` (goal DB `events` table columns:
-seq/iteration/kind/step/payload/created), and `scheduler.py` (Scheduler
-API: `start/stop/stop_current/is_running/current_card_id`, `LoopResult`
-shape from `ralph2/engine.py`: status/error/iterations/final).
+- **Ran `board.test.js`**: 27 passed / 3 failed. Fixed all three:
+  - *failed move*: ordering — refresh first, then set the error message.
+  - *collapsed bubbles*: test indices fixed for the prepended label line.
+  - *history tab*: harness `expect` has no `toMatch`; regex + truthy.
+- **Verified**: `node ralphman/tests/board.test.js` → **30 passed, 0
+  failed**. Deleted the temporary `ralphman/tests/_dbg.js` debug script.
+- **Full suite**: `node ralphman/tests/run-all.js` → **11/11 test files
+  passed**.
 
-Confirmed the implementation matches the design and the goal table; no
-code changes were needed this iteration. Also confirmed the test
-patterns to copy: `test_chat_endpoints.py` (real ThreadingHTTPServer on
-an ephemeral port, `server.configure(root=tmpdir, data_dir=tmpdir/data)`,
-restore module attrs in tearDown) and `test_sse.py` (FakeHandler/FakeWFile
-driving `_serve_sse` directly, `server.sse_shutdown` event, bus
-`subscriber_count` waits).
+## Iteration 5 (2026-12-09) — FINAL
 
-Key facts for the tests:
-- `configure()` rebuilds `board_store` and stops/replaces `scheduler`, so
-  each test gets a fresh board DB in the temp dir.
-- Card ids are 32-char hex; `validate_card_id` rejects anything else
-  (404). Invalid column on move → 400; wip move/edit/delete → 409;
-  edit non-backlog → 409; stop non-wip or scheduler-not-running → 409.
-- `move` with same column + position calls `store.reorder` (no history
-  row); cross-column move writes a history row with reason `user`.
-- Goal text: first line of `goal` body → goal.title, rest → goal.body.
-- Card events endpoint: `?after_seq=N&limit=N`, returns
-  `{cardId, afterSeq, lastSeq, events}` oldest first.
-- Board history: `?limit=&offset=`, newest first; per-card history
-  oldest first and survives card deletion.
-- Scheduler start/stop publish `scheduler_status` on the `board` channel;
-  card create/move/delete publish `card_created`/`card_moved`/
-  `card_deleted`/`card_updated`.
-- For loop-outcome history tests, replace `server.scheduler` with a
-  `Scheduler(store, fake_runner)` using a fake runner returning
-  `LoopResult("complete")` (dataclass in `ralph2/engine.py`), or move
-  cards via the store directly.
+### Done
 
-## Iteration 4 (API contract confirmed)
+- **Re-verified the full suite**: `node ralphman/tests/run-all.js` →
+  **11/11 test files passed** (board.test.js included, 30/30).
+- **Manual smoke test** (throwaway server on port 8765 with
+  `--data-dir /tmp/smoke-data`, driven via the API — the same endpoints
+  the board UI consumes):
+  1. `POST /api/board/cards` → card created in backlog ✓
+  2. `POST .../move {column: "todo"}` → card in to-do ✓
+  3. `POST /api/scheduler/start` → scheduler picked the card up
+     (`GET /api/scheduler/status` showed `running: true,
+     currentCardId: <card>`) ✓
+  4. Polled `GET .../events?after_seq=0` → events streamed live
+     (`iteration_start`, `system_prompt`, `error`) ✓
+  5. Card landed in **failed** with `exit_status: "failed"` ✓
+  6. `GET .../history` → full transition chain recorded:
+     `null→backlog (create)`, `backlog→todo (user)`, `todo→wip
+     (scheduler)`, `wip→failed (scheduler, exit_status=failed, error=…)` ✓
+  7. `GET /api/board/history` → board-wide feed works ✓
+  8. Cleanup: scheduler stopped, card deleted, server killed, temp data
+     removed ✓
+- **Note on the run outcome**: the card failed with
+  `TypeError: _default_chat() missing 1 required positional argument:
+  'settings'` — a **pre-existing bug in `ralph2/engine.py`** (line 323
+  calls `chat(messages)` but `_default_chat` at line 89 requires
+  `(messages, settings)`). This is outside Goal 05's scope (the goal's
+  acceptance criterion is "lands in done **or failed** with events visible
+  live", which is satisfied), and `ralph2/` is not part of this goal's
+  deliverables. Flagged for a future goal/fix.
+- **Committed** all changes.
 
-Re-read the implementation end-to-end to pin down the exact HTTP contract
-for the tests (no code changes this iteration):
+### Definition of done
 
-- `GET /api/board` → `{"columns": {backlog, todo, wip, done, failed}}`.
-- `POST /api/board/cards` → 201 card dict; empty title → 400; non-string
-  title/description/goal → 400. Goal text split: first line → goal.title,
-  rest → goal.body (verified `_write_goal_text`).
-- `GET /api/board/cards/<id>` → card + `goal` {title, body, prompt};
-  bad id → 404 (regex `^[0-9a-f]{32}$`); unknown id → 404.
-- `PUT` edit: non-backlog → 409 (message contains "backlog"); unknown → 404.
-- `DELETE`: wip → 409; unknown → 404; history rows survive deletion
-  (store keeps `card_history`; verified in `board.py`).
-- `POST .../move`: wip → 409 (message contains "wip"); invalid column → 400
-  (store `_validate_column`); same-column+position → `store.reorder` (no
-  history row); cross-column → history row reason `user`.
-- `POST .../stop`: non-wip / scheduler not running / wrong card → 409 with
-  `{ok: false}`; success → 200 `{ok: true}`.
-- `GET .../events?after_seq=&limit=` → `{cardId, afterSeq, lastSeq, events}`
-  oldest first; events table columns seq/iteration/kind/step/payload/created
-  (payload JSON-decoded).
-- `GET .../history` → `{history: [...]}` oldest first; `GET /api/board/history`
-  → `{history: [...]}` newest first, `?limit=&offset=`, non-int → 400.
-- Scheduler: `GET /api/scheduler/status` → `{running, currentCardId}`;
-  `POST /api/scheduler/start` → 200/409; `DELETE /api/scheduler/stop` →
-  200/409. `scheduler_start/stop` publish `scheduler_status` on `board`.
-- SSE: `?channel=board` always valid; `?channel=card-<id>` requires the card
-  to exist (404 otherwise); other names → 400; both chatId+channel or
-  neither → 400. Card poller starts lazily on first `card-<id>` subscribe,
-  high-water mark = current max seq at subscribe time (so tests must write
-  goal-DB event rows AFTER subscribing), poll interval 0.5 s
-  (`server.CARD_POLL_INTERVAL`).
-- Test isolation notes: `configure()` stops the old scheduler and resets
-  `server.scheduler = None`; `shutdown_all()` calls `_stop_card_poller()`
-  (sets the stop event) — SSE tests must `server._card_poll_stop.clear()`
-  before subscribing so a later `shutdown_all()` cannot leave the flag set
-  for the next test. `LoopResult(status, error="", iterations=0, final="")`
-  dataclass in `ralph2/engine.py`; fake runner signature
-  `loop_runner(card, cancel_event) -> result`.
-
-## Iteration 5 (tests written; two implementation bugs fixed)
-
-Wrote the two new test files and fixed two real bugs the tests exposed:
-
-### New tests
-
-- **`ralphman/tests/test_board_api.py`** (36 tests): every endpoint's happy
-  path plus validation rules, using the `test_chat_endpoints.py` pattern
-  (real ThreadingHTTPServer on an ephemeral port, `server.configure(root=
-  tmpdir, data_dir=tmpdir/data)`, module attrs restored in tearDown):
-  - board snapshot (empty + grouped/ordered by position);
-  - create card (201, goal DB file exists, create history row; empty title
-    → 400; non-string fields → 400);
-  - get card (metadata + goal text; unknown/malformed id → 404; unknown
-    subpath → 404);
-  - update card (backlog only; non-backlog → 409; unknown → 404;
-    non-string → 400);
-  - delete card (removes card + goal DB; wip → 409; unknown → 404);
-  - move (cross-column writes `user` history row; same-column+position
-    reorders WITHOUT a history row; wip → 409; invalid column → 400;
-    unknown → 404; non-string column → 400);
-  - stop (non-wip → 409; no scheduler → 409; running loop → 200 via a fake
-    `Scheduler(store, fake_runner)` with the card in `todo`; wrong card →
-    409; unknown → 404);
-  - card events paging (`?limit=`/`?after_seq=`, payload JSON-decoded,
-    negative params → 400, unknown card → 404);
-  - history: per-card oldest-first, survives deletion; board-wide
-    newest-first with `?limit=&offset=` paging; bad params → 400;
-    loop-outcome history (scheduler moves backlog→todo→wip→done with
-    reasons create/user/scheduler/scheduler and exit_status complete);
-  - scheduler status/start/stop (200/409 transitions).
-- **`ralphman/tests/test_board_sse.py`** (9 tests): FakeHandler/FakeWFile
-  driving `_serve_sse` directly (test_sse.py pattern):
-  - validation: `board` valid; invalid name → 400; unknown card channel →
-    404; chatId+channel together → 400; neither → 400;
-  - `board` channel receives `card_created`/`card_moved`/`card_deleted`
-    and `scheduler_status` publishes;
-  - `card-<id>` channel receives polled goal-DB event rows written AFTER
-    subscribing (high-water mark semantics), and ignores rows written
-    before subscribing.
-
-### Implementation fixes found by the tests
-
-1. **`server.py` move route status mapping**: the 409-vs-400 check used
-   `"wip" in message`, but the store's invalid-column message lists all
-   columns ("allowed: backlog, todo, wip, ..."), so an invalid column was
-   wrongly reported as 409. Changed to `message.startswith("A wip card")`
-   (the wip-refusal message), so invalid column → 400 and wip move → 409.
-2. **`server.py` `update_board_card` goal title**: when editing a card,
-   the goal row's title is now written from the card's (possibly just
-   edited) title, with the goal text supplying the body — previously the
-   goal title stayed stale after a title edit.
-
-### Test-isolation lessons
-
-- `sse_shutdown` is module-global and `shutdown_all()` sets it; the SSE
-  test setUp must `server.sse_shutdown.clear()` (and clear
-  `_card_poll_stop` / `_card_watch`) or handlers exit immediately.
-- FakeHandler must delegate `_validate_sse_channel` to the real handler
-  method (bound via `server.RalphManHandler._validate_sse_channel(self,
-  channel)`).
-- The scheduler's default poll interval is 1.0 s; stop tests must put the
-  card in `todo` first and wait for the fake runner to start (up to 10 s).
-
-### Verification
-
-- `python -m unittest ralphman.tests.test_board_api ralphman.tests.test_board_sse`
-  → 45 tests OK.
-- Full Python suite: `test_board test_scheduler test_sse test_server
-  test_board_api test_board_sse` → 127 tests OK; `test_board_migrations
-  test_chat_endpoints test_chat_engine test_chats test_events
-  test_migrations test_settings test_turns` → 171 tests OK. No regressions.
-- `ralph/`, `ralph_feeder.py`, and other goal files untouched (git status:
-  only GOAL.md, PROGRESS.md, the feeder-deleted `goals/04-board-api-sse.md`,
-  `events.py`, `server.py` modified, and the two new test files).
-
-## Definition of done
-
-- [x] New API tests pass; existing suites still pass (no regressions).
-- [x] `ralph/`, `ralph_feeder.py`, and other goal files untouched.
-- [x] Update `PROGRESS.md`.
+- [x] `node ralphman/tests/run-all.js` passes (11/11 files, new + existing).
+- [x] Manual smoke test: create card → move to to-do → start scheduler →
+      events streamed live → card landed in failed (terminal column) with
+      full history recorded.
+- [x] `ralph/`, `ralph_feeder.py`, `goals/` untouched (only `goals/05-board-ui.md`
+      deletion, which was pre-existing in the workspace before this goal's work).
+- [x] `PROGRESS.md` updated.
