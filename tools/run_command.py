@@ -12,6 +12,14 @@ from pathlib import Path
 
 TOOL_NAME = "run_command"
 
+#: Defaults for the tunable knobs. These match the values this module used
+#: to hard-code; the loop flows configured settings in through
+#: ``tools.registry.execute_tool`` (see ``ralph2/settings.py`` and
+#: ``ralphman/settings.py`` for the configuration channels).
+DEFAULT_POLL_INTERVAL = 0.25
+DEFAULT_KILL_GRACE_TIMEOUT = 5.0
+DEFAULT_TASKKILL_TIMEOUT = 10.0
+
 TOOL_SPEC = {
     "type": "function",
     "function": {
@@ -71,14 +79,21 @@ def shell_argv(shell: list[str], kind: str, command: str) -> list[str]:
     return [*shell, "-c", command]
 
 
-def kill_tree(process: subprocess.Popen[bytes]) -> None:
+def kill_tree(
+    process: subprocess.Popen[bytes],
+    taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
+) -> None:
+    """Kill the process tree of ``process``.
+
+    ``taskkill_timeout`` bounds the ``taskkill`` call itself on Windows.
+    """
     try:
         if os.name == "nt":
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(process.pid)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=10,
+                timeout=taskkill_timeout,
                 check=False,
             )
         else:
@@ -98,12 +113,20 @@ def run_command(
     timeout: float,
     max_output: int,
     cancel_check=None,
+    poll_interval: float = DEFAULT_POLL_INTERVAL,
+    kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
+    taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
 ) -> tuple[str, int | None, float, bool]:
     """Run a command and return (model_visible_result, exit_code, seconds, timed_out).
 
     ``cancel_check`` (optional) is polled while the command runs; when it
     returns True the process tree is killed via :func:`kill_tree` and the
     result is marked ``cancelled: true``.
+
+    ``poll_interval`` is how often the in-flight subprocess is polled;
+    ``kill_grace_timeout`` bounds the wait after a kill; ``taskkill_timeout``
+    bounds the ``taskkill`` call on Windows. All three default to the values
+    this module used to hard-code.
     """
     command = command.strip()
     if not command:
@@ -138,22 +161,22 @@ def run_command(
         deadline = time.monotonic() + timeout
         while True:
             try:
-                process.wait(timeout=0.25)
+                process.wait(timeout=poll_interval)
                 break
             except subprocess.TimeoutExpired:
                 if cancel_check is not None and cancel_check():
                     cancelled = True
-                    kill_tree(process)
+                    kill_tree(process, taskkill_timeout=taskkill_timeout)
                     try:
-                        process.wait(timeout=5)
+                        process.wait(timeout=kill_grace_timeout)
                     except subprocess.TimeoutExpired:
                         pass
                     break
                 if time.monotonic() >= deadline:
                     timed_out = True
-                    kill_tree(process)
+                    kill_tree(process, taskkill_timeout=taskkill_timeout)
                     try:
-                        process.wait(timeout=5)
+                        process.wait(timeout=kill_grace_timeout)
                     except subprocess.TimeoutExpired:
                         pass
                     break

@@ -27,6 +27,12 @@ function createSettingsModule(deps) {
     el.settingProgressSteps.value = String(settings.progressSteps);
     el.settingCommandTimeout.value = String(settings.commandTimeout);
     el.settingMaxOutput.value = String(settings.maxOutput);
+    el.settingMaxTokens.value = String(settings.maxTokens);
+    el.settingPollInterval.value = String(settings.pollInterval);
+    el.settingKillGraceTimeout.value = String(settings.killGraceTimeout);
+    el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
+    el.settingMaxWriteSize.value = String(settings.maxWriteSize);
+    el.settingMaxEditHunks.value = String(settings.maxEditHunks);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
@@ -42,6 +48,12 @@ function createSettingsModule(deps) {
       progressSteps: Number(el.settingProgressSteps.value),
       commandTimeout: Number(el.settingCommandTimeout.value),
       maxOutput: Number(el.settingMaxOutput.value),
+      maxTokens: Number(el.settingMaxTokens.value),
+      pollInterval: Number(el.settingPollInterval.value),
+      killGraceTimeout: Number(el.settingKillGraceTimeout.value),
+      taskkillTimeout: Number(el.settingTaskkillTimeout.value),
+      maxWriteSize: Number(el.settingMaxWriteSize.value),
+      maxEditHunks: Number(el.settingMaxEditHunks.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
@@ -69,6 +81,24 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.maxOutput) || data.maxOutput < 500) {
       return "Max output must be at least 500.";
+    }
+    if (!Number.isInteger(data.maxTokens) || data.maxTokens < 1) {
+      return "Max tokens must be at least 1.";
+    }
+    if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
+      return "Poll interval must be positive.";
+    }
+    if (!Number.isFinite(data.killGraceTimeout) || data.killGraceTimeout <= 0) {
+      return "Kill grace timeout must be positive.";
+    }
+    if (!Number.isFinite(data.taskkillTimeout) || data.taskkillTimeout <= 0) {
+      return "Taskkill timeout must be positive.";
+    }
+    if (!Number.isInteger(data.maxWriteSize) || data.maxWriteSize < 1) {
+      return "Max write size must be at least 1.";
+    }
+    if (!Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1) {
+      return "Max edit hunks must be at least 1.";
     }
     if (!Number.isFinite(data.interval) || data.interval < 0) {
       return "Interval must be at least 0.";

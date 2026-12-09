@@ -11,6 +11,12 @@ from pathlib import Path
 
 TOOL_NAME = "edit_file"
 
+#: Default cap on the number of hunks in one call. The loop used to allow
+#: unbounded hunk counts; 50 is far above any legitimate edit batch and
+#: protects against very large payloads. Configurable via ``maxEditHunks`` /
+#: ``--max-edit-hunks`` (see ``ralph2/settings.py``).
+DEFAULT_MAX_HUNKS = 50
+
 TOOL_SPEC = {
     "type": "function",
     "function": {
@@ -49,12 +55,29 @@ TOOL_SPEC = {
 }
 
 
-def edit_file(path: str, edits: list[dict], workspace: Path) -> str:
-    """Apply exact-match hunks to `path`; return a model-visible result string."""
+def edit_file(
+    path: str,
+    edits: list[dict],
+    workspace: Path,
+    max_hunks: int = DEFAULT_MAX_HUNKS,
+) -> str:
+    """Apply exact-match hunks to `path`; return a model-visible result string.
+
+    ``max_hunks`` caps the number of hunks in one call; the loop flows the
+    configured ``maxEditHunks`` setting in through
+    ``tools.registry.execute_tool``.
+    """
     if not path or not path.strip():
         return "error: path must not be empty"
     if not isinstance(edits, list) or not edits:
         return "error: edits must be a non-empty list of {find, replace} objects"
+    if max_hunks < 1:
+        return "error: max_hunks must be at least 1"
+    if len(edits) > max_hunks:
+        return (
+            f"error: {len(edits)} hunks exceeds max_hunks ({max_hunks}); "
+            f"split the edit into smaller calls"
+        )
 
     target = (workspace / path).resolve()
     try:

@@ -15,6 +15,12 @@ const SETTINGS = {
   progressSteps: 5,
   commandTimeout: 120,
   maxOutput: 102400,
+  maxTokens: 16384,
+  pollInterval: 0.25,
+  killGraceTimeout: 5,
+  taskkillTimeout: 10,
+  maxWriteSize: 1000000,
+  maxEditHunks: 50,
   interval: 1,
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
@@ -37,6 +43,12 @@ describe("Settings view", () => {
       settingProgressSteps: dom.getElementById("setting-progress-steps"),
       settingCommandTimeout: dom.getElementById("setting-command-timeout"),
       settingMaxOutput: dom.getElementById("setting-max-output"),
+      settingMaxTokens: dom.getElementById("setting-max-tokens"),
+      settingPollInterval: dom.getElementById("setting-poll-interval"),
+      settingKillGraceTimeout: dom.getElementById("setting-kill-grace-timeout"),
+      settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
+      settingMaxWriteSize: dom.getElementById("setting-max-write-size"),
+      settingMaxEditHunks: dom.getElementById("setting-max-edit-hunks"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
@@ -90,6 +102,12 @@ describe("Settings view", () => {
     expect(el.settingProgressSteps.value).toBe("5");
     expect(el.settingCommandTimeout.value).toBe("120");
     expect(el.settingMaxOutput.value).toBe("102400");
+    expect(el.settingMaxTokens.value).toBe("16384");
+    expect(el.settingPollInterval.value).toBe("0.25");
+    expect(el.settingKillGraceTimeout.value).toBe("5");
+    expect(el.settingTaskkillTimeout.value).toBe("10");
+    expect(el.settingMaxWriteSize.value).toBe("1000000");
+    expect(el.settingMaxEditHunks.value).toBe("50");
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.checked).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
@@ -225,6 +243,83 @@ describe("Settings view", () => {
     const ok = await mod.save();
     expect(ok).toBe(false);
     expect(el.settingsMessage.textContent).toContain("Max output");
+  });
+
+  it("rejects a max tokens below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxTokens.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max tokens");
+  });
+
+  it("rejects a non-positive poll interval", async () => {
+    setup();
+    await mod.refresh();
+    el.settingPollInterval.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Poll interval");
+  });
+
+  it("rejects a non-positive kill grace timeout", async () => {
+    setup();
+    await mod.refresh();
+    el.settingKillGraceTimeout.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Kill grace timeout");
+  });
+
+  it("rejects a non-positive taskkill timeout", async () => {
+    setup();
+    await mod.refresh();
+    el.settingTaskkillTimeout.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Taskkill timeout");
+  });
+
+  it("rejects a max write size below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxWriteSize.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max write size");
+  });
+
+  it("rejects max edit hunks below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxEditHunks.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max edit hunks");
+  });
+
+  it("sends the new tool settings in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingMaxTokens.value = "4096";
+    el.settingPollInterval.value = "0.5";
+    el.settingKillGraceTimeout.value = "2";
+    el.settingTaskkillTimeout.value = "3";
+    el.settingMaxWriteSize.value = "2048";
+    el.settingMaxEditHunks.value = "10";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.maxTokens).toBe(4096);
+    expect(fetchMock.lastBody.pollInterval).toBe(0.5);
+    expect(fetchMock.lastBody.killGraceTimeout).toBe(2);
+    expect(fetchMock.lastBody.taskkillTimeout).toBe(3);
+    expect(fetchMock.lastBody.maxWriteSize).toBe(2048);
+    expect(fetchMock.lastBody.maxEditHunks).toBe(10);
   });
 
   it("reports server-side errors in the message line", async () => {

@@ -62,6 +62,12 @@ def run_iteration(
     max_output: int,
     log_path: Path,
     verbose: bool,
+    max_tokens: int = None,
+    poll_interval: float = None,
+    kill_grace_timeout: float = None,
+    taskkill_timeout: float = None,
+    max_write_size: int = None,
+    max_edit_hunks: int = None,
 ) -> IterationResult:
     duplicate_states: dict[str, DuplicateState] = {}
     thresholds = DuplicateThresholds()
@@ -111,7 +117,11 @@ def run_iteration(
                 )
         # Resolved through the package namespace so tests can patch
         # ``ralph.chat`` and have the change take effect here.
-        message = _ralph.chat(base_url, api_key, model, messages)
+        chat_kwargs = {}
+        if max_tokens is not None:
+            chat_kwargs["max_tokens"] = max_tokens
+        message = _ralph.chat(base_url, api_key, model, messages,
+                              **chat_kwargs)
         content = (message.get("content") or "").strip()
         raw_calls = message.get("tool_calls") or []
         calls = normalize_tool_calls(raw_calls, step)
@@ -230,6 +240,17 @@ def run_iteration(
                         else:
                             if verbose:
                                 print(f"[ralph]   step {step}: {command}")
+                            tool_kwargs = {}
+                            if poll_interval is not None:
+                                tool_kwargs["poll_interval"] = poll_interval
+                            if kill_grace_timeout is not None:
+                                tool_kwargs["kill_grace_timeout"] = kill_grace_timeout
+                            if taskkill_timeout is not None:
+                                tool_kwargs["taskkill_timeout"] = taskkill_timeout
+                            if max_write_size is not None:
+                                tool_kwargs["max_write_size"] = max_write_size
+                            if max_edit_hunks is not None:
+                                tool_kwargs["max_hunks"] = max_edit_hunks
                             outcome = _execute_tool(
                                 name,
                                 arguments,
@@ -238,6 +259,7 @@ def run_iteration(
                                 shell_kind=shell_kind,
                                 timeout=command_timeout,
                                 max_output=max_output,
+                                **tool_kwargs,
                             )
                             result = outcome.result
                             exit_code = outcome.exit_code

@@ -64,9 +64,18 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
 #: room for whole-file writes in one response.
 DEFAULT_MAX_TOKENS = 16384
 
+#: ``temperature`` and ``tool_choice`` are deliberately NOT settings:
+#: the loop needs deterministic tool use (temperature 0) and lets the
+#: model decide when to call a tool ("auto"). Exposing them would let a
+#: misconfiguration break tool calling entirely, so they stay fixed.
+DEFAULT_TEMPERATURE = 0
+DEFAULT_TOOL_CHOICE = "auto"
+
 
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
-         max_tokens: int = DEFAULT_MAX_TOKENS) -> dict:
+         max_tokens: int = DEFAULT_MAX_TOKENS,
+         temperature: float = DEFAULT_TEMPERATURE,
+         tool_choice: str = DEFAULT_TOOL_CHOICE) -> dict:
     response = api_request(
         base_url,
         "/chat/completions",
@@ -75,8 +84,8 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
             "model": model,
             "messages": messages,
             "tools": TOOLS,
-            "tool_choice": "auto",
-            "temperature": 0,
+            "tool_choice": tool_choice,
+            "temperature": temperature,
             "max_tokens": max_tokens,
         },
     )

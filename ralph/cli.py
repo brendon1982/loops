@@ -7,6 +7,13 @@ import os
 from pathlib import Path
 
 from .constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
+from tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.run_command import (
+    DEFAULT_KILL_GRACE_TIMEOUT,
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_TASKKILL_TIMEOUT,
+)
+from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
 def parse_args() -> argparse.Namespace:
@@ -58,6 +65,51 @@ def parse_args() -> argparse.Namespace:
         help="Maximum command-output bytes returned to the model (default: 8000).",
     )
     parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=int(os.environ.get("RALPH_MAX_TOKENS", "16384")),
+        help="Response token cap for the model (default: 16384).",
+    )
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=float(os.environ.get("RALPH_POLL_INTERVAL", str(DEFAULT_POLL_INTERVAL))),
+        help="Seconds between polls of an in-flight command (default: %s)."
+        % DEFAULT_POLL_INTERVAL,
+    )
+    parser.add_argument(
+        "--kill-grace-timeout",
+        type=float,
+        default=float(os.environ.get(
+            "RALPH_KILL_GRACE_TIMEOUT", str(DEFAULT_KILL_GRACE_TIMEOUT))),
+        help="Seconds to wait for a killed process tree to exit "
+        "(default: %s)." % DEFAULT_KILL_GRACE_TIMEOUT,
+    )
+    parser.add_argument(
+        "--taskkill-timeout",
+        type=float,
+        default=float(os.environ.get(
+            "RALPH_TASKKILL_TIMEOUT", str(DEFAULT_TASKKILL_TIMEOUT))),
+        help="Timeout for the taskkill call itself, Windows only "
+        "(default: %s)." % DEFAULT_TASKKILL_TIMEOUT,
+    )
+    parser.add_argument(
+        "--max-write-size",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_MAX_WRITE_SIZE", str(DEFAULT_MAX_WRITE_SIZE))),
+        help="Maximum bytes of content in a single write_file call "
+        "(default: %s)." % DEFAULT_MAX_WRITE_SIZE,
+    )
+    parser.add_argument(
+        "--max-edit-hunks",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_MAX_EDIT_HUNKS", str(DEFAULT_MAX_HUNKS))),
+        help="Maximum number of hunks in a single edit_file call "
+        "(default: %s)." % DEFAULT_MAX_HUNKS,
+    )
+    parser.add_argument(
         "--progress-steps",
         type=int,
         default=int(os.environ.get("RALPH_PROGRESS_STEPS", str(DEFAULT_PROGRESS_STEPS))),
@@ -87,4 +139,16 @@ def parse_args() -> argparse.Namespace:
         parser.error("--command-timeout must be positive")
     if args.max_output < 500:
         parser.error("--max-output must be at least 500")
+    if args.max_tokens < 1:
+        parser.error("--max-tokens must be at least 1")
+    if args.poll_interval <= 0:
+        parser.error("--poll-interval must be positive")
+    if args.kill_grace_timeout <= 0:
+        parser.error("--kill-grace-timeout must be positive")
+    if args.taskkill_timeout <= 0:
+        parser.error("--taskkill-timeout must be positive")
+    if args.max_write_size < 1:
+        parser.error("--max-write-size must be at least 1")
+    if args.max_edit_hunks < 1:
+        parser.error("--max-edit-hunks must be at least 1")
     return args

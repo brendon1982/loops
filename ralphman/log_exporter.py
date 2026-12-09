@@ -68,7 +68,9 @@ DEFAULT_TARGET_ROOT = os.path.join(
 _CONFIG_KEYS = (
     "base_url", "model", "workspace", "shell",
     "max_iterations", "max_steps", "progress_steps",
-    "command_timeout", "max_output",
+    "command_timeout", "max_output", "max_tokens",
+    "poll_interval", "kill_grace_timeout", "taskkill_timeout",
+    "max_write_size", "max_edit_hunks",
     "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
 )
 
@@ -325,6 +327,8 @@ class LogExporter:
         settings = Settings()
         for name in ("base_url", "model", "max_iterations", "max_steps",
                      "progress_steps", "command_timeout", "max_output",
+                     "max_tokens", "poll_interval", "kill_grace_timeout",
+                     "taskkill_timeout", "max_write_size", "max_edit_hunks",
                      "interval"):
             value = data.get(_SETTINGS_KEY_FOR[name])
             if value is not None:
@@ -340,6 +344,12 @@ class LogExporter:
             "progress_steps": settings.progress_steps,
             "command_timeout": settings.command_timeout,
             "max_output": settings.max_output,
+            "max_tokens": settings.max_tokens,
+            "poll_interval": settings.poll_interval,
+            "kill_grace_timeout": settings.kill_grace_timeout,
+            "taskkill_timeout": settings.taskkill_timeout,
+            "max_write_size": settings.max_write_size,
+            "max_edit_hunks": settings.max_edit_hunks,
             "duplicate_warn_at": DUPLICATE_WARN_AT,
             "duplicate_block_at": DUPLICATE_BLOCK_AT,
             "duplicate_stop_at": DUPLICATE_STOP_AT,
@@ -402,5 +412,11 @@ _SETTINGS_KEY_FOR = {
     "progress_steps": "progressSteps",
     "command_timeout": "commandTimeout",
     "max_output": "maxOutput",
+    "max_tokens": "maxTokens",
+    "poll_interval": "pollInterval",
+    "kill_grace_timeout": "killGraceTimeout",
+    "taskkill_timeout": "taskkillTimeout",
+    "max_write_size": "maxWriteSize",
+    "max_edit_hunks": "maxEditHunks",
     "interval": "interval",
 }

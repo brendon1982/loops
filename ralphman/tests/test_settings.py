@@ -9,10 +9,19 @@ import os
 import sys
 import tempfile
 import unittest
+from dataclasses import fields
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# The workspace root hosts the ``ralph``/``ralph2`` packages the parity
+# test reads (the server runs from the workspace root, so this mirrors
+# production).
+sys.path.insert(0, os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
 import settings as loop_settings  # noqa: E402
+from ralph2.settings import Settings  # noqa: E402
 
 
 class DefaultSettingsTest(unittest.TestCase):
@@ -206,6 +215,12 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--progress-steps", "5",
             "--command-timeout", "120",
             "--max-output", "102400",
+            "--max-tokens", "16384",
+            "--poll-interval", "0.25",
+            "--kill-grace-timeout", "5.0",
+            "--taskkill-timeout", "10.0",
+            "--max-write-size", "1000000",
+            "--max-edit-hunks", "50",
             "--interval", "1",
             "--verbose",
         ])
@@ -241,6 +256,99 @@ class BuildRalphArgsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--command-timeout") + 1], "30")
         self.assertEqual(args[args.index("--max-output") + 1], "5000")
         self.assertEqual(args[args.index("--interval") + 1], "0.5")
+
+    def test_new_tool_settings_flow_through(self):
+        settings = loop_settings.default_settings()
+        settings.update({
+            "maxTokens": 4096,
+            "pollInterval": 0.5,
+            "killGraceTimeout": 2.0,
+            "taskkillTimeout": 3.0,
+            "maxWriteSize": 2048,
+            "maxEditHunks": 7,
+        })
+        args = loop_settings.build_ralph_args(settings)
+        self.assertEqual(args[args.index("--max-tokens") + 1], "4096")
+        self.assertEqual(args[args.index("--poll-interval") + 1], "0.5")
+        self.assertEqual(args[args.index("--kill-grace-timeout") + 1], "2.0")
+        self.assertEqual(args[args.index("--taskkill-timeout") + 1], "3.0")
+        self.assertEqual(args[args.index("--max-write-size") + 1], "2048")
+        self.assertEqual(args[args.index("--max-edit-hunks") + 1], "7")
+
+
+class ChannelParityTest(unittest.TestCase):
+    """Every loop knob must exist in all three configuration channels.
+
+    A key present in one channel but missing from another must fail here,
+    not silently at runtime. The channels are:
+
+    * ``ralph2/settings.py`` ``Settings`` (engine path),
+    * ``ralphman/settings.py`` ``DEFAULTS`` (feeder path / settings.json),
+    * ``ralph/cli.py`` flags + ``RALPH_*`` env vars (standalone path).
+    """
+
+    # Settings field -> (ralphman DEFAULTS key, CLI flag, env var).
+    EXPECTED = {
+        "max_iterations": ("maxIterations", "--max-iterations",
+                           "RALPH_MAX_ITERATIONS"),
+        "max_steps": ("maxSteps", "--max-steps", "RALPH_MAX_STEPS"),
+        "progress_steps": ("progressSteps", "--progress-steps",
+                           "RALPH_PROGRESS_STEPS"),
+        "command_timeout": ("commandTimeout", "--command-timeout",
+                            "RALPH_COMMAND_TIMEOUT"),
+        "max_output": ("maxOutput", "--max-output", "RALPH_MAX_OUTPUT"),
+        "max_tokens": ("maxTokens", "--max-tokens", "RALPH_MAX_TOKENS"),
+        "poll_interval": ("pollInterval", "--poll-interval",
+                          "RALPH_POLL_INTERVAL"),
+        "kill_grace_timeout": ("killGraceTimeout", "--kill-grace-timeout",
+                               "RALPH_KILL_GRACE_TIMEOUT"),
+        "taskkill_timeout": ("taskkillTimeout", "--taskkill-timeout",
+                             "RALPH_TASKKILL_TIMEOUT"),
+        "max_write_size": ("maxWriteSize", "--max-write-size",
+                           "RALPH_MAX_WRITE_SIZE"),
+        "max_edit_hunks": ("maxEditHunks", "--max-edit-hunks",
+                           "RALPH_MAX_EDIT_HUNKS"),
+        "interval": ("interval", "--interval", "RALPH_INTERVAL"),
+    }
+
+    def test_every_expected_field_exists_in_all_channels(self):
+        settings_fields = {f.name for f in fields(Settings)}
+        defaults = loop_settings.default_settings()
+        cli_source = self._cli_source()
+        for field_name, (defaults_key, flag, env_var) in self.EXPECTED.items():
+            with self.subTest(field=field_name):
+                self.assertIn(field_name, settings_fields,
+                              "Settings is missing the field")
+                self.assertIn(defaults_key, defaults,
+                              "ralphman DEFAULTS is missing the key")
+                self.assertIn('"%s"' % flag, cli_source,
+                              "ralph/cli.py is missing the flag")
+                self.assertIn('"%s"' % env_var, cli_source,
+                              "ralph/cli.py is missing the env var")
+
+    # Fields that intentionally have no ralphman/CLI counterpart:
+    # ``model``/``base_url``/``api_key`` are fed through other channels
+    # (``--model``/``--base-url`` flags and the settings file itself), and
+    # the duplicate ladder / retry knobs are engine-internal.
+    EXEMPT = {
+        "model", "base_url", "api_key",
+        "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
+        "max_truncated_tool_call_retries",
+    }
+
+    def test_expected_map_covers_all_settings_fields(self):
+        # If a new knob is added to Settings without updating the map
+        # above, this test fails so the parity check stays complete.
+        settings_fields = {f.name for f in fields(Settings)}
+        self.assertEqual(settings_fields - self.EXEMPT, set(self.EXPECTED),
+                         "ChannelParityTest.EXPECTED is out of date with "
+                         "ralph2/settings.py")
+
+    @staticmethod
+    def _cli_source():
+        import ralph.cli as cli
+        with open(cli.__file__, encoding="utf-8") as fh:
+            return fh.read()
 
 
 class InstanceSuffixTest(unittest.TestCase):

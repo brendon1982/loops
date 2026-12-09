@@ -483,6 +483,12 @@ def _build_loop_settings() -> "ralph2.settings.Settings":
         progress_steps=data["progressSteps"],
         command_timeout=float(data["commandTimeout"]),
         max_output=int(data["maxOutput"]),
+        max_tokens=int(data["maxTokens"]),
+        poll_interval=float(data["pollInterval"]),
+        kill_grace_timeout=float(data["killGraceTimeout"]),
+        taskkill_timeout=float(data["taskkillTimeout"]),
+        max_write_size=int(data["maxWriteSize"]),
+        max_edit_hunks=int(data["maxEditHunks"]),
         interval=float(data["interval"]),
     )
 
@@ -1016,6 +1022,12 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                 shell_kind=shell_kind,
                 command_timeout=float(settings["commandTimeout"]),
                 max_output=int(settings["maxOutput"]),
+                max_tokens=int(settings["maxTokens"]),
+                poll_interval=float(settings["pollInterval"]),
+                kill_grace_timeout=float(settings["killGraceTimeout"]),
+                taskkill_timeout=float(settings["taskkillTimeout"]),
+                max_write_size=int(settings["maxWriteSize"]),
+                max_edit_hunks=int(settings["maxEditHunks"]),
                 duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),

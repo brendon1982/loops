@@ -2,6 +2,24 @@
 
 A plain dataclass with the same knobs the ``ralph/`` CLI exposes, so the
 scheduler (goal 03) can construct one per card without argparse.
+
+Configuration channels (one source of truth per value):
+
+* **Engine path** (RalphMan board/scheduler): this module. The values are
+  read from ``ralphman/data/settings*.json`` (via
+  ``ralphman/settings.py``) by ``ralphman/server.py::_build_loop_settings``
+  and passed straight into :class:`Settings`.
+* **Feeder path** (``ralph_feeder.py`` -> ``ralph.cmd``):
+  ``ralphman/settings.py`` is the source of truth; its
+  :func:`~ralphman.settings.build_ralph_args` turns the settings file into
+  the CLI flags below.
+* **Standalone path** (``python -m ralph``): the CLI flags and ``RALPH_*``
+  environment variables in ``ralph/cli.py``.
+
+Every knob here must have a matching key in ``ralphman/settings.py``
+(DEFAULTS + validation) and a matching CLI flag/env var in ``ralph/cli.py``;
+``ralphman/tests/test_settings.py::ChannelParityTest`` fails loudly when a
+key is missing from any channel.
 """
 
 from __future__ import annotations
@@ -15,6 +33,13 @@ from ralph.constants import (
     DUPLICATE_STOP_AT,
     DUPLICATE_WARN_AT,
 )
+from tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.run_command import (
+    DEFAULT_KILL_GRACE_TIMEOUT,
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_TASKKILL_TIMEOUT,
+)
+from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
 @dataclass
@@ -37,3 +62,13 @@ class Settings:
     duplicate_warn_at: int = DUPLICATE_WARN_AT
     duplicate_block_at: int = DUPLICATE_BLOCK_AT
     duplicate_stop_at: int = DUPLICATE_STOP_AT
+    #: Seconds between polls of an in-flight ``run_command`` subprocess.
+    poll_interval: float = DEFAULT_POLL_INTERVAL
+    #: Seconds to wait for the process tree to exit after a kill.
+    kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT
+    #: Timeout for the ``taskkill`` call itself (Windows only).
+    taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT
+    #: Maximum bytes of content in a single ``write_file`` call.
+    max_write_size: int = DEFAULT_MAX_WRITE_SIZE
+    #: Maximum number of hunks in a single ``edit_file`` call.
+    max_edit_hunks: int = DEFAULT_MAX_HUNKS

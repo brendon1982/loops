@@ -10,12 +10,19 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 from tools.read_file import read_file
+from tools.run_command import (
+    DEFAULT_KILL_GRACE_TIMEOUT,
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_TASKKILL_TIMEOUT,
+)
 from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
 from tools.run_command import run_command
+from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 from tools.write_file import write_file
 
@@ -53,18 +60,31 @@ def execute_tool(
     timeout: float,
     max_output: int,
     cancel_check=None,
+    poll_interval: float = DEFAULT_POLL_INTERVAL,
+    kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
+    taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
+    max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
+    max_hunks: int = DEFAULT_MAX_HUNKS,
 ) -> ToolOutcome:
     """Execute one tool call and return a ToolOutcome.
 
     ``cancel_check`` (optional) is a zero-argument callable; while a
     ``run_command`` subprocess is in flight it is polled so the caller can
     cancel the turn and kill the process tree.
+
+    The remaining keyword arguments carry the configured tool settings
+    (see ``ralph2/settings.py`` / ``ralphman/settings.py``); each defaults
+    to the value the tool module used to hard-code, so direct callers and
+    tests are unaffected.
     """
     if name == "run_command":
         command = str(arguments.get("command", ""))
         result, exit_code, elapsed, timed_out = run_command(
             command, workspace, shell, shell_kind, timeout, max_output,
             cancel_check=cancel_check,
+            poll_interval=poll_interval,
+            kill_grace_timeout=kill_grace_timeout,
+            taskkill_timeout=taskkill_timeout,
         )
         return ToolOutcome(
             result=result,
@@ -98,7 +118,8 @@ def execute_tool(
         path = str(arguments.get("path", ""))
         content = str(arguments.get("content", ""))
         mode = str(arguments.get("mode", "create"))
-        result = write_file(path, content, workspace, mode=mode)
+        result = write_file(path, content, workspace, mode=mode,
+                            max_write_size=max_write_size)
         return ToolOutcome(
             result=result,
             exit_code=None,
@@ -111,7 +132,7 @@ def execute_tool(
     if name == "edit_file":
         path = str(arguments.get("path", ""))
         edits = arguments.get("edits") or []
-        result = edit_file(path, edits, workspace)
+        result = edit_file(path, edits, workspace, max_hunks=max_hunks)
         return ToolOutcome(
             result=result,
             exit_code=None,

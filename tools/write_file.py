@@ -10,6 +10,13 @@ from pathlib import Path
 
 TOOL_NAME = "write_file"
 
+#: Default cap on the content of a single write. The loop used to allow
+#: unbounded writes; this default (1 MB) protects against the model
+#: attempting multi-megabyte writes in one call while staying far above
+#: any legitimate single write. Configurable via ``maxWriteSize`` /
+#: ``--max-write-size`` (see ``ralph2/settings.py``).
+DEFAULT_MAX_WRITE_SIZE = 1_000_000
+
 TOOL_SPEC = {
     "type": "function",
     "function": {
@@ -48,12 +55,28 @@ def write_file(
     content: str,
     workspace: Path,
     mode: str = "create",
+    max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
 ) -> str:
-    """Write `content` to `path` under `workspace`; return a result string."""
+    """Write `content` to `path` under `workspace`; return a result string.
+
+    ``max_write_size`` caps the content of a single call in bytes; the
+    loop flows the configured ``maxWriteSize`` setting in through
+    ``tools.registry.execute_tool``.
+    """
     if not path or not path.strip():
         return "error: path must not be empty"
     if mode not in ("create", "append"):
         return f"error: mode must be 'create' or 'append', got {mode!r}"
+    if max_write_size < 1:
+        return "error: max_write_size must be at least 1"
+
+    data = content.encode("utf-8")
+    if len(data) > max_write_size:
+        return (
+            f"error: content is {len(data)} bytes, which exceeds "
+            f"max_write_size ({max_write_size} bytes); split the write "
+            f"into smaller calls"
+        )
 
     target = (workspace / path).resolve()
     try:
@@ -61,7 +84,6 @@ def write_file(
     except ValueError:
         return f"error: path escapes the workspace: {path}"
 
-    data = content.encode("utf-8")
     try:
         if mode == "append":
             target.parent.mkdir(parents=True, exist_ok=True)

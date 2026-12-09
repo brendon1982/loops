@@ -8,6 +8,22 @@ no settings file exists.
 
 Changes made while a loop is running apply to the *next* loop: the feeder
 re-reads this file before every loop it starts.
+
+Channel ownership (one source of truth per value):
+
+* This module owns the **feeder path** (``ralph_feeder.py`` -> ``ralph.cmd``)
+  and the **RalphMan UI**; :func:`build_ralph_args` turns the settings file
+  into the CLI flags defined in ``ralph/cli.py``.
+* ``ralph2/settings.py`` (``Settings``) owns the **engine path**
+  (RalphMan board/scheduler); ``ralphman/server.py::_build_loop_settings``
+  maps this module's keys onto the dataclass.
+* ``ralph/cli.py`` owns the **standalone path** (flags + ``RALPH_*`` env
+  vars).
+
+Every key here must have a matching field in ``ralph2/settings.py`` and a
+matching CLI flag/env var in ``ralph/cli.py``;
+``ralphman/tests/test_settings.py::ChannelParityTest`` fails loudly when a
+key is missing from any channel.
 """
 
 from __future__ import annotations
@@ -50,6 +66,12 @@ DEFAULTS = {
     "progressSteps": 5,
     "commandTimeout": 120,
     "maxOutput": 102400,
+    "maxTokens": 16384,
+    "pollInterval": 0.25,
+    "killGraceTimeout": 5.0,
+    "taskkillTimeout": 10.0,
+    "maxWriteSize": 1_000_000,
+    "maxEditHunks": 50,
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (
@@ -62,8 +84,10 @@ DEFAULTS = {
 
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
+               "maxTokens", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt")
-_FLOAT_FIELDS = ("commandTimeout", "interval")
+_FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
+                 "killGraceTimeout", "taskkillTimeout")
 
 
 def default_settings() -> dict:
@@ -125,6 +149,18 @@ def validate_settings(data) -> dict:
         raise ValueError("Command timeout must be positive.")
     if result["maxOutput"] < 500:
         raise ValueError("Max output must be at least 500.")
+    if result["maxTokens"] < 1:
+        raise ValueError("Max tokens must be at least 1.")
+    if result["pollInterval"] <= 0:
+        raise ValueError("Poll interval must be positive.")
+    if result["killGraceTimeout"] <= 0:
+        raise ValueError("Kill grace timeout must be positive.")
+    if result["taskkillTimeout"] <= 0:
+        raise ValueError("Taskkill timeout must be positive.")
+    if result["maxWriteSize"] < 1:
+        raise ValueError("Max write size must be at least 1.")
+    if result["maxEditHunks"] < 1:
+        raise ValueError("Max edit hunks must be at least 1.")
     if result["interval"] < 0:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:
@@ -200,6 +236,12 @@ def build_ralph_args(settings: dict) -> list:
     args.extend(["--progress-steps", str(int(settings["progressSteps"]))])
     args.extend(["--command-timeout", str(settings["commandTimeout"])])
     args.extend(["--max-output", str(int(settings["maxOutput"]))])
+    args.extend(["--max-tokens", str(int(settings["maxTokens"]))])
+    args.extend(["--poll-interval", str(settings["pollInterval"])])
+    args.extend(["--kill-grace-timeout", str(settings["killGraceTimeout"])])
+    args.extend(["--taskkill-timeout", str(settings["taskkillTimeout"])])
+    args.extend(["--max-write-size", str(int(settings["maxWriteSize"]))])
+    args.extend(["--max-edit-hunks", str(int(settings["maxEditHunks"]))])
     args.extend(["--interval", str(settings["interval"])])
     if settings.get("verbose"):
         args.append("--verbose")

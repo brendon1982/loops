@@ -184,6 +184,51 @@ class ChatEngineTest(unittest.TestCase):
         tool_sent = [m for m in calls["messages"] if m["role"] == "tool"]
         self.assertEqual(len(tool_sent), 1)
 
+    def test_new_setting_kwargs_flow_to_chat_fn_and_tools(self):
+        # max_tokens must reach chat_fn; the five tool knobs must reach
+        # execute_tool (verified via a max_write_size rejection).
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "write_file",
+                             "arguments": '{"path": "big.txt", "content": "%s"}' % ("x" * 200)},
+            }]},
+            {"content": "done"},
+        ]
+        calls = {"count": 0, "kwargs": []}
+
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
+            calls["count"] += 1
+            calls["kwargs"].append(kwargs)
+            return responses[min(calls["count"] - 1, len(responses) - 1)]
+
+        result = chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=self.chat["id"],
+            user_text="hello",
+            settings=SETTINGS,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+            max_tokens=4096,
+            poll_interval=0.5,
+            kill_grace_timeout=2.0,
+            taskkill_timeout=3.0,
+            max_write_size=100,
+            max_edit_hunks=5,
+        )
+        self.assertEqual(result["reply"], "done")
+        self.assertEqual(calls["kwargs"][0].get("max_tokens"), 4096)
+        messages = self.store.list_messages(self.chat["id"])
+        tool_messages = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("exceeds max_write_size (100 bytes)", tool_messages[0]["content"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "big.txt")))
+
     def test_distinct_tool_rounds_are_not_limited(self):
         # The chat must not cap the number of tool-call rounds: a turn with
         # more than the old limit (8) of *distinct* tool rounds must still

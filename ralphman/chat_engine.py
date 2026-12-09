@@ -79,7 +79,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
                   chat_fn=None, emit=None, should_cancel=None,
-                  duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT) -> dict:
+                  duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT,
+                  max_tokens: int = None,
+                  poll_interval: float = None,
+                  kill_grace_timeout: float = None,
+                  taskkill_timeout: float = None,
+                  max_write_size: int = None,
+                  max_edit_hunks: int = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``ralph.api.chat`` (the same function the loop
@@ -160,7 +166,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if should_cancel():
             emit("turn_cancelled", {"chatId": chat_id})
             raise TurnCancelled("Turn cancelled.")
-        message = chat_fn(base_url, api_key, model, messages)
+        chat_kwargs = {}
+        if max_tokens is not None:
+            chat_kwargs["max_tokens"] = max_tokens
+        message = chat_fn(base_url, api_key, model, messages, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
         if tool_calls:
@@ -212,6 +221,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             duplicate_states[key] = state
                             blocked_commands.append(label)
                     else:
+                        tool_kwargs = {}
+                        if poll_interval is not None:
+                            tool_kwargs["poll_interval"] = poll_interval
+                        if kill_grace_timeout is not None:
+                            tool_kwargs["kill_grace_timeout"] = kill_grace_timeout
+                        if taskkill_timeout is not None:
+                            tool_kwargs["taskkill_timeout"] = taskkill_timeout
+                        if max_write_size is not None:
+                            tool_kwargs["max_write_size"] = max_write_size
+                        if max_edit_hunks is not None:
+                            tool_kwargs["max_hunks"] = max_edit_hunks
                         outcome = execute_tool(
                             name,
                             arguments,
@@ -221,6 +241,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             timeout=command_timeout,
                             max_output=max_output,
                             cancel_check=should_cancel,
+                            **tool_kwargs,
                         )
                         result = outcome.result
                         normalized = normalize_tool_result(result)

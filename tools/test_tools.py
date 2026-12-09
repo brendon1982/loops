@@ -174,6 +174,20 @@ class WriteFileTests(unittest.TestCase):
         result = write_file("../evil.txt", "x", self.workspace)
         self.assertIn("error: path escapes the workspace", result)
 
+    def test_max_write_size_default(self):
+        from tools.write_file import DEFAULT_MAX_WRITE_SIZE
+        result = write_file("a.txt", "x" * DEFAULT_MAX_WRITE_SIZE, self.workspace)
+        self.assertIn("ok:", result)
+
+    def test_max_write_size_rejects_oversized_content(self):
+        result = write_file("a.txt", "x" * 101, self.workspace, max_write_size=100)
+        self.assertIn("exceeds max_write_size (100 bytes)", result)
+        self.assertFalse((self.workspace / "a.txt").is_file())
+
+    def test_max_write_size_invalid_value(self):
+        result = write_file("a.txt", "x", self.workspace, max_write_size=0)
+        self.assertIn("error: max_write_size must be at least 1", result)
+
 
 class EditFileTests(unittest.TestCase):
     def setUp(self):
@@ -229,6 +243,21 @@ class EditFileTests(unittest.TestCase):
     def test_empty_edits(self):
         result = edit_file("f.txt", [], self.workspace)
         self.assertIn("error", result)
+
+    def test_max_hunks_rejects_too_many_edits(self):
+        edits = [
+            {"find": "alpha", "replace": "one"},
+            {"find": "gamma", "replace": "three"},
+        ]
+        result = edit_file("f.txt", edits, self.workspace, max_hunks=1)
+        self.assertIn("2 hunks exceeds max_hunks (1)", result)
+        self.assertEqual((self.workspace / "f.txt").read_text(), "alpha\nbeta\ngamma\n")
+
+    def test_max_hunks_invalid_value(self):
+        result = edit_file(
+            "f.txt", [{"find": "a", "replace": "b"}], self.workspace, max_hunks=0
+        )
+        self.assertIn("error: max_hunks must be at least 1", result)
 
 
 class RegistryTests(unittest.TestCase):
@@ -301,6 +330,55 @@ class RegistryTests(unittest.TestCase):
     def test_unknown_tool(self):
         outcome = self.execute("nope", {})
         self.assertIn("error: unknown tool", outcome.result)
+
+    def test_dispatch_write_file_respects_max_write_size(self):
+        outcome = execute_tool(
+            "write_file",
+            {"path": "big.txt", "content": "x" * 200, "mode": "create"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            max_write_size=100,
+        )
+        self.assertIn("exceeds max_write_size (100 bytes)", outcome.result)
+        self.assertFalse((self.workspace / "big.txt").is_file())
+
+    def test_dispatch_edit_file_respects_max_hunks(self):
+        (self.workspace / "a.txt").write_text("old\nold2\n", encoding="utf-8")
+        outcome = execute_tool(
+            "edit_file",
+            {
+                "path": "a.txt",
+                "edits": [
+                    {"find": "old", "replace": "new"},
+                    {"find": "old2", "replace": "new2"},
+                ],
+            },
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            max_hunks=1,
+        )
+        self.assertIn("exceeds max_hunks (1)", outcome.result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "old\nold2\n")
+
+    def test_dispatch_run_command_poll_interval_smoke(self):
+        outcome = execute_tool(
+            "run_command",
+            {"command": "echo hi"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            poll_interval=0.01,
+        )
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
 
     def test_tool_metadata(self):
         meta = tool_metadata("run_command", {"command": " ls "})
