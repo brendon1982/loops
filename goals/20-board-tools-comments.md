@@ -5,7 +5,9 @@ table in the board catalogue database: annotations that travel with a
 card (decisions, caveats, context) instead of living only in chat
 transcripts. Follow the same conventions as the existing board tools
 (TOOL_SPEC + pure function returning a result string + registration in
-`TOOLS`, `execute_tool()`, and `tool_metadata()`).
+`TOOLS`, `execute_tool()`, and `tool_metadata()` in the chat registry,
+`tools/chat_registry.py` — board tools are chat-only, never registered
+for the loops).
 
 ## What to build
 

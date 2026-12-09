@@ -6,7 +6,8 @@ and the tool only — the scheduler does NOT read links yet (dependency
 gating is a separate, later change). Follow the same conventions as the
 existing board tools (TOOL_SPEC + pure function returning a result
 string + registration in `TOOLS`, `execute_tool()`, and
-`tool_metadata()`).
+`tool_metadata()` in the chat registry, `tools/chat_registry.py` —
+board tools are chat-only, never registered for the loops).
 
 ## What to build
 

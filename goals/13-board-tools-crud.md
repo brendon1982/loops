@@ -3,7 +3,7 @@
 Add the six core board tools as first-class tool calls, following the
 conventions established by the foundation work (TOOL_SPEC + pure function
 returning a result string + registration in `TOOLS`, `execute_tool()`,
-and `tool_metadata()` in `tools/registry.py`).
+and `tool_metadata()` in the chat registry (`tools/chat_registry.py`)).
 
 ## Tools to add (one module each under `tools/`)
 

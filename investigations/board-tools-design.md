@@ -23,11 +23,14 @@ Each tool is a module in `tools/` following the existing conventions:
 - `TOOL_NAME` + `TOOL_SPEC` (JSON-schema function spec) + a pure function
   returning a model-visible result string (errors as `error: ...` strings,
   never exceptions).
-- Registered in `tools/registry.py`: added to `TOOLS`, dispatched in
-  `execute_tool()`, labelled in `tool_metadata()` (so duplicate detection
-  and stuck notes name the real target, e.g. `board_create "Fix SSE dedupe"`).
-- Both loops (`ralph/` and `ralph2/`) import the registry, so registered
-  tools become available to loop engines automatically.
+- Registered in the **chat registry** (`tools/chat_registry.py`): added
+  to `TOOLS`, dispatched in `execute_tool()`, labelled in
+  `tool_metadata()` (so duplicate detection and stuck notes name the
+  real target, e.g. `board_create "Fix SSE dedupe"`).
+- The registry is split (goal `12-registry-split.md`): chat and loops
+  get separate registries sharing one core. **Board tools are registered
+  in the chat registry only** — the loop registries
+  (`ralph/`, `ralph2/`) do not see them.
 
 ### Integration notes (small, contained changes)
 
@@ -162,7 +165,8 @@ Each tool is a module in `tools/` following the existing conventions:
 
 | Goal file | Contents | Design refs |
 |---|---|---|
-| `12-board-tools-foundation.md` | board_path plumbing, store helper, intent signatures | Integration notes 1–3 |
+| `12-registry-split.md` | chat vs loop registry split (board tools: chat only) | Mechanism |
+| `13-board-tools-foundation.md` | board_path plumbing, store helper, intent signatures | Integration notes 1–3 |
 | `13-board-tools-crud.md` | board_list/read/create/update/delete/move | Tools 1–6 |
 | `14-board-tools-insight.md` | board_history, board_events, board_stats | Tools 7, 8, 10 |
 | `15-board-tools-query.md` | board_query (guarded read-only SQL) | Tool 9 |
@@ -173,7 +177,9 @@ Each tool is a module in `tools/` following the existing conventions:
 | `20-board-tools-comments.md` | comments migration + board_comment | Tool 14 |
 | `21-board-tools-watch.md` | board_watch | Tool 15 |
 
-Order rationale: foundation first (everything depends on it), then CRUD
+Order rationale: the registry split lands before any board tool is
+registered (board tools go in the chat registry only); foundation
+plumbing is shared-core work that the split preserves. Then CRUD
 (unblocks chat-driven goal creation), then read-only insight (no schema
 risk), then the independent migration+tool pairs. Links are split in
 two: data model/tool first (inert), scheduler gating second (touches
