@@ -60,17 +60,16 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     :class:`ralph2.sinks.SqliteEventSink`. Returns a
     :class:`ralph2.engine.LoopResult`.
     """
-    import sqlite3
-
     from ralph2.engine import run_loop
     from ralph2.sinks import SqliteEventSink
+    from tools import sqlite_conn
 
     goal_db = card.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
         from ralph2.engine import LoopResult
         return LoopResult("failed", error="goal database not found: %s"
                           % (goal_db or "<none>"))
-    conn = sqlite3.connect(goal_db)
+    conn = sqlite_conn.connect(goal_db, mode="reader")
     try:
         row = conn.execute(
             "SELECT title, body, prompt FROM goal WHERE id = 1").fetchone()

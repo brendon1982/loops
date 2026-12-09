@@ -32,6 +32,15 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations
     chat_migrations = migrations.chat_migrations
 
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CATALOGUE_DB = os.path.join(DATA_DIR, "chats.db")
 
@@ -93,15 +102,14 @@ class ChatStore:
 
     def _connect_catalogue(self) -> sqlite3.Connection:
         if self._catalogue_connection is None:
-            conn = sqlite3.connect(self.catalogue_path,
-                                   check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            # WAL + synchronous=NORMAL: same rationale as the per-chat
-            # connections in _connect_chat. The catalogue is written on
-            # every add_message (via _touch), so its commit cost matters
-            # too; WAL drops it from ~8ms to ~0.03ms.
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
+            # WAL + synchronous=NORMAL (set by the factory): the catalogue
+            # is written on every add_message (via _touch), so its commit
+            # cost matters too; WAL drops it from ~8ms to ~0.03ms.
+            # check_same_thread=False matches the per-chat connections: the
+            # HTTP server thread may close or use the catalogue connection
+            # opened by the main thread during delete_chat.
+            conn = sqlite_conn.connect(self.catalogue_path,
+                                       check_same_thread=False)
             self._catalogue_connection = conn
         return self._catalogue_connection
 
@@ -296,16 +304,15 @@ class ChatStore:
             # check_same_thread=False lets the connection be reused (and
             # closed) from any thread, e.g. the HTTP server thread closing
             # a connection opened by the main thread during delete_chat.
-            conn = sqlite3.connect(chat_db_path(chat_id, self.directory),
-                                   check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            # WAL + synchronous=NORMAL: a commit in the default journal
-            # mode costs ~8ms (fsync per commit); in WAL/NORMAL it costs
-            # ~0.03ms. Durability is unchanged across process crashes
-            # (the OS still flushes); only a power loss can lose the
-            # last few transactions, which is the standard WAL tradeoff.
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
+            # WAL + synchronous=NORMAL (set by the factory): a commit in
+            # the default journal mode costs ~8ms (fsync per commit); in
+            # WAL/NORMAL it costs ~0.03ms. check_same_thread=False lets
+            # the connection be reused (and closed) from any thread, e.g.
+            # the HTTP server thread closing a connection opened by the
+            # main thread during delete_chat.
+            conn = sqlite_conn.connect(
+                chat_db_path(chat_id, self.directory),
+                check_same_thread=False)
             self._chat_connections[chat_id] = conn
         return conn
 

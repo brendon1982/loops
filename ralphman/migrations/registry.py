@@ -501,6 +501,11 @@ def connect(path: str, timeout: float = DEFAULT_TIMEOUT) -> sqlite3.Connection:
     Returns a connection in autocommit mode (``isolation_level=None``) so
     :meth:`Schema.migrate` controls transactions explicitly, with the
     given busy timeout so a racing migrator waits for the write lock.
+
+    Deliberately NOT routed through ``tools.sqlite_conn``: migration
+    connections need autocommit (``isolation_level=None``), their own
+    timeout semantics, and transaction control owned by
+    :meth:`Schema.migrate` — none of which the shared factory offers.
     """
     conn = sqlite3.connect(path, timeout=timeout, isolation_level=None)
     return conn

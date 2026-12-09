@@ -20,8 +20,9 @@ Read-only contract
 ------------------
 
 None of these tools ever mutates a database. The board catalogue is
-opened through ``sqlite3.connect("file:...?mode=ro", uri=True)`` so a
-write attempt fails at the connection level, and the per-card goal
+opened through ``tools.sqlite_conn.connect(path, mode="readonly")``
+(which builds the ``file:...?mode=ro`` URI and opens with ``uri=True``)
+so a write attempt fails at the connection level, and the per-card goal
 databases are opened the same way.
 
 Registration
@@ -40,6 +41,7 @@ import os
 import sqlite3
 import time
 
+from tools import sqlite_conn
 from tools.board_tools import COLUMNS, _fmt_time
 
 #: Default and maximum number of history rows returned per call.
@@ -181,11 +183,12 @@ BOARD_INSIGHT_TOOL_SPECS = [
 # -- read-only connection helpers ----------------------------------------------
 
 def _connect_readonly(path: str) -> sqlite3.Connection:
-    """Open ``path`` strictly read-only (writes fail at the connection)."""
-    uri = "file:%s?mode=ro" % path.replace("\\", "/")
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """Open ``path`` strictly read-only (writes fail at the connection).
+
+    The factory builds the ``file:...?mode=ro`` URI (correct Windows
+    path escaping) and opens with ``uri=True``.
+    """
+    return sqlite_conn.connect(path, mode="readonly")
 
 
 def _board_connection(store):

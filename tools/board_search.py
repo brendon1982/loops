@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from tools import sqlite_conn
 from tools.board_tools import COLUMNS
 
 #: Default and maximum number of cards returned per call.
@@ -118,11 +119,12 @@ def _bounded_int(value, name: str, default: int, maximum: int):
 
 
 def _connect_board_readonly(store) -> sqlite3.Connection:
-    """Open the board database read-only (search never mutates it)."""
-    uri = "file:%s?mode=ro" % store.board_path.replace("\\", "/")
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """Open the board database read-only (search never mutates it).
+
+    The factory builds the ``file:...?mode=ro`` URI (correct Windows
+    path escaping) and opens with ``uri=True``.
+    """
+    return sqlite_conn.connect(store.board_path, mode="readonly")
 
 
 def _run_match(conn: sqlite3.Connection, query: str, column: str,

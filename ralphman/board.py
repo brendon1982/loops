@@ -69,6 +69,15 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations
     board_migrations = migrations.board_migrations
 
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
+
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 BOARD_DB = os.path.join(DATA_DIR, "board.db")
 
@@ -104,12 +113,9 @@ def _read_goal_row(goal_db) -> tuple | None:
     if not goal_db or not os.path.isfile(goal_db):
         return None
     try:
-        conn = sqlite3.connect(goal_db, timeout=30)
-        try:
+        with sqlite_conn.connection(goal_db, mode="reader") as conn:
             row = conn.execute(
                 "SELECT title, body FROM goal WHERE id = 1").fetchone()
-        finally:
-            conn.close()
     except sqlite3.Error:
         return None
     return tuple(row) if row is not None else None
@@ -165,39 +171,17 @@ class BoardStore:
 
     # -- catalogue ---------------------------------------------------------
 
-    def _connect_board(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.board_path)
-        conn.row_factory = sqlite3.Row
-        # WAL + synchronous=NORMAL: a commit in the default journal mode
-        # costs ~8ms (fsync per commit) on this platform; in WAL/NORMAL it
-        # costs ~0.03ms. The scheduler writes on every card lifecycle
-        # event and the API reads on every request, so both paths benefit.
-        # WAL also lets readers proceed while a writer holds the lock.
-        # Durability is unchanged across process crashes; only a power
-        # loss can lose the last transactions (the standard WAL tradeoff).
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        return conn
-
-    @contextlib.contextmanager
     def _board(self):
         """Context manager yielding a board connection, always closed.
 
-        ``with conn:`` on a sqlite3 connection only commits/rolls back a
-        transaction; it does NOT close the connection. Every board access
-        must therefore close the connection explicitly, otherwise the
-        handle stays open until garbage collection and triggers
-        ``ResourceWarning: unclosed database``.
+        Delegates to :func:`tools.sqlite_conn.connection`, the shared
+        factory: WAL + synchronous=NORMAL (the scheduler writes on every
+        card lifecycle event and the API reads on every request, so both
+        paths benefit), commit on success, rollback on exception, always
+        close (otherwise the handle stays open until garbage collection
+        and triggers ``ResourceWarning: unclosed database``).
         """
-        conn = self._connect_board()
-        try:
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        return sqlite_conn.connection(self.board_path)
 
     def _migrate_board(self) -> None:
         """Bring the board database up to date via migrations."""

@@ -25,6 +25,7 @@ import os
 import sqlite3
 import time
 
+from tools import sqlite_conn
 from tools.board_support import get_board_store
 
 TOOL_NAME_LIST = "board_list"
@@ -292,11 +293,10 @@ BOARD_CORE_TOOL_SPECS = [
 # -- goal database helpers (stdlib sqlite3, board_api layout) -----------------
 
 def _connect_goal_db(path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(path, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    return conn
+    # WAL + synchronous=NORMAL (set by the factory); journal_mode is a
+    # durable property of the database file, so this is a cheap no-op
+    # once the goal DB has been switched to WAL.
+    return sqlite_conn.connect(path)
 
 
 def read_goal_text(goal_db: str) -> dict:

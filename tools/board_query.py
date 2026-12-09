@@ -18,9 +18,10 @@ Three independent layers enforce read-only access:
    semicolon-separated batches) whose first keyword is ``SELECT`` or
    ``WITH`` after stripping whitespace and comments.
 2. **Read-only connection** — the database is opened through
-   ``sqlite3.connect("file:...?mode=ro", uri=True)`` so a write attempt
-   fails at the connection level even if the statement check were
-   bypassed.
+   ``tools.sqlite_conn.connect(path, mode="readonly")``, which builds the
+   ``file:...?mode=ro`` URI and opens with ``uri=True`` so a write
+   attempt fails at the connection level even if the statement check
+   were bypassed.
 3. **No database creation** — the URI is opened without
    ``SQLITE_OPEN_CREATE`` (the default for URI connections), so
    querying a missing file is an error, never a new empty database.
@@ -47,6 +48,8 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+
+from tools import sqlite_conn
 
 #: Default and maximum number of rows returned per call.
 DEFAULT_QUERY_LIMIT = 100
@@ -199,13 +202,12 @@ def _validate_statement(sql: str):
 def _connect_readonly(path: str) -> sqlite3.Connection:
     """Open ``path`` strictly read-only (writes fail at the connection).
 
-    The URI form without ``SQLITE_OPEN_CREATE`` also guarantees a
-    missing file is an error rather than a newly created database.
+    The factory builds the ``file:...?mode=ro`` URI (correct Windows
+    path escaping) and opens with ``uri=True``; the URI form without
+    ``SQLITE_OPEN_CREATE`` also guarantees a missing file is an error
+    rather than a newly created database.
     """
-    uri = "file:%s?mode=ro" % path.replace("\\", "/")
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return sqlite_conn.connect(path, mode="readonly")
 
 
 def _resolve_db_path(store, db: str):

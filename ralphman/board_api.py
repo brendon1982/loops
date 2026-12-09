@@ -24,6 +24,15 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
 
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
+
 # ``board`` may already be imported under its plain name (the server runs
 # with ralphman/ itself on sys.path); prefer that module object so the
 # exception classes raised by the store are the ones caught here.
@@ -289,14 +298,10 @@ def board_history(limit: int = 50, offset: int = 0) -> list[dict]:
 # -- goal text helpers (the goal table in each card's goal DB) ---------------
 
 def _connect_goal_db(path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(path, timeout=30)
-    conn.row_factory = sqlite3.Row
-    # WAL + synchronous=NORMAL: same rationale as board.py / chats.py.
-    # journal_mode is persistent per database file, so this is a cheap
-    # no-op once the goal DB has been switched to WAL.
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    return conn
+    # WAL + synchronous=NORMAL (set by the factory): journal_mode is
+    # persistent per database file, so this is a cheap no-op once the
+    # goal DB has been switched to WAL.
+    return sqlite_conn.connect(path)
 
 
 def _write_goal_text(goal_db: str, title: str, goal_text: str,

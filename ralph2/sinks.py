@@ -16,7 +16,9 @@ the memory sink guards its list with a lock.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import sys
 import threading
 import time
 from typing import Protocol, runtime_checkable
@@ -31,6 +33,14 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
     board_migrations = migrations.board_migrations
     _migrations = migrations
+
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
 
 
 @runtime_checkable
@@ -155,18 +165,14 @@ class SqliteEventSink:
 
     def _write(self, statements: list[tuple[str, tuple]]) -> None:
         """Run one or more statements in a single transaction."""
-        conn = sqlite3.connect(self.db_path, timeout=30)
+        # WAL + synchronous=NORMAL (set by the factory): a COMMIT in the
+        # default journal mode costs ~8ms (fsync per commit) on this
+        # platform; in WAL/NORMAL it costs ~0.03ms. The engine emits an
+        # event per step, so this is the hottest write path during a loop
+        # run. The pragmas are set before BEGIN IMMEDIATE: the safety
+        # level cannot change inside a transaction.
+        conn = sqlite_conn.connect(self.db_path)
         try:
-            # WAL + synchronous=NORMAL: a COMMIT in the default journal
-            # mode costs ~8ms (fsync per commit) on this platform; in
-            # WAL/NORMAL it costs ~0.03ms. The engine emits an event per
-            # step, so this is the hottest write path during a loop run.
-            # Must be set before BEGIN IMMEDIATE: the safety level cannot
-            # change inside a transaction. Durability is unchanged across
-            # process crashes; only a power loss can lose the last
-            # transactions (the standard WAL tradeoff).
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("BEGIN IMMEDIATE")
             for sql, params in statements:
                 conn.execute(sql, params)
@@ -211,7 +217,7 @@ class SqliteEventSink:
 
     def events(self, after_seq: int = 0) -> list[dict]:
         """All events with ``seq`` greater than ``after_seq``, in order."""
-        conn = sqlite3.connect(self.db_path, timeout=30)
+        conn = sqlite_conn.connect(self.db_path, mode="reader")
         try:
             rows = conn.execute(
                 "SELECT seq, iteration, kind, step, payload, created "
@@ -234,7 +240,7 @@ class SqliteEventSink:
 
     def iterations(self) -> list[dict]:
         """All iteration rows, ordered by number."""
-        conn = sqlite3.connect(self.db_path, timeout=30)
+        conn = sqlite_conn.connect(self.db_path, mode="reader")
         try:
             rows = conn.execute(
                 "SELECT number, status, started, finished, steps, tokens "

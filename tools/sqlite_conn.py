@@ -1,0 +1,121 @@
+"""The one place SQLite connection settings live.
+
+Every production ``sqlite3.connect`` call site in this workspace goes
+through :func:`connect` (or its context-manager wrapper :func:`connection`),
+so the connection settings — WAL mode, synchronous level, busy timeout,
+row factory, read-only URIs — are configured in one place instead of
+being repeated (and forgotten) at every call site.
+
+Modes
+-----
+
+``mode="writer"``
+    Sets ``PRAGMA journal_mode=WAL`` and ``PRAGMA synchronous=NORMAL``.
+    WAL is a durable property of the database file set by a writer: once
+    a writer switches the file to WAL, every later connection (reader or
+    writer) inherits it. The pragmas must be set before any ``BEGIN``,
+    because the safety level cannot change inside a transaction.
+
+``mode="reader"``
+    No pragmas (the file's journal mode is inherited); only the busy
+    timeout is configured.
+
+``mode="readonly"``
+    Builds the ``file:...?mode=ro`` URI itself (with correct Windows
+    path escaping) and opens with ``uri=True``. No pragmas, no writes
+    possible — a write attempt fails at the connection level.
+
+The only deliberate exclusion is ``ralphman/migrations/registry.py``'s
+``connect()``: migration connections need autocommit
+(``isolation_level=None``) and their own timeout semantics, with
+transaction control owned by ``Schema.migrate``.
+
+Import surface
+--------------
+
+Stdlib only, and importable with just the workspace root on
+``sys.path`` (no ``ralphman`` imports), because both the server and the
+loops import ``tools/``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+
+#: The modes :func:`connect` accepts.
+MODES = ("writer", "reader", "readonly")
+
+
+def _readonly_uri(path: str) -> str:
+    """Build a ``file:...?mode=ro`` URI for ``path``.
+
+    Windows paths use backslashes and may contain characters that are
+    special in URIs (``?``, ``#``, ``%``); ``pathlib``'s ``as_uri``
+    handles the escaping correctly on every platform. The URI form
+    without ``SQLITE_OPEN_CREATE`` also guarantees a missing file is an
+    error rather than a newly created database.
+    """
+    import pathlib
+    return pathlib.Path(path).as_uri() + "?mode=ro"
+
+
+def connect(path: str, mode: str = "writer", timeout: float = 30,
+            row_factory: bool = True, **kwargs) -> sqlite3.Connection:
+    """Open ``path`` as a configured ``sqlite3.Connection``.
+
+    ``mode`` selects the connection kind (see the module docstring):
+    ``"writer"`` (default), ``"reader"``, or ``"readonly"``. ``timeout``
+    is the busy timeout in seconds. ``row_factory`` (default True) sets
+    ``sqlite3.Row`` so rows can be accessed by column name.
+
+    ``kwargs`` are passed straight to ``sqlite3.connect`` for the few
+    call sites that genuinely need them (e.g. ``check_same_thread`` for
+    the long-lived chats catalogue connections).
+    """
+    if mode not in MODES:
+        raise ValueError("Invalid mode: %r (allowed: %s)"
+                         % (mode, ", ".join(MODES)))
+    if mode == "readonly":
+        conn = sqlite3.connect(_readonly_uri(path), uri=True,
+                               timeout=timeout, **kwargs)
+    else:
+        conn = sqlite3.connect(path, timeout=timeout, **kwargs)
+    if row_factory:
+        conn.row_factory = sqlite3.Row
+    if mode == "writer":
+        # WAL + synchronous=NORMAL: a commit in the default journal mode
+        # costs ~8ms (fsync per commit) on this platform; in WAL/NORMAL
+        # it costs ~0.03ms. WAL is a durable property of the database
+        # file set by a writer; readers inherit it. The pragmas must be
+        # set before any BEGIN, since the safety level cannot change
+        # inside a transaction. Durability is unchanged across process
+        # crashes; only a power loss can lose the last transactions
+        # (the standard WAL tradeoff).
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+@contextlib.contextmanager
+def connection(path: str, mode: str = "writer", timeout: float = 30,
+               row_factory: bool = True, **kwargs):
+    """Context manager yielding a connection with the established discipline.
+
+    ``with conn:`` on a sqlite3 connection only commits/rolls back a
+    transaction; it does NOT close the connection. Every access must
+    therefore close the connection explicitly, otherwise the handle
+    stays open until garbage collection and triggers
+    ``ResourceWarning: unclosed database``. This manager commits on
+    success, rolls back on exception, and always closes.
+    """
+    conn = connect(path, mode=mode, timeout=timeout,
+                   row_factory=row_factory, **kwargs)
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
