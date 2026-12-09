@@ -289,6 +289,11 @@ def board_history(limit: int = 50, offset: int = 0) -> list[dict]:
 def _connect_goal_db(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
+    # WAL + synchronous=NORMAL: same rationale as board.py / chats.py.
+    # journal_mode is persistent per database file, so this is a cheap
+    # no-op once the goal DB has been switched to WAL.
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
 

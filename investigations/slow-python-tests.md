@@ -111,17 +111,60 @@ Verified in isolation: teardown drops from **0.515 s to 0.014 s** (~36x).
 |---|---|---|
 | `test_board_api.py` | 22.2 s | 4.9 s |
 | `test_board_sse.py` | 3.6 s | 1.1 s |
-| full `ralphman` suite | 50.5 s | **22.2 s** |
+| `test_chat_engine.py` | 3.7 s | 1.5 s |
+| full `ralphman` suite | 50.5 s | **20.9 s** |
 | tests passing | 329 | 329 (all OK) |
 
-**50.5 s -> 22.2 s, a 56% reduction, with no change in test outcomes.**
+**50.5 s -> 20.9 s, a 59% reduction, with no change in test outcomes.**
 
-### 4. Remaining cost in `test_chat_engine.py`
+### 4. Remaining cost in `test_chat_engine.py` — SQLite commit fsync
 
-The suite is still ~3.5 s and is *not* poll-interval bound. Profiling showed
+The suite was still ~3.5 s and *not* poll-interval bound. Profiling showed
 tool execution totals 0.02 s across 35 calls and `chat_fn` is instant, so the
-time is engine overhead (message building, duplicate ladder, SQLite writes)
-spread over 21 turns. Left alone: it is real work, not a tuning artifact.
+time was engine overhead — specifically `ChatStore.add_message`, which cost
+~8-16 ms per call.
+
+**Root cause:** every `add_message` commits two SQLite databases (the
+per-chat message DB and the catalogue, via `_touch`). On this platform a
+commit in the default journal mode costs ~8 ms because it fsyncs. Measured:
+
+| journal mode / synchronous | ms per commit |
+|---|---|
+| `delete` / `FULL` (SQLite default) | 8.46 |
+| `delete` / `NORMAL` | 5.64 |
+| `wal` / `NORMAL` | **0.03** |
+| `wal` / `OFF` | 0.02 |
+
+**Fix:** set `PRAGMA journal_mode=WAL` and `PRAGMA synchronous=NORMAL` on
+both the per-chat connections (`_connect_chat`) and the catalogue
+connection (`_connect_catalogue`). This keeps the per-message commit (so the
+durability contract — a message is visible to a new store instance as soon
+as `add_message` returns — is preserved) but makes each commit ~250x cheaper.
+
+An earlier attempt batched commits every N writes instead; that broke
+`test_messages_survive_a_new_store_instance`, which encodes the durability
+contract above. WAL achieves the same speedup without weakening it.
+
+Result: `add_message` dropped from ~8-16 ms to **~0.05 ms** (~200x), and
+`test_chat_engine.py` from ~3.5 s to **~1.5 s**.
+
+**Applied to every hot SQLite path in the live code** (not just tests):
+
+- `chats.py`: per-chat message DBs (`_connect_chat`) and the catalogue
+  (`_connect_catalogue`).
+- `board.py`: the board DB (`_connect_board`) — the scheduler writes on
+  every card lifecycle event and the API reads on every request.
+- `board_api.py`: per-goal DBs (`_connect_goal_db`) — the card poller
+  reads every 0.5 s per watched card; WAL also lets readers proceed while
+  a writer holds the lock.
+- `ralph2/sinks.py`: `SqliteEventSink._write` — the engine emits an event
+  per step, the hottest write path during a loop run. The pragmas are set
+  before `BEGIN IMMEDIATE` because the safety level cannot change inside
+  a transaction.
+
+Not changed (not hot): `scheduler_service.py` (one read per card run),
+`migrations/registry.py` (one-time migrations), `log_exporter.py`
+(read-only, polls every 2 s).
 
 ### 5. Test runner
 

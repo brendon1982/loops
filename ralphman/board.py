@@ -102,6 +102,15 @@ class BoardStore:
     def _connect_board(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.board_path)
         conn.row_factory = sqlite3.Row
+        # WAL + synchronous=NORMAL: a commit in the default journal mode
+        # costs ~8ms (fsync per commit) on this platform; in WAL/NORMAL it
+        # costs ~0.03ms. The scheduler writes on every card lifecycle
+        # event and the API reads on every request, so both paths benefit.
+        # WAL also lets readers proceed while a writer holds the lock.
+        # Durability is unchanged across process crashes; only a power
+        # loss can lose the last transactions (the standard WAL tradeoff).
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     @contextlib.contextmanager

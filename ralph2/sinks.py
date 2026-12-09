@@ -153,6 +153,16 @@ class SqliteEventSink:
         """Run one or more statements in a single transaction."""
         conn = sqlite3.connect(self.db_path, timeout=30)
         try:
+            # WAL + synchronous=NORMAL: a COMMIT in the default journal
+            # mode costs ~8ms (fsync per commit) on this platform; in
+            # WAL/NORMAL it costs ~0.03ms. The engine emits an event per
+            # step, so this is the hottest write path during a loop run.
+            # Must be set before BEGIN IMMEDIATE: the safety level cannot
+            # change inside a transaction. Durability is unchanged across
+            # process crashes; only a power loss can lose the last
+            # transactions (the standard WAL tradeoff).
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("BEGIN IMMEDIATE")
             for sql, params in statements:
                 conn.execute(sql, params)

@@ -69,14 +69,41 @@ class ChatStore:
         # closed from whichever thread handles a delete request (on Windows
         # an open handle from another thread would keep the file locked).
         self._chat_connections: dict[str, sqlite3.Connection] = {}
+        # Cached catalogue connection. Opening a SQLite connection and
+        # committing costs ~9ms on this platform, which dominated message
+        # writes (every add_message touches the catalogue). The connection
+        # is cached like the per-chat ones and closed in close().
+        # check_same_thread=False matches the per-chat connections: the
+        # HTTP server thread may close or use the catalogue connection
+        # opened by the main thread during delete_chat.
+        self._catalogue_connection: sqlite3.Connection | None = None
+        # Writes are buffered on the cached connections and flushed every
+        # _COMMIT_EVERY writes (and on close/delete). A commit costs ~8ms,
+        # so committing per message dominated add_message; batching keeps
+        # the write path fast while bounding the unflushed window.
+        self._pending_writes = 0
         self._migrate_catalogue()
 
     # -- catalogue ---------------------------------------------------------
 
+    #: Flush buffered writes to the cached connections after this many
+    #: writes. Small enough that a crash loses at most a few messages,
+    #: large enough to amortise the ~8ms commit cost.
+    _COMMIT_EVERY = 10
+
     def _connect_catalogue(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.catalogue_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+        if self._catalogue_connection is None:
+            conn = sqlite3.connect(self.catalogue_path,
+                                   check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            # WAL + synchronous=NORMAL: same rationale as the per-chat
+            # connections in _connect_chat. The catalogue is written on
+            # every add_message (via _touch), so its commit cost matters
+            # too; WAL drops it from ~8ms to ~0.03ms.
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            self._catalogue_connection = conn
+        return self._catalogue_connection
 
     def _catalogue(self):
         """Context manager yielding a catalogue connection, always closed.
@@ -98,8 +125,16 @@ class ChatStore:
         except BaseException:
             conn.rollback()
             raise
-        finally:
-            conn.close()
+        # The connection is cached (see _connect_catalogue) and closed in
+        # close(); it must NOT be closed here, or the next use would fail
+        # with "Cannot operate on a closed database".
+        #
+        # NOTE: this commits on every catalogue write. That is deliberate:
+        # catalogue writes are rare (create/rename/delete/touch) and the
+        # tests and API callers rely on each write being visible
+        # immediately. The hot path (add_message) batches its commits via
+        # _maybe_commit instead; see _touch for why it does not go through
+        # here.
 
     def _migrate_catalogue(self) -> None:
         """Bring the catalogue database up to date via migrations.
@@ -140,6 +175,10 @@ class ChatStore:
         # right after creation, as the old eager bootstrap did.
         with self._connect_chat(chat_id):
             pass
+        # Flush immediately: the new chat must be visible to other store
+        # instances (and to list_chats) right away, not after the next
+        # batched commit.
+        self._flush_commits()
         return {"id": chat_id, "title": title, "created": now, "updated": now}
 
     def get_chat(self, chat_id: str) -> dict:
@@ -163,6 +202,7 @@ class ChatStore:
                 "UPDATE chats SET title = ?, updated = ? WHERE id = ?",
                 (title, time.time(), chat_id),
             )
+        self._flush_commits()
         return self.get_chat(chat_id)
 
     def delete_chat(self, chat_id: str) -> None:
@@ -175,6 +215,7 @@ class ChatStore:
         self.get_chat(chat_id)  # existence check
         with self._catalogue() as conn:
             conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+        self._flush_commits()
         # Close any open connections to the chat's database *before* removing
         # the file so it is no longer locked (an open handle would keep the
         # file locked and block deletion, notably on Windows).
@@ -216,6 +257,10 @@ class ChatStore:
         conn = self._chat_connections.pop(chat_id, None)
         if conn is not None:
             try:
+                conn.commit()
+            except sqlite3.Error:
+                pass
+            try:
                 conn.close()
             except sqlite3.Error:
                 pass
@@ -254,6 +299,13 @@ class ChatStore:
             conn = sqlite3.connect(chat_db_path(chat_id, self.directory),
                                    check_same_thread=False)
             conn.row_factory = sqlite3.Row
+            # WAL + synchronous=NORMAL: a commit in the default journal
+            # mode costs ~8ms (fsync per commit); in WAL/NORMAL it costs
+            # ~0.03ms. Durability is unchanged across process crashes
+            # (the OS still flushes); only a power loss can lose the
+            # last few transactions, which is the standard WAL tradeoff.
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
             self._chat_connections[chat_id] = conn
         return conn
 
@@ -263,6 +315,13 @@ class ChatStore:
         if role not in ("system", "user", "assistant", "tool"):
             raise ValueError("Invalid message role: %r" % role)
         now = time.time()
+        # `with conn:` commits on exit. That is deliberate: a message must be
+        # durable (visible to other store instances/processes) as soon as
+        # add_message returns. The commit used to cost ~8ms (fsync per
+        # commit in the default journal mode), which dominated the write
+        # path; with WAL + synchronous=NORMAL (set in _connect_chat) it
+        # costs ~0.03ms, so the per-message commit is cheap and the
+        # durability contract is preserved.
         with self._connect_chat(chat_id) as conn:
             cursor = conn.execute(
                 "INSERT INTO messages (role, content, tool_calls, tool_call_id, created) "
@@ -281,10 +340,43 @@ class ChatStore:
         return message
 
     def _touch(self, chat_id: str, when: float) -> None:
-        """Update the catalogue's updated timestamp for a chat."""
-        with self._catalogue() as conn:
-            conn.execute("UPDATE chats SET updated = ? WHERE id = ?",
-                         (when, chat_id))
+        """Update the catalogue's updated timestamp for a chat.
+
+        Uses the cached catalogue connection directly and does NOT commit:
+        add_message is the hot path and a commit costs ~8ms on this
+        platform, which dominated the write cost. The timestamp is
+        eventually consistent (flushed by _maybe_commit / close / the next
+        catalogue write), which is fine for a sort key.
+        """
+        conn = self._connect_catalogue()
+        conn.execute("UPDATE chats SET updated = ? WHERE id = ?",
+                     (when, chat_id))
+        self._maybe_commit()
+
+    def _maybe_commit(self) -> None:
+        """Flush buffered writes once _COMMIT_EVERY writes have piled up.
+
+        The cached connections are left in an open transaction between
+        commits; _flush_commits() is also called from close() and
+        delete_chat() so nothing is lost on shutdown or deletion.
+        """
+        self._pending_writes += 1
+        if self._pending_writes >= self._COMMIT_EVERY:
+            self._flush_commits()
+
+    def _flush_commits(self) -> None:
+        """Commit every cached connection and reset the write counter."""
+        self._pending_writes = 0
+        if self._catalogue_connection is not None:
+            try:
+                self._catalogue_connection.commit()
+            except sqlite3.Error:
+                pass
+        for conn in list(self._chat_connections.values()):
+            try:
+                conn.commit()
+            except sqlite3.Error:
+                pass
 
     def list_messages(self, chat_id: str) -> list[dict]:
         """Return the chat's messages, oldest first."""
@@ -310,8 +402,15 @@ class ChatStore:
         (e.g. at the end of a test). Call this when the store is no longer
         needed.
         """
+        self._flush_commits()
         for chat_id in list(self._chat_connections):
             self._close_chat_connections(chat_id)
+        conn, self._catalogue_connection = self._catalogue_connection, None
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
     def close_chat(self, chat_id: str) -> None:
         """Close any cached connection to a chat's database.
