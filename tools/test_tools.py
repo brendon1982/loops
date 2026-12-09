@@ -285,7 +285,10 @@ class RegistryTests(unittest.TestCase):
     def test_all_tools_registered(self):
         names = [spec["function"]["name"] for spec in TOOLS]
         self.assertEqual(
-            names, ["run_command", "read_file", "write_file", "edit_file"]
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "board_list", "board_read", "board_create", "board_update",
+             "board_delete", "board_move"],
         )
 
     def test_dispatch_run_command(self):
@@ -403,7 +406,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("error", outcome.result)
 
     def test_board_tool_dispatch_resolves_board_path(self):
-        """Board tool names route to the (not-yet-implemented) branch."""
+        """Implemented board tools run against the resolved board path."""
         outcome = execute_tool(
             "board_list",
             {},
@@ -414,7 +417,8 @@ class RegistryTests(unittest.TestCase):
             max_output=8000,
             board_path=str(self.workspace / "custom" / "board.db"),
         )
-        self.assertIn("not implemented yet", outcome.result)
+        # An empty board lists every column with no cards.
+        self.assertIn("backlog (0):", outcome.result)
         self.assertEqual(outcome.metadata["tool"], "board_list")
         expected = os.path.normpath(
             os.path.join(str(self.workspace), "custom", "board.db"))
@@ -441,6 +445,10 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta["label"], "board_list wip")
         meta = tool_metadata("board_stats", {})
         self.assertEqual(meta["label"], "board_stats")
+        meta = tool_metadata("board_create", {"title": "Fix SSE dedupe"})
+        self.assertEqual(meta["label"], 'board_create "Fix SSE dedupe"')
+        meta = tool_metadata("board_move", {"card_id": "abc", "column": "todo"})
+        self.assertEqual(meta["label"], "board_move abc -> todo")
 
 
 class RegistrySplitTests(unittest.TestCase):
@@ -466,10 +474,13 @@ class RegistrySplitTests(unittest.TestCase):
             **kwargs,
         )
 
-    def test_chat_registry_exposes_four_core_tools(self):
+    def test_chat_registry_exposes_core_and_board_tools(self):
         names = [spec["function"]["name"] for spec in TOOLS]
         self.assertEqual(
-            names, ["run_command", "read_file", "write_file", "edit_file"]
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "board_list", "board_read", "board_create", "board_update",
+             "board_delete", "board_move"],
         )
 
     def test_loop_registry_exposes_four_core_tools(self):
@@ -496,7 +507,7 @@ class RegistrySplitTests(unittest.TestCase):
             execute_tool, "board_list", {},
             board_path=str(self.workspace / "custom" / "board.db"),
         )
-        self.assertIn("not implemented yet", outcome.result)
+        self.assertIn("backlog (0):", outcome.result)
         self.assertEqual(outcome.metadata["tool"], "board_list")
 
     def test_core_tools_dispatch_in_both_registries(self):

@@ -50,7 +50,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.board_support import resolve_board_path
+from tools.board_support import get_board_store, resolve_board_path
+from tools.board_tools import BOARD_CORE_TOOL_SPECS
+from tools.board_tools import board_create
+from tools.board_tools import board_delete
+from tools.board_tools import board_list
+from tools.board_tools import board_move
+from tools.board_tools import board_read
+from tools.board_tools import board_update
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -110,14 +117,56 @@ BOARD_CARD_TOOLS = frozenset({
 
 
 def _board_label(name: str, arguments: dict) -> str:
-    """Human-readable label for a board tool call."""
+    """Human-readable label for a board tool call.
+
+    The label names the real target of the call: the card id for
+    per-card tools (``board_move <card_id> -> todo``), the title for
+    ``board_create``, the column/filter for listing tools.
+    """
     card_id = str(arguments.get("card_id", "")).strip()
+    column = str(arguments.get("column", "")).strip()
+    if name == "board_create":
+        title = str(arguments.get("title", "")).strip()
+        return f'{name} "{title}"' if title else name
+    if name == "board_move":
+        if card_id and column:
+            return f"{name} {card_id} -> {column}"
+        if card_id:
+            return f"{name} {card_id}"
+        return name
     if card_id:
         return f"{name} {card_id}"
-    column = str(arguments.get("column", "")).strip()
     if column:
         return f"{name} {column}"
     return name
+
+
+#: Dispatch table for the implemented board tools: name -> a callable
+#: ``(store, arguments) -> result string``. Tools not listed here fall
+#: through to the "not implemented yet" branch.
+_BOARD_CORE_DISPATCH = {
+    "board_list": lambda store, a: board_list(
+        store, column=a.get("column"), search=a.get("search"),
+        limit=a.get("limit")),
+    "board_read": lambda store, a: board_read(
+        store, card_id=a.get("card_id"), title=a.get("title"),
+        history_limit=a.get("history_limit")),
+    "board_create": lambda store, a: board_create(
+        store, title=a.get("title", ""), description=a.get("description"),
+        goal_title=a.get("goal_title"), body=a.get("body"),
+        prompt=a.get("prompt"), column=a.get("column"),
+        workspace=a.get("workspace"), instance=a.get("instance"),
+        position=a.get("position")),
+    "board_update": lambda store, a: board_update(
+        store, card_id=a.get("card_id", ""), title=a.get("title"),
+        description=a.get("description"), goal_title=a.get("goal_title"),
+        body=a.get("body"), prompt=a.get("prompt")),
+    "board_delete": lambda store, a: board_delete(
+        store, card_id=a.get("card_id", "")),
+    "board_move": lambda store, a: board_move(
+        store, card_id=a.get("card_id", ""), column=a.get("column", ""),
+        position=a.get("position")),
+}
 
 
 @dataclass
@@ -265,8 +314,36 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
             )
 
-        # Board tools dispatch here once they land; the resolved board
-        # path is what each branch forwards to its tool function.
+        # Implemented board tools dispatch through the table above; the
+        # resolved board path is what each branch forwards to its tool
+        # function. A missing/broken store degrades to an error string.
+        if name in _BOARD_CORE_DISPATCH:
+            resolved_board_path = resolve_board_path(board_path, workspace)
+            store = get_board_store(resolved_board_path, workspace)
+            if isinstance(store, str):
+                return ToolOutcome(
+                    result=store,
+                    exit_code=None,
+                    duration_s=0.0,
+                    timed_out=False,
+                    command=f"{name} board={resolved_board_path}",
+                    metadata={"tool": name,
+                              "board_path": resolved_board_path},
+                )
+            try:
+                result = _BOARD_CORE_DISPATCH[name](store, arguments)
+            except Exception as exc:  # noqa: BLE001 — never escape a tool
+                result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command=f"{name} board={resolved_board_path}",
+                metadata={"tool": name, "board_path": resolved_board_path},
+            )
+
+        # Remaining board tools dispatch here once they land.
         if name in BOARD_TOOLS:
             resolved_board_path = resolve_board_path(board_path, workspace)
             return ToolOutcome(
