@@ -58,6 +58,10 @@ from tools.board_tools import board_list
 from tools.board_tools import board_move
 from tools.board_tools import board_read
 from tools.board_tools import board_update
+from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
+from tools.board_insight import board_events
+from tools.board_insight import board_history
+from tools.board_insight import board_stats
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -166,6 +170,15 @@ _BOARD_CORE_DISPATCH = {
     "board_move": lambda store, a: board_move(
         store, card_id=a.get("card_id", ""), column=a.get("column", ""),
         position=a.get("position")),
+    "board_history": lambda store, a: board_history(
+        store, card_id=a.get("card_id"), limit=a.get("limit"),
+        offset=a.get("offset")),
+    "board_events": lambda store, a: board_events(
+        store, card_id=a.get("card_id", ""),
+        iteration=a.get("iteration"), kind=a.get("kind"),
+        after=a.get("after"), limit=a.get("limit")),
+    "board_stats": lambda store, a: board_stats(
+        store, since_days=a.get("since_days")),
 }
 
 

@@ -1,52 +1,52 @@
 # Progress
 
-## Iteration: board tools — core CRUD (GOAL.md)
+## Iteration: board tools — insight (history, events, stats) (GOAL.md)
 
 ### Done this iteration
 
-- **`tools/board_tools.py`** (new): the six core board tools as pure
-  functions returning result strings — `board_list`, `board_read`,
-  `board_create`, `board_update`, `board_delete`, `board_move` — plus
-  their `TOOL_SPEC`s (`BOARD_CORE_TOOL_SPECS`) and stdlib-sqlite3 goal
-  DB helpers (`read_goal_text` / `write_goal_text`, board_api layout:
-  `goal` table, fixed row id 1). All errors are `error: ...` strings.
-- **`tools/core.py`**: added `_BOARD_CORE_DISPATCH` table; the board
-  dispatch branch now resolves the board path, gets the store via
-  `get_board_store` (broken store → `error: ...` result), and calls the
-  tool. Unimplemented board names still hit the "not implemented yet"
-  branch. `_board_label` now labels `board_create "title"` and
-  `board_move <card_id> -> column`.
-- **`tools/chat_registry.py`**: `TOOLS = CORE_TOOL_SPECS +
-  BOARD_CORE_TOOL_SPECS` (chat-only; loop registry untouched).
-- **`tools/test_tools.py`**: updated the placeholder assertions
-  ("not implemented yet" → real dispatch on an empty board), the
-  registered-tools name lists, and added label tests for
-  `board_create` / `board_move`.
-- **`tools/test_board_tools.py`** (new): 40 tests covering happy paths,
-  backlog-only edit rule, unique-title lookup (0/1/many), invalid
-  column / unknown card errors, history survival after delete,
-  registry dispatch for all six tools, broken-store degradation, and
-  loop-registry invisibility.
-
-### Fixes applied this iteration
-
-- **`board_update` goal-title contract**: when the card `title` is
-  edited (even with no goal fields passed), the goal row is rewritten
-  with the new card title, keeping the existing body/prompt. The goal
-  title follows the card title by default.
-- **`test_reorder_within_column`**: corrected the expectations to match
-  `BoardStore._position_at` semantics — a slot past the end appends
-  after the last card (2.0 → 3.0), and a slot between cards inserts at
-  the midpoint (slot 1.5 between 0.0 and 2.0 → 0.75).
-- **`test_all_six_dispatch_through_chat_registry`**: replaced the naive
-  `assertNotIn("error:", ...)` with `assertFalse(result.startswith("error:"))`
-  — `board_read` output legitimately contains `error:` as a record field
-  label.
+- **`tools/board_insight.py`** (new): the three read-only insight board
+  tools as pure functions returning result strings, plus their
+  `TOOL_SPEC`s (`BOARD_INSIGHT_TOOL_SPECS`):
+  - `board_history` — per-card history oldest-first, or board-wide
+    newest-first with `limit`/`offset` paging (defaults 50, max 200).
+    Card ids resolved to titles via `store.list_cards()`; deleted cards
+    render as `(card deleted)` so the log stays readable.
+  - `board_events` — the card's `events` table read straight from its
+    goal database (SQLite source of truth; no filesystem archive).
+    Filters: `iteration`, `kind`, `after` (seq high-water mark),
+    `limit` (default 100, max 500). Payloads rendered as compact JSON
+    when valid, raw text otherwise, truncated at 400 chars with an
+    explicit marker.
+  - `board_stats` — per-column counts, completion vs failure rate over
+    finished cards, median/mean iteration count per done card (from the
+    per-card `iterations` tables), oldest backlog item age in days, and
+    started/finished counts (all time, or within a `since_days` window).
+  - Read-only enforcement: the board catalogue and every goal database
+    are opened via `sqlite3.connect("file:...?mode=ro", uri=True)`, so
+    writes fail at the connection level. All errors are `error: ...`
+    strings; no exception escapes a tool. Stdlib only.
+- **`tools/core.py`**: added `board_history` / `board_events` /
+  `board_stats` branches to `_BOARD_CORE_DISPATCH` (they route through
+  the existing store-resolution branch, so a broken store degrades to
+  an `error: ...` result). Labels already worked via `_board_label`
+  (`board_history <card_id>`, `board_stats`).
+- **`tools/chat_registry.py`**: `TOOLS` now appends
+  `BOARD_INSIGHT_TOOL_SPECS` (chat-only; loop registry untouched).
+- **`tools/test_tools.py`**: updated the two registered-tools name
+  lists to include the three new tools.
+- **`tools/test_board_insight.py`** (new): 27 tests covering per-card
+  vs board-wide history (order, paging, bounds), deleted-card history
+  readability, event filtering (iteration/kind/after/limit/combined,
+  JSON vs raw payload, missing goal db), stats correctness against a
+  seeded fixture board (including the empty-board case and the
+  `since_days` window), read-only enforcement (byte-level DB snapshots
+  unchanged; no WAL/SHM sidecars created), registry dispatch, broken
+  store degradation, and loop-registry invisibility.
 
 ### Final state (verified)
 
-- `python -m unittest tools.test_board_tools` → 40 tests OK.
-- `python -m unittest discover -s tools -t .` → 132 tests OK.
+- `python -m unittest tools.test_board_insight` → 27 tests OK.
+- `python -m unittest discover -s tools -t .` → 159 tests OK.
 - `python run_tests.py --python-only` → all suites PASS (329 tests:
   tests, feeder, tools, ralphman).
 

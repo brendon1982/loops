@@ -1,61 +1,53 @@
-# Goal: Board tools — core CRUD (list, read, create, update, delete, move)
+# Goal: Board tools — insight (history, events, stats)
 
-Add the six core board tools as first-class tool calls, following the
-conventions established by the foundation work (TOOL_SPEC + pure function
+Add three read-only board tools as first-class tool calls, following the
+same conventions as the existing board tools (TOOL_SPEC + pure function
 returning a result string + registration in `TOOLS`, `execute_tool()`,
-and `tool_metadata()` in the chat registry (`tools/chat_registry.py`)).
+and `tool_metadata()` in the chat registry, `tools/chat_registry.py` —
+board tools are chat-only, never registered for the loops).
 
 ## Tools to add (one module each under `tools/`)
 
-1. **`board_list`** — list cards.
-   - Args: `column` (optional filter), `search` (optional substring on
-     title), `limit` (optional).
-   - Output: cards grouped by column in board order; each card shows id,
-     title, position, workspace, instance, created/updated, exit_status.
+1. **`board_history`** — card movement history.
+   - Args: `card_id` (history for one card, oldest first), or board-wide
+     when `card_id` is omitted (newest first, with `limit`/`offset`).
+   - Surfaces the `card_history` table: from/to column, reason
+     (`create|user|scheduler|recovery|stop`), exit status, error,
+     timestamp. Resolve `card_id` to a title in the output so the log is
+     readable even after a card is deleted.
 
-2. **`board_read`** — full detail for one card.
-   - Args: `card_id`, or `title` for unique-title lookup (error if the
-     title matches zero or multiple cards).
-   - Output: catalogue record + the goal text (title/body/prompt from the
-     card's goal database) + the most recent history rows.
+2. **`board_events`** — a card's loop event stream.
+   - Args: `card_id`, optional `iteration`, `kind` filter, `after`
+     (return events with seq greater than this), `limit`.
+   - Reads the `events` table from the card's goal database (SQLite is
+     the source of truth; the filesystem archive is derived and must not
+     be read here).
+   - Output: events in seq order with seq, iteration, kind, step,
+     payload (parsed JSON when valid, raw text otherwise), created.
 
-3. **`board_create`** — create a card.
-   - Args: `title` (required), `description`, `goal_title`, `body`,
-     `prompt`, `column` (default `backlog`; `todo` is allowed and queues
-     the card immediately), `workspace`, `instance`, `position` (optional
-     insert slot within the column).
-   - Output: the created card record. The per-card goal database is
-     created eagerly by `BoardStore.create_card`; the tool then writes
-     the goal text (title/body/prompt) into it.
-
-4. **`board_update`** — edit an editable card.
-   - Args: `card_id`, any of `title`, `description`, `goal_title`,
-     `body`, `prompt`.
-   - Rule: only cards in `backlog` are editable; for any other column
-     return a clear error string.
-
-5. **`board_delete`** — delete a card and its goal database.
-   - Args: `card_id`. `card_history` rows survive (append-only log).
-
-6. **`board_move`** — move or reorder a card.
-   - Args: `card_id`, `column`, optional `position` (insert slot).
-   - Movement reason recorded as `user`.
+3. **`board_stats`** — canned aggregates over the board.
+   - Args: `since_days` (optional; restrict to cards created/updated in
+     the window).
+   - Output: card counts per column; completion vs failure rate over
+     finished cards; median and mean iteration count per done card
+     (from the per-card `iterations` tables); oldest backlog item age in
+     days; cards started/finished in the window.
 
 ## Constraints
 
-- Use the defensive store helper from the foundation work; a missing or
-  broken store must produce an `error: ...` result string, never an
-  exception escaping the tool.
-- All errors are returned as `error: ...` strings (matching the existing
-  tools' style).
-- `tool_metadata()` labels name the real target, e.g.
-  `board_create "Fix SSE dedupe"` or `board_move <card_id> -> todo`.
+- Read-only: these tools must never mutate any database.
+- Use the defensive store helper; a missing or broken store produces an
+  `error: ...` result string, never an exception escaping the tool.
+- Bound all outputs (sensible default limits, explicit truncation
+  markers) so results stay model-readable.
 - Stdlib only.
 
 ## Definition of done
 
-- All six tools are registered and dispatchable through `execute_tool()`.
-- Unit tests cover: each tool's happy path, the backlog-only edit rule,
-  unique-title lookup (zero/multiple/one matches), invalid column and
-  unknown card errors, and the broken-store degradation.
+- All three tools are registered and dispatchable through
+  `execute_tool()`.
+- Unit tests cover: per-card vs board-wide history, deleted-card history
+  still readable, event filtering (iteration/kind/after/limit), stats
+  correctness against a seeded fixture board (including the empty-board
+  case), and read-only enforcement (no writes occur).
 - All existing tests pass, plus the new ones.
