@@ -38,6 +38,11 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["interval"], 1)
         self.assertIn("RalphMan chat", defaults["chatSystemPrompt"])
 
+    def test_board_limit_defaults(self):
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["boardQueryLimit"], 100)
+        self.assertEqual(defaults["boardSearchLimit"], 20)
+
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()
         a["maxSteps"] = 1
@@ -77,6 +82,15 @@ class ValidateSettingsTest(unittest.TestCase):
                 loop_settings.validate_settings({field: "10"})
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: True})
+
+    def test_board_limit_fields_must_be_integers(self):
+        for field in ("boardQueryLimit", "boardSearchLimit"):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: "10"})
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: True})
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: 0})
 
     def test_float_fields_must_be_numbers(self):
         for field in ("commandTimeout", "interval"):

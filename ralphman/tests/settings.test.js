@@ -21,6 +21,8 @@ const SETTINGS = {
   taskkillTimeout: 10,
   maxWriteSize: 1000000,
   maxEditHunks: 50,
+  boardQueryLimit: 100,
+  boardSearchLimit: 20,
   interval: 1,
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
@@ -50,6 +52,8 @@ describe("Settings view", () => {
       settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
       settingMaxWriteSize: dom.getElementById("setting-max-write-size"),
       settingMaxEditHunks: dom.getElementById("setting-max-edit-hunks"),
+      settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
+      settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
@@ -110,6 +114,8 @@ describe("Settings view", () => {
     expect(el.settingTaskkillTimeout.value).toBe("10");
     expect(el.settingMaxWriteSize.value).toBe("1000000");
     expect(el.settingMaxEditHunks.value).toBe("50");
+    expect(el.settingBoardQueryLimit.value).toBe("100");
+    expect(el.settingBoardSearchLimit.value).toBe("20");
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.checked).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
@@ -337,6 +343,24 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Max edit hunks");
   });
 
+  it("rejects a board query limit below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingBoardQueryLimit.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Board query limit");
+  });
+
+  it("rejects a board search limit below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingBoardSearchLimit.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Board search limit");
+  });
+
   it("sends the new tool settings in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -350,6 +374,8 @@ describe("Settings view", () => {
     el.settingTaskkillTimeout.value = "3";
     el.settingMaxWriteSize.value = "2048";
     el.settingMaxEditHunks.value = "10";
+    el.settingBoardQueryLimit.value = "25";
+    el.settingBoardSearchLimit.value = "5";
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.maxTokens).toBe(4096);
@@ -358,6 +384,8 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.taskkillTimeout).toBe(3);
     expect(fetchMock.lastBody.maxWriteSize).toBe(2048);
     expect(fetchMock.lastBody.maxEditHunks).toBe(10);
+    expect(fetchMock.lastBody.boardQueryLimit).toBe(25);
+    expect(fetchMock.lastBody.boardSearchLimit).toBe(5);
   });
 
   it("reports server-side errors in the message line", async () => {

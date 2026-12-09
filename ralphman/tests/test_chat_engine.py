@@ -8,6 +8,7 @@ temporary workspace.
 Run with:  python -m unittest ralphman.tests.test_chat_engine -v
 """
 
+import json
 import os
 import shutil
 import sys
@@ -240,6 +241,69 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(len(tool_messages), 1)
         self.assertIn("exceeds max_write_size (100 bytes)", tool_messages[0]["content"])
         self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "big.txt")))
+
+    def test_board_query_limit_setting_reaches_execute_tool(self):
+        # ``query_limit`` must reach execute_tool as the board_query
+        # default row cap: seed 5 cards, run a turn with query_limit=2,
+        # and assert the tool result reports limit=2 and truncation.
+        from ralphman.board import BoardStore
+        board_path = os.path.join(self.tmpdir, "ralphman", "data",
+                                  "board.db")
+        board = BoardStore(board_path=board_path)
+        for i in range(5):
+            board.create_card("Card %d" % i)
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "board_query",
+                             "arguments": json.dumps({
+                                 "db": "board",
+                                 "sql": "SELECT id FROM cards"})},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn, query_limit=2)
+        self.assertEqual(result["reply"], "done")
+        tool_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("query ok (2 row(s), truncated, limit=2)",
+                      tool_messages[0]["content"])
+        self.assertIn("... truncated: more rows exist (limit=2)",
+                      tool_messages[0]["content"])
+
+    def test_board_search_limit_setting_reaches_execute_tool(self):
+        # ``search_limit`` must reach execute_tool as the board_search
+        # default card cap: seed 5 matching cards, run a turn with
+        # search_limit=2, and assert the tool result reports limit=2.
+        from ralphman.board import BoardStore
+        board_path = os.path.join(self.tmpdir, "ralphman", "data",
+                                  "board.db")
+        board = BoardStore(board_path=board_path)
+        for i in range(5):
+            board.create_card("Widget %d" % i,
+                              description="needle %d" % i)
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "board_search",
+                             "arguments": json.dumps({"query": "needle"})},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn, search_limit=2)
+        self.assertEqual(result["reply"], "done")
+        tool_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("search ok (2 card(s), truncated, limit=2)",
+                      tool_messages[0]["content"])
+        self.assertIn("... truncated: more matches exist (limit=2)",
+                      tool_messages[0]["content"])
 
     def test_distinct_tool_rounds_are_not_limited(self):
         # The chat must not cap the number of tool-call rounds: a turn with

@@ -1,61 +1,68 @@
-# Goal 01: Inject board tool limits through the tool dispatch
+# Goal 02: Expose board tool limits in the settings menu
 
-Make the row limits of the two board query tools configurable via
-injected keyword arguments, following the exact pattern the core tools
-already use (`max_write_size`, `max_hunks`, `poll_interval`, ...).
+Wire the board tool row limits (added as injected kwargs in goal 01)
+through the settings file, the chat turn path, and the settings menu UI,
+so users can configure them like `maxWriteSize` / `maxEditHunks`.
 
-## Context
+Depends on goal 01 (`query_limit` / `search_limit` kwargs on
+`make_execute_tool`, `default_limit` on `board_query` / `board_search`).
 
-- `tools/board_query.py` has module constants `DEFAULT_QUERY_LIMIT = 100`
-  and `MAX_QUERY_LIMIT = 500`; `tools/board_search.py` has
-  `DEFAULT_SEARCH_LIMIT = 20` and `MAX_SEARCH_LIMIT = 100`.
-- `tools/core.py::make_execute_tool` already accepts configured knobs as
-  keyword arguments (each defaulting to the module constant) and forwards
-  them to the tool functions. The board dispatch table
-  (`_BOARD_CORE_DISPATCH`) currently forwards only the caller's
-  `limit` argument.
-- This goal is plumbing only. Do NOT touch the settings file, the
-  settings menu, or the chat engine — that is goal 02. Do NOT change
-  any test files — that is goal 03.
+## Context — the existing pattern to copy
+
+- `ralphman/settings.py`: `DEFAULTS` dict (e.g. `"maxWriteSize":
+  1_000_000`), field-type tables (`_INT_FIELDS` / `_FLOAT_FIELDS`),
+  validation, and `build_ralph_args` for the CLI channel.
+- `ralphman/chat_api.py`: reads `settings["maxWriteSize"]` etc. and
+  passes them to `chat_engine.run_chat_turn(...)`.
+- `ralphman/chat_engine.py::run_chat_turn`: accepts optional kwargs
+  (`max_write_size`, `max_edit_hunks`, ...) and forwards them into
+  `execute_tool(...)` via `tool_kwargs`.
+- `ralphman/static/partials/view-settings.html`,
+  `ralphman/static/js/main.js`, `ralphman/static/js/settings.js`:
+  input element, element registry, load/save mapping, and client-side
+  validation.
+- `ralphman/tests/settings.test.js` and the Python settings tests cover
+  the settings screen and validation.
 
 ## What to build
 
-1. **`tools/board_query.py`**: add a `default_limit: int = None` keyword
-   parameter to `board_query()`. When `None`, the existing
-   `DEFAULT_QUERY_LIMIT` is used; when set, it replaces the default (the
-   `MAX_QUERY_LIMIT` clamp still applies via `_bounded_int`). Update the
-   docstring.
+1. **Settings keys**: add `boardQueryLimit` (default 100) and
+   `boardSearchLimit` (default 20) to `ralphman/settings.py` `DEFAULTS`,
+   with integer validation (must be >= 1; values above the tool's hard
+   max are clamped by the tool itself, so no upper-bound validation is
+   required — but reject non-integers and values < 1).
 
-2. **`tools/board_search.py`**: same treatment — add
-   `default_limit: int = None` to `board_search()`, defaulting to
-   `DEFAULT_SEARCH_LIMIT` when `None`.
+2. **Chat turn path**: thread the two values through
+   `ralphman/chat_api.py` -> `ralphman/chat_engine.py::run_chat_turn`
+   (new optional kwargs `query_limit` / `search_limit`, defaulting to
+   `None` like the existing knobs) -> `execute_tool(...)` as
+   `query_limit=` / `search_limit=`.
 
-3. **`tools/core.py`**: add `query_limit: int = None` and
-   `search_limit: int = None` keyword parameters to the closure returned
-   by `make_execute_tool` (documented like the existing knobs: each
-   defaults to the value the tool module hard-codes, so direct callers
-   and tests are unaffected). Forward them in the `board_query` and
-   `board_search` dispatch branches as `default_limit=query_limit` /
-   `default_limit=search_limit`.
+3. **Settings menu UI**: add "Board query limit" and "Board search
+   limit" number inputs to `view-settings.html`, register them in
+   `main.js`, load/save them in `settings.js`, and add client-side
+   validation matching the Python rules.
 
-4. **Tests for the new plumbing** (new test cases, e.g. appended to
-   `tools/test_board_query.py` and `tools/test_board_search.py`, or a
-   small new test module — your choice, but do not restructure existing
-   tests):
-   - Calling through `execute_tool(...)` (the `make_execute_tool`
-     closure) with `query_limit=2` / `search_limit=2` truncates at 2
-     rows/cards even though the default is 100/20.
-   - Calling without the kwarg still uses the shipped default.
-   - An injected default above `MAX_QUERY_LIMIT` is still clamped.
+4. **Tests**:
+   - Python: settings defaults include the new keys; validation rejects
+     bad values; `chat_api`/`chat_engine` pass them through (extend the
+     existing settings / chat engine tests).
+   - JS: extend `ralphman/tests/settings.test.js` for the new fields.
+
+5. **CLI channel**: check whether `ralph/cli.py` and
+   `ralphman/loop/settings.py` need matching entries. The board tools
+   are chat-only (never registered for the loops), so if
+   `ChannelParityTest` does not require these keys, do NOT add loop
+   settings or CLI flags for them — document the decision in
+   PROGRESS.md instead. If the parity test does fail without them, add
+   the minimal matching entries it requires.
 
 ## Acceptance criteria
 
-- [ ] `board_query` and `board_search` accept `default_limit` and honour
-      it; behaviour is unchanged when it is not passed.
-- [ ] `make_execute_tool` accepts `query_limit` / `search_limit` and
-      forwards them; all existing tests still pass.
-- [ ] New tests cover injection, the unchanged default, and clamping.
-- [ ] `python -m unittest discover -s tools -t .` passes (or the
-      project's usual test command for the tools suite).
-- [ ] No changes to `ralphman/settings.py`, the settings UI, or the
-      chat engine.
+- [ ] `boardQueryLimit` / `boardSearchLimit` appear in the settings
+      defaults, validation, and the settings menu (load, save,
+      validate).
+- [ ] A chat turn dispatches `board_query` / `board_search` with the
+      configured limits.
+- [ ] Python and JS settings tests pass, including new coverage.
+- [ ] The full Python test suite passes.

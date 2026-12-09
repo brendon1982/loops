@@ -89,7 +89,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   kill_grace_timeout: float = None,
                   taskkill_timeout: float = None,
                   max_write_size: int = None,
-                  max_edit_hunks: int = None) -> dict:
+                  max_edit_hunks: int = None,
+                  query_limit: int = None,
+                  search_limit: int = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
@@ -239,6 +241,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             tool_kwargs["max_write_size"] = max_write_size
                         if max_edit_hunks is not None:
                             tool_kwargs["max_hunks"] = max_edit_hunks
+                        if query_limit is not None:
+                            tool_kwargs["query_limit"] = query_limit
+                        if search_limit is not None:
+                            tool_kwargs["search_limit"] = search_limit
                         outcome = execute_tool(
                             name,
                             arguments,

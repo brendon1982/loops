@@ -33,6 +33,8 @@ function createSettingsModule(deps) {
     el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
     el.settingMaxWriteSize.value = String(settings.maxWriteSize);
     el.settingMaxEditHunks.value = String(settings.maxEditHunks);
+    el.settingBoardQueryLimit.value = String(settings.boardQueryLimit);
+    el.settingBoardSearchLimit.value = String(settings.boardSearchLimit);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
@@ -55,6 +57,8 @@ function createSettingsModule(deps) {
       taskkillTimeout: Number(el.settingTaskkillTimeout.value),
       maxWriteSize: Number(el.settingMaxWriteSize.value),
       maxEditHunks: Number(el.settingMaxEditHunks.value),
+      boardQueryLimit: Number(el.settingBoardQueryLimit.value),
+      boardSearchLimit: Number(el.settingBoardSearchLimit.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
@@ -101,6 +105,12 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1) {
       return "Max edit hunks must be at least 1.";
+    }
+    if (!Number.isInteger(data.boardQueryLimit) || data.boardQueryLimit < 1) {
+      return "Board query limit must be at least 1.";
+    }
+    if (!Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1) {
+      return "Board search limit must be at least 1.";
     }
     if (!Number.isFinite(data.interval) || data.interval < 0) {
       return "Interval must be at least 0.";

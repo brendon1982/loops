@@ -217,6 +217,29 @@ class ChatEndpointsTest(unittest.TestCase):
         contents = [m["content"] for m in body["messages"]]
         self.assertEqual(contents, ["ping", "pong"])
 
+    def test_send_forwards_board_limit_settings_to_turn(self):
+        # chat_api must read boardQueryLimit / boardSearchLimit from the
+        # settings and pass them into run_chat_turn as query_limit /
+        # search_limit.
+        captured = {}
+
+        def fake_turn(*, store, chat_id, user_text, **kwargs):
+            captured.update(kwargs)
+            store.add_message(chat_id, "user", user_text)
+            store.add_message(chat_id, "assistant", "ok")
+            return {"reply": "ok"}
+
+        chat_api.chat_engine.run_chat_turn = fake_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        self.assertEqual(captured.get("query_limit"), 100)
+        self.assertEqual(captured.get("search_limit"), 20)
+
     def test_double_send_while_turn_running_is_409(self):
         def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
             store.add_message(chat_id, "user", user_text)

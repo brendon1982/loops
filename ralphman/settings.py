@@ -72,6 +72,11 @@ DEFAULTS = {
     "taskkillTimeout": 10.0,
     "maxWriteSize": 1_000_000,
     "maxEditHunks": 50,
+    # Chat-only board tool row limits (board_query / board_search are
+    # never registered for the loops, so these have no CLI/loop
+    # counterpart; see ChannelParityTest in ralphman/tests/test_settings.py).
+    "boardQueryLimit": 100,
+    "boardSearchLimit": 20,
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (
@@ -130,7 +135,7 @@ LOOP_PROMPT_MAX = 64 * 1024
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "maxWriteSize", "maxEditHunks",
-               "chatDuplicateStopAt")
+               "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -221,6 +226,10 @@ def validate_settings(data) -> dict:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:
         raise ValueError("Chat duplicate stop threshold must be at least 1.")
+    if result["boardQueryLimit"] < 1:
+        raise ValueError("Board query limit must be at least 1.")
+    if result["boardSearchLimit"] < 1:
+        raise ValueError("Board search limit must be at least 1.")
     return result
 
 

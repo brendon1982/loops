@@ -84,6 +84,8 @@
     settingTaskkillTimeout: document.getElementById("setting-taskkill-timeout"),
     settingMaxWriteSize: document.getElementById("setting-max-write-size"),
     settingMaxEditHunks: document.getElementById("setting-max-edit-hunks"),
+    settingBoardQueryLimit: document.getElementById("setting-board-query-limit"),
+    settingBoardSearchLimit: document.getElementById("setting-board-search-limit"),
     settingInterval: document.getElementById("setting-interval"),
     settingVerbose: document.getElementById("setting-verbose"),
     settingChatSystemPrompt: document.getElementById("setting-chat-system-prompt"),

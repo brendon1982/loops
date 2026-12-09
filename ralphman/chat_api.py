@@ -90,6 +90,8 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                 taskkill_timeout=float(settings["taskkillTimeout"]),
                 max_write_size=int(settings["maxWriteSize"]),
                 max_edit_hunks=int(settings["maxEditHunks"]),
+                query_limit=int(settings["boardQueryLimit"]),
+                search_limit=int(settings["boardSearchLimit"]),
                 duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),
