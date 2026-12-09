@@ -1,6 +1,6 @@
 # Progress — Goal 06: Log exporter (SQLite → filesystem sync)
 
-## Status: COMPLETE (verified this iteration)
+## Status: COMPLETE (re-verified this iteration)
 
 ## Done
 
@@ -23,14 +23,16 @@
 
 ## Verification (this iteration)
 
+- Restored `goals/06-log-exporter.md`, which had been accidentally
+  deleted in the working tree (restoration only — file content matches
+  the committed version).
 - `python -m unittest tests.test_log_exporter` → 15/15 OK.
-- Full suite `python -m unittest discover -s tests` → **313 tests, OK**
-  (one transient error on the first run did not reproduce).
+- Full suite `python -m unittest discover -s tests` → **313 tests, OK**.
 - `python tools/verify_log_exporter.py` → OK: a loop run through the new
   system exports 24 events to `.ralph/`; tree is browsable and
   idempotent.
-- `ralph/`, `ralph_feeder.py`, and `goals/` untouched (restored
-  `goals/06-log-exporter.md`, which had been accidentally deleted).
+- `git diff HEAD -- ralph/ ralph_feeder.py goals/` → empty: protected
+  files untouched.
 
 ## Definition of done
 
