@@ -1,0 +1,259 @@
+"""Tests for ``shared.api_client``: retry/backoff, model resolution, chat.
+
+The transport (``urllib.request.urlopen``) is faked by patching
+``shared.api_client.urllib.request.urlopen``; ``time.sleep`` is patched so
+the backoff does not actually wait.
+"""
+
+import io
+import json
+import socket
+import sys
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+# Allow running this module directly (`python shared/tests/test_api_client.py`)
+# as well as via discovery from the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from shared import api_client
+
+
+class _FakeResponse(io.BytesIO):
+    """Minimal stand-in for the urlopen context manager."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+def _ok_response(payload: dict):
+    return _FakeResponse(json.dumps(payload).encode("utf-8"))
+
+
+def _http_error(code: int, detail: str = "boom"):
+    return urllib.error.HTTPError(
+        "http://fake/v1/path", code, "err", {}, io.BytesIO(detail.encode("utf-8"))
+    )
+
+
+class ApiRequestTests(unittest.TestCase):
+    def setUp(self):
+        self.sleep = mock.patch.object(api_client.time, "sleep").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_success_returns_parsed_json(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"ok": True}),
+        ) as urlopen:
+            result = api_client.api_request(
+                "http://fake/v1", "/models", "key", {"a": 1}
+            )
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_retryable_http_code_then_success(self):
+        responses = [_http_error(503), _ok_response({"ok": True})]
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen", side_effect=responses
+        ) as urlopen:
+            result = api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(urlopen.call_count, 2)
+        # One backoff sleep after the first failure.
+        self.assertEqual(self.sleep.call_count, 1)
+        self.assertEqual(self.sleep.call_args_list[0], mock.call(2 ** 0))
+
+    def test_all_retryable_codes_are_retried(self):
+        for code in (429, 500, 502, 503, 504):
+            with self.subTest(code=code):
+                self.sleep.reset_mock()
+                responses = [_http_error(code)] * 3 + [_ok_response({"ok": True})]
+                with mock.patch.object(
+                    api_client.urllib.request, "urlopen", side_effect=responses
+                ):
+                    result = api_client.api_request(
+                        "http://fake/v1", "/models", "key"
+                    )
+                self.assertEqual(result, {"ok": True})
+
+    def test_non_retryable_http_code_fails_immediately(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            side_effect=_http_error(404),
+        ) as urlopen:
+            with self.assertRaises(RuntimeError) as ctx:
+                api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(self.sleep.call_count, 0)
+        self.assertIn("HTTP 404", str(ctx.exception))
+
+    def test_network_error_then_success(self):
+        responses = [urllib.error.URLError("down"), _ok_response({"ok": True})]
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen", side_effect=responses
+        ) as urlopen:
+            result = api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(urlopen.call_count, 2)
+
+    def test_network_errors_exhaust_after_four_attempts(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            side_effect=ConnectionError("refused"),
+        ) as urlopen:
+            with self.assertRaises(RuntimeError) as ctx:
+                api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(urlopen.call_count, 4)
+        # Backoff sleeps: 1, 2, 4 seconds between the four attempts.
+        self.assertEqual(
+            self.sleep.call_args_list,
+            [mock.call(1), mock.call(2), mock.call(4)],
+        )
+        self.assertIn("refused", str(ctx.exception))
+
+    def test_retryable_http_exhaustion(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            side_effect=_http_error(500),
+        ) as urlopen:
+            with self.assertRaises(RuntimeError) as ctx:
+                api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(urlopen.call_count, 4)
+        self.assertIn("HTTP 500", str(ctx.exception))
+
+    def test_socket_timeout_is_retried(self):
+        responses = [socket.timeout("slow"), _ok_response({"ok": True})]
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen", side_effect=responses
+        ):
+            result = api_client.api_request("http://fake/v1", "/models", "key")
+        self.assertEqual(result, {"ok": True})
+
+
+class ResolveModelTests(unittest.TestCase):
+    def setUp(self):
+        self.sleep = mock.patch.object(api_client.time, "sleep").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_requested_model_wins_without_calling_api(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen"
+        ) as urlopen:
+            self.assertEqual(
+                api_client.resolve_model("http://fake/v1", "key", "gpt-x"),
+                "gpt-x",
+            )
+        urlopen.assert_not_called()
+
+    def test_first_model_from_data_key(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"data": [{"id": "first"}, {"id": "second"}]}),
+        ):
+            self.assertEqual(
+                api_client.resolve_model("http://fake/v1", "key", ""), "first"
+            )
+
+    def test_first_model_from_models_key(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"models": [{"id": "only"}]}),
+        ):
+            self.assertEqual(
+                api_client.resolve_model("http://fake/v1", "key", ""), "only"
+            )
+
+    def test_no_models_raises_system_exit(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"data": []}),
+        ):
+            with self.assertRaises(SystemExit):
+                api_client.resolve_model("http://fake/v1", "key", "")
+
+
+class ChatTests(unittest.TestCase):
+    def setUp(self):
+        self.sleep = mock.patch.object(api_client.time, "sleep").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_tools_sent_verbatim_and_message_returned(self):
+        tools = [
+            {"type": "function",
+             "function": {"name": "run_command",
+                          "description": "run", "parameters": {}}},
+            {"type": "function",
+             "function": {"name": "read_file",
+                          "description": "read", "parameters": {}}},
+        ]
+        message = {"role": "assistant", "content": "hi"}
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["method"] = request.get_method()
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [{"message": message}]})
+
+        messages = [{"role": "user", "content": "hello"}]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            result = api_client.chat(
+                "http://fake/v1", "key", "model-x", messages, tools
+            )
+
+        self.assertEqual(result, message)
+        self.assertEqual(captured["url"], "http://fake/v1/chat/completions")
+        self.assertEqual(captured["method"], "POST")
+        # The caller's tool list appears verbatim in the payload.
+        self.assertEqual(captured["body"]["tools"], tools)
+        self.assertEqual(captured["body"]["messages"], messages)
+        self.assertEqual(captured["body"]["model"], "model-x")
+        self.assertEqual(captured["body"]["tool_choice"], "auto")
+        self.assertEqual(captured["body"]["temperature"], 0)
+        self.assertEqual(captured["body"]["max_tokens"], 16384)
+
+    def test_tools_argument_is_required(self):
+        with self.assertRaises(TypeError):
+            api_client.chat("http://fake/v1", "key", "model-x", [])
+
+    def test_no_choices_raises(self):
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"choices": []}),
+        ):
+            with self.assertRaises(RuntimeError):
+                api_client.chat("http://fake/v1", "key", "m", [], [])
+
+
+class RegistryNeutralityTests(unittest.TestCase):
+    def test_module_has_no_registry_or_package_imports(self):
+        """``shared/api_client.py`` must not import any registry or any of
+        ``ralph/``, ``ralph2/``, ``ralphman/`` (checked via the AST so
+        docstring mentions of the provenance are fine)."""
+        import ast
+
+        path = Path(__file__).resolve().parent.parent / "api_client.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imported = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.append(node.module or "")
+        for name in imported:
+            root = name.split(".")[0]
+            self.assertNotIn(root, ("ralph", "ralph2", "ralphman", "tools"),
+                             f"api_client.py must not import {name!r}")
+            self.assertNotIn("registry", name,
+                             f"api_client.py must not import {name!r}")
+
+
+if __name__ == "__main__":
+    unittest.main()
