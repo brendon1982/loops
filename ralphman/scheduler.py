@@ -21,6 +21,20 @@ down. It runs a single loop at a time:
 The loop runner is injected (a callable), so tests use a fake engine
 and the server wires in the real ``ralph2`` runner.
 
+Dependency gating: when scanning the ``todo`` column, a card whose
+``depends_on`` links point at cards that are not all in ``done`` is
+skipped (blocked); the scheduler picks the lowest-position *eligible*
+card instead. When every todo card is blocked the scheduler stays idle
+(no card runs, no history is written). Blocked state is visible via
+:meth:`BoardStore.blocked_cards` and the ``/api/scheduler/status``
+endpoint.
+
+Failure propagation rule: if a dependency lands in ``failed``, its
+dependents simply stay blocked — the scheduler never moves a dependent
+automatically when its dependency fails. The dependent becomes
+eligible again only when the dependency (or a replacement card with
+the same id) reaches ``done``, or the link is removed.
+
 Crash recovery: :meth:`Scheduler.recover` is called at server startup
 and moves any card left in ``wip`` (its loop died with the process) to
 ``failed`` with an explanatory error, so state never silently rots.
@@ -153,11 +167,21 @@ class Scheduler:
             self._run_card(card)
 
     def _next_todo_card(self) -> dict | None:
-        """Return the to-do card with the lowest position, or None."""
+        """Return the lowest-position *eligible* to-do card, or None.
+
+        A card is blocked when any of its ``depends_on`` links points
+        at a card that is not in ``done``; blocked cards are skipped in
+        favour of lower-priority eligible ones. When every todo card is
+        blocked the scheduler stays idle (None).
+        """
         todo = self.store.list_cards_by_column().get("todo", [])
         if not todo:
             return None
-        return min(todo, key=lambda c: (c["position"], c["id"]))
+        blocked_ids = {entry["id"] for entry in self.store.blocked_cards()}
+        eligible = [c for c in todo if c["id"] not in blocked_ids]
+        if not eligible:
+            return None
+        return min(eligible, key=lambda c: (c["position"], c["id"]))
 
     def _run_card(self, card: dict) -> None:
         """Move one card to wip, run its loop, apply the lifecycle rules."""

@@ -531,6 +531,25 @@ class BoardApiTest(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertFalse(body["ok"])
 
+    def test_scheduler_status_reports_blocked_cards(self):
+        store = paths.get_board_store()
+        dep = store.create_card("Dependency", column="todo")
+        dependent = store.create_card("Dependent", column="todo")
+        store.add_link(dependent["id"], dep["id"], "depends_on")
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertEqual(status, 200)
+        self.assertIn("blockedCards", body)
+        self.assertEqual([entry["id"] for entry in body["blockedCards"]],
+                         [dependent["id"]])
+        entry = body["blockedCards"][0]
+        self.assertEqual(entry["title"], "Dependent")
+        self.assertEqual(entry["blockedBy"],
+                         [{"id": dep["id"], "title": "Dependency"}])
+        # Once the dependency is done, nothing is blocked.
+        store.move_card(dep["id"], "done", reason="user")
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertEqual(body["blockedCards"], [])
+
 
 class _FakeResult:
     """Stand-in for ralph2.engine.LoopResult in scheduler tests."""

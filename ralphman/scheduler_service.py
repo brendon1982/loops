@@ -120,12 +120,38 @@ def get_log_exporter() -> log_exporter_module.LogExporter:
 
 
 def scheduler_status() -> dict:
-    """Scheduler status for the goal 04 API: running? current card?"""
+    """Scheduler status for the goal 04 API: running? current card?
+
+    Also reports ``blockedCards``: the todo cards whose ``depends_on``
+    links are not all satisfied, each with its unmet dependencies (so
+    the UI and tools can see why the scheduler is idle).
+    """
     sched = get_scheduler()
     return {
         "running": sched.is_running,
         "currentCardId": sched.current_card_id,
+        "blockedCards": _blocked_cards_payload(sched.store),
     }
+
+
+def _blocked_cards_payload(store) -> list:
+    """Serialise ``store.blocked_cards()`` for the status API.
+
+    Degrades to an empty list when the store cannot be read (the status
+    endpoint must never fail because of the blocked-card scan).
+    """
+    try:
+        return [
+            {
+                "id": card["id"],
+                "title": card["title"],
+                "position": card["position"],
+                "blockedBy": card["blocked_by"],
+            }
+            for card in store.blocked_cards()
+        ]
+    except Exception:  # noqa: BLE001 - status must stay readable
+        return []
 
 
 def scheduler_start() -> tuple[bool, str]:

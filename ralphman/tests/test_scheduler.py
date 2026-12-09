@@ -275,6 +275,111 @@ class StopTest(SchedulerTestBase):
             scheduler.stop()
 
 
+class DependencyGatingTest(SchedulerTestBase):
+    """The scheduler skips todo cards blocked by depends_on links."""
+
+    def test_eligible_pick_order_with_dependencies(self):
+        dep = self.store.create_card("dependency", column="backlog")
+        dependent = self.make_todo("dependent", position=1.0)
+        free = self.make_todo("free", position=2.0)
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        runner = FakeRunner([FakeResult("complete"), "wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            # The blocked dependent is skipped: the free card runs first.
+            self.assertTrue(self.wait_for(
+                lambda: runner.calls and runner.calls[0][0] == free["id"]))
+            # Once the dependency is done, the dependent becomes eligible.
+            self.store.move_card(dep["id"], "done", reason="user")
+            self.assertTrue(self.wait_for(
+                lambda: len(runner.calls) > 1
+                and runner.calls[1][0] == dependent["id"]))
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(free["id"])["column"], "done")
+
+    def test_blocked_card_skipped_in_favour_of_lower_priority_eligible(self):
+        blocked = self.make_todo("blocked", position=1.0)
+        dep = self.make_todo("dependency", position=2.0)
+        self.store.add_link(blocked["id"], dep["id"], "depends_on")
+        runner = FakeRunner([FakeResult("complete"), "wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            # The lower-position blocked card is skipped for the
+            # higher-position eligible one.
+            self.assertTrue(self.wait_for(
+                lambda: runner.calls and runner.calls[0][0] == dep["id"]))
+        finally:
+            scheduler.stop()
+        self.assertEqual(self.store.get_card(blocked["id"])["column"], "todo")
+
+    def test_all_blocked_scheduler_stays_idle(self):
+        dep = self.make_todo("dependency", position=1.0)
+        dependent = self.make_todo("dependent", position=2.0)
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        # The dependency itself is blocked by a card outside todo.
+        outside = self.store.create_card("outside", column="backlog")
+        self.store.add_link(dep["id"], outside["id"], "depends_on")
+        runner = FakeRunner([])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            time.sleep(0.15)
+        finally:
+            scheduler.stop()
+        self.assertEqual(runner.calls, [])
+        self.assertIsNone(scheduler.current_card_id)
+        self.assertEqual(self.store.get_card(dependent["id"])["column"], "todo")
+        self.assertEqual(self.store.get_card(dep["id"])["column"], "todo")
+        # No movement history was written: only the create rows exist.
+        self.assertEqual(
+            [h["to_column"] for h in self.store.card_history(dependent["id"])],
+            ["todo"])
+        self.assertEqual(
+            [h["to_column"] for h in self.store.card_history(dep["id"])],
+            ["todo"])
+
+    def test_dependency_done_unblocks_dependent_on_next_poll(self):
+        dep = self.make_todo("dependency", position=1.0)
+        dependent = self.make_todo("dependent", position=2.0)
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        runner = FakeRunner([FakeResult("complete"), FakeResult("complete")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(dep["id"])["column"] == "done"))
+            # The dependent runs next, without any manual intervention.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(dependent["id"])["column"]
+                == "done"))
+        finally:
+            scheduler.stop()
+        self.assertEqual([call[0] for call in runner.calls],
+                         [dep["id"], dependent["id"]])
+
+    def test_dependency_failing_leaves_dependents_blocked(self):
+        dep = self.make_todo("dependency", position=1.0)
+        dependent = self.make_todo("dependent", position=2.0)
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        runner = FakeRunner([FakeResult("failed", error="boom"), "wait"])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(dep["id"])["column"] == "failed"))
+            time.sleep(0.15)
+        finally:
+            scheduler.stop()
+        # The dependent stays blocked: no automatic movement.
+        self.assertEqual(self.store.get_card(dependent["id"])["column"], "todo")
+        self.assertEqual([call[0] for call in runner.calls], [dep["id"]])
+        blocked = self.store.blocked_cards()
+        self.assertEqual([entry["id"] for entry in blocked], [dependent["id"]])
+
+
 class RecoverTest(SchedulerTestBase):
     def test_recover_moves_stale_wip_cards_to_failed(self):
         stale = self.make_todo("stale")

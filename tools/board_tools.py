@@ -404,6 +404,25 @@ def _fmt_link_rows(store, links: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _fmt_blocked_by(store, card: dict) -> str:
+    """Unmet dependency titles for a todo card (empty when eligible).
+
+    Only todo cards can be blocked; every other column renders empty.
+    A dependency whose card no longer exists renders as ``(deleted)``.
+    """
+    if card.get("column") != "todo":
+        return ""
+    try:
+        blocked = {entry["id"]: entry for entry in store.blocked_cards()}
+    except Exception:  # noqa: BLE001 - degrade to no blocked info
+        return ""
+    entry = blocked.get(card["id"])
+    if not entry:
+        return ""
+    titles = [dep.get("title") or "(deleted)" for dep in entry["blocked_by"]]
+    return ", ".join(titles)
+
+
 def _error(exc: Exception) -> str:
     return "error: %s: %s" % (type(exc).__name__, exc)
 
@@ -526,6 +545,8 @@ def board_read(store, card_id: str = None, title: str = None,
     lines.append("")
     lines.append("links:")
     lines.append(_fmt_link_rows(store, links))
+    lines.append("")
+    lines.append("blocked_by: %s" % _fmt_blocked_by(store, card))
     lines.append("")
     lines.append("history (most recent %d of %d, oldest first):"
                  % (len(recent), len(history)))

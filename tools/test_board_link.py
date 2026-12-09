@@ -285,5 +285,38 @@ class BoardReadLinksTests(LinkToolTestCase):
         self.assertIn("(deleted)", result)
 
 
+class BoardReadBlockedByTests(LinkToolTestCase):
+    def test_board_read_blocked_by_lists_unmet_dependency_titles(self):
+        dep = self.store.create_card("Dependency", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        result = board_read(self.store, card_id=dependent["id"])
+        self.assertIn("blocked_by: Dependency", result)
+
+    def test_board_read_blocked_by_empty_when_eligible(self):
+        dep = self.store.create_card("Dependency", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        self.store.move_card(dep["id"], "done", reason="user")
+        result = board_read(self.store, card_id=dependent["id"])
+        self.assertIn("blocked_by: \n", result + "\n")
+
+    def test_board_read_blocked_by_empty_for_non_todo_cards(self):
+        dep = self.store.create_card("Dependency", column="backlog")
+        dependent = self.store.create_card("Dependent", column="backlog")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        result = board_read(self.store, card_id=dependent["id"])
+        self.assertIn("blocked_by: \n", result + "\n")
+
+    def test_board_read_blocked_by_shows_deleted_dependency(self):
+        dep = self.store.create_card("Dependency", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        with self.store._board() as conn:
+            conn.execute("DELETE FROM cards WHERE id = ?", (dep["id"],))
+        result = board_read(self.store, card_id=dependent["id"])
+        self.assertIn("blocked_by: (deleted)", result)
+
+
 if __name__ == "__main__":
     unittest.main()

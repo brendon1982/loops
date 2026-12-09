@@ -796,5 +796,76 @@ class BoardStoreTest(unittest.TestCase):
         self.assertEqual(links, [])
 
 
+class BlockedCardsTest(unittest.TestCase):
+    """blocked_cards(): todo cards with their unmet depends_on links."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.board_path = os.path.join(self.tmpdir, "board.db")
+        self.store = BoardStore(self.board_path)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_no_blocked_cards_on_empty_board(self):
+        self.assertEqual(self.store.blocked_cards(), [])
+
+    def test_eligible_cards_are_not_blocked(self):
+        free = self.store.create_card("Free", column="todo")
+        dep = self.store.create_card("Dep", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        self.store.move_card(dep["id"], "done", reason="user")
+        self.assertEqual(self.store.blocked_cards(), [])
+        self.assertIsNotNone(free["id"])
+
+    def test_blocked_card_lists_unmet_dependency_titles(self):
+        dep = self.store.create_card("Dependency", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        blocked = self.store.blocked_cards()
+        self.assertEqual([entry["id"] for entry in blocked],
+                         [dependent["id"]])
+        self.assertEqual(blocked[0]["blocked_by"],
+                         [{"id": dep["id"], "title": "Dependency"}])
+
+    def test_only_unmet_dependencies_are_listed(self):
+        done_dep = self.store.create_card("DoneDep", column="todo")
+        todo_dep = self.store.create_card("TodoDep", column="todo")
+        dependent = self.store.create_card("Dependent", column="todo")
+        self.store.add_link(dependent["id"], done_dep["id"], "depends_on")
+        self.store.add_link(dependent["id"], todo_dep["id"], "depends_on")
+        self.store.move_card(done_dep["id"], "done", reason="user")
+        blocked = self.store.blocked_cards()
+        self.assertEqual([entry["id"] for entry in blocked],
+                         [dependent["id"]])
+        self.assertEqual(blocked[0]["blocked_by"],
+                         [{"id": todo_dep["id"], "title": "TodoDep"}])
+
+    def test_non_todo_columns_are_never_blocked(self):
+        dep = self.store.create_card("Dependency", column="backlog")
+        dependent = self.store.create_card("Dependent", column="backlog")
+        self.store.add_link(dependent["id"], dep["id"], "depends_on")
+        self.assertEqual(self.store.blocked_cards(), [])
+
+    def test_related_to_and_blocks_links_do_not_block(self):
+        other = self.store.create_card("Other", column="todo")
+        card = self.store.create_card("Card", column="todo")
+        self.store.add_link(card["id"], other["id"], "related_to")
+        self.store.add_link(card["id"], other["id"], "blocks")
+        self.assertEqual(self.store.blocked_cards(), [])
+
+    def test_blocked_cards_are_ordered_by_position(self):
+        first = self.store.create_card("First", column="todo", position=1.0)
+        second = self.store.create_card("Second", column="todo", position=2.0)
+        blocker = self.store.create_card("Blocker", column="todo",
+                                         position=3.0)
+        self.store.add_link(first["id"], blocker["id"], "depends_on")
+        self.store.add_link(second["id"], blocker["id"], "depends_on")
+        blocked = self.store.blocked_cards()
+        self.assertEqual([entry["id"] for entry in blocked],
+                         [first["id"], second["id"]])
+
+
 if __name__ == "__main__":
     unittest.main()

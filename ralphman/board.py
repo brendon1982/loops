@@ -599,6 +599,52 @@ class BoardStore:
                     seen.add(nxt)
                     queue.append(nxt)
 
+    def blocked_cards(self) -> list[dict]:
+        """Return todo cards whose ``depends_on`` links are not all done.
+
+        Each entry is the card record plus a ``blocked_by`` list of the
+        unmet dependencies as ``{id, title}`` dicts (title ``None`` when
+        the dependency card no longer exists), ordered by the
+        dependency's link id. Cards with no dependencies, or whose
+        dependencies are all in ``done``, are eligible and excluded.
+        The result is ordered by board position.
+        """
+        todo = self.list_cards_by_column().get("todo", [])
+        if not todo:
+            return []
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT cl.id, cl.from_id, cl.to_id FROM card_links AS cl "
+                "LEFT JOIN cards AS dep ON dep.id = cl.to_id "
+                "WHERE cl.kind = 'depends_on' AND cl.from_id IN (%s) "
+                "AND (dep.id IS NULL OR dep.column != 'done') "
+                "ORDER BY cl.id ASC"
+                % ",".join("?" for _ in todo),
+                tuple(card["id"] for card in todo),
+            ).fetchall()
+        unmet: dict = {}
+        for row in rows:
+            unmet.setdefault(row["from_id"], []).append(row["to_id"])
+        blocked = []
+        for card in todo:
+            deps = unmet.get(card["id"])
+            if not deps:
+                continue
+            entry = dict(card)
+            entry["blocked_by"] = [
+                {"id": dep_id, "title": self._card_title(dep_id)}
+                for dep_id in deps
+            ]
+            blocked.append(entry)
+        return blocked
+
+    def _card_title(self, card_id: str):
+        """Return a card's title, or None when the card no longer exists."""
+        with self._board() as conn:
+            row = conn.execute("SELECT title FROM cards WHERE id = ?",
+                               (card_id,)).fetchone()
+        return row[0] if row is not None else None
+
     # -- full-text search index (card_search FTS5) ---------------------------
 
     def rebuild_search_index(self) -> int:
