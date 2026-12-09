@@ -1,39 +1,32 @@
-# Progress: Board tools — comments
+# Progress
 
-## Done
+## board_watch tool — DONE
 
-- **Migration** (`ralphman/migrations/board_migrations.py`): appended
-  migration 7 `create card_comments table` (`id`, `card_id`, `author`,
-  `text`, `created`) with `idx_card_comments_card_id`; `card_id` is
-  deliberately not a foreign key. Board schema latest version is now 7.
-- **Store methods** (`ralphman/board.py`): `add_comment(card_id, author,
-  text)` (author defaults to `assistant`, empty text raises, returns the
-  stored row) and `comments_for_card(card_id)` (oldest first).
-  `delete_card` now also removes the card's `card_comments` rows.
-- **Tool** (`tools/board_comment.py`): `board_comment` with `card_id`,
-  optional `add` (comment text) + `author` (default `assistant`), or
-  neither for listing. Output is the card's comment list after the
-  operation (`[timestamp] author: text` lines). Errors are result
-  strings; commenting is allowed on cards in any column.
-- **Registration**: `BOARD_COMMENT_TOOL_SPECS` appended to the chat
-  registry `TOOLS`; dispatch branch added to `_BOARD_CORE_DISPATCH` in
-  `tools/core.py` (labelling already covered by the generic per-card
-  branch; `board_comment` was already in `BOARD_TOOLS` /
-  `BOARD_CARD_TOOLS` / intent signatures).
-- **Visibility**: `board_read` output gains a `comments:` section
-  (`_fmt_comment_rows`, `(no comments)` when empty).
-- **Tests**:
-  - `ralphman/tests/test_board_migrations.py`: version bumps to 7,
-    fresh-DB table/column assertions, new `test_step_up_from_version_6`.
-  - `ralphman/tests/test_board.py`: comment store tests (add, default
-    author, empty-text error, unknown-card error, oldest-first ordering,
-    per-card scoping, cleanup on card deletion).
-  - `tools/test_board_comment.py`: listing, add (default/explicit
-    author), append-only, any-column, errors, chat-registry dispatch,
-    broken-store degradation, loop-registry non-dispatch, `board_read`
-    comments section.
-  - `tools/test_tools.py`: registry name lists updated.
+- Added `tools/board_watch.py`: `TOOL_SPEC_WATCH` + pure `board_watch()`
+  function. Polls the card's column every ~2s (injectable
+  `sleep`/`monotonic` for tests), honours `until` (done/failed/any),
+  `timeout_s` (default 300, hard max 1800), and an optional
+  `cancel_check` callable. Timeout returns the current state with a
+  `timed_out: true` marker (not an error); cancellation returns a clear
+  "cancelled" result. Output: final card record (column, exit_status,
+  error, started_at, finished_at) plus the 5 most recent history rows.
+  Read-only; errors are `error: ...` strings.
+- Registered in `tools/chat_registry.py` (`BOARD_WATCH_TOOL_SPECS`
+  appended to `TOOLS`) and dispatched in `tools/core.py` via a dedicated
+  `board_watch` branch (the one board tool that blocks, so it forwards
+  `cancel_check`). `board_watch` was already listed in `BOARD_TOOLS`,
+  `BOARD_CARD_TOOLS`, and `tools/intent.py`.
+- Added `tools/test_board_watch.py` (26 tests): immediate return for
+  already-terminal cards, waiting until a simulated move to done/failed,
+  timeout path with marker, cancellation path, argument validation,
+  unknown-card error, dispatch through the chat registry (including
+  cancel_check forwarding), broken-store degradation, and chat-only
+  proof (unknown in the loop registry).
+- Updated the two registry-name assertions in `tools/test_tools.py` to
+  include `board_watch`.
 
 ## Verification
 
-`python run_tests.py` — total PASS (tools, ralphman, js, feeder, tests).
+- `python -m unittest tools.test_board_watch` — 26 tests OK.
+- `python -m unittest discover -s tools -p "test_*.py"` — 303 tests OK.
+- `python -m unittest discover -s tests -t .` — 27 tests OK.

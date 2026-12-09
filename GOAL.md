@@ -1,50 +1,42 @@
-# Goal: Board tools — comments
+# Goal: Board tools — watch (block until terminal state)
 
-Add a `board_comment` tool as a first-class tool call plus a comments
-table in the board catalogue database: annotations that travel with a
-card (decisions, caveats, context) instead of living only in chat
-transcripts. Follow the same conventions as the existing board tools
-(TOOL_SPEC + pure function returning a result string + registration in
-`TOOLS`, `execute_tool()`, and `tool_metadata()` in the chat registry,
-`tools/chat_registry.py` — board tools are chat-only, never registered
-for the loops).
+Add a `board_watch` tool as a first-class tool call: wait for a card to
+reach a terminal state and return the outcome. Follow the same
+conventions as the existing board tools (TOOL_SPEC + pure function
+returning a result string + registration in `TOOLS`, `execute_tool()`,
+and `tool_metadata()` in the chat registry, `tools/chat_registry.py` —
+board tools are chat-only, never registered for the loops).
 
-## What to build
+## Tool to add
 
-1. **Migration** (append to the board schema in
-   `ralphman/migrations/board_migrations.py`; never edit shipped
-   migrations):
-   - `card_comments` (`id`, `card_id`, `author`, `text`, `created`).
-     `card_id` is deliberately NOT a foreign key; deleting a card
-     removes its comment rows.
-
-2. **Store methods** in `ralphman/board.py`:
-   - `add_comment(card_id, author, text)`, `comments_for_card(card_id)`
-     (oldest first). Comments are append-only: no update or delete of
-     individual comments in this goal.
-
-3. **Tool** `tools/board_comment.py`:
-   - Args: `card_id`, `add` (comment text), `author` (optional, default
-     `assistant`), or neither for listing the card's comments.
-   - Output: the card's comment list after the operation (or for
-     listing), each with author, text, and timestamp.
-
-4. **Visibility**: `board_read` output gains a `comments` section
-   showing the card's comments.
+**`board_watch`** — block until a card reaches a terminal state.
+- Args:
+  - `card_id` (required).
+  - `until`: `done`, `failed`, or `any` (default `any`; `any` means the
+    card leaves `wip` — i.e. reaches `done` or `failed`).
+  - `timeout_s`: maximum seconds to wait (default 300, hard maximum
+    1800).
+- Behaviour:
+  - Poll the card's column every ~2 seconds (cheap single-row read).
+  - Respect cancellation: accept an optional `cancel_check` callable
+    (the same pattern `run_command` uses); when it returns true, stop
+    waiting and return a clear "cancelled" result.
+  - On timeout, return the card's current state with an explicit
+    `timed_out: true` marker (not an error).
+- Output: the final card record (column, exit_status, error,
+  started_at, finished_at) plus the card's most recent history rows.
 
 ## Constraints
 
-- Stdlib only. Migrations follow the append-only convention with
-  step-up tests.
-- Use the defensive store helper in the tool; errors are result strings.
-- Commenting is allowed on cards in any column (unlike edits, which are
-  backlog-only) — context can be added at any time.
+- Read-only: never mutate any database.
+- Use the defensive store helper; errors are result strings.
+- The tool must be safe to call on a card that is already terminal
+  (returns immediately).
 
 ## Definition of done
 
-- Migration step-up tests pass for existing and fresh databases.
-- Store methods unit-tested (add/list ordering, cleanup on card
-  deletion).
-- `board_comment` is registered and dispatchable; `board_read` shows
-  comments.
+- `board_watch` is registered and dispatchable through `execute_tool()`.
+- Unit tests cover: immediate return for an already-terminal card;
+  waiting until a simulated move to done/failed; timeout path with the
+  marker; cancellation path; unknown card error.
 - All existing tests pass, plus the new ones.
