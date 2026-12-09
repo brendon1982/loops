@@ -160,7 +160,8 @@ class BoardStore:
     the same methods and be dropped in.
     """
 
-    def __init__(self, board_path: str = None, directory: str = None):
+    def __init__(self, board_path: str = None, directory: str = None,
+                 loop_prompt: str = None):
         self.board_path = board_path or BOARD_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.board_path), "goals")
@@ -168,6 +169,7 @@ class BoardStore:
         os.makedirs(self.directory, exist_ok=True)
         self._migrate_board()
         self._bootstrap_search_index()
+        self._seed_loop_config(loop_prompt)
 
     # -- catalogue ---------------------------------------------------------
 
@@ -190,6 +192,52 @@ class BoardStore:
             board_migrations.BOARD_SCHEMA.migrate(conn)
         finally:
             conn.close()
+
+    def _seed_loop_config(self, loop_prompt: str = None) -> None:
+        """Ensure the ``loop_config`` row exists, seeded from the prompt.
+
+        The workspace DB must always have a prompt row once the board
+        exists. The seed value is ``loop_prompt`` when given, otherwise
+        the global ``loopPrompt`` setting (via ``paths`` when available,
+        falling back to the module default). An existing row is never
+        overwritten: the workspace layer owns the row once written.
+        """
+        if loop_prompt is None:
+            loop_prompt = self._default_loop_prompt()
+        loop_prompt = str(loop_prompt or "").strip()
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT id FROM loop_config WHERE id = 1").fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO loop_config (id, prompt, updated) "
+                    "VALUES (1, ?, ?)",
+                    (loop_prompt, time.time()),
+                )
+
+    @staticmethod
+    def _default_loop_prompt() -> str:
+        """The global ``loopPrompt`` setting, or the module default.
+
+        Reads through ``paths`` (attribute access, so ``configure()`` is
+        honoured); any failure falls back to ``ralph2``'s default prompt
+        text so the seed is never empty.
+        """
+        try:
+            try:
+                import paths
+                return str(paths.get_settings_store().load()
+                           .get("loopPrompt") or "").strip()
+            except ImportError:
+                import settings as loop_settings
+                return str(loop_settings.default_settings()
+                           .get("loopPrompt") or "").strip()
+        except Exception:  # noqa: BLE001 - seeding must never fail
+            try:
+                from ralph2.prompts import DEFAULT_PROMPT
+                return DEFAULT_PROMPT.strip()
+            except Exception:  # noqa: BLE001
+                return ""
 
     # -- card CRUD ----------------------------------------------------------
 

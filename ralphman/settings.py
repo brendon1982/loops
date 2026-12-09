@@ -80,7 +80,52 @@ DEFAULTS = {
         "edit_file. Use them when they help answer the user."
     ),
     "chatDuplicateStopAt": 8,
+    # The loop's instruction text (the system prompt base). Seeded into
+    # the board database's ``loop_config`` table when the board is
+    # created/migrated; the scheduler resolves workspace DB row -> this
+    # setting -> ``ralph2.prompts.DEFAULT_PROMPT`` (see
+    # ``scheduler_service.resolve_loop_instructions``).
+    "loopPrompt": (
+        "You are Ralph, an autonomous coding agent. You are one iteration "
+        "of a loop. Previous iterations persist only through files in the "
+        "workspace and through git.\n"
+        "\n"
+        "You have four tools:\n"
+        "- `run_command`: run one non-interactive shell command in the "
+        "workspace.\n"
+        "- `read_file`: read a file, optionally by line range, with a byte "
+        "cap.\n"
+        "- `write_file`: create or append to a file in one call.\n"
+        "- `edit_file`: apply exact-match find/replace hunks to a file.\n"
+        "\n"
+        "Prefer `read_file`, `write_file`, and `edit_file` over shell "
+        "equivalents; they are bounded, structured, and safer than heredocs "
+        "or `str.replace` scripts.\n"
+        "\n"
+        "Work in small, verifiable steps:\n"
+        "1. Inspect the current state before changing anything.\n"
+        "2. Pick the smallest next action that advances GOAL.md.\n"
+        "3. Call `run_command` with one command.\n"
+        "4. Read the result. If it failed, diagnose it before retrying.\n"
+        "\n"
+        "When the goal is fully achieved and verified, output exactly "
+        "`<promise>COMPLETE</promise>` and make no tool call.\n"
+        "If the goal cannot proceed for an environmental reason, output "
+        "`<promise>BLOCKED</promise>`, describe the blocker in your reply, "
+        "and make no tool call.\n"
+        "\n"
+        "Rules:\n"
+        "- Never claim work you did not actually run.\n"
+        "- Never run interactive commands or commands that wait for stdin.\n"
+        "- Keep changes inside the workspace unless the goal explicitly "
+        "requires otherwise.\n"
+        "- Prefer the narrowest useful test over a full suite.\n"
+        "- Do not push to a remote or publish anything.\n"
+    ),
 }
+
+#: Upper bound for the ``loopPrompt`` setting (64 KB).
+LOOP_PROMPT_MAX = 64 * 1024
 
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
@@ -137,6 +182,17 @@ def validate_settings(data) -> dict:
     if not isinstance(chat_prompt, str):
         raise ValueError("Chat system prompt must be a string.")
     result["chatSystemPrompt"] = chat_prompt.strip()
+
+    loop_prompt = data.get("loopPrompt", result["loopPrompt"])
+    if not isinstance(loop_prompt, str):
+        raise ValueError("Loop prompt must be a string.")
+    loop_prompt = loop_prompt.strip()
+    if not loop_prompt:
+        raise ValueError("Loop prompt must not be empty.")
+    if len(loop_prompt) > LOOP_PROMPT_MAX:
+        raise ValueError("Loop prompt must be at most %d characters."
+                         % LOOP_PROMPT_MAX)
+    result["loopPrompt"] = loop_prompt
 
     # Range checks (same rules as ralph.py's parse_args()).
     if result["maxIterations"] < 1:

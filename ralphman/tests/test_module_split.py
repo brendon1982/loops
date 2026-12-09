@@ -53,7 +53,8 @@ class ModuleSplitSmokeTest(unittest.TestCase):
 
     def test_scheduler_service(self):
         self.assert_names(scheduler_service, [
-            "_build_loop_settings", "_run_card_loop", "get_scheduler",
+            "resolve_loop_instructions", "_build_loop_settings",
+            "_run_card_loop", "get_scheduler",
             "get_log_exporter", "scheduler_status", "scheduler_start",
             "scheduler_stop", "scheduler_stop_current",
         ])

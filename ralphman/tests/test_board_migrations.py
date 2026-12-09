@@ -62,13 +62,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 7)
+        self.assertEqual(board.latest_version, 8)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 4)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 7)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 8)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
@@ -91,13 +91,15 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
                 ["card_comments", "card_history", "card_links",
-                 "card_search", "card_tags", "cards", "tags"])
+                 "card_search", "card_tags", "cards", "loop_config", "tags"])
+            self.assertEqual(_columns(conn, "loop_config"),
+                             ["id", "prompt", "updated"])
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created"])
             self.assertEqual(_columns(conn, "card_links"), [
@@ -132,7 +134,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -150,7 +152,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -177,7 +179,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -207,7 +209,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the link migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             self.assertIn("card_links", _tables(conn))
             self.assertEqual(_columns(conn, "card_links"), [
                 "id", "from_id", "to_id", "kind", "created"])
@@ -247,7 +249,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the comment migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 7)
+            self.assertEqual(schema.current_version(conn), 8)
             self.assertIn("card_comments", _tables(conn))
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created"])
@@ -261,6 +263,33 @@ class BoardSchemaTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO card_comments (card_id, author, text, "
                 "created) VALUES ('ghost-card', 'user', 'note', 1.0)")
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_7(self):
+        """A database at v7 (pre-loop_config) steps up and gains the table."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-7.
+            partial = migrations.Schema("board", schema.migrations[:7])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 7)
+            self.assertNotIn("loop_config", _tables(conn))
+
+            # Step up with the full schema: the loop_config migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 8)
+            self.assertIn("loop_config", _tables(conn))
+            self.assertEqual(_columns(conn, "loop_config"),
+                             ["id", "prompt", "updated"])
+            # The table is usable: the single-row prompt config.
+            conn.execute(
+                "INSERT INTO loop_config (id, prompt, updated) "
+                "VALUES (1, 'do the thing', 1.0)")
+            row = conn.execute(
+                "SELECT prompt FROM loop_config WHERE id = 1").fetchone()
+            self.assertEqual(row[0], "do the thing")
         finally:
             conn.close()
 

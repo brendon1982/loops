@@ -25,6 +25,7 @@ const SETTINGS = {
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
   chatDuplicateStopAt: 8,
+  loopPrompt: "You are Ralph, an autonomous coding agent.",
 };
 
 describe("Settings view", () => {
@@ -53,6 +54,7 @@ describe("Settings view", () => {
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
+      settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
@@ -112,6 +114,7 @@ describe("Settings view", () => {
     expect(el.settingVerbose.checked).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
     expect(el.settingChatDuplicateStopAt.value).toBe("8");
+    expect(el.settingLoopPrompt.value).toBe("You are Ralph, an autonomous coding agent.");
   });
 
   it("populates the chat system prompt field from the settings", async () => {
@@ -123,6 +126,41 @@ describe("Settings view", () => {
     ]);
     await mod.refresh();
     expect(el.settingChatSystemPrompt.value).toBe("Answer like a pirate.");
+  });
+
+  it("populates the loop prompt field from the settings", async () => {
+    const custom = Object.assign({}, SETTINGS,
+      { loopPrompt: "Custom loop instructions." });
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: custom, defaults: custom } },
+    ]);
+    await mod.refresh();
+    expect(el.settingLoopPrompt.value).toBe("Custom loop instructions.");
+  });
+
+  it("sends loopPrompt in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingLoopPrompt.value = "  Trim me.  ";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.loopPrompt).toBe("Trim me.");
+  });
+
+  it("rejects an empty loop prompt", async () => {
+    setup();
+    await mod.refresh();
+    el.settingLoopPrompt.value = "   ";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Loop prompt");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
   });
 
   it("sends chatSystemPrompt in the save payload", async () => {

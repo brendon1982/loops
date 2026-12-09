@@ -1,9 +1,11 @@
 """Run-context assembly for the ralph2 loop: the system prompt builder.
 
 Vendored from ``ralph/context.py`` for the v2 loop. The v1 package is a
-frozen disaster-recovery loop, so v2 keeps its own copy. For now the
-behaviour is identical (read ``PROMPT.md``, ``GOAL.md``, ``PROGRESS.md``
-with the 20 KB cap); later goals change the sources to SQLite/settings.
+frozen disaster-recovery loop, so v2 keeps its own copy. Unlike v1, the
+v2 builder does NOT read ``PROMPT.md``: the instruction text arrives as
+the ``instructions`` argument (resolved by the scheduler from the
+workspace DB / global settings / default), falling back to
+:data:`ralph2.prompts.DEFAULT_PROMPT` when empty.
 """
 
 from __future__ import annotations
@@ -26,13 +28,13 @@ def read_text(path: Path, limit: int = 20000) -> str | None:
 
 def build_system_prompt(
     workspace: Path,
-    prompt_path: Path,
     goal_path: Path,
     progress_path: Path,
     goal_override: str | None,
     shell_label: str,
+    instructions: str | None = None,
 ) -> str:
-    base = read_text(prompt_path) or DEFAULT_PROMPT
+    base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
     progress = read_text(progress_path)
 

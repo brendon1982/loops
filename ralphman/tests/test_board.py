@@ -857,6 +857,47 @@ class BoardStoreTest(unittest.TestCase):
         self.assertEqual(count, 0)
 
 
+class LoopConfigSeedTest(unittest.TestCase):
+    """The board DB always carries a seeded ``loop_config`` prompt row."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.board_path = os.path.join(self.tmpdir, "board.db")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _prompt_row(self):
+        conn = sqlite3.connect(self.board_path)
+        try:
+            return conn.execute(
+                "SELECT id, prompt FROM loop_config WHERE id = 1"
+            ).fetchone()
+        finally:
+            conn.close()
+
+    def test_new_store_seeds_the_prompt_row(self):
+        BoardStore(self.board_path, loop_prompt="Workspace instructions.")
+        row = self._prompt_row()
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], 1)
+        self.assertEqual(row[1], "Workspace instructions.")
+
+    def test_seed_defaults_to_the_module_default_when_blank(self):
+        # No loop_prompt argument and no settings store reachable: the
+        # seed falls back to ralph2's default prompt text, never empty.
+        BoardStore(self.board_path)
+        row = self._prompt_row()
+        self.assertIsNotNone(row)
+        self.assertTrue(str(row[1]).strip())
+
+    def test_existing_row_is_never_overwritten(self):
+        BoardStore(self.board_path, loop_prompt="First.")
+        BoardStore(self.board_path, loop_prompt="Second.")
+        row = self._prompt_row()
+        self.assertEqual(row[1], "First.")
+
+
 class BlockedCardsTest(unittest.TestCase):
     """blocked_cards(): todo cards with their unmet depends_on links."""
 

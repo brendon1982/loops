@@ -339,6 +339,53 @@ class TestBoardPathPlumbing(EngineTestBase):
         self.assertIsNone(Settings().board_path)
 
 
+class TestInstructions(EngineTestBase):
+    """``run_loop(instructions=...)`` drives the emitted system prompt."""
+
+    def test_instructions_appear_in_system_prompt_event(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat,
+                          instructions="CUSTOM LOOP INSTRUCTIONS MARKER")
+        self.assertEqual(result.status, "complete")
+        prompt_event = sink.find("system_prompt", 1)
+        self.assertIn("CUSTOM LOOP INSTRUCTIONS MARKER",
+                      prompt_event["payload"]["content"])
+
+    def test_empty_instructions_fall_back_to_default_prompt(self):
+        from ralph2.prompts import DEFAULT_PROMPT
+
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        run_loop(GOAL, self.workspace, sink, self.settings(),
+                 chat=chat, instructions="   ")
+        prompt_event = sink.find("system_prompt", 1)
+        self.assertIn(DEFAULT_PROMPT.strip()[:80],
+                      prompt_event["payload"]["content"])
+
+    def test_no_prompt_md_read_on_v2_path(self):
+        # The v2 path must not read PROMPT.md from the workspace: with a
+        # sentinel file present, the emitted prompt must not contain it.
+        (self.workspace / "PROMPT.md").write_text(
+            "SENTINEL PROMPT FILE CONTENT",
+            encoding="utf-8",
+        )
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        run_loop(GOAL, self.workspace, sink, self.settings(),
+                 chat=chat, instructions="ONLY THESE INSTRUCTIONS")
+        prompt_event = sink.find("system_prompt", 1)
+        self.assertNotIn("SENTINEL PROMPT FILE CONTENT",
+                         prompt_event["payload"]["content"])
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()

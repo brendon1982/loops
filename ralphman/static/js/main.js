@@ -88,6 +88,7 @@
     settingVerbose: document.getElementById("setting-verbose"),
     settingChatSystemPrompt: document.getElementById("setting-chat-system-prompt"),
     settingChatDuplicateStopAt: document.getElementById("setting-chat-duplicate-stop-at"),
+    settingLoopPrompt: document.getElementById("setting-loop-prompt"),
     settingsMessage: document.getElementById("settings-message"),
     btnSaveSettings: document.getElementById("btn-save-settings"),
     btnResetSettings: document.getElementById("btn-reset-settings"),

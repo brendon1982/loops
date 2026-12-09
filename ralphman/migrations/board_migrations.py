@@ -8,8 +8,10 @@ the :mod:`migrations` registry:
   ``cards`` table (the Kanban catalogue), the append-only
   ``card_history`` movement log, the ``card_search`` FTS5 index
   over card text and goal text, the ``tags`` / ``card_tags``
-  card-tagging tables, the ``card_links`` relations table, and the
-  ``card_comments`` annotation table;
+  card-tagging tables, the ``card_links`` relations table, the
+  ``card_comments`` annotation table, and the single-row
+  ``loop_config`` table (the loop's instruction text, seeded from the
+  global ``loopPrompt`` setting);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -192,6 +194,21 @@ def _create_card_comments_table(conn):
                             "card_comments", "card_id")
 
 
+@migrations.migration(8, "create loop_config table")
+def _create_loop_config_table(conn):
+    # Single-row table (``id = 1``) holding the loop's instruction text.
+    # The row is seeded from the global ``loopPrompt`` setting when the
+    # board database is created/migrated (BoardStore construction); the
+    # scheduler resolves workspace DB row -> global setting -> default.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS loop_config (
+               id INTEGER PRIMARY KEY,
+               prompt TEXT NOT NULL DEFAULT '',
+               updated REAL
+           )"""
+    )
+
+
 @migrations.migration(1, "create goal table")
 def _create_goal_table(conn):
     conn.execute(
@@ -251,6 +268,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_tags_tables,
     _create_card_links_table,
     _create_card_comments_table,
+    _create_loop_config_table,
 ])
 
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).

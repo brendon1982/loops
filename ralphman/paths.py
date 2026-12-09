@@ -92,7 +92,16 @@ def get_board_store() -> board_module.BoardStore:
     """
     global board_store
     if board_store is None:
-        board_store = board_module.BoardStore(BOARD_DB_FILE)
+        # Seed the board's ``loop_config`` row from the global
+        # ``loopPrompt`` setting (the workspace layer of the loop
+        # instructions); the store falls back to the module default when
+        # the settings store cannot be read.
+        try:
+            loop_prompt = get_settings_store().load().get("loopPrompt")
+        except Exception:  # noqa: BLE001 - seeding must never fail
+            loop_prompt = None
+        board_store = board_module.BoardStore(BOARD_DB_FILE,
+                                              loop_prompt=loop_prompt)
     return board_store
 
 

@@ -21,6 +21,50 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import scheduler as scheduler_module
 
 
+def resolve_loop_instructions(board_path: str = None) -> str:
+    """Resolve the loop's instruction text: workspace DB -> settings -> default.
+
+    The single resolution point for the loop prompt, so a later
+    workspace-settings layer can slot in as
+    ``workspace value ?? global value ?? default`` without touching the
+    engine:
+
+    1. the board database's ``loop_config`` row (the workspace layer);
+    2. the global ``loopPrompt`` setting;
+    3. ``ralph2.prompts.DEFAULT_PROMPT`` (the engine default).
+
+    A missing/unreadable database or row simply falls through to the next
+    layer; the resolution must never fail the loop.
+    """
+    from ralph2.prompts import DEFAULT_PROMPT
+
+    if board_path is None:
+        try:
+            import paths
+            board_path = paths.BOARD_DB_FILE
+        except Exception:  # noqa: BLE001 - fall through to the defaults
+            board_path = None
+    if board_path:
+        try:
+            from tools import sqlite_conn
+            with sqlite_conn.connection(board_path, mode="reader") as conn:
+                row = conn.execute(
+                    "SELECT prompt FROM loop_config WHERE id = 1"
+                ).fetchone()
+            if row and str(row[0] or "").strip():
+                return str(row[0])
+        except Exception:  # noqa: BLE001 - the DB layer is optional
+            pass
+    try:
+        import chat_api
+        prompt = str(chat_api.get_settings().get("loopPrompt") or "").strip()
+        if prompt:
+            return prompt
+    except Exception:  # noqa: BLE001 - the settings layer is optional
+        pass
+    return DEFAULT_PROMPT
+
+
 def _build_loop_settings() -> "ralph2.settings.Settings":
     """Build a ralph2 Settings from the current settings store.
 
@@ -89,6 +133,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         shell=shell,
         shell_kind=shell_kind,
         shell_label=shell_label,
+        instructions=resolve_loop_instructions(paths.BOARD_DB_FILE),
     )
 
 

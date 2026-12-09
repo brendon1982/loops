@@ -132,6 +132,7 @@ def run_loop(
     shell: list[str] | None = None,
     shell_kind: str | None = None,
     shell_label: str | None = None,
+    instructions: str | None = None,
 ) -> LoopResult:
     """Run the loop until completion, failure, or cancellation.
 
@@ -146,6 +147,12 @@ def run_loop(
     Defaults to the real OpenAI-compatible client from ``ralph2.api``.
     ``shell``/``shell_kind``/``shell_label`` default to the host shell
     detection from ``tools.run_command``.
+
+    ``instructions`` is the loop's instruction text (the system-prompt
+    base): the scheduler resolves it from the workspace DB / global
+    settings / default. When empty or None, the v2 default prompt text
+    (:data:`ralph2.prompts.DEFAULT_PROMPT`) is used. The v2 path never
+    reads ``PROMPT.md``.
     """
     workspace = Path(workspace)
     if not workspace.is_dir():
@@ -172,7 +179,6 @@ def run_loop(
         shell_label=shell_label,
     )
 
-    prompt_path = workspace / "PROMPT.md"
     goal_path = workspace / "GOAL.md"
     progress_path = workspace / "PROGRESS.md"
 
@@ -188,8 +194,8 @@ def run_loop(
             })
 
             system_prompt = build_system_prompt(
-                workspace, prompt_path, goal_path, progress_path,
-                goal_text, state.shell_label,
+                workspace, goal_path, progress_path,
+                goal_text, state.shell_label, instructions,
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,

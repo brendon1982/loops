@@ -104,6 +104,32 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"chatSystemPrompt": ""})
         self.assertEqual(result["chatSystemPrompt"], "")
 
+    def test_loop_prompt_defaults_to_the_builtin(self):
+        result = loop_settings.validate_settings({})
+        self.assertIn("You are Ralph", result["loopPrompt"])
+
+    def test_loop_prompt_is_trimmed(self):
+        result = loop_settings.validate_settings(
+            {"loopPrompt": "  do the thing  "})
+        self.assertEqual(result["loopPrompt"], "do the thing")
+
+    def test_loop_prompt_must_be_string(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"loopPrompt": 5})
+
+    def test_loop_prompt_must_not_be_empty(self):
+        for bad in ("", "   "):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"loopPrompt": bad})
+
+    def test_loop_prompt_length_cap(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"loopPrompt": "x" * (loop_settings.LOOP_PROMPT_MAX + 1)})
+        ok = loop_settings.validate_settings(
+            {"loopPrompt": "x" * loop_settings.LOOP_PROMPT_MAX})
+        self.assertEqual(len(ok["loopPrompt"]), loop_settings.LOOP_PROMPT_MAX)
+
     def test_range_checks_mirror_ralph(self):
         cases = [
             ({"maxIterations": 0}, "Max iterations"),
@@ -337,6 +363,14 @@ class ChannelParityTest(unittest.TestCase):
         # Engine-internal: the scheduler passes the board DB path from
         # ``ralphman/paths.py`` directly; it is not a user-facing knob.
         "board_path",
+        # ``loopPrompt`` (the loop's instruction text) is a long-form
+        # setting with no CLI counterpart: it is impractical to pass a
+        # multi-kilobyte prompt through a command-line flag, and the v2
+        # engine path (the only consumer) reads it from the settings
+        # store / board DB, never from ``ralph/cli.py``. The parity
+        # check therefore covers it only in ``ralphman/settings.py``
+        # (DEFAULTS + validation + UI), not in the CLI channel.
+        "loop_prompt",
     }
 
     def test_expected_map_covers_all_settings_fields(self):
