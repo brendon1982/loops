@@ -26,9 +26,9 @@ Conventions
 from __future__ import annotations
 
 try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations
+    from . import registry as migrations
+except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+    import registry as migrations
 
 
 @migrations.migration(1, "create chats catalogue table")

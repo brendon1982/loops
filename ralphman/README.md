@@ -103,9 +103,18 @@ The automated test suite already redirects everything into temp dirs via
 
 ## Schema migrations
 
-All SQLite schema changes go through the migrations utility in
-`migrations.py` — never hand-rolled DDL. The actual migrations live in
-`chat_migrations.py` and `board_migrations.py`, registered as four schemas:
+All SQLite schema changes go through the migrations package in
+`migrations/` — never hand-rolled DDL. The package contains:
+
+* `migrations/registry.py` — the core migration mechanism (the
+  `migration` decorator, `Schema`, `register`, `connect`, and the
+  schema-change helpers). This was `migrations.py` before the package
+  refactor; `migrations/__init__.py` re-exports its public API, so
+  `from ralphman import migrations` keeps working.
+* `migrations/chat_migrations.py` — the chat schemas.
+* `migrations/board_migrations.py` — the board and goal schemas.
+
+Importing the package registers the schemas as four schemas:
 
 * `"chats"` (`data/chats.db`) and `"chat-messages"`
   (`data/chats/chat-<id>.db`) — the chat view.
@@ -114,7 +123,7 @@ All SQLite schema changes go through the migrations utility in
 * `"goal"` (`data/goals/goal-<id>.db`) — one database per board card:
   goal text, iterations, the event stream and the exporter high-water mark.
 
-The rules (full detail in the `migrations.py` module docstring):
+The rules (full detail in the `migrations/registry.py` module docstring):
 
 * Migrations are linear, forward-only and **append-only**: never edit a
   shipped migration — fix a bad one by appending a new migration.

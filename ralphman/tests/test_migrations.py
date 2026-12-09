@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import tempfile
 import unittest
+
+# Make the workspace root importable so ``from ralphman import ...``
+# works no matter where the test runner is started from.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from ralphman import migrations
 from ralphman.migrations import (
@@ -17,6 +22,7 @@ from ralphman.migrations import (
     SchemaRegistry,
     migration,
 )
+from ralphman.migrations import registry as _registry_mod
 
 
 def _schema_with_three_migrations():
@@ -329,12 +335,15 @@ class SchemaChangeHelperTests(unittest.TestCase):
     def test_rename_column_fallback_rebuild_path(self):
         # Force the pre-3.25 rebuild path regardless of the installed
         # SQLite version, so the fallback is exercised everywhere.
-        original = migrations._sqlite_version_tuple
-        migrations._sqlite_version_tuple = lambda: (3, 24, 0)
+        # The helper lives in the registry module; patch it there (the
+        # package __init__ re-exports names, but rename_column reads the
+        # module-level global from registry).
+        original = _registry_mod._sqlite_version_tuple
+        _registry_mod._sqlite_version_tuple = lambda: (3, 24, 0)
         try:
             migrations.rename_column(self.conn, "widgets", "name", "label")
         finally:
-            migrations._sqlite_version_tuple = original
+            _registry_mod._sqlite_version_tuple = original
         self.assertEqual(self._cols(), ["id", "label", "price"])
         self.assertEqual(self._rows(),
                          [(1, "anvil", 5.0), (2, "hammer", 12.0),
@@ -439,7 +448,70 @@ class RegistryTests(unittest.TestCase):
         try:
             self.assertIs(migrations.get_schema("registry-test-schema"), schema)
         finally:
-            migrations.registry._schemas.pop("registry-test-schema", None)
+            migrations.default_registry._schemas.pop("registry-test-schema", None)
+
+
+class PackageSurfaceTests(unittest.TestCase):
+    """The package ``__init__`` must keep re-exporting the public API.
+
+    A future refactor that drops a name from ``ralphman.migrations``
+    should fail here rather than silently break importers.
+    """
+
+    EXPECTED_EXPORTS = [
+        "DEFAULT_TIMEOUT",
+        "AheadOfCodeError",
+        "Migration",
+        "MigrationError",
+        "MigrationFailure",
+        "Schema",
+        "SchemaRegistry",
+        "add_column",
+        "board_migrations",
+        "chat_migrations",
+        "connect",
+        "create_index",
+        "default_registry",
+        "drop_column",
+        "get_schema",
+        "rebuild_table",
+        "register",
+        "registry",
+        "rename_column",
+        "rename_table",
+        "migration",
+    ]
+
+    def test_all_names_present(self):
+        for name in self.EXPECTED_EXPORTS:
+            self.assertIn(name, migrations.__all__,
+                          "%s missing from migrations.__all__" % name)
+            self.assertTrue(hasattr(migrations, name),
+                            "migrations.%s missing" % name)
+
+    def test_reexports_are_the_registry_objects(self):
+        # The re-exports must be the very same objects as in registry.py,
+        # not copies, so identity comparisons keep working.
+        from ralphman.migrations import registry as reg_mod
+        # ``default_registry`` is the package-level alias for the
+        # registry module's ``registry`` object.
+        aliases = {"default_registry": "registry"}
+        for name in self.EXPECTED_EXPORTS:
+            if name in ("board_migrations", "chat_migrations"):
+                continue
+            source = aliases.get(name, name)
+            if name == "registry":
+                # ``migrations.registry`` is the submodule itself; the
+                # default registry object is ``migrations.default_registry``.
+                self.assertIs(getattr(migrations, name), reg_mod)
+                continue
+            self.assertIs(getattr(migrations, name), getattr(reg_mod, source),
+                          "migrations.%s is not registry.%s" % (name, source))
+
+    def test_schema_modules_registered_on_package_import(self):
+        # Importing the package alone must register all four schemas.
+        for schema_name in ("chats", "chat-messages", "board", "goal"):
+            self.assertIsNotNone(migrations.get_schema(schema_name))
 
 
 if __name__ == "__main__":

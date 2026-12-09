@@ -38,7 +38,7 @@ import time
 import uuid
 
 try:
-    from ralphman import board_migrations
+    from ralphman.migrations import board_migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board_migrations
 

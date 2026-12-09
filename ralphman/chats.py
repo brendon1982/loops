@@ -24,7 +24,7 @@ import time
 import uuid
 
 try:
-    from ralphman import chat_migrations
+    from ralphman.migrations import chat_migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import chat_migrations
 

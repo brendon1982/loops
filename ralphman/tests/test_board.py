@@ -14,15 +14,17 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-# Import the migrations module the same way board_migrations.py does, so
-# both refer to the same module object (and the same schema registry).
+# Import the migrations package the same way board.py does, so both refer
+# to the same module object (and the same schema registry). Importing the
+# package also imports board_migrations, registering its schemas.
 try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (importing registers the schemas)
+import board_migrations  # noqa: E402,F401  (registers the schemas)
 from board import (  # noqa: E402
     COLUMNS,
     BoardStore,

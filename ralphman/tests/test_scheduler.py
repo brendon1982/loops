@@ -18,13 +18,14 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
 try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (importing registers the schemas)
+import board_migrations  # noqa: E402,F401  (registers the schemas)
 from board import BoardStore  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
 

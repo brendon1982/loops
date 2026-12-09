@@ -51,8 +51,8 @@ import time
 from datetime import datetime
 
 try:
-    from ralphman import board_migrations
-    from ralphman import migrations as _migrations
+    from ralphman.migrations import board_migrations
+    from ralphman.migrations import registry as _migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board_migrations
     import migrations as _migrations

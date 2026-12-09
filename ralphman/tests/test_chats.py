@@ -12,15 +12,17 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-# Import the migrations module the same way chat_migrations.py does, so
-# both refer to the same module object (and the same schema registry).
+# Import the migrations package the same way chats.py does, so both refer
+# to the same module object (and the same schema registry). Importing the
+# package also imports chat_migrations, registering its schemas.
 try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import chat_migrations  # noqa: E402,F401  (importing registers the schemas)
+import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats import ChatNotFoundError, ChatStore, chat_db_path  # noqa: E402
 
 get_schema = migrations.get_schema

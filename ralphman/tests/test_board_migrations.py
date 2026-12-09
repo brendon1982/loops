@@ -21,7 +21,12 @@ import unittest
 # of each module under a different name; the copy would re-register its
 # Schema objects in the shared registry, breaking identity comparisons
 # depending on which test module ran first in the process.
-from ralphman import board_migrations, migrations  # noqa: E402,F401
+# Make the workspace root importable so ``from ralphman import ...``
+# works no matter where the test runner is started from.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from ralphman import migrations  # noqa: E402,F401
+from ralphman.migrations import board_migrations  # noqa: E402,F401
 
 get_schema = migrations.get_schema
 
