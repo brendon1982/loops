@@ -40,7 +40,11 @@ import uuid
 try:
     from ralphman.migrations import board_migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board_migrations
+    # ``board_migrations`` lives in the migrations package, not directly on
+    # sys.path, so import the package (which aliases the schema modules
+    # under their bare names) and pull the module out of it.
+    import migrations
+    board_migrations = migrations.board_migrations
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 BOARD_DB = os.path.join(DATA_DIR, "board.db")

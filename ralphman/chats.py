@@ -26,7 +26,11 @@ import uuid
 try:
     from ralphman.migrations import chat_migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import chat_migrations
+    # ``chat_migrations`` lives in the migrations package, not directly on
+    # sys.path, so import the package (which aliases the schema modules
+    # under their bare names) and pull the module out of it.
+    import migrations
+    chat_migrations = migrations.chat_migrations
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 CATALOGUE_DB = os.path.join(DATA_DIR, "chats.db")
