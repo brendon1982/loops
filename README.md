@@ -187,14 +187,34 @@ RalphMan is a dependency-free web UI for managing Ralph, built on Python's
 built-in `http.server` with plain HTML, CSS and JavaScript. From the browser
 you can:
 
-A side menu switches between three views:
+A side menu switches between six views:
 
 * **Goals** - list, create, view, edit, rename and delete the files in
   the `goals/` folder.
+* **Chat** - chat with the model; each chat is a SQLite database under
+  `ralphman/data/chats/` and turns stream live over SSE.
+* **Board** - a Kanban board (backlog, to-do, wip, done, failed) backed by
+  SQLite (`ralphman/data/board.db` plus one goal database per card in
+  `ralphman/data/goals/`), with an in-server scheduler that runs loops from
+  the to-do column and moves cards to done/failed per the loop's exit
+  status. Card details render the goal's events chat-style with live SSE.
 * **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
   tail its output live in the browser.
+* **Settings** - view and edit the loop settings stored in
+  `ralphman/data/settings.json`.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
-  config, per-iteration system prompts and the detailed JSON-L event logs.
+  config, per-iteration system prompts and the detailed JSON-L event logs,
+  rendered chat-style with collapsible tool bubbles.
+
+**SQLite is the source of truth; `.ralph/` is a derived archive.** The
+board/scheduler loop engine (`ralph2/`) writes events only to SQLite; a
+log exporter mirrors them into the `.ralph/` tree so the Logs view keeps
+working with real file dates.
+
+The `ralph/` package, `ralph_feeder.py` and the `goals/` folder are the
+frozen disaster-recovery path: deliberately untouched by the board/scheduler
+stack, kept working for manual loop execution if the server-side stack ever
+breaks.
 
 ### Launching
 
@@ -217,15 +237,17 @@ node ralphman/tests/run-all.js
 ```
 
 The client code is split into small modules under `ralphman/static/js/`
-(`api.js`, `nav.js`, `goals.js`, `feeder.js`, `runs.js`, `main.js`) and
-stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
-`components.css`).
+(`api.js`, `nav.js`, `goals.js`, `chat.js`, `board.js`, `feeder.js`,
+`runs.js`, `events.js`, `main.js`) and stylesheets under
+`ralphman/static/css/` (`base.css`, `layout.css`, `chat.css`, `board.css`,
+`runs.css`, and friends).
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `ralph/` | The loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`); dispatches tool calls via `tools/` |
+| `ralph/` | The loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`); dispatches tool calls via `tools/`. Frozen disaster-recovery path for manual loop execution |
+| `ralph2/` | The board/scheduler loop engine: emits events to a sink (SQLite in production), reuses `tools/` and the duplicate-detection ladder from `ralph/` |
 | `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |
@@ -234,10 +256,10 @@ stylesheets under `ralphman/static/css/` (`base.css`, `layout.css`,
 | `tests/` | Loop-program tests, split by concern: duplicate flow, duplicate tools, progress phase, progress notes, `main`, normalisation, network guard |
 | `tools/intent.py` | Intent signatures for semantic duplicate detection |
 | `tools/test_intent.py` | Intent-signature unit tests |
-| `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/` |
+| `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/`. Frozen disaster-recovery path |
 | `goals/` | Drop goal files here for the feeder |
-| `ralphman/` | Web UI for goals and feeder control |
-| `.ralph/` | Transcripts, generated per run |
+| `ralphman/` | Web UI: goals, chat, board + scheduler, feeder, settings, logs |
+| `.ralph/` | Transcripts, generated per run; a derived archive mirrored from the goal databases by the log exporter |
 
 ## Safety
 

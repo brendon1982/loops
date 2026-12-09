@@ -5,10 +5,22 @@ A dependency free web UI for managing Ralph, built on Python's built-in
 
 ## Features
 
-A side menu switches between four views:
+A side menu switches between six views:
 
 * **Goals** - list, create, view, edit, rename and delete the files in
   the `goals` folder (sibling of this `ralphman` folder).
+* **Chat** - chat with the model; each chat is a SQLite database under
+  `data/chats/` and turns stream live over SSE.
+* **Board** - a Kanban board (backlog, to-do, wip, done, failed) backed by
+  SQLite. Cards are draggable between columns and reorderable within to-do;
+  backlog cards are editable (title, description, goal text) while wip/done/
+  failed cards are read-only. The card detail panel renders the goal's
+  events chat-style (collapsible tool bubbles, live SSE append) plus a
+  movement-history tab. **Scheduler controls** (start/stop) drive the
+  in-server scheduler thread, which pulls the lowest-position to-do card,
+  runs the loop engine in a thread, and moves the card to done/failed per
+  the loop's exit status. A per-card **Stop** button in the wip column
+  cancels the running loop.
 * **Feeder** - start and stop the Ralph Feeder (`ralph_feeder.py`) and
   tail its output live in the browser.
 * **Settings** - view and edit the loop settings (model, base URL, max
@@ -16,10 +28,26 @@ A side menu switches between four views:
   stored in `data/settings.json`. The feeder re-reads the file before every
   loop, so changes made while a loop is running apply to the next loop.
 * **Logs** - browse Ralph loop history from the `.ralph` folder: each run's
-  config, per-iteration system prompts and the detailed JSON-L event logs.
-  The event list has a filter box that does a case-insensitive *contains*
-  search over the event kind, step, command and body, and shows how many
-  events match.
+  config, per-iteration system prompts and the detailed JSON-L event logs,
+  rendered chat-style (collapsible tool-call bubbles, distinct styling per
+  event kind). The event list has a filter box that does a case-insensitive
+  *contains* search over the event kind, step, command and body, and shows
+  how many events match. The Logs view stays filesystem-based on purpose:
+  run folders keep their real filesystem dates.
+
+## Source of truth
+
+**SQLite is the source of truth; `.ralph/` is a derived archive.** The loop
+engine (`ralph2/`) writes its events only to the goal's SQLite database;
+the log exporter (`log_exporter.py`) mirrors those events into the
+`.ralph/<run-id>/` filesystem tree so the Logs view keeps working and real
+file dates are preserved. Never edit `.ralph/` by hand expecting the change
+to stick - the databases are authoritative.
+
+**Frozen disaster-recovery path:** the `ralph/` package, `ralph_feeder.py`
+and the `goals/` folder are deliberately untouched by the board/scheduler
+work. They remain a working manual loop path: if the server-side stack ever
+breaks, you can still run loops by hand (`ralph.cmd`) or via the feeder.
 
 ## Running
 
@@ -54,24 +82,37 @@ The automated test suite already redirects everything into temp dirs via
 * `server.py` - HTTP server + JSON API + feeder process management.
 * `static/index.html` - single page application markup.
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
-  (side menu), `goals.js`, `feeder.js`, `runs.js` (loop history),
-  `settings.js` (settings view),
+  (side menu), `goals.js`, `chat.js` (chat view), `board.js` (board view),
+  `feeder.js`, `runs.js` (loop history), `settings.js` (settings view),
+  `events.js` (shared SSE stream), `confirm.js` (in-app confirmation),
   `main.js` (wiring/bootstrap).
 * `settings.py` - loop settings storage, validation and flag builder;
   settings live in `data/settings.json`.
-* `static/css/` - stylesheets: `base.css`, `layout.css`, `components.css`.
+* `board.py` / `board_migrations.py` - board store and its schemas.
+* `scheduler.py` - the in-server scheduler thread.
+* `log_exporter.py` - mirrors goal-DB events into the `.ralph/` tree.
+* `static/css/` - stylesheets: `base.css`, `layout.css`, `chat.css`,
+  `board.css`, `runs.css`, and friends.
 * `tests/` - behavior-based client tests with a DSL harness
-  (`harness.js`); run with `node tests/run-all.js`.
+  (`harness.js`); run with `node tests/run-all.js`. Python tests live
+  alongside them (`test_*.py`).
 * `data/` - all runtime data: `settings.json`, `feeder.log`, `feeder.pid`,
-  `loop.pid`, `chats.db` and per-chat databases in `data/chats/`.
-  Created automatically when the server or feeder runs.
+  `loop.pid`, `board.db`, `chats.db`, per-chat databases in `data/chats/`
+  and per-card goal databases in `data/goals/`. Created automatically when
+  the server or feeder runs.
 
 ## Schema migrations
 
 All SQLite schema changes go through the migrations utility in
 `migrations.py` — never hand-rolled DDL. The actual migrations live in
-`chat_migrations.py`, registered as two schemas: `"chats"`
-(`data/chats.db`) and `"chat-messages"` (`data/chats/chat-<id>.db`).
+`chat_migrations.py` and `board_migrations.py`, registered as four schemas:
+
+* `"chats"` (`data/chats.db`) and `"chat-messages"`
+  (`data/chats/chat-<id>.db`) — the chat view.
+* `"board"` (`data/board.db`) — the card catalogue and card movement
+  history.
+* `"goal"` (`data/goals/goal-<id>.db`) — one database per board card:
+  goal text, iterations, the event stream and the exporter high-water mark.
 
 The rules (full detail in the `migrations.py` module docstring):
 
@@ -108,3 +149,26 @@ python -m unittest ralphman.tests.test_migrations -v
 | GET    | /api/runs            | List loop history runs (.ralph)  |
 | GET    | /api/runs/<id>       | Run config + iteration numbers   |
 | GET    | /api/runs/<id>/iterations/<n> | Iteration events + system prompt |
+| GET    | /api/chats           | List chats                       |
+| POST   | /api/chats           | Create a chat                    |
+| GET    | /api/chats/<id>      | Chat messages                    |
+| DELETE | /api/chats/<id>      | Delete a chat                    |
+| POST   | /api/chats/<id>/messages | Send a message (turn runs async) |
+| POST   | /api/chats/<id>/stop | Cancel the running turn          |
+| GET    | /api/board           | All cards grouped by column      |
+| POST   | /api/board/cards     | Create a card (backlog) + goal DB |
+| GET    | /api/board/cards/<id> | Read a card                     |
+| PUT    | /api/board/cards/<id> | Edit a card                     |
+| DELETE | /api/board/cards/<id> | Delete a card                   |
+| POST   | /api/board/cards/<id>/move | Change column and/or position |
+| POST   | /api/board/cards/<id>/stop | Stop the running loop -> failed |
+| GET    | /api/board/cards/<id>/events | Event stream from the goal DB (paged) |
+| GET    | /api/board/cards/<id>/history | Card movement history |
+| GET    | /api/board/history   | Board-wide movement history (paged) |
+| GET    | /api/scheduler/status | Scheduler running? current card? |
+| POST   | /api/scheduler/start | Start the scheduler thread       |
+| DELETE | /api/scheduler/stop  | Stop the scheduler thread        |
+
+SSE (`GET /api/events`) serves both the chat stream (`?chatId=<id>`) and
+board-scoped channels (`?channel=board` / `?channel=card-<id>`) for live
+card moves, scheduler status and goal events.

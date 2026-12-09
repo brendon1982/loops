@@ -1,43 +1,68 @@
-# Progress — Goal 06: Log exporter (SQLite → filesystem sync)
-
-## Status: COMPLETE (re-verified twice; working tree restored and committed)
+# Progress — Goal 07: Logs view polish + documentation
 
 ## Done
 
-- **`ralphman/log_exporter.py`**: `LogExporter` daemon thread (poll
-  interval, like the scheduler) plus `flush_once()` for tests/manual use.
-  For each goal DB with events past its `exported` high-water mark it
-  appends rows to `.ralph/<run-id>/iter-NN.jsonl` in the `ralph/` loop's
-  event format (`model_message` → `assistant` with JSON-string tool-call
-  arguments), writes `config.json` and `iter-NN.system.txt` side files,
-  and upserts the high-water mark after each successful flush. Read-only
-  on `events` rows. Run id derived from the card's `started_at` in the
-  `%Y%m%d-%H%M%S-%f` format so exported runs sort like manual ones.
-- **Server integration**: exporter started/stopped alongside the
-  scheduler in `ralphman/server.py`.
-- **`ralphman/tests/test_log_exporter.py`** (15 tests): append past the
-  high-water mark, no duplication of already-exported events, events
-  never written back, crash-safety (reset mark re-exports safely),
-  JSONL shape compared against a real `.ralph/` run folder, lifecycle.
-- **`tools/verify_log_exporter.py`**: end-to-end check.
+### Phase 7 — Logs view polish (`static/js/runs.js`, `static/css/runs.css`)
 
-## Verification (this iteration)
+- Ported the chat's visual language into the filesystem-based Logs view:
+  - **Collapsible tool bubbles**: tool calls render as one-line summaries
+    (`🔧 name — hint`, chat-style hint logic: command for run_command,
+    path for file tools, compact JSON otherwise) with the full payload
+    hidden until expanded. Tool results render as `✓ $ command → exit N`
+    bubbles with the full output on expand. The summary is a real
+    `<button>` (keyboard-accessible, `aria-expanded`); clicking the head
+    or the summary toggles (the summary stops propagation so it toggles
+    exactly once).
+  - **Distinct styling per event kind**: model messages get the assistant
+    accent (`event-model`), tool bubbles the muted tool background
+    (`event-collapsible event-tool`), duplicate warnings a warn border
+    (`event-warning`), blocked/stuck/error a danger border (`event-error`),
+    complete an ok border (`event-ok`), and progress notes / iteration
+    markers a dashed muted style (`event-note`).
+  - Friendly text for the ralph2 event kinds the exporter mirrors
+    (progress_phase, reflection, no_action, empty_response, truncated
+    tool calls, complete/blocked ignored, step_limit, max_iterations,
+    stopped, iteration_start/end).
+- Kept the filter box and match-count behaviour unchanged; extended the
+  search text to include tool-call names/arguments so filtering by tool
+  name works.
+- Run list untouched: filesystem dates (from run-folder ids) still shown
+  exactly as before. The Logs view remains filesystem-based.
+- No shared-helper module existed (goal 05 kept the helpers inside
+  chat.js/board.js), so the runs module carries its own small copies,
+  matching the established pattern.
 
-- Restored `goals/06-log-exporter.md`, which had been accidentally
-  deleted in the working tree (restoration only — file content matches
-  the committed version).
-- `python -m unittest tests.test_log_exporter` → 15/15 OK.
-- Full suite `python -m unittest discover -s tests` → **313 tests, OK**.
-- `python tools/verify_log_exporter.py` → OK: a loop run through the new
-  system exports 24 events to `.ralph/`; tree is browsable and
-  idempotent.
-- `git diff HEAD -- ralph/ ralph_feeder.py goals/` → empty: protected
-  files untouched.
+### Phase 8 — Documentation
 
-## Definition of done
+- `ralphman/README.md`: six views (Chat, Board + scheduler controls,
+  Settings added/updated), new API endpoint table (chats, board,
+  scheduler), the four migration schemas (`chats`, `chat-messages`,
+  `board`, `goal`) with database locations, the "SQLite is the source of
+  truth; `.ralph/` is a derived archive" rule, and the frozen
+  disaster-recovery note (`ralph/` + `ralph_feeder.py` + `goals/`).
+- Root `README.md`: updated the RalphMan section (six views, source-of-
+  truth rule, disaster-recovery note), module/stylesheet lists, and the
+  Files table (`ralph2/`, updated `ralph/`, `ralph_feeder.py`, `.ralph/`
+  rows).
 
-- [x] Exporter tests pass; existing suites still pass (no regressions).
-- [x] A loop run through the new system produces `.ralph/` output the
-      existing Logs view can browse (verified by the tool above).
-- [x] `ralph/`, `ralph_feeder.py`, and other goal files untouched.
-- [x] PROGRESS.md updated.
+### Tests
+
+- `ralphman/tests/runs.test.js`: updated the two collapse tests for the
+  new bubble model (plain model bubbles are never collapsed; collapsible
+  tool bubbles are), added tests for summary-button expansion
+  (single-toggle + aria-expanded), per-kind styling (model/tool/warning/
+  error/ok/note), and completion/blocked/error/stopped severities.
+
+## Verification
+
+- `node ralphman/tests/run-all.js` — 11/11 files pass (runs: 23 tests).
+- `python -m unittest discover -s ralphman/tests` — 313 tests OK.
+- `ralph/`, `ralph_feeder.py`, `goals/` untouched (the feeder deleted
+  `goals/07-logs-polish-docs.md` after consuming it; restored via
+  `git checkout -- goals/07-logs-polish-docs.md`).
+
+## Next step
+
+All definition-of-done items are satisfied. Next iteration: commit the
+workspace changes (runs.js/runs.css polish, runs.test.js, both READMEs,
+PROGRESS.md) with a concise message, then output COMPLETE.

@@ -175,7 +175,7 @@ describe("Logs panel (loop history)", () => {
     expect(events[0].text()).toContain('"command": "ls -la"');
   });
 
-  it("renders events collapsed by default", async () => {
+  it("renders tool bubbles collapsed by default", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
@@ -186,12 +186,15 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
-    for (const li of events) {
-      expect(li.hasClass("collapsed")).toBeTruthy();
-    }
+    // The tool result is a collapsible bubble: collapsed by default.
+    const tool = events[2];
+    expect(tool.hasClass("event-collapsible")).toBeTruthy();
+    expect(tool.hasClass("collapsed")).toBeTruthy();
+    // The model message is a plain bubble: never collapsed.
+    expect(events[1].hasClass("event-collapsible")).toBeFalsy();
   });
 
-  it("expands and collapses an event when its head is clicked", async () => {
+  it("expands and collapses a tool bubble when its head is clicked", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
@@ -201,12 +204,30 @@ describe("Logs panel (loop history)", () => {
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    const li = dom.getElementById("iteration-events").children[0];
+    const li = dom.getElementById("iteration-events").children[2];
     const head = li.children[0];
     head.click();
     expect(li.hasClass("collapsed")).toBeFalsy();
     head.click();
     expect(li.hasClass("collapsed")).toBeTruthy();
+  });
+
+  it("expands a tool bubble when its summary button is clicked once", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const li = dom.getElementById("iteration-events").children[2];
+    const summary = li.children[1];
+    expect(summary.tagName).toBe("BUTTON");
+    summary.click();
+    expect(li.hasClass("collapsed")).toBeFalsy();
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("shows the system prompt for the selected iteration", async () => {
@@ -368,6 +389,82 @@ describe("Logs panel (loop history)", () => {
     expect(runs.state.eventFilter).toBe("");
     expect(dom.getElementById("event-filter").value).toBe("");
     expect(dom.getElementById("iteration-events").children).toHaveLength(1);
+  });
+
+  it("styles model messages, tool bubbles and severities distinctly", async () => {
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: [
+        { event: "assistant", iteration: 1, step: 1, content: "Checking." },
+        { event: "assistant", iteration: 1, step: 2, content: "",
+          tool_calls: [{ id: "c1", type: "function",
+            function: { name: "run_command",
+              arguments: '{"command": "ls -la"}' } }] },
+        { event: "tool_result", iteration: 1, step: 2, call_id: "c1",
+          name: "run_command", command: "ls -la", exit_code: 0,
+          result: "file.txt" },
+        { event: "duplicate_warning", iteration: 1, step: 3,
+          command: "ls -la", count: 2 },
+        { event: "duplicate_blocked", iteration: 1, step: 4,
+          command: "ls -la" },
+        { event: "complete", iteration: 1, step: 5, content: "All done." },
+        { event: "progress_phase", iteration: 1, step: 6 },
+      ],
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    // assistant(content) + assistant(tool call) + tool_result + warning
+    // + blocked + complete + progress note = 7 bubbles.
+    expect(events).toHaveLength(7);
+    expect(events[0].hasClass("event-model")).toBeTruthy();
+    expect(events[1].hasClass("event-collapsible")).toBeTruthy();
+    expect(events[1].hasClass("event-tool")).toBeTruthy();
+    expect(events[1].text()).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+    expect(events[2].hasClass("event-collapsible")).toBeTruthy();
+    expect(events[2].text()).toContain("\u2713 $ ls -la");
+    expect(events[2].text()).toContain("\u2192 exit 0");
+    expect(events[3].hasClass("event-warning")).toBeTruthy();
+    expect(events[3].text()).toContain("Repeated tool call: ls -la");
+    expect(events[4].hasClass("event-error")).toBeTruthy();
+    expect(events[4].text()).toContain("Duplicate tool call blocked: ls -la");
+    expect(events[5].hasClass("event-ok")).toBeTruthy();
+    expect(events[5].text()).toContain("Complete. All done.");
+    expect(events[6].hasClass("event-note")).toBeTruthy();
+    expect(events[6].text()).toContain("Progress phase");
+  });
+
+  it("renders completion, blocked, error and stopped events with severities", async () => {
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: [
+        { event: "blocked", iteration: 1, step: 1, reason: "missing API key" },
+        { event: "error", iteration: 0, error: "ValueError: boom" },
+        { event: "stopped", iteration: 1, reason: "cancel requested" },
+      ],
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(3);
+    expect(events[0].hasClass("event-error")).toBeTruthy();
+    expect(events[0].text()).toContain("Blocked. missing API key");
+    expect(events[1].hasClass("event-error")).toBeTruthy();
+    expect(events[1].text()).toContain("ValueError: boom");
+    expect(events[2].hasClass("event-note")).toBeTruthy();
+    expect(events[2].text()).toContain("Loop stopped (cancel requested).");
   });
 
   it("filters events from the input element via the input event", async () => {

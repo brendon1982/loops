@@ -72,11 +72,64 @@
 
 .event-list li {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   margin-bottom: 0.5rem;
-  padding: 0.5rem;
-  background: var(--bg);
+  padding: 6px 10px;
+  background: var(--hover-bg);
 }
+
+/* Severity styling per event kind, mirroring the board/chat language:
+   model messages get the assistant accent, tool bubbles the muted tool
+   background, and warnings / errors / notes a coloured left border. */
+
+.event-model .event-kind { color: var(--assistant-accent); }
+
+.event-collapsible {
+  background: var(--tool-bg);
+  padding: 5px 9px;
+}
+
+.event-warning { border-left: 3px solid var(--warn); }
+
+.event-error { border-left: 3px solid var(--danger); }
+
+.event-ok { border-left: 3px solid var(--ok); }
+
+.event-note {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* Collapsed tool-call / tool-result bubbles: muted, monospace, one line
+   with ellipsis overflow; the full payload is scrollable when expanded. */
+
+.event-summary {
+  display: block;
+  width: 100%;
+  margin: 3px 0 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.event-summary:hover { color: var(--text); }
+
+.event-summary:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.event-list li.collapsed .event-summary { display: none; }
 
 .event-head {
   display: flex;
@@ -105,17 +158,15 @@
   color: var(--accent);
 }
 
-.event-tool_result .event-kind { color: var(--ok); }
-.event-assistant .event-kind { color: var(--assistant-accent); }
-
 .event-meta { color: var(--muted); font-size: 0.75rem; }
 
 .event-body {
-  margin: 0;
+  margin: 3px 0 0;
   font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 200px;
+  max-height: 300px;
   overflow-y: auto;
 }

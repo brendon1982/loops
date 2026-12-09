@@ -1,61 +1,54 @@
-# Goal 06: Log exporter (SQLite → filesystem sync)
+# Goal 07: Logs view polish + documentation
 
 ## Context
 
 We are building a SQLite-backed Kanban board + in-server scheduler. The
 master plan is in `investigations/kanban-scheduler-plan.md` (read it first).
-Goals 01–05 are done. This goal is Phase 6: the log exporter.
-
-SQLite is the source of truth for loop events. This goal adds a sync
-component that mirrors events out to the filesystem so the existing Logs
-view (which reads `.ralph/`) keeps working and real file dates are
-preserved.
+Goals 01–06 are done. This goal is the final polish: Phase 7 (Logs view
+visual polish) and Phase 8 (docs).
 
 ## Hard constraints
 
 - Do NOT modify `ralph_feeder.py`, the `goals/` folder contents, or the
   `ralph/` package.
-- The exporter must never write to SQLite event rows — it only reads them
-  and updates the `exported` high-water mark.
-- Dependency-free: Python stdlib only.
-- Idempotent and restart-safe: re-running after a crash must not duplicate
-  or lose events.
+- The Logs view stays filesystem-based (`.ralph/` folder) and keeps
+  showing filesystem dates — that is a feature, not a bug.
+- Dependency-free frontend; JS tests via the existing harness.
 
 ## What to build
 
-### 1. `ralphman/log_exporter.py`
+### 1. Logs view polish (`static/js/runs.js`, `static/css/runs.css`)
 
-- `LogExporter` class constructed with the board store (to enumerate goal
-  DBs) and a target root (default: `<workspace>/.ralph`).
-- For each goal DB with events past its `exported` high-water mark:
-  - Append rows into `.ralph/<run-id>/iter-NN.jsonl`, matching the event
-    format the current `ralph/` loop writes (inspect `ralph/context.py`
-    `append_jsonl` and an existing run folder to match the shape).
-  - Write `config.json` and the per-iteration system prompt files where
-    the engine provides them (store them in the goal DB if not already —
-    add a migration if needed).
-  - Advance the `exported` high-water mark after each successful flush.
-- Run mode: a daemon thread with a poll interval (like the scheduler),
-  started/stopped with the server. Also expose a `flush_once()` for tests
-  and manual use.
+Port the chat's visual language into the existing Logs view:
+- Collapsible tool-call bubbles (same interaction pattern as the chat /
+  board card detail — reuse the shared rendering helpers if goal 05
+  extracted them).
+- Distinct styling per event kind (model message, tool call, tool result,
+  duplicate warning, progress note, completion/blocked/error).
+- Keep the existing filter box and match-count behaviour.
+- Keep filesystem dates in the run list exactly as they are today.
 
-### 2. Server integration
+### 2. Documentation
 
-- Start/stop the exporter alongside the scheduler in `server.py`.
+- Update `ralphman/README.md`:
+  - New Board view and scheduler controls.
+  - New API endpoints (board, scheduler).
+  - New schemas (`board`, `goal`) and where their databases live.
+  - The "SQLite is the source of truth; `.ralph/` is a derived archive"
+    rule.
+  - A note that `ralph/` + `ralph_feeder.py` + the `goals/` folder are the
+    frozen disaster-recovery path, kept for manual loop execution.
+- Update the root `README.md` if it describes the architecture.
 
 ### 3. Tests
 
-- `ralphman/tests/test_log_exporter.py`:
-  - events past the high-water mark are appended; already-exported events
-    are not duplicated.
-  - simulated crash mid-flush (reset high-water mark) re-exports safely.
-  - output JSONL shape matches the existing `.ralph/` format closely
-    enough that the Logs view can render it.
+- JS behavior tests for the polished Logs view via the harness.
 
 ## Definition of done
 
-- [ ] Exporter tests pass; existing suites still pass (no regressions).
-- [ ] A loop run through the new system produces `.ralph/` output that the
-      existing Logs view can browse.
+- [ ] `node ralphman/tests/run-all.js` passes (new + existing tests).
+- [ ] Logs view renders exported runs with chat-style polish and file
+      dates intact.
+- [ ] READMEs updated.
 - [ ] `ralph/`, `ralph_feeder.py`, and other goal files untouched.
 - [ ] Update `PROGRESS.md`.
