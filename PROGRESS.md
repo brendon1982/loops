@@ -70,8 +70,17 @@ All acceptance criteria are met. The full move is staged
 (`git add -A` was run in the previous working phase); the working tree
 is otherwise clean apart from this PROGRESS.md update.
 
-## Next step
+## Final step (this iteration)
 
-1. Commit the staged changes with a concise message (e.g. "Goal 03:
-   move the v2 loop under ralphman as ralphman/loop"), then output
-   COMPLETE.
+- Re-verified everything before committing:
+  - `python run_tests.py --python-only`: all five suites PASS
+    (tests, feeder, tools, ralphman, loop).
+  - `python tools/verify_log_exporter.py`: OK.
+  - `ralph2/` no longer exists; `git diff --cached -M` shows renames
+    (R082–R100), history preserved.
+  - `grep -rn "ralph2" --include=*.py .` (excluding `__pycache__`):
+    clean.
+- Committed as `53f718c` "Goal 03: move the v2 loop under ralphman as
+  ralphman/loop" (51 files changed).
+
+Goal complete.
