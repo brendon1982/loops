@@ -14,11 +14,15 @@ This module provides the core migration mechanism:
 Design notes / correctness properties
 -------------------------------------
 
-* **Atomicity per migration**: each migration and its ``user_version``
-  bump run inside a single transaction. SQLite DDL is transactional, so a
-  failure mid-migration leaves the database exactly at the previous
-  version. On failure a :class:`MigrationError` is raised naming the
-  failing migration and stating the database is intact.
+* **Atomicity per migrate() call**: all pending migrations and their
+  ``user_version`` bumps run inside a single transaction. SQLite DDL is
+  transactional, so a failure mid-migration leaves the database exactly
+  at the previous version. On failure a :class:`MigrationError` is raised
+  naming the failing migration and stating the database is intact.
+  Batching also means a fresh database pays one commit (one fsync) per
+  file instead of one per migration — card creation migrates a new
+  per-goal database on every ``create_card``, so the difference is
+  measurable.
 * **``BEGIN IMMEDIATE``**: the server and feeder are separate processes
   that can open the same databases. The write lock is acquired at
   transaction start (with a connect timeout) so two processes racing to
@@ -209,12 +213,12 @@ class Schema:
     def migrate(self, conn: sqlite3.Connection) -> None:
         """Apply every migration newer than the current version, in order.
 
-        Idempotent: on an already-current database this is a no-op. Each
-        migration and its ``user_version`` bump run in a single
-        ``BEGIN IMMEDIATE`` transaction; on failure the transaction is
-        rolled back and a :class:`MigrationFailure` is raised naming the
-        failing migration. The database is left intact at the previous
-        version.
+        Idempotent: on an already-current database this is a no-op. All
+        pending migrations and their ``user_version`` bumps run in a
+        single ``BEGIN IMMEDIATE`` transaction; on failure the
+        transaction is rolled back and a :class:`MigrationFailure` is
+        raised naming the failing migration. The database is left intact
+        at the previous version.
 
         Raises:
             AheadOfCodeError: if the database is newer than this schema.
@@ -229,21 +233,30 @@ class Schema:
                 "code. Rollbacks are not supported — upgrade the code."
                 % (self.name, current, latest)
             )
-        for m in self.migrations:
-            if m.version <= current:
-                continue
-            self._apply(conn, m, current)
-            current = m.version
+        pending = [m for m in self.migrations if m.version > current]
+        if not pending:
+            return
+        self._apply_all(conn, pending, current)
 
-    def _apply(self, conn: sqlite3.Connection, m: Migration, previous: int) -> None:
-        """Run one migration plus its version bump in one transaction."""
+    def _apply_all(self, conn: sqlite3.Connection,
+                   pending: list, previous: int) -> None:
+        """Run all pending migrations plus their version bumps in one txn.
+
+        One transaction for the whole batch: SQLite DDL is transactional,
+        so a failure anywhere rolls the database back to ``previous``
+        exactly as before, but a fresh database pays a single commit
+        (single fsync) instead of one per migration.
+        """
         # BEGIN IMMEDIATE acquires the write lock up front so a second
         # process migrating the same database waits (up to the connect
         # timeout) instead of deadlocking on lock upgrade.
         conn.execute("BEGIN IMMEDIATE")
+        failed = pending[0]
         try:
-            m.func(conn)
-            conn.execute("PRAGMA user_version = %d" % m.version)
+            for m in pending:
+                failed = m
+                conn.execute("PRAGMA user_version = %d" % m.version)
+                m.func(conn)
             conn.execute("COMMIT")
         except BaseException as exc:
             with _suppress_transaction_error(conn):
@@ -251,7 +264,8 @@ class Schema:
             raise MigrationFailure(
                 "schema %r: migration %d (%s) failed: %s — the database is "
                 "intact at version %d (the failed migration was rolled back)."
-                % (self.name, m.version, m.description, exc, previous)
+                % (self.name, failed.version, failed.description, exc,
+                   previous)
             ) from exc
 
 
@@ -502,10 +516,25 @@ def connect(path: str, timeout: float = DEFAULT_TIMEOUT) -> sqlite3.Connection:
     :meth:`Schema.migrate` controls transactions explicitly, with the
     given busy timeout so a racing migrator waits for the write lock.
 
+    The connection is switched to WAL + ``synchronous=NORMAL`` (best
+    effort — see below), matching every other writer in the workspace.
+    ``journal_mode`` is a durable property of the database file, and the
+    production readers/writers of these databases already open them via
+    ``tools.sqlite_conn`` (WAL), so this only moves the switch earlier.
+
     Deliberately NOT routed through ``tools.sqlite_conn``: migration
     connections need autocommit (``isolation_level=None``), their own
     timeout semantics, and transaction control owned by
     :meth:`Schema.migrate` — none of which the shared factory offers.
     """
     conn = sqlite3.connect(path, timeout=timeout, isolation_level=None)
+    # Best effort: ``PRAGMA journal_mode=WAL`` needs an exclusive lock and
+    # fails with "database is locked" if another connection holds the
+    # file. That is not fatal — the file keeps its current journal mode
+    # and the migration proceeds; the pragmas are simply skipped.
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.OperationalError:
+        pass
     return conn
