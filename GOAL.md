@@ -1,53 +1,45 @@
-# Goal: Board tools — insight (history, events, stats)
+# Goal: Board tools — read-only SQL query tool
 
-Add three read-only board tools as first-class tool calls, following the
-same conventions as the existing board tools (TOOL_SPEC + pure function
-returning a result string + registration in `TOOLS`, `execute_tool()`,
-and `tool_metadata()` in the chat registry, `tools/chat_registry.py` —
+Add a `board_query` tool as a first-class tool call: guarded,
+read-only SQL over the board databases, following the same conventions
+as the existing board tools (TOOL_SPEC + pure function returning a
+result string + registration in `TOOLS`, `execute_tool()`, and
+`tool_metadata()` in the chat registry, `tools/chat_registry.py` —
 board tools are chat-only, never registered for the loops).
 
-## Tools to add (one module each under `tools/`)
+## Tool to add
 
-1. **`board_history`** — card movement history.
-   - Args: `card_id` (history for one card, oldest first), or board-wide
-     when `card_id` is omitted (newest first, with `limit`/`offset`).
-   - Surfaces the `card_history` table: from/to column, reason
-     (`create|user|scheduler|recovery|stop`), exit status, error,
-     timestamp. Resolve `card_id` to a title in the output so the log is
-     readable even after a card is deleted.
-
-2. **`board_events`** — a card's loop event stream.
-   - Args: `card_id`, optional `iteration`, `kind` filter, `after`
-     (return events with seq greater than this), `limit`.
-   - Reads the `events` table from the card's goal database (SQLite is
-     the source of truth; the filesystem archive is derived and must not
-     be read here).
-   - Output: events in seq order with seq, iteration, kind, step,
-     payload (parsed JSON when valid, raw text otherwise), created.
-
-3. **`board_stats`** — canned aggregates over the board.
-   - Args: `since_days` (optional; restrict to cards created/updated in
-     the window).
-   - Output: card counts per column; completion vs failure rate over
-     finished cards; median and mean iteration count per done card
-     (from the per-card `iterations` tables); oldest backlog item age in
-     days; cards started/finished in the window.
+**`board_query`** — run a read-only SQL statement.
+- Args:
+  - `db`: either `board` (the catalogue database) or `goal:<card_id>`
+    (that card's goal database).
+  - `sql`: the statement to run.
+- Enforcement (all must hold, each with a clear `error: ...` message):
+  - Exactly one statement; no semicolon-separated batches.
+  - The statement must begin with `SELECT` or `WITH` (after stripping
+    whitespace and comments).
+  - Open the connection in read-only mode (SQLite URI `mode=ro`) so
+    writes are impossible even if the statement check is bypassed.
+  - Cap returned rows (default 100, configurable via a `limit` argument
+    up to a hard maximum); append an explicit truncation marker when the
+    cap is hit.
+- Output: column names + rows rendered as a compact table or JSON lines
+  (pick one and document it in the tool description).
 
 ## Constraints
 
-- Read-only: these tools must never mutate any database.
-- Use the defensive store helper; a missing or broken store produces an
-  `error: ...` result string, never an exception escaping the tool.
-- Bound all outputs (sensible default limits, explicit truncation
-  markers) so results stay model-readable.
+- The tool must never mutate any database, and must never create one
+  (querying `goal:<card_id>` for a nonexistent card is an error).
+- Use the defensive store helper for path resolution; a missing or
+  broken store produces an `error: ...` result string.
 - Stdlib only.
 
 ## Definition of done
 
-- All three tools are registered and dispatchable through
-  `execute_tool()`.
-- Unit tests cover: per-card vs board-wide history, deleted-card history
-  still readable, event filtering (iteration/kind/after/limit), stats
-  correctness against a seeded fixture board (including the empty-board
-  case), and read-only enforcement (no writes occur).
+- `board_query` is registered and dispatchable through `execute_tool()`.
+- Unit tests cover: a working SELECT on the board db and on a goal db;
+  rejection of INSERT/UPDATE/DELETE/DROP/ATTACH; rejection of multiple
+  statements; rejection of a nonexistent goal card; row-cap truncation
+  marker; and a test proving the connection is read-only (a write
+  attempt fails at the connection level, not just the parser).
 - All existing tests pass, plus the new ones.

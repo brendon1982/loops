@@ -1,55 +1,48 @@
 # Progress
 
-## Iteration: board tools — insight (history, events, stats) (GOAL.md)
+## Goal: `board_query` read-only SQL tool — DONE
 
-### Done this iteration
+### What was built
 
-- **`tools/board_insight.py`** (new): the three read-only insight board
-  tools as pure functions returning result strings, plus their
-  `TOOL_SPEC`s (`BOARD_INSIGHT_TOOL_SPECS`):
-  - `board_history` — per-card history oldest-first, or board-wide
-    newest-first with `limit`/`offset` paging (defaults 50, max 200).
-    Card ids resolved to titles via `store.list_cards()`; deleted cards
-    render as `(card deleted)` so the log stays readable.
-  - `board_events` — the card's `events` table read straight from its
-    goal database (SQLite source of truth; no filesystem archive).
-    Filters: `iteration`, `kind`, `after` (seq high-water mark),
-    `limit` (default 100, max 500). Payloads rendered as compact JSON
-    when valid, raw text otherwise, truncated at 400 chars with an
-    explicit marker.
-  - `board_stats` — per-column counts, completion vs failure rate over
-    finished cards, median/mean iteration count per done card (from the
-    per-card `iterations` tables), oldest backlog item age in days, and
-    started/finished counts (all time, or within a `since_days` window).
-  - Read-only enforcement: the board catalogue and every goal database
-    are opened via `sqlite3.connect("file:...?mode=ro", uri=True)`, so
-    writes fail at the connection level. All errors are `error: ...`
-    strings; no exception escapes a tool. Stdlib only.
-- **`tools/core.py`**: added `board_history` / `board_events` /
-  `board_stats` branches to `_BOARD_CORE_DISPATCH` (they route through
-  the existing store-resolution branch, so a broken store degrades to
-  an `error: ...` result). Labels already worked via `_board_label`
-  (`board_history <card_id>`, `board_stats`).
-- **`tools/chat_registry.py`**: `TOOLS` now appends
-  `BOARD_INSIGHT_TOOL_SPECS` (chat-only; loop registry untouched).
-- **`tools/test_tools.py`**: updated the two registered-tools name
-  lists to include the three new tools.
-- **`tools/test_board_insight.py`** (new): 27 tests covering per-card
-  vs board-wide history (order, paging, bounds), deleted-card history
-  readability, event filtering (iteration/kind/after/limit/combined,
-  JSON vs raw payload, missing goal db), stats correctness against a
-  seeded fixture board (including the empty-board case and the
-  `since_days` window), read-only enforcement (byte-level DB snapshots
-  unchanged; no WAL/SHM sidecars created), registry dispatch, broken
-  store degradation, and loop-registry invisibility.
+- **`tools/board_query.py`** — new module with `TOOL_SPEC_QUERY` /
+  `BOARD_QUERY_TOOL_SPECS` and the pure function `board_query(store, db,
+  sql, limit=None)` returning a result string (errors always `error: ...`).
+  - `db` argument: `board` (catalogue) or `goal:<card_id>` (card's goal
+    db; nonexistent card or missing goal db is an error, never created).
+  - Statement validation: comments (`--`, `/* */`) stripped (string
+    literals respected), exactly one statement (semicolon outside a
+    literal must be trailing), first keyword must be `SELECT` or `WITH`.
+  - Read-only connection: `sqlite3.connect("file:...?mode=ro", uri=True)`
+    — writes fail at the connection level; URI form without
+    `SQLITE_OPEN_CREATE` also guarantees a missing file is never created.
+  - Row cap: default 100, `limit` argument clamped to hard max 500;
+    explicit `... truncated: more rows exist (limit=N)` marker when hit.
+  - Output format (documented in the tool description): JSON lines — one
+    compact JSON object per row, keys are column names — after a header
+    line with row count / truncation / limit.
+- **`tools/core.py`** — `board_query` added to `_BOARD_CORE_DISPATCH`
+  (dispatch + metadata labelling already route via `BOARD_TOOLS`).
+- **`tools/chat_registry.py`** — `BOARD_QUERY_TOOL_SPECS` appended to
+  `TOOLS` (chat-only; loop registry untouched).
+- **`tools/test_tools.py`** — expected registered-tool-name lists updated
+  to include `board_query` (both occurrences).
 
-### Final state (verified)
+### Tests
 
-- `python -m unittest tools.test_board_insight` → 27 tests OK.
-- `python -m unittest discover -s tools -t .` → 159 tests OK.
-- `python run_tests.py --python-only` → all suites PASS (329 tests:
-  tests, feeder, tools, ralphman).
+- **`tools/test_board_query.py`** — 27 tests covering: SELECT on board
+  db and goal db (incl. CTE, trailing semicolon, comments, empty
+  result); rejection of INSERT/UPDATE/DELETE/DROP/ATTACH/CREATE/PRAGMA
+  (with and without leading comments); rejection of multiple statements;
+  semicolon inside a string literal; nonexistent goal card; missing goal
+  db; bad limit; truncation marker at default and explicit limits and
+  limit clamping; connection-level read-only proof (direct `mode=ro`
+  write attempts raise `sqlite3.OperationalError`, db bytes unchanged);
+  read-only connection refuses to create a missing database; dispatch
+  through `execute_tool()`; broken store degrades to error string;
+  not dispatchable in the loop registry.
 
-### Next step
+### Verification
 
-None — the goal is complete. Commit and finish.
+- `python -m unittest discover -s tools` — 186 tests OK.
+- `python -m unittest discover -s tests` — 27 tests OK.
+- `python run_tests.py` — feeder/tools/ralphman/js all PASS.
