@@ -25,6 +25,10 @@ import paths  # noqa: E402
 import processes  # noqa: E402
 import server  # noqa: E402
 
+#: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
+#: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
+TEST_POLL_INTERVAL = 0.01
+
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
                "INSTANCE",
@@ -408,8 +412,13 @@ class StaticCacheControlTest(unittest.TestCase):
     def setUpClass(cls):
         cls.httpd = server.ThreadingHTTPServer(
             ("127.0.0.1", 0), server.RalphManHandler)
-        cls.thread = threading.Thread(target=cls.httpd.serve_forever,
-                                      daemon=True)
+        # A small ``poll_interval`` keeps ``shutdown()`` responsive; the
+        # 0.5s default would charge this class a flat half-second on
+        # teardown. See ``test_board_api.py`` for the full rationale.
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
         cls.thread.start()
         cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
 

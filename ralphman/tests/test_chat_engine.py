@@ -31,6 +31,12 @@ SETTINGS = {
 }
 
 
+#: Subprocess poll interval for tests. Production uses 0.25s; tests run
+#: fake chat functions and instant tool calls, so a small value keeps the
+#: suite fast without changing what is asserted.
+TEST_POLL_INTERVAL = 0.01
+
+
 def fake_chat_fn(responses):
     """Build a chat_fn that returns the given responses in order."""
     calls = {"count": 0, "messages": []}
@@ -55,19 +61,24 @@ class ChatEngineTest(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def _turn(self, chat_fn, text="hello"):
-        return chat_engine.run_chat_turn(
-            store=self.store,
-            chat_id=self.chat["id"],
-            user_text=text,
-            settings=SETTINGS,
-            workspace=self.tmpdir,
-            shell=self.shell,
-            shell_kind=self.shell_kind,
-            command_timeout=30,
-            max_output=102400,
-            chat_fn=chat_fn,
-        )
+    def _turn(self, chat_fn, text="hello", **overrides):
+        kwargs = {
+            "store": self.store,
+            "chat_id": self.chat["id"],
+            "user_text": text,
+            "settings": SETTINGS,
+            "workspace": self.tmpdir,
+            "shell": self.shell,
+            "shell_kind": self.shell_kind,
+            "command_timeout": 30,
+            "max_output": 102400,
+            "chat_fn": chat_fn,
+            # Tests use fake chat_fn and instant tool calls, so the
+            # production subprocess poll cadence only adds latency.
+            "poll_interval": TEST_POLL_INTERVAL,
+        }
+        kwargs.update(overrides)
+        return chat_engine.run_chat_turn(**kwargs)
 
     def test_plain_reply_is_stored(self):
         chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
@@ -215,7 +226,7 @@ class ChatEngineTest(unittest.TestCase):
             max_output=102400,
             chat_fn=chat_fn,
             max_tokens=4096,
-            poll_interval=0.5,
+            poll_interval=TEST_POLL_INTERVAL,
             kill_grace_timeout=2.0,
             taskkill_timeout=3.0,
             max_write_size=100,

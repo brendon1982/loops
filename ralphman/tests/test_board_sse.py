@@ -89,6 +89,11 @@ class BoardSSEChannelTest(unittest.TestCase):
                         data_dir=os.path.join(self.tmpdir, "data"))
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
         sse.SSE_HEARTBEAT_SECONDS = 0.05
+        # The card poller sleeps ``CARD_POLL_INTERVAL`` between sweeps; the
+        # 0.5s default would make every card-channel test wait a full
+        # interval for its events to surface.
+        self._saved_card_poll = board_api.CARD_POLL_INTERVAL
+        board_api.CARD_POLL_INTERVAL = 0.01
         # A previous test's shutdown_all() may have set the shutdown
         # flag; clear it so new handlers actually stream.
         sse.sse_shutdown.clear()
@@ -101,8 +106,13 @@ class BoardSSEChannelTest(unittest.TestCase):
     def tearDown(self):
         sse.sse_shutdown.set()  # unblock any handler still looping
         board_api._stop_card_poller()
-        time.sleep(0.05)  # let the poller thread observe the stop flag
+        # Wait for the poller to actually observe the stop flag instead of
+        # sleeping a fixed interval and hoping it is enough.
+        poller = board_api._card_poll_thread
+        if poller is not None and poller.is_alive():
+            poller.join(timeout=2.0)
         sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
+        board_api.CARD_POLL_INTERVAL = self._saved_card_poll
         for name, value in self._orig.items():
             setattr(paths, name, value)
         if paths.chat_store is not None:
@@ -265,7 +275,15 @@ class BoardSSEChannelTest(unittest.TestCase):
         thread = self._run_handler(handler)
         try:
             self.assertTrue(self._wait_subscribed(channel))
-            time.sleep(1.5)  # several poll cycles
+            # Wait for the high-water mark to be established at subscribe
+            # time, then let several poll cycles pass. With the test
+            # ``CARD_POLL_INTERVAL`` (0.01s) a handful of cycles is plenty;
+            # the old fixed 1.5s sleep assumed the 0.5s production value.
+            self.assertTrue(
+                self._wait_for(
+                    lambda: board_api._card_watch.get(card["id"]) is not None),
+                "card was never added to the poller watch list")
+            time.sleep(0.1)
             self.assertNotIn(b"stale", wfile.getvalue())
         finally:
             sse.sse_shutdown.set()

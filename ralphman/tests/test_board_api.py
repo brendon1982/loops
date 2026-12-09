@@ -40,6 +40,10 @@ _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
 #: A syntactically valid but nonexistent card id (32 hex chars).
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
 
+#: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
+#: ``shutdown()`` returns promptly; see the ``setUp`` comment.
+TEST_POLL_INTERVAL = 0.01
+
 
 def _request(url, method="GET", body=None):
     """Perform an HTTP request; returns (status, parsed_json_body)."""
@@ -63,8 +67,15 @@ class BoardApiTest(unittest.TestCase):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0),
                                           server.RalphManHandler)
         self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever,
-                                       daemon=True)
+        # ``serve_forever`` polls for the shutdown flag every
+        # ``poll_interval`` seconds, and ``shutdown()`` blocks until the
+        # loop observes it. The 0.5s default therefore charges every test
+        # a flat half-second on teardown; 0.01s keeps shutdown responsive
+        # without meaningfully loading the CPU.
+        self.thread = threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
         self.thread.start()
 
     def tearDown(self):

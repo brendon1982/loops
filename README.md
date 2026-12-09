@@ -229,8 +229,42 @@ Or use the launchers: `ralphman.cmd` (Windows) or `./ralphman.sh`
 
 ### Tests
 
+`run_tests.py` runs every suite, times each one, and exits non-zero if any
+fail, so it doubles as a pre-commit check:
+
+```bash
+python run_tests.py              # everything (Python + JS)
+./run_tests.sh                   # same, Git Bash / Linux / macOS
+run_tests.cmd                    # same, Windows
+```
+
+Useful flags:
+
+```bash
+python run_tests.py --list       # show the suite names
+python run_tests.py ralphman     # only suites whose name matches
+python run_tests.py --python-only
+python run_tests.py --js-only
+python run_tests.py -v           # verbose unittest output
+```
+
+The suites are:
+
+| Suite | What it runs |
+| --- | --- |
+| `tests` | Loop-program tests, discovered from the repository root |
+| `feeder` | `test_ralph_feeder.py` |
+| `tools` | `tools/test_tools.py` and `tools/test_intent.py` |
+| `ralphman` | Web UI server tests, discovered from inside `ralphman/` |
+| `js` | Client behaviour tests via `node ralphman/tests/run-all.js`; skipped automatically when `node` is not on PATH |
+
+The Python suites are `unittest`-based; `pytest` is not required and is not
+installed. Note that `ralphman/` is not an importable package, so its suite
+must be discovered from inside that directory — `run_tests.py` handles this
+for you.
+
 The client code has behavior-based tests with a small DSL test harness
-(fake DOM, fake fetch). Run them with:
+(fake DOM, fake fetch). Run them on their own with:
 
 ```bash
 node ralphman/tests/run-all.js
@@ -256,6 +290,7 @@ The client code is split into small modules under `ralphman/static/js/`
 | `tests/` | Loop-program tests, split by concern: duplicate flow, duplicate tools, progress phase, progress notes, `main`, normalisation, network guard |
 | `tools/intent.py` | Intent signatures for semantic duplicate detection |
 | `tools/test_intent.py` | Intent-signature unit tests |
+| `run_tests.py` | Test runner: runs every Python and JS suite, times each, exits non-zero on failure. Launchers: `run_tests.cmd`, `./run_tests.sh` |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/`. Frozen disaster-recovery path |
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI: goals, chat, board + scheduler, feeder, settings, logs |
