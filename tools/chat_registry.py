@@ -20,6 +20,7 @@ from __future__ import annotations
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
 from tools.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.board_search import BOARD_SEARCH_TOOL_SPECS
+from tools.board_tag import BOARD_TAG_TOOL_SPECS
 from tools.board_tools import BOARD_CORE_TOOL_SPECS
 from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 
@@ -27,7 +28,7 @@ from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_too
 #: specs here (board tools included) when they land.
 TOOLS = (list(CORE_TOOL_SPECS) + list(BOARD_CORE_TOOL_SPECS)
          + list(BOARD_INSIGHT_TOOL_SPECS) + list(BOARD_QUERY_TOOL_SPECS)
-         + list(BOARD_SEARCH_TOOL_SPECS))
+         + list(BOARD_SEARCH_TOOL_SPECS) + list(BOARD_TAG_TOOL_SPECS))
 
 execute_tool = make_execute_tool(TOOLS, board_tools=True)
 tool_metadata = make_tool_metadata(TOOLS, board_tools=True)

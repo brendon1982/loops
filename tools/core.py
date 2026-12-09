@@ -66,6 +66,8 @@ from tools.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.board_query import board_query
 from tools.board_search import BOARD_SEARCH_TOOL_SPECS
 from tools.board_search import board_search
+from tools.board_tag import BOARD_TAG_TOOL_SPECS
+from tools.board_tag import board_tag
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -155,7 +157,7 @@ def _board_label(name: str, arguments: dict) -> str:
 _BOARD_CORE_DISPATCH = {
     "board_list": lambda store, a: board_list(
         store, column=a.get("column"), search=a.get("search"),
-        limit=a.get("limit")),
+        limit=a.get("limit"), tag=a.get("tag")),
     "board_read": lambda store, a: board_read(
         store, card_id=a.get("card_id"), title=a.get("title"),
         history_limit=a.get("history_limit")),
@@ -189,6 +191,9 @@ _BOARD_CORE_DISPATCH = {
     "board_search": lambda store, a: board_search(
         store, query=a.get("query", ""), column=a.get("column"),
         limit=a.get("limit")),
+    "board_tag": lambda store, a: board_tag(
+        store, card_id=a.get("card_id", ""), add=a.get("add"),
+        remove=a.get("remove")),
 }
 
 

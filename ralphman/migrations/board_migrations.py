@@ -6,8 +6,9 @@ the :mod:`migrations` registry:
 
 * ``"board"`` — the board catalogue database (``data/board.db``): the
   ``cards`` table (the Kanban catalogue), the append-only
-  ``card_history`` movement log, and the ``card_search`` FTS5 index
-  over card text and goal text;
+  ``card_history`` movement log, the ``card_search`` FTS5 index
+  over card text and goal text, and the ``tags`` / ``card_tags``
+  card-tagging tables;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -39,6 +40,11 @@ Design notes
   prompt override without a key/value indirection.
 * ``exported`` is a single-row table (``id = 1``) with a ``last_seq``
   high-water mark, making the log exporter idempotent and restart-safe.
+* ``card_tags.card_id`` is deliberately NOT a foreign key: when a
+  card is deleted its ``card_tags`` rows are removed explicitly by
+  :class:`ralphman.board.BoardStore` (``delete_card``), and orphan tag
+  names may remain in ``tags`` (a tag name is cheap to recreate on
+  demand, so no cascade cleanup is attempted).
 * ``card_search`` is an FTS5 virtual table indexing card ``title`` /
   ``description`` and the goal ``title`` / ``body`` of each card's goal
   database. FTS5 lives in one database while goal text lives in
@@ -113,6 +119,29 @@ def _create_card_search_table(conn):
     )
 
 
+@migrations.migration(5, "create tags and card_tags tables")
+def _create_tags_tables(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS tags (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               name TEXT NOT NULL UNIQUE
+           )"""
+    )
+    # card_tags.card_id is deliberately NOT a foreign key: the store
+    # deletes the card_tags rows explicitly on card deletion, and the
+    # tag names themselves may outlive the cards that used them.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS card_tags (
+               card_id TEXT NOT NULL,
+               tag_id INTEGER NOT NULL REFERENCES tags(id),
+               created REAL NOT NULL,
+               PRIMARY KEY (card_id, tag_id)
+           )"""
+    )
+    migrations.create_index(conn, "idx_card_tags_tag_id",
+                            "card_tags", "tag_id")
+
+
 @migrations.migration(1, "create goal table")
 def _create_goal_table(conn):
     conn.execute(
@@ -169,6 +198,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_card_history_table,
     _index_card_history,
     _create_card_search_table,
+    _create_tags_tables,
 ])
 
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).

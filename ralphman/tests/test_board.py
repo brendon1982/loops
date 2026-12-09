@@ -479,6 +479,119 @@ class BoardStoreTest(unittest.TestCase):
         store2 = BoardStore(self.board_path)  # must not raise
         self.assertEqual(store2.list_cards(), [])
 
+    # -- tags ----------------------------------------------------------------
+
+    def test_add_tags_creates_tags_and_links(self):
+        card = self.store.create_card("Alpha")
+        tags = self.store.add_tags(card["id"], ["urgent", "bug"])
+        self.assertEqual(tags, ["bug", "urgent"])
+        conn = sqlite3.connect(self.board_path)
+        try:
+            names = sorted(r[0] for r in conn.execute("SELECT name FROM tags"))
+            links = conn.execute(
+                "SELECT COUNT(*) FROM card_tags").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(names, ["bug", "urgent"])
+        self.assertEqual(links, 2)
+
+    def test_add_tags_normalises_names(self):
+        card = self.store.create_card("Alpha")
+        tags = self.store.add_tags(card["id"], ["  URGENT ", "Bug"])
+        self.assertEqual(tags, ["bug", "urgent"])
+        # Normalisation dedupes: one tag row per normalised name.
+        conn = sqlite3.connect(self.board_path)
+        try:
+            count = conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(count, 2)
+
+    def test_add_tags_accepts_a_single_string(self):
+        card = self.store.create_card("Alpha")
+        self.assertEqual(self.store.add_tags(card["id"], "urgent"),
+                         ["urgent"])
+
+    def test_add_tags_is_idempotent(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_tags(card["id"], ["urgent"])
+        tags = self.store.add_tags(card["id"], ["urgent"])
+        self.assertEqual(tags, ["urgent"])
+        conn = sqlite3.connect(self.board_path)
+        try:
+            links = conn.execute(
+                "SELECT COUNT(*) FROM card_tags").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(links, 1)
+
+    def test_add_tags_unknown_card_raises(self):
+        with self.assertRaises(CardNotFoundError):
+            self.store.add_tags("nope", ["urgent"])
+
+    def test_add_tags_empty_names_is_a_noop(self):
+        card = self.store.create_card("Alpha")
+        self.assertEqual(self.store.add_tags(card["id"], []), [])
+        self.assertEqual(self.store.add_tags(card["id"], ["  ", ""]), [])
+
+    def test_remove_tags_detaches_but_keeps_the_name(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_tags(card["id"], ["urgent", "bug"])
+        remaining = self.store.remove_tags(card["id"], ["urgent"])
+        self.assertEqual(remaining, ["bug"])
+        conn = sqlite3.connect(self.board_path)
+        try:
+            names = sorted(r[0] for r in conn.execute("SELECT name FROM tags"))
+        finally:
+            conn.close()
+        # The orphan tag name survives deletion of the link.
+        self.assertEqual(names, ["bug", "urgent"])
+
+    def test_remove_tags_unknown_tag_is_a_noop(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_tags(card["id"], ["urgent"])
+        self.assertEqual(self.store.remove_tags(card["id"], ["nope"]),
+                         ["urgent"])
+
+    def test_remove_tags_unknown_card_raises(self):
+        with self.assertRaises(CardNotFoundError):
+            self.store.remove_tags("nope", ["urgent"])
+
+    def test_tags_for_card_is_alphabetical_and_empty_when_untagged(self):
+        card = self.store.create_card("Alpha")
+        self.assertEqual(self.store.tags_for_card(card["id"]), [])
+        self.store.add_tags(card["id"], ["zeta", "alpha", "mid"])
+        self.assertEqual(self.store.tags_for_card(card["id"]),
+                         ["alpha", "mid", "zeta"])
+
+    def test_cards_with_tag_filters_in_board_order(self):
+        a = self.store.create_card("Alpha")
+        b = self.store.create_card("Beta", column="todo")
+        self.store.create_card("Gamma")  # untagged
+        self.store.add_tags(a["id"], ["urgent"])
+        self.store.add_tags(b["id"], ["URGENT "])  # normalised match
+        cards = self.store.cards_with_tag("urgent")
+        self.assertEqual([c["id"] for c in cards], [a["id"], b["id"]])
+
+    def test_cards_with_tag_unknown_tag_is_empty(self):
+        self.store.create_card("Alpha")
+        self.assertEqual(self.store.cards_with_tag("nope"), [])
+
+    def test_delete_card_removes_its_card_tags_rows(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_tags(card["id"], ["urgent"])
+        self.store.delete_card(card["id"])
+        conn = sqlite3.connect(self.board_path)
+        try:
+            links = conn.execute(
+                "SELECT COUNT(*) FROM card_tags").fetchone()[0]
+            names = [r[0] for r in conn.execute("SELECT name FROM tags")]
+        finally:
+            conn.close()
+        self.assertEqual(links, 0)
+        # Orphan tag names may remain.
+        self.assertEqual(names, ["urgent"])
+
 
 if __name__ == "__main__":
     unittest.main()

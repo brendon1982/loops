@@ -62,13 +62,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 4)
+        self.assertEqual(board.latest_version, 5)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 4)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 4)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 5)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
@@ -91,12 +91,15 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 4)
+            self.assertEqual(schema.current_version(conn), 5)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
-                ["card_history", "card_search", "cards"])
+                ["card_history", "card_search", "card_tags", "cards", "tags"])
+            self.assertEqual(_columns(conn, "tags"), ["id", "name"])
+            self.assertEqual(_columns(conn, "card_tags"),
+                             ["card_id", "tag_id", "created"])
             self.assertEqual(_columns(conn, "cards"), [
                 "id", "title", "description", "column", "position",
                 "workspace", "instance", "goal_db",
@@ -124,7 +127,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 4)
+            self.assertEqual(schema.current_version(conn), 5)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -142,7 +145,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 4)
+            self.assertEqual(schema.current_version(conn), 5)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -152,6 +155,37 @@ class BoardSchemaTests(unittest.TestCase):
                 "SELECT card_id FROM card_search "
                 "WHERE card_search MATCH 'hello'").fetchall()
             self.assertEqual([r[0] for r in hits], ["c1"])
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_4(self):
+        """A database at v4 (pre-tags) steps up and gains the tag tables."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-4.
+            partial = migrations.Schema("board", schema.migrations[:4])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 4)
+            self.assertNotIn("tags", _tables(conn))
+            self.assertNotIn("card_tags", _tables(conn))
+
+            # Step up with the full schema: the tag migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertIn("tags", _tables(conn))
+            self.assertIn("card_tags", _tables(conn))
+            # card_tags.card_id is deliberately NOT a foreign key.
+            fks = conn.execute("PRAGMA foreign_key_list(card_tags)").fetchall()
+            self.assertEqual([fk[2] for fk in fks], ["tags"])
+            # The tag tables are usable: a tag links to a card id that
+            # is not (and need not be) present in the cards table.
+            conn.execute("INSERT INTO tags (name) VALUES ('urgent')")
+            tag_id = conn.execute(
+                "SELECT id FROM tags WHERE name = 'urgent'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO card_tags (card_id, tag_id, created) "
+                "VALUES ('ghost-card', ?, 1.0)", (tag_id,))
         finally:
             conn.close()
 

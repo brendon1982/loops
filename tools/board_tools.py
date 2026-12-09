@@ -60,8 +60,9 @@ TOOL_SPEC_LIST = {
         "name": TOOL_NAME_LIST,
         "description": (
             "List Kanban board cards, grouped by column in board order. "
-            "Optionally filter by column and/or a case-insensitive title "
-            "substring, and cap the number of cards returned."
+            "Optionally filter by column, a case-insensitive title "
+            "substring, and/or a tag, and cap the number of cards "
+            "returned."
         ),
         "parameters": {
             "type": "object",
@@ -74,6 +75,13 @@ TOOL_SPEC_LIST = {
                 "search": {
                     "type": "string",
                     "description": "Case-insensitive substring of the title.",
+                },
+                "tag": {
+                    "type": "string",
+                    "description": (
+                        "Only list cards carrying this tag (names are "
+                        "normalised: trimmed, lowercased)."
+                    ),
                 },
                 "limit": {
                     "type": "integer",
@@ -402,13 +410,14 @@ def _positive_int(value, name: str, maximum: int):
 # -- the tools ------------------------------------------------------------------
 
 def board_list(store, column: str = None, search: str = None,
-               limit: int = None) -> str:
+               limit: int = None, tag: str = None) -> str:
     """List cards grouped by column in board order."""
     column = str(column).strip() if column else None
     if column is not None and column not in COLUMNS:
         return (f"error: invalid column {column!r} "
                 f"(allowed: {', '.join(COLUMNS)})")
     search = str(search).strip() if search else None
+    tag = str(tag).strip().lower() if tag else None
     limit, error = _positive_int(limit, "limit", MAX_LIST_LIMIT)
     if error:
         return error
@@ -416,7 +425,10 @@ def board_list(store, column: str = None, search: str = None,
         limit = DEFAULT_LIST_LIMIT
 
     try:
-        cards = store.list_cards()
+        if tag:
+            cards = store.cards_with_tag(tag)
+        else:
+            cards = store.list_cards()
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
 

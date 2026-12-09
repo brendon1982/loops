@@ -24,9 +24,12 @@ Design notes
   just a re-sequencing of cards already in the same column.
 * ``position`` is REAL, so inserting at a given position is a midpoint
   insert between neighbours (O(1) writes, no renumbering).
-* Card deletion removes the card row and its goal database file, but
-  ``card_history`` rows survive: the log is append-only and outlives the
-  cards it describes.
+* Card deletion removes the card row, its ``card_tags`` rows, and its
+  goal database file, but ``card_history`` rows survive: the log is
+  append-only and outlives the cards it describes. Orphan tag names may
+  remain in ``tags`` (tag names are cheap to recreate on demand).
+* Tag names are normalised (trimmed, lowercased) and created on demand
+  in the ``tags`` table; ``card_tags`` links cards to tags.
 * The ``card_search`` FTS5 index (board database) covers card
   ``title``/``description`` and the goal ``title``/``body`` of each
   card's goal database. FTS5 triggers cannot reach across databases,
@@ -96,6 +99,24 @@ def _read_goal_row(goal_db) -> tuple | None:
     except sqlite3.Error:
         return None
     return tuple(row) if row is not None else None
+
+
+def _normalise_tag_names(names) -> list[str]:
+    """Normalise tag names: trim, lowercase, drop empties, dedupe.
+
+    A single string is treated as one name; an iterable of strings is
+    normalised element-wise. The result keeps first-seen order.
+    """
+    if names is None:
+        return []
+    if isinstance(names, str):
+        names = [names]
+    seen: dict = {}
+    for name in names:
+        normalised = str(name or "").strip().lower()
+        if normalised and normalised not in seen:
+            seen[normalised] = None
+    return list(seen)
 
 
 def goal_db_path(card_id: str, directory: str = None) -> str:
@@ -255,11 +276,14 @@ class BoardStore:
 
         ``card_history`` rows for the card are deliberately kept: the
         movement log is append-only and survives card deletion. The
-        card's ``card_search`` index rows are removed with it.
+        card's ``card_search`` index rows and its ``card_tags`` rows are
+        removed with it; orphan tag names may remain in ``tags``.
         """
         card = self.get_card(card_id)  # existence check
         with self._board() as conn:
             conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+            conn.execute("DELETE FROM card_tags WHERE card_id = ?",
+                         (card_id,))
             self._unindex_card(conn, card_id)
         path = card.get("goal_db") or goal_db_path(card_id, self.directory)
         self._remove_file(path)
@@ -361,6 +385,85 @@ class BoardStore:
         for card in self.list_cards():
             grouped[card["column"]].append(card)
         return grouped
+
+    # -- tags ----------------------------------------------------------------
+
+    def add_tags(self, card_id: str, names) -> list[str]:
+        """Attach tags to a card; return the card's full tag list.
+
+        ``names`` is an iterable of tag names (a single string is
+        treated as one name). Names are normalised (trimmed,
+        lowercased) and created on demand in ``tags``; attaching a tag
+        the card already carries is a no-op.
+        """
+        self.get_card(card_id)  # existence check
+        normalised = _normalise_tag_names(names)
+        if not normalised:
+            return self.tags_for_card(card_id)
+        now = time.time()
+        with self._board() as conn:
+            for name in normalised:
+                conn.execute(
+                    "INSERT OR IGNORE INTO tags (name) VALUES (?)", (name,))
+                tag_id = conn.execute(
+                    "SELECT id FROM tags WHERE name = ?", (name,)
+                ).fetchone()[0]
+                conn.execute(
+                    "INSERT OR IGNORE INTO card_tags (card_id, tag_id, "
+                    "created) VALUES (?, ?, ?)",
+                    (card_id, tag_id, now))
+        return self.tags_for_card(card_id)
+
+    def remove_tags(self, card_id: str, names) -> list[str]:
+        """Detach tags from a card; return the card's remaining tag list.
+
+        Removing a tag the card does not carry is a no-op; the tag name
+        itself is left in ``tags`` (orphan names are allowed).
+        """
+        self.get_card(card_id)  # existence check
+        normalised = _normalise_tag_names(names)
+        if not normalised:
+            return self.tags_for_card(card_id)
+        with self._board() as conn:
+            for name in normalised:
+                conn.execute(
+                    "DELETE FROM card_tags WHERE card_id = ? "
+                    "AND tag_id = (SELECT id FROM tags WHERE name = ?)",
+                    (card_id, name))
+        return self.tags_for_card(card_id)
+
+    def tags_for_card(self, card_id: str) -> list[str]:
+        """Return the card's tag names, alphabetically (empty when none)."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT t.name FROM tags AS t "
+                "JOIN card_tags AS ct ON ct.tag_id = t.id "
+                "WHERE ct.card_id = ? ORDER BY t.name ASC",
+                (card_id,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def cards_with_tag(self, name: str) -> list[dict]:
+        """Return the cards carrying tag ``name``, in board order.
+
+        An unknown (or never-used) tag name simply matches no cards.
+        """
+        normalised = _normalise_tag_names(name)
+        if not normalised:
+            return []
+        name = normalised[0]
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM cards WHERE id IN ("
+                "  SELECT ct.card_id FROM card_tags AS ct "
+                "  JOIN tags AS t ON t.id = ct.tag_id WHERE t.name = ?)"
+                % ", ".join(_CARD_FIELDS),
+                (name,),
+            ).fetchall()
+        cards = [dict(row) for row in rows]
+        order = {col: i for i, col in enumerate(COLUMNS)}
+        cards.sort(key=lambda c: (order[c["column"]], c["position"], c["id"]))
+        return cards
 
     # -- full-text search index (card_search FTS5) ---------------------------
 
