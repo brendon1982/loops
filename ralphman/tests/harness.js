@@ -190,6 +190,18 @@ class FakeElement {
     if (this.children.length === 0) return this._text;
     return this.children.map((c) => c.textContent).join("");
   }
+  // Test helper: the element's text content *including* its shadow tree.
+  // A real browser's textContent does not cross the shadow boundary, but
+  // tests that assert on custom-element content (e.g. <tool-bubble>'s
+  // summary/detail) want the whole picture in one call.
+  get fullText() {
+    let text = this._text;
+    for (const child of this.children) text += child.fullText;
+    if (this._shadowRoot) {
+      for (const child of this._shadowRoot.children) text += child.fullText;
+    }
+    return text;
+  }
   set textContent(value) {
     const text = String(value);
     // Appending text to existing content grows scrollHeight by the
@@ -235,7 +247,7 @@ class FakeElement {
     // real browser's layout. scrollHeight is a plain field so tests can
     // still override it directly.
     this.scrollHeight += this._childHeight;
-    return child;
+    return this._upgradeOnInsert(child);
   }
   insertBefore(child, reference) {
     child.parentNode = this;
@@ -243,6 +255,23 @@ class FakeElement {
     if (index === -1) this.children.push(child);
     else this.children.splice(index, 0, child);
     this.scrollHeight += this._childHeight;
+    return this._upgradeOnInsert(child);
+  }
+  // A browser upgrades a custom element when it is inserted into the
+  // document (if its tag is already registered). Mirror that here so
+  // dynamically created <tool-bubble> / <confirm-dialog> elements get
+  // their real class. upgradeWith swaps node identity, so the parent's
+  // children array is updated to the constructed instance.
+  _upgradeOnInsert(child) {
+    const registry = this._ownerDocument && this._ownerDocument.customElements;
+    if (!registry || !child.tagName) return child;
+    const swapped = registry.upgrade(child);
+    if (swapped && swapped !== child) {
+      const i = this.children.indexOf(child);
+      if (i !== -1) this.children[i] = swapped;
+      swapped.parentNode = this;
+      return swapped;
+    }
     return child;
   }
   setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -280,12 +309,34 @@ class FakeElement {
     // object is shared so handlers see the same target/stopPropagation.
     const event = { target: this };
     event.stopPropagation = () => { event._stopped = true; };
+    // Real clicks on a shadow-DOM node carry a composedPath(); the
+    // tool-bubble element uses it to tell clicks that originated on its
+    // inner summary button from clicks elsewhere on the host.
+    event.composedPath = () => {
+      const path = [];
+      let node = this;
+      while (node) { path.push(node); node = node.parentNode; }
+      return path;
+    };
     let node = this;
     while (node) {
       for (const handler of node.listeners.click || []) handler(event);
       if (event._stopped) break;
       node = node.parentNode;
     }
+  }
+  // Fires a custom event (e.g. the tool-bubble's "toggle") that bubbles
+  // from this element up through its ancestors, like a real browser.
+  dispatchEvent(event) {
+    event.target = this;
+    event.stopPropagation = () => { event._stopped = true; };
+    let node = this;
+    while (node) {
+      for (const handler of node.listeners[event.type] || []) handler(event);
+      if (event._stopped) break;
+      node = node.parentNode;
+    }
+    return true;
   }
   // Test helper: simulates the browser upgrading a custom element.
   // The element class is a real ES class (loaded in a vm context), so it
@@ -294,13 +345,18 @@ class FakeElement {
   // element's behaviour. The node's identity (and its place in the
   // document tree) is preserved, so focus tracking keeps working.
   upgradeWith(ctor) {
+    const tag = this.tagName.toLowerCase();
     // The element class extends HTMLElement (FakeElement), whose
     // constructor expects a tag name. In a browser the subclass's
     // implicit `super()` forwards the node's tag via `new.target`; the
     // fake base class takes it as a plain argument, so pass the node's
     // own tag name explicitly. The subclass constructor ignores extra
     // arguments, so this is safe for any element class.
-    const tag = this.tagName.toLowerCase();
+    //
+    // The fake document is installed as the global `document` before
+    // the upgrade (tests do `ctx.document = dom`), so the element's
+    // constructor can parse its shadow template against this document
+    // and get real FakeElement nodes back.
     const upgraded = new ctor(tag);
     // The constructor's listeners and instance fields (e.g. the
     // confirm dialog's click handlers) close over the constructed
@@ -334,6 +390,33 @@ class FakeElement {
     if (upgraded._shadowRoot) {
       upgraded._shadowRoot._ownerDocument = upgraded._ownerDocument;
       for (const child of upgraded._shadowRoot.children) link(child);
+    }
+    // Carry over any own properties the caller set on this node before
+    // it was inserted (e.g. `bubble.summary = ...` on a pre-upgrade
+    // node). A real browser keeps the same object across the upgrade,
+    // so such writes survive; without this they would be silently lost.
+    //
+    // The element's own instance fields (set in its constructor, e.g.
+    // _button/_detail/_expanded) are NOT carried over: they reference
+    // nodes of the throwaway instance's shadow tree, and the element's
+    // real API (summary/detail/expanded accessors) reads them. Copying
+    // them would make the live element point at a dead shadow tree.
+    // Only fields the element class does not define are copied.
+    const elementFields = new Set();
+    for (let proto = ctor.prototype; proto && proto !== Object.prototype;
+         proto = Object.getPrototypeOf(proto)) {
+      for (const key of Object.getOwnPropertyNames(proto)) {
+        const desc = Object.getOwnPropertyDescriptor(proto, key);
+        if (desc && "value" in desc) elementFields.add(key);
+      }
+    }
+    for (const key of Object.keys(this)) {
+      if (key === "parentNode" || key === "children"
+          || key === "listeners" || key === "_shadowRoot"
+          || key === "_ownerDocument" || key === "classList"
+          || key === "focused" || key === "tagName") continue;
+      if (elementFields.has(key)) continue;
+      upgraded[key] = this[key];
     }
     // Hand this node the constructed instance's old (empty) state so it
     // is no longer referenced as the live element.
@@ -477,7 +560,11 @@ function buildDom(html) {
     addEventListener(type, handler) {
       (this.listeners[type] = this.listeners[type] || []).push(handler);
     },
-    createElement: (tag) => new FakeElement(tag),
+    createElement: (tag) => {
+      const node = new FakeElement(tag);
+      node._ownerDocument = doc;
+      return node;
+    },
     getElementById: (id) => byId[id] || null,
     // Minimal custom element registry: `define` records the class and
     // `upgrade` instantiates it for a tag in the document, so tests can
@@ -533,10 +620,10 @@ function buildDom(html) {
   };
   link(root);
   // Upgrade custom elements present in the markup (e.g. <confirm-dialog>).
-  // upgradeWith swaps the parsed node for the constructed element
-  // instance (the constructor's closures must refer to the node the
-  // document holds), so the swap is applied in place: the parent's
-  // children array and the byId map are updated to the new node.
+  // appendChild/insertBefore already upgrade on insert (see
+  // FakeElement._upgradeOnInsert), but the swap must also update the
+  // byId map, which the parent does not know about. Walk the tree and
+  // fix up any stale byId entries afterwards.
   const upgrade = (node) => {
     for (const child of [...node.children]) {
       upgrade(child);

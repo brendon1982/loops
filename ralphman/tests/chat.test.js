@@ -724,25 +724,25 @@ describe("Chat view", () => {
     expect(messages).toHaveLength(4);
     // The assistant message with tool_calls is not an empty bubble: it
     // contains a collapsed one-line summary of the call.
-    const callBubble = messages[1];
-    expect(callBubble.textContent).toContain("run_command");
-    expect(callBubble.textContent).toContain("ls -la");
+    const callBubble = messages[1].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
+    expect(callBubble).toBeTruthy();
+    expect(callBubble.summary).toContain("run_command");
+    expect(callBubble.summary).toContain("ls -la");
     // The full arguments payload is present but hidden until expanded.
-    const callDetail = callBubble.find(
-      (c) => c.hasClass("chat-message-detail"));
-    expect(callDetail).toBeTruthy();
-    expect(callDetail.hidden).toBeTruthy();
-    expect(callDetail.textContent).toContain("ls -la");
+    expect(callBubble.expanded).toBeFalsy();
+    expect(callBubble.detail).toContain("ls -la");
     // The tool-result bubble shows a one-line summary, not the full text.
     const resultBubble = messages[2];
     expect(resultBubble.hasClass("chat-message-collapsible")).toBeTruthy();
-    expect(resultBubble.textContent).toContain("total 0");
-    expect(resultBubble.textContent).toContain("2 lines");
+    const resultElement = resultBubble.find(
+      (c) => c.tagName === "TOOL-BUBBLE");
+    expect(resultElement).toBeTruthy();
+    expect(resultElement.summary).toContain("total 0");
+    expect(resultElement.summary).toContain("2 lines");
     // The full result text is present but hidden until expanded.
-    const detail = resultBubble.find((c) => c.hasClass("chat-message-detail"));
-    expect(detail).toBeTruthy();
-    expect(detail.hidden).toBeTruthy();
-    expect(detail.textContent).toContain("f.txt");
+    expect(resultElement.expanded).toBeFalsy();
+    expect(resultElement.detail).toContain("f.txt");
     // The plain assistant reply is unchanged: full text, no collapsing.
     expect(messages[3].hasClass("chat-message-collapsible")).toBeFalsy();
     expect(messages[3].textContent).toContain("There is one file.");
@@ -822,26 +822,25 @@ describe("Chat view", () => {
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     const messages = messageDivs();
-    const callBubble = messages[0];
-    const resultBubble = messages[1];
+    const callBubble = messages[0].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
+    const resultBubble = messages[1].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
     // The call summary hints at the path argument.
-    expect(callBubble.textContent).toContain("read_file");
-    expect(callBubble.textContent).toContain("GOAL.md");
+    expect(callBubble.summary).toContain("read_file");
+    expect(callBubble.summary).toContain("GOAL.md");
     // Clicking the summary toggles the hidden detail payload.
-    const summary = callBubble.find((c) => c.hasClass("chat-message-summary"));
-    const detail = callBubble.find((c) => c.hasClass("chat-message-detail"));
-    expect(detail.hidden).toBeTruthy();
+    const summary = callBubble.shadowRoot.querySelector("button");
+    expect(callBubble.expanded).toBeFalsy();
     summary.click();
-    expect(detail.hidden).toBeFalsy();
+    expect(callBubble.expanded).toBeTruthy();
     summary.click();
-    expect(detail.hidden).toBeTruthy();
+    expect(callBubble.expanded).toBeFalsy();
     // Clicking the bubble itself (not the summary) also toggles.
     resultBubble.click();
-    const resultDetail = resultBubble.find(
-      (c) => c.hasClass("chat-message-detail"));
-    expect(resultDetail.hidden).toBeFalsy();
+    expect(resultBubble.expanded).toBeTruthy();
     resultBubble.click();
-    expect(resultDetail.hidden).toBeTruthy();
+    expect(resultBubble.expanded).toBeFalsy();
   });
 
   it("renders tool bubbles arriving as live stream events", async () => {
@@ -864,9 +863,13 @@ describe("Chat view", () => {
       tool_call_id: "call_9", content: "hi" });
     const messages = messageDivs();
     expect(messages).toHaveLength(4);
-    expect(messages[2].textContent).toContain("echo hi");
+    const callBubble = messages[2].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
+    expect(callBubble.summary).toContain("echo hi");
     expect(messages[3].hasClass("chat-message-collapsible")).toBeTruthy();
-    expect(messages[3].textContent).toContain("\u2713 hi");
+    const resultBubble = messages[3].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
+    expect(resultBubble.summary).toContain("\u2713 hi");
     // A replayed seq is deduped, not appended twice.
     streamStub.emit("message", { chatId: "c1", seq: 4, role: "tool",
       tool_call_id: "call_9", content: "hi" });
@@ -895,12 +898,12 @@ describe("Chat view", () => {
     await flush();
     // The user expands the tool-call bubble and the tool-result bubble.
     const messages = messageDivs();
-    messages[0].find((c) => c.hasClass("chat-message-summary")).click();
-    messages[1].click();
+    messages[0].find((c) => c.tagName === "TOOL-BUBBLE").click();
+    messages[1].find((c) => c.tagName === "TOOL-BUBBLE").click();
     expect(messages[0].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeTruthy();
     expect(messages[1].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeTruthy();
     // The SSE connection drops and reconnects: the stream refetches the
     // chat and dispatches "reconnect", triggering a full re-render.
     streamStub.emit("reconnect", {
@@ -922,12 +925,13 @@ describe("Chat view", () => {
     const rerendered = messageDivs();
     expect(rerendered).toHaveLength(2);
     expect(rerendered[0].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeTruthy();
     expect(rerendered[1].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeTruthy();
     // aria-expanded reflects the restored state.
     expect(rerendered[0].find(
-      (c) => c.hasClass("chat-message-summary")).getAttribute("aria-expanded"))
+      (c) => c.tagName === "TOOL-BUBBLE")
+      .shadowRoot.querySelector("button").getAttribute("aria-expanded"))
       .toBe("true");
   });
 
@@ -944,7 +948,8 @@ describe("Chat view", () => {
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
-    const bubble = messageDivs()[0];
+    const bubble = messageDivs()[0].find(
+      (c) => c.tagName === "TOOL-BUBBLE");
     bubble.click(); // expand
     bubble.click(); // collapse again
     streamStub.emit("reconnect", {
@@ -956,7 +961,7 @@ describe("Chat view", () => {
     });
     await flush();
     expect(messageDivs()[0].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeFalsy();
   });
 
   it("a freshly opened chat starts with all tool bubbles collapsed", async () => {
@@ -986,10 +991,11 @@ describe("Chat view", () => {
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     messageDivs()[0].find(
-      (c) => c.hasClass("chat-message-summary")).click();
-    messageDivs()[1].click();
+      (c) => c.tagName === "TOOL-BUBBLE").click();
+    messageDivs()[1].find(
+      (c) => c.tagName === "TOOL-BUBBLE").click();
     expect(messageDivs()[0].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeFalsy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeTruthy();
     // Switch to another chat: expansion state must not leak, so its
     // bubbles render collapsed even though the seqs match.
     dom.getElementById("chat-list").children[1].children[0].click();
@@ -998,9 +1004,9 @@ describe("Chat view", () => {
     const messages = messageDivs();
     expect(messages).toHaveLength(2);
     expect(messages[0].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeFalsy();
     expect(messages[1].find(
-      (c) => c.hasClass("chat-message-detail")).hidden).toBeTruthy();
+      (c) => c.tagName === "TOOL-BUBBLE").expanded).toBeFalsy();
   });
 
   it("keeps the view pinned to the bottom while at the bottom", async () => {

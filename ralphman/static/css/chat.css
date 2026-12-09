@@ -75,13 +75,20 @@
   background: var(--tool-bg);
 }
 
-/* Collapsed tool-call / tool-result bubbles: muted, monospace, one line
-   with ellipsis overflow; the full payload is scrollable when expanded. */
+/* Collapsed tool-call / tool-result bubbles: the bubble chrome lives on
+   the wrapper; the <tool-bubble> element inside it (static/js/
+   tool-bubble.js) owns the summary/detail layout and is themed here via
+   its CSS custom properties. */
 .chat-message-collapsible {
   align-self: flex-start;
   max-width: 100%;
   background: var(--tool-bg);
   padding: 6px 10px;
+}
+
+.chat-message-collapsible tool-bubble {
+  --tool-bubble-summary-color: var(--muted);
+  --tool-bubble-summary-hover-color: var(--text);
 }
 
 /* Tool-call bubbles nested inside an assistant wrapper: separate each

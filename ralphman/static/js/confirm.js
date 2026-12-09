@@ -101,12 +101,11 @@ class ConfirmDialogElement extends HTMLElement {
     this._overlay.addEventListener("click", (event) => {
       if (event.target === this._overlay) this._settle(false);
     });
-    // Key events are handled on the host so they work whether focus is
-    // inside the shadow DOM or still on the page behind the modal.
-    // (In a browser, keydowns from focused elements inside the shadow
-    // root retarget to the host, so the host listener sees them.)
-    this.addEventListener("keydown", (event) => this._onKeydown(event));
-    this._overlay.addEventListener("keydown", (event) => this._onKeydown(event));
+    // Key events are handled solely on the document (registered by ask()
+    // when the modal opens). Keydowns from focused elements inside the
+    // shadow root bubble up through the overlay and the host and retarget
+    // at the document, so one document listener receives every keydown
+    // exactly once. _onKeydown ignores events while the modal is closed.
   }
 
   // Ask the user to confirm an action. Resolves true when confirmed,
@@ -122,6 +121,14 @@ class ConfirmDialogElement extends HTMLElement {
     this._message.textContent = message;
     this._ok.textContent = options.confirmLabel || "Delete";
     this._overlay.hidden = false;
+    // Catch keydowns from the page behind the modal (they bubble to the
+    // document, not to the host). Registered once; _onKeydown is a no-op
+    // while the modal is closed.
+    if (!this._docKeydown && typeof document !== "undefined" && document &&
+        typeof document.addEventListener === "function") {
+      this._docKeydown = (event) => this._onKeydown(event);
+      document.addEventListener("keydown", this._docKeydown);
+    }
     // Move focus into the modal so keyboard users land on the action.
     if (typeof this._ok.focus === "function") this._ok.focus();
     return new Promise((resolve) => {

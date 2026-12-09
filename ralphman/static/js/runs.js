@@ -171,71 +171,30 @@ function createRunsModule(deps) {
   // plain bubbles, tool calls and tool results are collapsed one-line
   // bubbles that expand on click, and warnings / errors / notes carry a
   // severity class. The filter box still searches the full event record.
-
-  const SUMMARY_MAX = 120;
-
-  function truncate(text, max) {
-    text = String(text).replace(/\s+/g, " ").trim();
-    return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
-  }
-
-  // Short argument hint for a tool call: the command for run_command,
-  // the path for file tools, otherwise a compact JSON of the arguments.
-  function toolCallHint(name, args) {
-    if (!args || typeof args !== "object") return "";
-    if (name === "run_command" && typeof args.command === "string") {
-      return args.command;
-    }
-    for (const key of ["path", "file_path", "filename"]) {
-      if (typeof args[key] === "string") return args[key];
-    }
-    try {
-      return JSON.stringify(args);
-    } catch (err) {
-      return "";
-    }
-  }
-
-  // One collapsed line per tool call: "🔧 name — hint".
-  function toolCallSummary(call) {
-    const fn = call.function || {};
-    const name = fn.name || "tool";
-    let args = fn.arguments;
-    if (typeof args === "string") {
-      try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
-    }
-    const hint = toolCallHint(name, args);
-    return "🔧 " + name + (hint ? " — " + truncate(hint, SUMMARY_MAX) : "");
-  }
-
-  // Full payload shown when a tool-call bubble is expanded.
-  function toolCallDetail(call) {
-    const fn = call.function || {};
-    let args = fn.arguments;
-    if (typeof args === "string") {
-      try { args = JSON.stringify(JSON.parse(args), null, 2); } catch (err) { /* raw */ }
-    } else if (args !== undefined && args !== null) {
-      try { args = JSON.stringify(args, null, 2); } catch (err) { /* raw */ }
-    }
-    return "tool_call: " + (fn.name || "tool") + "\n" + (args || "");
-  }
+  //
+  // The collapsible bubble itself is a <tool-bubble> custom element
+  // (static/js/tool-bubble.js); the event-list chrome around it (kind
+  // label, step meta, ▸/▾ toggle glyph) stays here. The shared
+  // formatting helpers (toolCallSummary, toolCallDetail) live in
+  // tool-bubble.js; the logs-specific result summary stays here.
 
   // One-line summary for a tool result: the command plus exit code, with
   // the first output line when there is room.
   function toolResultSummary(event) {
     const parts = [];
-    if (event.command) parts.push("$ " + truncate(event.command, 60));
+    if (event.command) parts.push("$ " + truncateText(event.command, 60));
     if (event.exit_code !== undefined) parts.push("→ exit " + event.exit_code);
     const text = String(event.result || "");
     const lines = text.split("\n");
-    if (lines[0]) parts.push(truncate(lines[0], 60));
+    if (lines[0]) parts.push(truncateText(lines[0], 60));
     if (lines.length > 1) parts.push("(" + lines.length + " lines)");
     return "✓ " + parts.join(" ");
   }
 
-  // A collapsed bubble: a summary line plus a hidden full payload. The
-  // summary is a real <button> so it is keyboard-accessible; clicking
-  // anywhere on the bubble toggles it.
+  // A collapsed bubble: the event-list chrome (kind label, step meta and
+  // a ▸/▾ toggle glyph in a clickable head) around a <tool-bubble>
+  // element. Clicking the head toggles the bubble; the element's own
+  // summary button handles clicks on the bubble itself.
   function buildCollapsible(event, style, summaryText, detailText) {
     const li = document.createElement("li");
     li.className = "event event-collapsible event-" + (event.event || "unknown")
@@ -256,29 +215,21 @@ function createRunsModule(deps) {
     toggle.className = "event-toggle";
     toggle.textContent = "▸";
     head.appendChild(toggle);
-    const summary = document.createElement("button");
-    summary.type = "button";
-    summary.className = "event-summary";
-    summary.textContent = summaryText;
-    summary.setAttribute("aria-expanded", "false");
-    const body = document.createElement("pre");
-    body.className = "event-body";
-    body.textContent = detailText;
-    const expand = () => {
-      const collapsed = li.classList.toggle("collapsed");
+    // Append first, then configure via the appendChild return value: the
+    // browser upgrades the element on insertion, and the returned node is
+    // the upgraded one, so the property writes land on the live element.
+    const bubble = li.appendChild(document.createElement("tool-bubble"));
+    bubble.summary = summaryText;
+    bubble.detail = detailText;
+    // The element dispatches "toggle" on every expansion change; mirror
+    // it onto the list item's chrome (collapsed class + glyph).
+    bubble.addEventListener("toggle", () => {
+      const collapsed = li.classList.toggle("collapsed", !bubble.expanded);
       toggle.textContent = collapsed ? "▸" : "▾";
-      summary.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    };
-    summary.addEventListener("click", (e) => {
-      // The head handler also fires for bubbled clicks; stop the summary's
-      // own click from bubbling so the toggle does not fire twice.
-      if (e && e.stopPropagation) e.stopPropagation();
-      expand();
     });
-    head.addEventListener("click", expand);
-    li.appendChild(head);
-    li.appendChild(summary);
-    li.appendChild(body);
+    head.addEventListener("click", () => bubble.toggle());
+    // Head above the bubble, matching the old event-list layout.
+    li.insertBefore(head, bubble);
     return li;
   }
 

@@ -66,17 +66,29 @@ function loadClientModules() {
   // The element class extends HTMLElement; the vm context has no such
   // global, so provide a minimal base class.
   context.HTMLElement = FakeElement;
+  // Minimal CustomEvent so elements can dispatch events (e.g. the
+  // <tool-bubble> "toggle" event). The fake DOM's dispatchEvent only
+  // needs `type` and the bubbling/composed flags.
+  context.CustomEvent = class CustomEvent {
+    constructor(type, opts) {
+      this.type = type;
+      this.bubbles = !!(opts && opts.bubbles);
+      this.composed = !!(opts && opts.composed);
+      if (opts && opts.detail !== undefined) this.detail = opts.detail;
+    }
+  };
   vm.createContext(context);
-  for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "events.js",
-                      "chat.js", "board.js", "feeder.js", "runs.js",
-                      "settings.js"]) {
+  for (const file of ["api.js", "confirm.js", "tool-bubble.js", "nav.js",
+                      "goals.js", "events.js", "chat.js", "board.js",
+                      "feeder.js", "runs.js", "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
-    "Object.assign(__exports, { api, createConfirmElement, createNavModule, " +
-    "createGoalsModule, createEventStream, createChatModule, createBoardModule, " +
-    "createFeederModule, createRunsModule, createSettingsModule });",
+    "Object.assign(__exports, { api, createConfirmElement, ToolBubbleElement, " +
+    "truncateText, toolCallHint, toolCallSummary, toolCallDetail, " +
+    "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
+    "createBoardModule, createFeederModule, createRunsModule, createSettingsModule });",
     context);
   return Object.assign(context, context.__exports);
 }

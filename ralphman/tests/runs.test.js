@@ -147,8 +147,10 @@ describe("Logs panel (loop history)", () => {
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(3);
     expect(events[1].text()).toContain("Let me inspect the workspace.");
-    expect(events[2].text()).toContain("$ ls -la");
-    expect(events[2].text()).toContain("exit_code: 0");
+    // The tool result is a <tool-bubble>; its summary/detail live on the
+    // element (fullText crosses the shadow boundary).
+    expect(events[2].fullText).toContain("$ ls -la");
+    expect(events[2].fullText).toContain("exit_code: 0");
   });
 
   it("shows assistant tool call details", async () => {
@@ -171,8 +173,8 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
-    expect(events[0].text()).toContain("tool_call: run_command");
-    expect(events[0].text()).toContain('"command": "ls -la"');
+    expect(events[0].fullText).toContain("tool_call: run_command");
+    expect(events[0].fullText).toContain('"command": "ls -la"');
   });
 
   it("renders tool bubbles collapsed by default", async () => {
@@ -223,11 +225,14 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const li = dom.getElementById("iteration-events").children[2];
-    const summary = li.children[1];
-    expect(summary.tagName).toBe("BUTTON");
+    const bubble = li.children[1];
+    expect(bubble.tagName).toBe("TOOL-BUBBLE");
+    // The summary button lives inside the element's shadow DOM.
+    const summary = bubble.shadowRoot.children.find((c) => c.tagName === "BUTTON");
+    expect(summary).toBeTruthy();
     summary.click();
     expect(li.hasClass("collapsed")).toBeFalsy();
-    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(bubble.expanded).toBe(true);
   });
 
   it("shows the system prompt for the selected iteration", async () => {
@@ -308,7 +313,7 @@ describe("Logs panel (loop history)", () => {
     runs.setEventFilter(filter.value);
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
-    expect(events[0].text()).toContain("$ ls -la");
+    expect(events[0].fullText).toContain("$ ls -la");
     expect(dom.getElementById("event-filter-count").text())
       .toContain("1 of 3 events");
   });
@@ -426,10 +431,10 @@ describe("Logs panel (loop history)", () => {
     expect(events[0].hasClass("event-model")).toBeTruthy();
     expect(events[1].hasClass("event-collapsible")).toBeTruthy();
     expect(events[1].hasClass("event-tool")).toBeTruthy();
-    expect(events[1].text()).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+    expect(events[1].fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
     expect(events[2].hasClass("event-collapsible")).toBeTruthy();
-    expect(events[2].text()).toContain("\u2713 $ ls -la");
-    expect(events[2].text()).toContain("\u2192 exit 0");
+    expect(events[2].fullText).toContain("\u2713 $ ls -la");
+    expect(events[2].fullText).toContain("\u2192 exit 0");
     expect(events[3].hasClass("event-warning")).toBeTruthy();
     expect(events[3].text()).toContain("Repeated tool call: ls -la");
     expect(events[4].hasClass("event-error")).toBeTruthy();
@@ -482,7 +487,7 @@ describe("Logs panel (loop history)", () => {
     for (const handler of filter.listeners.input || []) handler({ target: filter });
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
-    expect(events[0].text()).toContain("$ ls -la");
+    expect(events[0].fullText).toContain("$ ls -la");
     filter.value = "exit_code";
     for (const handler of filter.listeners.input || []) handler({ target: filter });
     expect(dom.getElementById("iteration-events").children).toHaveLength(1);

@@ -93,125 +93,62 @@ function createChatModule(deps) {
   }
 
   // -- tool-call / tool-result bubbles ------------------------------------
-  // Tool activity stays visible but collapsed by default: each bubble
-  // shows a one-line summary with a toggle to reveal the full payload.
+  // Tool activity stays visible but collapsed by default: each bubble is
+  // a <tool-bubble> custom element (static/js/tool-bubble.js) showing a
+  // one-line summary with a toggle to reveal the full payload. The
+  // shared formatting helpers (toolCallSummary, toolCallDetail) live in
+  // tool-bubble.js; the chat-specific result summary stays here.
 
   const SUMMARY_MAX = 120;
-
-  function truncate(text, max) {
-    text = String(text).replace(/\s+/g, " ").trim();
-    return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
-  }
-
-  // Short argument hint for a tool call: the command for run_command,
-  // the path for file tools, otherwise a compact JSON of the arguments.
-  function toolCallHint(name, args) {
-    if (!args || typeof args !== "object") return "";
-    if (name === "run_command" && typeof args.command === "string") {
-      return args.command;
-    }
-    for (const key of ["path", "file_path", "filename"]) {
-      if (typeof args[key] === "string") return args[key];
-    }
-    try {
-      return JSON.stringify(args);
-    } catch (err) {
-      return "";
-    }
-  }
-
-  // One collapsed line per tool call: "\ud83d\udd27 name \u2014 hint".
-  function toolCallSummary(call) {
-    const fn = call.function || {};
-    const name = fn.name || "tool";
-    let args = fn.arguments;
-    if (typeof args === "string") {
-      try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
-    }
-    const hint = toolCallHint(name, args);
-    return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, SUMMARY_MAX) : "");
-  }
-
-  // Full payload shown when a tool-call bubble is expanded.
-  function toolCallDetail(call) {
-    const fn = call.function || {};
-    let args = fn.arguments;
-    if (typeof args === "string") {
-      try { args = JSON.stringify(JSON.parse(args), null, 2); } catch (err) { /* raw */ }
-    } else if (args !== undefined && args !== null) {
-      try { args = JSON.stringify(args, null, 2); } catch (err) { /* raw */ }
-    }
-    return "tool_call: " + (fn.name || "tool") + "\n" + (args || "");
-  }
 
   // One-line summary for a tool result: first line of the output, with a
   // line count when the result spans multiple lines.
   function toolResultSummary(content) {
     const text = String(content || "");
     const lines = text.split("\n");
-    let summary = truncate(lines[0] || "(empty result)", SUMMARY_MAX);
+    let summary = truncateText(lines[0] || "(empty result)", SUMMARY_MAX);
     if (lines.length > 1) {
       summary += " (" + lines.length + " lines)";
     }
     return "\u2713 " + summary;
   }
 
-  // Build a collapsed bubble: a summary line plus a hidden full payload.
-  // Clicking the bubble (or pressing Enter/Space on it) toggles the
-  // payload. The summary is a real <button> so it is keyboard-accessible.
-  // roleLabel is optional: pass null to omit the role label (used for
-  // tool-call bubbles nested inside an assistant wrapper that already
-  // carries the role label).
+  // Build a collapsed bubble: a <tool-bubble> element inside a wrapper
+  // div that carries the view's bubble chrome. roleLabel is optional:
+  // pass null to omit the role label (used for tool-call bubbles nested
+  // inside an assistant wrapper that already carries the role label).
   function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
-    // Restore the user's expansion state for this message (if any) so a
-    // full re-render (e.g. the reconnect refetch) does not collapse
-    // bubbles the user had opened.
-    const expanded = message.seq !== undefined
-      && state.expandedSeqs.has(message.seq);
     const div = document.createElement("div");
     div.className = "chat-message chat-message-" + message.role
       + " chat-message-collapsible chat-message-collapsible-"
       + message.role;
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "chat-message-summary";
-    toggle.textContent = summaryText;
-    const body = document.createElement("pre");
-    body.className = "chat-message-body chat-message-detail";
-    body.textContent = detailText;
-    body.hidden = !expanded;
-    const expand = () => {
-      body.hidden = !body.hidden;
-      toggle.setAttribute("aria-expanded", body.hidden ? "false" : "true");
-      // Track the expansion per message seq so a full re-render can
-      // restore it. Messages without a seq cannot be tracked.
-      if (message.seq !== undefined) {
-        if (body.hidden) state.expandedSeqs.delete(message.seq);
-        else state.expandedSeqs.add(message.seq);
-      }
-    };
-    toggle.addEventListener("click", expand);
-    div.addEventListener("click", (event) => {
-      // The summary button handles its own click; ignore bubbled clicks
-      // from it so the toggle does not fire twice.
-      if (event.target === toggle) return;
-      expand();
-    });
-    toggle.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        expand();
-      }
-    });
-    toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
     if (roleLabel) {
       const role = document.createElement("div");
       role.className = "chat-message-role";
       role.textContent = roleLabel;
       div.appendChild(role);
     }
-    div.appendChild(toggle);
-    div.appendChild(body);
+    // Append first, then configure via the appendChild return value: the
+    // browser upgrades the element on insertion, and the returned node is
+    // the upgraded one, so the property writes land on the live element.
+    const bubble = div.appendChild(document.createElement("tool-bubble"));
+    bubble.summary = summaryText;
+    bubble.detail = detailText;
+    // Restore the user's expansion state for this message (if any) so a
+    // full re-render (e.g. the reconnect refetch) does not collapse
+    // bubbles the user had opened.
+    if (message.seq !== undefined && state.expandedSeqs.has(message.seq)) {
+      bubble.expanded = true;
+    }
+    // Track the expansion per message seq so a full re-render can
+    // restore it. The element dispatches "toggle" on every change;
+    // messages without a seq cannot be tracked.
+    if (message.seq !== undefined) {
+      bubble.addEventListener("toggle", () => {
+        if (bubble.expanded) state.expandedSeqs.add(message.seq);
+        else state.expandedSeqs.delete(message.seq);
+      });
+    }
     return div;
   }
 
