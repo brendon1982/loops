@@ -86,6 +86,11 @@ ralphman, js) — PASS — plus `ralph2.tests.test_engine` and
 - `python -m unittest tools.test_intent` — OK (31).
 - `python -m unittest tools.test_tools` — OK (46).
 
+## Commit
+
+Committed as `0a1d00b` ("Board tools foundation: path resolution,
+registry wiring, intent signatures") after the full suite passed.
+
 ## Definition of done — status
 
 - `execute_tool()` accepts `board_path`; existing dispatch unchanged;
@@ -95,3 +100,10 @@ ralphman, js) — PASS — plus `ralph2.tests.test_engine` and
 - `tools/intent.py` produces `board:<card_id>` / `board:list:<filter>`
   signatures. ✔ (tested)
 - All existing tests pass plus new tests for the additions. ✔
+
+## Next step
+
+The goal is fully achieved and verified. The next iteration should
+confirm the workspace is clean (`git status`) and, if a new goal has
+been placed in GOAL.md, begin it; otherwise no further work is needed
+for this goal.
