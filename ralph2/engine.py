@@ -10,9 +10,11 @@ Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
   ``tools/`` ``cancel_check`` hook), so a stop terminates the child
   process tree and the run returns status ``stopped``.
 
-Reuse: the duplicate-detection ladder, normalisation, prompt helpers, and
-the tool registry are imported from ``ralph/`` and ``tools/`` rather than
-copied, so fixes benefit both loops.
+Ownership: the duplicate-detection ladder, normalisation, prompt helpers,
+and progress notes are v2-owned copies under ``ralph2/`` (vendored from
+``ralph/`` on purpose). The v1 loop is a frozen disaster-recovery loop, so
+shared code would be a liability, not a benefit: fixes to one loop must
+never leak into the other. Only ``tools/`` remains shared infrastructure.
 """
 
 from __future__ import annotations
@@ -24,9 +26,11 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ralph.constants import BLOCKED_RE, COMPLETE_RE
-from ralph.context import build_system_prompt
-from ralph.duplicates import (
+from tools.loop_registry import execute_tool, tool_metadata
+
+from .constants import BLOCKED_RE, COMPLETE_RE
+from .context import build_system_prompt
+from .duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
     ACTION_WARN,
@@ -35,10 +39,9 @@ from ralph.duplicates import (
     command_key,
     evaluate_call,
 )
-from ralph.normalization import normalize_tool_calls, normalize_tool_result
-from ralph.progress_notes import append_blocked_note, append_stuck_note
-from ralph.prompts import progress_message, reflection_message
-from tools.loop_registry import execute_tool, tool_metadata
+from .normalization import normalize_tool_calls, normalize_tool_result
+from .progress_notes import append_blocked_note, append_stuck_note
+from .prompts import progress_message, reflection_message
 
 from .settings import Settings
 from .sinks import EventSink
@@ -88,7 +91,7 @@ class _RunState:
 
 def _default_chat(messages: list[dict], settings: Settings) -> dict:
     """Production model client: one OpenAI-compatible chat call."""
-    from ralph.api import chat
+    from .api import chat
 
     return chat(settings.base_url, settings.api_key, settings.model,
                 messages, max_tokens=settings.max_tokens)
@@ -140,7 +143,7 @@ def run_loop(
 
     ``chat`` is the model client: a callable taking the message list and
     returning one assistant message dict (``content``, ``tool_calls``).
-    Defaults to the real OpenAI-compatible client from ``ralph.api``.
+    Defaults to the real OpenAI-compatible client from ``ralph2.api``.
     ``shell``/``shell_kind``/``shell_label`` default to the host shell
     detection from ``tools.run_command``.
     """
