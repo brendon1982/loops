@@ -386,6 +386,60 @@ class RegistryTests(unittest.TestCase):
         meta = tool_metadata("read_file", {"path": "x.txt"})
         self.assertEqual(meta["path"], "x.txt")
 
+    def test_board_path_keyword_accepted_and_ignored_by_existing_tools(self):
+        """The new ``board_path`` kwarg must not change existing dispatch."""
+        outcome = execute_tool(
+            "read_file",
+            {"path": "missing.txt"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            board_path=str(self.workspace / "board.db"),
+        )
+        self.assertIn("error", outcome.result)
+
+    def test_board_tool_dispatch_resolves_board_path(self):
+        """Board tool names route to the (not-yet-implemented) branch."""
+        outcome = execute_tool(
+            "board_list",
+            {},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            board_path=str(self.workspace / "custom" / "board.db"),
+        )
+        self.assertIn("not implemented yet", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "board_list")
+        expected = os.path.normpath(
+            os.path.join(str(self.workspace), "custom", "board.db"))
+        self.assertEqual(outcome.metadata["board_path"], expected)
+
+    def test_board_tool_dispatch_default_board_path(self):
+        outcome = execute_tool(
+            "board_read",
+            {"card_id": "abc"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+        )
+        expected = os.path.normpath(os.path.join(
+            str(self.workspace), "ralphman", "data", "board.db"))
+        self.assertEqual(outcome.metadata["board_path"], expected)
+
+    def test_board_tool_metadata_labels(self):
+        meta = tool_metadata("board_read", {"card_id": "abc123"})
+        self.assertEqual(meta["label"], "board_read abc123")
+        meta = tool_metadata("board_list", {"column": "wip"})
+        self.assertEqual(meta["label"], "board_list wip")
+        meta = tool_metadata("board_stats", {})
+        self.assertEqual(meta["label"], "board_stats")
+
 
 if __name__ == "__main__":
     unittest.main()

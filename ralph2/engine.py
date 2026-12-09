@@ -488,6 +488,7 @@ def _execute_calls(state: _RunState, iteration: int, step: int,
                         taskkill_timeout=state.settings.taskkill_timeout,
                         max_write_size=state.settings.max_write_size,
                         max_hunks=state.settings.max_edit_hunks,
+                        board_path=state.settings.board_path,
                     )
                     result = outcome.result
                     exit_code = outcome.exit_code

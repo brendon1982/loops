@@ -334,6 +334,9 @@ class ChannelParityTest(unittest.TestCase):
         "model", "base_url", "api_key",
         "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
         "max_truncated_tool_call_retries",
+        # Engine-internal: the scheduler passes the board DB path from
+        # ``ralphman/paths.py`` directly; it is not a user-facing knob.
+        "board_path",
     }
 
     def test_expected_map_covers_all_settings_fields(self):

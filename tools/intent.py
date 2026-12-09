@@ -15,6 +15,13 @@ signature, so the existing warn/block/stuck ladder fires early.
 * `run_command` -> the command is parsed into ``<kind>:<target>`` where
   kind is one of read/write/append/test/commit/other and target is the
   primary file or directory touched (or a normalised command prefix).
+* board tools -> per-card operations collapse to ``board:<card_id>``;
+  listing operations collapse to ``board:list:<column-or-filter>``.
+  The tool names are `board_list`, `board_read`, `board_create`,
+  `board_update`, `board_delete`, `board_move`, `board_history`,
+  `board_events`, `board_query`, `board_stats`, `board_search`,
+  `board_tag`, `board_link`, `board_comment`, `board_watch` (the tools
+  themselves arrive in later changes; the signature logic is ready).
 """
 
 from __future__ import annotations
@@ -227,6 +234,44 @@ def _first_path(tokens: list[str]) -> str:
     return ""
 
 
+# Board tools whose intent signature is per-card (`board:<card_id>`).
+# Everything else in the board tool set is a listing operation
+# (`board:list:<column-or-filter>`). Kept in sync with
+# `tools/registry.py::_BOARD_CARD_TOOLS`.
+_BOARD_CARD_TOOLS = frozenset({
+    "board_read",
+    "board_update",
+    "board_delete",
+    "board_move",
+    "board_history",
+    "board_tag",
+    "board_link",
+    "board_comment",
+    "board_watch",
+})
+
+
+def board_intent(name: str, arguments: dict) -> str:
+    """Intent signature for one board tool call.
+
+    Per-card operations (read/update/delete/move/history/tag/link/
+    comment/watch) collapse to ``board:<card_id>``: repeated calls
+    against the same card are the same intent regardless of the other
+    arguments. Listing operations (list/create/query/stats/search/events)
+    collapse to ``board:list:<column-or-filter>`` where the filter is the
+    first of ``column``, ``tag``, ``query``, or ``search`` present, or
+    ``all`` when none is given.
+    """
+    if name in _BOARD_CARD_TOOLS:
+        card_id = str(arguments.get("card_id", "")).strip()
+        return f"board:{card_id or 'unknown'}"
+    for key in ("search", "query", "tag", "column"):
+        value = str(arguments.get(key, "")).strip()
+        if value:
+            return f"board:list:{value}"
+    return "board:list:all"
+
+
 def intent_signature(name: str, arguments: dict) -> str:
     """Build the intent signature for one tool call.
 
@@ -242,6 +287,8 @@ def intent_signature(name: str, arguments: dict) -> str:
     if name == "run_command":
         command = str(arguments.get("command", "")).strip()
         return shell_intent(command)
+    if name.startswith("board_"):
+        return board_intent(name, arguments)
     return f"other:{name}"
 
 
@@ -261,11 +308,13 @@ def operation_key(name: str, arguments: dict) -> str:
 
     `run_command` uses the semantic intent signature, so commands that
     differ in text but touch the same target collapse to one intent. The
-    structured file tools use an exact hash of the canonical arguments,
-    so distinct operations (different line ranges, content, or edit
-    hunks) get distinct keys even when the path matches.
+    board tools do the same (per-card and listing signatures), so
+    repeated calls against the same card or column collapse to one
+    intent. The structured file tools use an exact hash of the canonical
+    arguments, so distinct operations (different line ranges, content, or
+    edit hunks) get distinct keys even when the path matches.
     """
-    if name == "run_command":
+    if name == "run_command" or name.startswith("board_"):
         return intent_signature(name, arguments)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
     return f"{name}:{digest[:16]}"

@@ -2,6 +2,35 @@
 
 Each tool lives in its own module under `tools/`. `ralph.py` imports
 `TOOLS`, `execute_tool`, and `tool_metadata` from here.
+
+Registration points
+-------------------
+
+Every tool — including the upcoming board tools (`board_list`,
+`board_read`, `board_create`, `board_update`, `board_delete`,
+`board_move`, `board_history`, `board_events`, `board_query`,
+`board_stats`, `board_search`, `board_tag`, `board_link`,
+`board_comment`, `board_watch`) — must hit three registration points:
+
+1. **`TOOLS` list** — append the tool's `TOOL_SPEC` (name, description,
+   JSON-schema parameters) so the model sees it and the spec tests pass.
+2. **`execute_tool()` dispatch** — add an `if name == "<tool>":` branch
+   that calls the tool function and returns a `ToolOutcome`. Board tools
+   receive the resolved `board_path` keyword argument (see below).
+3. **`tool_metadata()` labelling** — add an `elif` branch producing a
+   human-readable `label` naming the actual target of the call, so
+   console output, logs, and stuck notes name what really ran.
+
+Board path plumbing
+-------------------
+
+`execute_tool()` accepts an optional `board_path` keyword argument: the
+board database the board tools operate on. Callers (the ralph2 engine,
+`ralph/iteration.py`) pass the configured value from
+`ralph2/settings.py`; when it is `None` the board tools resolve their
+own default (`<workspace>/ralphman/data/board.db`, see
+`tools/board_support.py`). Tool functions must never hard-code a data
+directory.
 """
 
 from __future__ import annotations
@@ -10,6 +39,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.board_support import resolve_board_path
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -27,6 +57,54 @@ from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 from tools.write_file import write_file
 
 TOOLS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC, EDIT_FILE_SPEC]
+
+#: The board tool names the registry is wired for. The tool modules and
+#: their dispatch branches arrive in later changes; the names are listed
+#: here so `execute_tool()` and `tool_metadata()` can route them (and so
+#: the intent signatures in `tools/intent.py` stay in sync).
+_BOARD_TOOLS = frozenset({
+    "board_list",
+    "board_read",
+    "board_create",
+    "board_update",
+    "board_delete",
+    "board_move",
+    "board_history",
+    "board_events",
+    "board_query",
+    "board_stats",
+    "board_search",
+    "board_tag",
+    "board_link",
+    "board_comment",
+    "board_watch",
+})
+
+#: Board tools whose intent signature is per-card (`board:<card_id>`);
+#: everything else in `_BOARD_TOOLS` is a listing operation
+#: (`board:list:<column-or-filter>`).
+_BOARD_CARD_TOOLS = frozenset({
+    "board_read",
+    "board_update",
+    "board_delete",
+    "board_move",
+    "board_history",
+    "board_tag",
+    "board_link",
+    "board_comment",
+    "board_watch",
+})
+
+
+def _board_label(name: str, arguments: dict) -> str:
+    """Human-readable label for a board tool call."""
+    card_id = str(arguments.get("card_id", "")).strip()
+    if card_id:
+        return f"{name} {card_id}"
+    column = str(arguments.get("column", "")).strip()
+    if column:
+        return f"{name} {column}"
+    return name
 
 
 @dataclass
@@ -65,6 +143,7 @@ def execute_tool(
     taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
     max_hunks: int = DEFAULT_MAX_HUNKS,
+    board_path: str | None = None,
 ) -> ToolOutcome:
     """Execute one tool call and return a ToolOutcome.
 
@@ -76,6 +155,11 @@ def execute_tool(
     (see ``ralph2/settings.py`` / ``ralphman/settings.py``); each defaults
     to the value the tool module used to hard-code, so direct callers and
     tests are unaffected.
+
+    ``board_path`` (optional) is the Kanban board database the board
+    tools operate on. It is forwarded to the board tool dispatch branches
+    (which arrive with the board tools themselves); ``None`` means the
+    board tools resolve their default under the workspace.
     """
     if name == "run_command":
         command = str(arguments.get("command", ""))
@@ -142,6 +226,19 @@ def execute_tool(
             metadata={"tool": name, "path": path, "hunks": len(edits)},
         )
 
+    # Board tools dispatch here once they land; the resolved board path
+    # is what each branch forwards to its tool function.
+    if name in _BOARD_TOOLS:
+        resolved_board_path = resolve_board_path(board_path, workspace)
+        return ToolOutcome(
+            result=f"error: board tool {name!r} is not implemented yet",
+            exit_code=None,
+            duration_s=0.0,
+            timed_out=False,
+            command=f"{name} board={resolved_board_path}",
+            metadata={"tool": name, "board_path": resolved_board_path},
+        )
+
     return ToolOutcome(
         result=f"error: unknown tool {name!r}",
         exit_code=None,
@@ -152,12 +249,16 @@ def execute_tool(
     )
 
 
-def tool_metadata(name: str, arguments: dict) -> dict:
+def tool_metadata(name: str, arguments: dict, *,
+                  board_path: str | None = None) -> dict:
     """Best-effort structured metadata for duplicate detection.
 
     Always includes a human-readable `label` naming the actual target of
     the call (the command, or the tool plus path/range/mode/hunk count),
     so console output, logs, and stuck notes name what really ran.
+
+    ``board_path`` (optional) is recorded in the metadata of board tool
+    calls so logs name which board database was targeted.
     """
     metadata: dict = {"tool": name}
     if name == "run_command":
@@ -185,6 +286,9 @@ def tool_metadata(name: str, arguments: dict) -> dict:
         metadata["path"] = path
         metadata["hunks"] = len(edits)
         metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+    elif name in _BOARD_TOOLS:
+        metadata["board_path"] = board_path
+        metadata["label"] = _board_label(name, arguments)
     else:
         metadata["label"] = name
     return metadata

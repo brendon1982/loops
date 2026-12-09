@@ -48,6 +48,7 @@ def _build_loop_settings() -> "ralph2.settings.Settings":
         max_write_size=int(data["maxWriteSize"]),
         max_edit_hunks=int(data["maxEditHunks"]),
         interval=float(data["interval"]),
+        board_path=paths.BOARD_DB_FILE,
     )
 
 

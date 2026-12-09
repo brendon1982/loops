@@ -22,11 +22,15 @@ import time
 from typing import Protocol, runtime_checkable
 
 try:
-    from ralphman import board_migrations
     from ralphman import migrations as _migrations
+    from ralphman.migrations import board_migrations
 except ImportError:  # running with ralphman/ itself on sys.path
-    import board_migrations
-    import migrations as _migrations
+    # ``board_migrations`` lives in the migrations package, not directly
+    # on sys.path, so import the package (which aliases the schema
+    # modules under their bare names) and pull the module out of it.
+    import migrations
+    board_migrations = migrations.board_migrations
+    _migrations = migrations
 
 
 @runtime_checkable

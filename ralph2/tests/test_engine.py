@@ -301,6 +301,44 @@ class TestCancellation(EngineTestBase):
         self.assertIsNotNone(sink.find("stopped"))
 
 
+class TestBoardPathPlumbing(EngineTestBase):
+    """The engine must forward ``settings.board_path`` to execute_tool."""
+
+    def test_board_path_flows_into_execute_tool(self):
+        # ``run_loop`` calls the ``execute_tool`` name bound in
+        # ``ralph2.engine`` (``from tools.registry import execute_tool``),
+        # so the spy must replace that module attribute, not the one on
+        # ``tools.registry``.
+        import ralph2.engine as engine_module
+
+        captured: dict = {}
+        real_execute = engine_module.execute_tool
+
+        def spy(name, arguments, **kwargs):
+            captured.update(kwargs)
+            return real_execute(name, arguments, **kwargs)
+
+        engine_module.execute_tool = spy
+        try:
+            sink = MemorySink()
+            chat = FakeChat([
+                {"content": "", "tool_calls": [
+                    tool_call("c1", "read_file", {"path": "GOAL.md"})]},
+                {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+            ])
+            board = str(self.workspace / "custom" / "board.db")
+            result = run_loop(GOAL, self.workspace, sink,
+                              self.settings(board_path=board), chat=chat)
+        finally:
+            engine_module.execute_tool = real_execute
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(captured.get("board_path"), board)
+
+    def test_board_path_defaults_to_none(self):
+        self.assertIsNone(Settings().board_path)
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()
