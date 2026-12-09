@@ -222,5 +222,66 @@ class BoardSearchDispatchTests(SearchToolTestCase):
         self.assertIn("error: unknown tool", outcome.result)
 
 
+class BoardSearchInjectedLimitTests(SearchToolTestCase):
+    """The ``search_limit`` knob injected through ``make_execute_tool``."""
+
+    def _seed_cards(self, count):
+        for i in range(count):
+            self.store.create_card("Card %03d widget" % i)
+
+    def test_injected_search_limit_truncates(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_search", {"query": "widget"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, search_limit=2,
+        )
+        self.assertIn("2 card(s), truncated", outcome.result)
+        self.assertIn("... truncated: more matches exist (limit=2)",
+                      outcome.result)
+
+    def test_without_injection_the_default_is_used(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_search", {"query": "widget"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path,
+        )
+        self.assertIn("5 card(s)", outcome.result)
+        self.assertNotIn("truncated", outcome.result)
+
+    def test_injected_default_above_maximum_is_clamped(self):
+        self._seed_cards(MAX_SEARCH_LIMIT + 10)
+        outcome = execute_tool(
+            "board_search", {"query": "widget"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, search_limit=99999,
+        )
+        self.assertIn("%d card(s), truncated" % MAX_SEARCH_LIMIT,
+                      outcome.result)
+        self.assertIn("... truncated: more matches exist (limit=%d)"
+                      % MAX_SEARCH_LIMIT, outcome.result)
+
+    def test_explicit_limit_still_overrides_injected_default(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_search", {"query": "widget", "limit": 3},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, search_limit=2,
+        )
+        self.assertIn("3 card(s), truncated", outcome.result)
+
+    def test_default_limit_keyword_on_the_tool_function(self):
+        self._seed_cards(5)
+        result = board_search(self.store, "widget", default_limit=2)
+        self.assertIn("2 card(s), truncated", result)
+        self.assertIn("... truncated: more matches exist (limit=2)",
+                      result)
+
+
 if __name__ == "__main__":
     unittest.main()

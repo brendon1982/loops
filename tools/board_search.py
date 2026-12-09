@@ -186,8 +186,14 @@ def _run_match(conn: sqlite3.Connection, query: str, column: str,
 # -- the tool --------------------------------------------------------------------
 
 def board_search(store, query: str, column: str = None,
-                 limit: int = None) -> str:
-    """Full-text search over card titles, descriptions, and goal text."""
+                 limit: int = None, default_limit: int = None) -> str:
+    """Full-text search over card titles, descriptions, and goal text.
+
+    ``default_limit`` (optional) replaces :data:`DEFAULT_SEARCH_LIMIT`
+    as the card cap used when the caller does not pass ``limit``; the
+    ``MAX_SEARCH_LIMIT`` clamp still applies to both. ``None`` (the
+    default) keeps the shipped default.
+    """
     query = str(query or "").strip()
     if not query:
         return "error: query must not be empty"
@@ -195,7 +201,9 @@ def board_search(store, query: str, column: str = None,
     if column and column not in _COLUMN_FILTERS:
         return (f"error: invalid column {column!r} "
                 f"(allowed: {', '.join(COLUMNS)})")
-    limit, error = _bounded_int(limit, "limit", DEFAULT_SEARCH_LIMIT,
+    effective_default = (DEFAULT_SEARCH_LIMIT if default_limit is None
+                         else default_limit)
+    limit, error = _bounded_int(limit, "limit", effective_default,
                                 MAX_SEARCH_LIMIT)
     if error:
         return error

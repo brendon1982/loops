@@ -268,12 +268,21 @@ def _render_row(row: sqlite3.Row) -> str:
 
 # -- the tool --------------------------------------------------------------------
 
-def board_query(store, db: str, sql: str, limit: int = None) -> str:
-    """Run one read-only SQL statement against a board database."""
+def board_query(store, db: str, sql: str, limit: int = None,
+                default_limit: int = None) -> str:
+    """Run one read-only SQL statement against a board database.
+
+    ``default_limit`` (optional) replaces :data:`DEFAULT_QUERY_LIMIT`
+    as the row cap used when the caller does not pass ``limit``; the
+    ``MAX_QUERY_LIMIT`` clamp still applies to both. ``None`` (the
+    default) keeps the shipped default.
+    """
     cleaned, error = _validate_statement(sql)
     if error:
         return error
-    limit, error = _bounded_int(limit, "limit", DEFAULT_QUERY_LIMIT,
+    effective_default = (DEFAULT_QUERY_LIMIT if default_limit is None
+                         else default_limit)
+    limit, error = _bounded_int(limit, "limit", effective_default,
                                 MAX_QUERY_LIMIT)
     if error:
         return error

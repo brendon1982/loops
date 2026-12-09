@@ -306,5 +306,67 @@ class BoardQueryDispatchTests(QueryToolTestCase):
         self.assertIn("error: unknown tool", outcome.result)
 
 
+class BoardQueryInjectedLimitTests(QueryToolTestCase):
+    """The ``query_limit`` knob injected through ``make_execute_tool``."""
+
+    def _seed_cards(self, count):
+        for i in range(count):
+            self.store.create_card("Card %03d" % i)
+
+    def test_injected_query_limit_truncates(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_query", {"db": "board", "sql": "SELECT id FROM cards"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, query_limit=2,
+        )
+        self.assertIn("2 row(s), truncated", outcome.result)
+        self.assertIn("... truncated: more rows exist (limit=2)",
+                      outcome.result)
+
+    def test_without_injection_the_default_is_used(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_query", {"db": "board", "sql": "SELECT id FROM cards"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path,
+        )
+        self.assertIn("5 row(s)", outcome.result)
+        self.assertNotIn("truncated", outcome.result)
+
+    def test_injected_default_above_maximum_is_clamped(self):
+        self._seed_cards(MAX_QUERY_LIMIT + 10)
+        outcome = execute_tool(
+            "board_query", {"db": "board", "sql": "SELECT id FROM cards"},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, query_limit=99999,
+        )
+        self.assertIn("%d row(s), truncated" % MAX_QUERY_LIMIT,
+                      outcome.result)
+        self.assertIn("... truncated: more rows exist (limit=%d)"
+                      % MAX_QUERY_LIMIT, outcome.result)
+
+    def test_explicit_limit_still_overrides_injected_default(self):
+        self._seed_cards(5)
+        outcome = execute_tool(
+            "board_query",
+            {"db": "board", "sql": "SELECT id FROM cards", "limit": 3},
+            workspace=self.workspace, shell=self.shell,
+            shell_kind=self.kind, timeout=30, max_output=8000,
+            board_path=self.board_path, query_limit=2,
+        )
+        self.assertIn("3 row(s), truncated", outcome.result)
+
+    def test_default_limit_keyword_on_the_tool_function(self):
+        self._seed_cards(5)
+        result = board_query(self.store, db="board",
+                             sql="SELECT id FROM cards", default_limit=2)
+        self.assertIn("2 row(s), truncated", result)
+        self.assertIn("... truncated: more rows exist (limit=2)", result)
+
+
 if __name__ == "__main__":
     unittest.main()

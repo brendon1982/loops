@@ -67,9 +67,9 @@ from tools.board_link import board_link
 from tools.board_comment import BOARD_COMMENT_TOOL_SPECS
 from tools.board_comment import board_comment
 from tools.board_query import BOARD_QUERY_TOOL_SPECS
-from tools.board_query import board_query
+from tools.board_query import MAX_QUERY_LIMIT, board_query
 from tools.board_search import BOARD_SEARCH_TOOL_SPECS
-from tools.board_search import board_search
+from tools.board_search import MAX_SEARCH_LIMIT, board_search
 from tools.board_tag import BOARD_TAG_TOOL_SPECS
 from tools.board_tag import board_tag
 from tools.board_watch import BOARD_WATCH_TOOL_SPECS
@@ -199,12 +199,12 @@ _BOARD_CORE_DISPATCH = {
         after=a.get("after"), limit=a.get("limit")),
     "board_stats": lambda store, a: board_stats(
         store, since_days=a.get("since_days")),
-    "board_query": lambda store, a: board_query(
+    "board_query": lambda store, a, default_limit=None: board_query(
         store, db=a.get("db", ""), sql=a.get("sql", ""),
-        limit=a.get("limit")),
-    "board_search": lambda store, a: board_search(
+        limit=a.get("limit"), default_limit=default_limit),
+    "board_search": lambda store, a, default_limit=None: board_search(
         store, query=a.get("query", ""), column=a.get("column"),
-        limit=a.get("limit")),
+        limit=a.get("limit"), default_limit=default_limit),
     "board_tag": lambda store, a: board_tag(
         store, card_id=a.get("card_id", ""), add=a.get("add"),
         remove=a.get("remove")),
@@ -215,6 +215,25 @@ _BOARD_CORE_DISPATCH = {
         store, card_id=a.get("card_id", ""), add=a.get("add"),
         author=a.get("author")),
 }
+
+
+def _board_dispatch_with_limits(name: str, query_limit, search_limit):
+    """Return the dispatch callable for ``name`` with injected row limits.
+
+    ``board_query`` / ``board_search`` accept a ``default_limit``
+    keyword (the row/card cap used when the caller omits ``limit``);
+    the injected ``query_limit`` / ``search_limit`` are forwarded as
+    ``default_limit``. ``None`` keeps the module default, so the plain
+    dispatch table entry is returned unchanged for every other tool.
+    """
+    dispatch = _BOARD_CORE_DISPATCH[name]
+    if name == "board_query" and query_limit is not None:
+        return lambda store, a: dispatch(
+            store, a, default_limit=min(query_limit, MAX_QUERY_LIMIT))
+    if name == "board_search" and search_limit is not None:
+        return lambda store, a: dispatch(
+            store, a, default_limit=min(search_limit, MAX_SEARCH_LIMIT))
+    return dispatch
 
 
 @dataclass
@@ -269,6 +288,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
         max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
         max_hunks: int = DEFAULT_MAX_HUNKS,
+        query_limit: int = None,
+        search_limit: int = None,
         board_path: str | None = None,
         progress_read=None,
         progress_write=None,
@@ -283,6 +304,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         (see ``ralphman/loop/settings.py`` / ``ralphman/settings.py``); each
         defaults to the value the tool module used to hard-code, so direct
         callers and tests are unaffected.
+
+        ``query_limit`` / ``search_limit`` (optional) replace the row /
+        card caps ``board_query`` / ``board_search`` use when the caller
+        omits ``limit``; ``None`` keeps the value the tool module
+        hard-codes (100 / 20), so direct callers and tests are
+        unaffected.
 
         ``board_path`` (optional) is the Kanban board database the board
         tools operate on. It is forwarded to the board tool dispatch
@@ -442,7 +469,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                               "board_path": resolved_board_path},
                 )
             try:
-                result = _BOARD_CORE_DISPATCH[name](store, arguments)
+                dispatch = _board_dispatch_with_limits(
+                    name, query_limit, search_limit)
+                result = dispatch(store, arguments)
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
             return ToolOutcome(
