@@ -1,38 +1,26 @@
 # Progress
 
-## Fix: ModuleNotFoundError on ralphman server launch — COMPLETE
+## Investigation
 
-### Root cause
-`chats.py`, `board.py`, and `log_exporter.py` had a fallback import for the
-"bare" server mode (where `ralphman/` itself is on `sys.path`):
+- Error came from `ralphman/index_render.py` reading `static/index.html` relative to
+  `paths.APP_DIR` (the directory of the running `server.py`).
+- The failing path (`...\Temp\head_check\ralphman\static\index.html`) revealed the cause:
+  a previous Ralph iteration (run 20261209-175032) created a git worktree at
+  `/tmp/head_check` (= `C:\Users\Brendon Page\AppData\Local\Temp\head_check`) and started
+  `python ralphman/server.py --data-dir .../smoke_head` from there as a smoke test.
+- The worktree was later removed (its directory is now empty), but the server process
+  (PID 27480) kept running on port 8000. Every request then 500'd because its static
+  files no longer existed.
+- No code bug: the repo's `ralphman/static/index.html` is intact.
 
-```python
-try:
-    from ralphman.migrations import chat_migrations
-except ImportError:
-    import chat_migrations   # <-- broken
-```
+## Fix
 
-But `chat_migrations.py` / `board_migrations.py` live inside
-`ralphman/migrations/`, not directly in `ralphman/`, so the bare
-`import chat_migrations` can never resolve when only `ralphman/` is on
-`sys.path`. The migrations package `__init__.py` already aliases the schema
-modules under their bare names in `sys.modules`, but that aliasing only
-happens once the package is imported — which the broken fallback prevented.
+- Killed the stale smoke-test server (PID 27480).
+- Restarted the real server from the workspace: `python ralphman/server.py`
+  (log: `ralphman/data/server.log`).
 
-### Fix
-Changed the fallback in `chats.py`, `board.py`, and `log_exporter.py` to
-import the migrations package (which registers the bare-name aliases) and
-pull the schema module out of it:
+## Verification
 
-```python
-except ImportError:
-    import migrations
-    chat_migrations = migrations.chat_migrations
-```
-
-### Verification
-- `python -c "import server"` from `ralphman/` succeeds.
-- Server launches: `python server.py --port 8123` serves HTTP 200 on `/`.
-- Python tests: 329 tests, all pass (`python -m unittest discover -s ralphman/tests`).
-- JS tests: 11/11 files, 25 tests, all pass (`node run-all.js`).
+- `curl http://127.0.0.1:8000/` returns the rendered RalphMan index page (200).
+- `/css/base.css` and `/api/goals` return 200.
+- Tests: `ralphman` suite 329 tests OK; root `tests` suite 27 tests OK.
