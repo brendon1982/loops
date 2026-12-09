@@ -14,7 +14,7 @@ TOOL_NAME = "run_command"
 
 #: Defaults for the tunable knobs. These match the values this module used
 #: to hard-code; the loop flows configured settings in through
-#: ``tools.registry.execute_tool`` (see ``ralph2/settings.py`` and
+#: ``tools.core.make_execute_tool`` (see ``ralph2/settings.py`` and
 #: ``ralphman/settings.py`` for the configuration channels).
 DEFAULT_POLL_INTERVAL = 0.25
 DEFAULT_KILL_GRACE_TIMEOUT = 5.0

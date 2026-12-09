@@ -17,7 +17,7 @@ This package re-exports the public surface so ``import ralph`` keeps
 working unchanged.
 """
 
-from tools.registry import ToolOutcome, execute_tool
+from tools.loop_registry import ToolOutcome, execute_tool
 
 from .api import api_request, chat, resolve_model
 from .cli import parse_args

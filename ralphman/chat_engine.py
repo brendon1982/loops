@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chat engine: runs a chat turn against the OpenAI-compatible API.
 
-The chat uses the same tools as the Ralph loop (``tools.registry``) and the
+The chat uses the chat tool registry (``tools.chat_registry``) and the
 same API settings (base URL, model) as the loop, read from the loop
 settings file. The API key comes from the environment, exactly like the
 loop (``RALPH_API_KEY`` / ``OPENAI_API_KEY``).
@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-# The Ralph loop package and the tools registry live in the workspace root
+# The Ralph loop package and the tools registries live in the workspace root
 # (the parent of ralphman/); make them importable when the server runs.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _WORKSPACE_ROOT not in sys.path:
@@ -109,7 +109,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         import ralph
         chat_fn = ralph.chat
     workspace = Path(workspace)
-    from tools.registry import execute_tool
+    from tools.chat_registry import execute_tool
     from ralph.duplicates import (
         ACTION_BLOCK,
         ACTION_STOP,
@@ -121,7 +121,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     )
     from ralph.normalization import normalize_tool_result
     from ralph.prompts import chat_reflection_message
-    from tools.registry import tool_metadata
+    from tools.chat_registry import tool_metadata
 
     thresholds = DuplicateThresholds(
         warn_at=CHAT_DUPLICATE_WARN_AT,

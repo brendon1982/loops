@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
-from tools.registry import TOOLS
+from tools.loop_registry import TOOLS
 
 
 def api_request(

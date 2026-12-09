@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.registry import execute_tool, tool_metadata
+from tools.loop_registry import execute_tool, tool_metadata
 
 import ralph as _ralph
 from .constants import (

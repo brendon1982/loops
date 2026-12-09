@@ -237,7 +237,7 @@ def _first_path(tokens: list[str]) -> str:
 # Board tools whose intent signature is per-card (`board:<card_id>`).
 # Everything else in the board tool set is a listing operation
 # (`board:list:<column-or-filter>`). Kept in sync with
-# `tools/registry.py::_BOARD_CARD_TOOLS`.
+# `tools/core.py::BOARD_CARD_TOOLS`.
 _BOARD_CARD_TOOLS = frozenset({
     "board_read",
     "board_update",

@@ -10,7 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.edit_file import edit_file
 from tools.read_file import read_file
-from tools.registry import TOOLS, execute_tool, tool_metadata
+from tools.chat_registry import TOOLS, execute_tool, tool_metadata
+from tools.loop_registry import TOOLS as LOOP_TOOLS
+from tools.loop_registry import execute_tool as loop_execute_tool
 from tools.run_command import run_command, shell_argv
 from tools.write_file import write_file
 
@@ -439,6 +441,78 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta["label"], "board_list wip")
         meta = tool_metadata("board_stats", {})
         self.assertEqual(meta["label"], "board_stats")
+
+
+class RegistrySplitTests(unittest.TestCase):
+    """The chat and loop registries expose the same API but different sets."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _dispatch(self, execute, name, arguments, **kwargs):
+        return execute(
+            name,
+            arguments,
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            **kwargs,
+        )
+
+    def test_chat_registry_exposes_four_core_tools(self):
+        names = [spec["function"]["name"] for spec in TOOLS]
+        self.assertEqual(
+            names, ["run_command", "read_file", "write_file", "edit_file"]
+        )
+
+    def test_loop_registry_exposes_four_core_tools(self):
+        names = [spec["function"]["name"] for spec in LOOP_TOOLS]
+        self.assertEqual(
+            names, ["run_command", "read_file", "write_file", "edit_file"]
+        )
+
+    def test_registries_do_not_share_the_tools_list_object(self):
+        self.assertIsNot(TOOLS, LOOP_TOOLS)
+
+    def test_board_tool_not_visible_in_loop_registry(self):
+        """A tool registered in the chat registry is not visible in the loop."""
+        from tools.core import BOARD_TOOLS
+
+        for name in sorted(BOARD_TOOLS):
+            loop_outcome = self._dispatch(loop_execute_tool, name, {})
+            self.assertIn("error: unknown tool", loop_outcome.result)
+            self.assertEqual(loop_outcome.metadata["tool"], name)
+
+    def test_board_tool_dispatch_works_in_chat_registry(self):
+        """The chat registry routes board names to the board branch."""
+        outcome = self._dispatch(
+            execute_tool, "board_list", {},
+            board_path=str(self.workspace / "custom" / "board.db"),
+        )
+        self.assertIn("not implemented yet", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "board_list")
+
+    def test_core_tools_dispatch_in_both_registries(self):
+        for execute in (execute_tool, loop_execute_tool):
+            outcome = self._dispatch(execute, "run_command", {"command": "echo hi"})
+            self.assertEqual(outcome.exit_code, 0)
+            self.assertIn("hi", outcome.result)
+
+    def test_board_path_plumbing_in_both_registries(self):
+        """``board_path`` is accepted by both registries' execute_tool."""
+        for execute in (execute_tool, loop_execute_tool):
+            outcome = self._dispatch(
+                execute, "read_file", {"path": "missing.txt"},
+                board_path=str(self.workspace / "board.db"),
+            )
+            self.assertIn("error", outcome.result)
 
 
 if __name__ == "__main__":

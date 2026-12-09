@@ -61,7 +61,7 @@ def write_file(
 
     ``max_write_size`` caps the content of a single call in bytes; the
     loop flows the configured ``maxWriteSize`` setting in through
-    ``tools.registry.execute_tool``.
+    ``tools.core.make_execute_tool``.
     """
     if not path or not path.strip():
         return "error: path must not be empty"

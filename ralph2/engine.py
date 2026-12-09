@@ -38,7 +38,7 @@ from ralph.duplicates import (
 from ralph.normalization import normalize_tool_calls, normalize_tool_result
 from ralph.progress_notes import append_blocked_note, append_stuck_note
 from ralph.prompts import progress_message, reflection_message
-from tools.registry import execute_tool, tool_metadata
+from tools.loop_registry import execute_tool, tool_metadata
 
 from .settings import Settings
 from .sinks import EventSink

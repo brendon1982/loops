@@ -2,7 +2,8 @@
 """Unit tests for the chat engine (ralphman/chat_engine.py).
 
 The model is faked via the ``chat_fn`` injection point; tool execution
-uses the real tools registry against a temporary workspace.
+uses the real chat tool registry (``tools.chat_registry``) against a
+temporary workspace.
 
 Run with:  python -m unittest ralphman.tests.test_chat_engine -v
 """

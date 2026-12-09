@@ -65,7 +65,7 @@ def edit_file(
 
     ``max_hunks`` caps the number of hunks in one call; the loop flows the
     configured ``maxEditHunks`` setting in through
-    ``tools.registry.execute_tool``.
+    ``tools.core.make_execute_tool``.
     """
     if not path or not path.strip():
         return "error: path must not be empty"
