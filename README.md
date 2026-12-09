@@ -207,7 +207,7 @@ A side menu switches between six views:
   rendered chat-style with collapsible tool bubbles.
 
 **SQLite is the source of truth; `.ralph/` is a derived archive.** The
-board/scheduler loop engine (`ralph2/`) writes events only to SQLite; a
+board/scheduler loop engine (`ralphman/loop/`) writes events only to SQLite; a
 log exporter mirrors them into the `.ralph/` tree so the Logs view keeps
 working with real file dates.
 
@@ -281,7 +281,7 @@ The client code is split into small modules under `ralphman/static/js/`
 | File | Purpose |
 | --- | --- |
 | `ralph/` | The loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`); dispatches tool calls via `tools/`. Frozen disaster-recovery path for manual loop execution |
-| `ralph2/` | The board/scheduler loop engine: emits events to a sink (SQLite in production), reuses `tools/` and the duplicate-detection ladder from `ralph/` |
+| `ralphman/loop/` | The v2 board/scheduler loop engine (a loop-concerns-only package under RalphMan): emits events to a sink (SQLite in production), reuses `tools/` and the duplicate-detection ladder from `ralph/` |
 | `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |

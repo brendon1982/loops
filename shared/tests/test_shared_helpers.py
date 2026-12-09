@@ -1,6 +1,7 @@
 """Spot-checks for the shared helper modules.
 
-The shared copies were seeded from the ``ralph2/`` vendored modules;
+The shared copies were seeded from the v2 loop's former vendored
+modules;
 goal 02 deleted those vendored copies, so the cross-package parity
 comparison is gone. What remains is a behavioural spot-check of the
 shared modules themselves (ladder decisions, normalisation, prompt

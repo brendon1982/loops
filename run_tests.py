@@ -15,8 +15,11 @@ Suites
                  network guard). Discovered from the repository root.
 ``feeder``       ``test_ralph_feeder.py`` at the repository root.
 ``tools``        ``tools/test_tools.py`` and ``tools/test_intent.py``.
-``ralphman``     Web UI server tests. Discovered from inside ``ralphman/``
-                 because that directory is not an importable package.
+``ralphman``     Web UI server tests. Discovered from inside
+                 ``ralphman/`` because that directory is not an
+                 importable package.
+``loop``        The v2 loop's tests (``ralphman/loop/tests/``),
+                 discovered from the repository root.
 ``js``           Client-side behaviour tests, run via
                  ``node ralphman/tests/run-all.js``. Skipped automatically
                  when ``node`` is not on PATH.
@@ -47,6 +50,10 @@ SUITES = [
     ("ralphman", "unittest", os.path.join(ROOT, "ralphman"),
      [sys.executable, "-m", "unittest", "discover",
       "-s", "tests", "-t", "tests", "-p", "test_*.py"]),
+    ("loop", "unittest", ROOT,
+     [sys.executable, "-m", "unittest", "discover",
+      "-s", os.path.join("ralphman", "loop", "tests"), "-t", ".",
+      "-p", "test_*.py"]),
     ("js", "node", ROOT,
      ["node", os.path.join("ralphman", "tests", "run-all.js")]),
 ]

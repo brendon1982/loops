@@ -1,6 +1,6 @@
 """Loop tool registry: the tool set offered to the Ralph loops.
 
-``ralph/`` (api.py, iteration.py) and ``ralph2/engine.py`` import
+``ralph/`` (api.py, iteration.py) and ``ralphman/loop/engine.py`` import
 ``TOOLS``, ``execute_tool``, and ``tool_metadata`` from here. The
 dispatch logic and tool implementations are shared with the chat
 registry via ``tools/core.py``; this module only decides which tools the

@@ -220,7 +220,7 @@ class BoardStore:
         """The global ``loopPrompt`` setting, or the module default.
 
         Reads through ``paths`` (attribute access, so ``configure()`` is
-        honoured); any failure falls back to ``ralph2``'s default prompt
+        honoured); any failure falls back to the loop's default prompt
         text so the seed is never empty.
         """
         try:

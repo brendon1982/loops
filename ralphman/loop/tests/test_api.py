@@ -1,4 +1,4 @@
-"""Tests for the ``ralph2.api`` thin binding onto ``shared.api_client``.
+"""Tests for the ``ralphman.loop.api`` thin binding onto ``shared.api_client``.
 
 The binding must (a) contain no HTTP/retry logic of its own and (b) send
 the v2 loop's tool registry (``tools.loop_registry_v2.TOOLS``: the four
@@ -11,11 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly (`python ralph2/tests/test_api.py`)
+# Allow running this module directly (`python ralphman/loop/tests/test_api.py`)
 # as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-import ralph2.api as ralph2_api
+import ralphman.loop.api as loop_api
 import shared.api_client
 from tools.loop_registry_v2 import TOOLS
 
@@ -43,7 +43,7 @@ class ChatBindingTests(unittest.TestCase):
         with mock.patch.object(
                 shared.api_client.urllib.request, "urlopen",
                 return_value=_FakeResponse(payload)) as urlopen:
-            message = ralph2_api.chat(
+            message = loop_api.chat(
                 "http://fake/v1", "key", "model", [{"role": "user",
                                                     "content": "hi"}])
         self.assertEqual(message, {"content": "ok"})
@@ -62,20 +62,20 @@ class ChatBindingTests(unittest.TestCase):
         )
 
     def test_binding_reexports_shared_names(self):
-        """The engine and tests import these from ``ralph2.api``; they
+        """The engine and tests import these from ``ralphman.loop.api``; they
         must be the shared canonical objects, not local copies."""
-        self.assertIs(ralph2_api.api_request, shared.api_client.api_request)
-        self.assertIs(ralph2_api.resolve_model,
+        self.assertIs(loop_api.api_request, shared.api_client.api_request)
+        self.assertIs(loop_api.resolve_model,
                       shared.api_client.resolve_model)
-        self.assertEqual(ralph2_api.DEFAULT_MAX_TOKENS,
+        self.assertEqual(loop_api.DEFAULT_MAX_TOKENS,
                          shared.api_client.DEFAULT_MAX_TOKENS)
-        self.assertEqual(ralph2_api.DEFAULT_TEMPERATURE,
+        self.assertEqual(loop_api.DEFAULT_TEMPERATURE,
                          shared.api_client.DEFAULT_TEMPERATURE)
-        self.assertEqual(ralph2_api.DEFAULT_TOOL_CHOICE,
+        self.assertEqual(loop_api.DEFAULT_TOOL_CHOICE,
                          shared.api_client.DEFAULT_TOOL_CHOICE)
 
     def test_no_duplicated_http_logic_in_binding(self):
-        """``ralph2/api.py`` must not import urllib/socket/time itself:
+        """``ralphman/loop/api.py`` must not import urllib/socket/time itself:
         all transport logic lives in ``shared.api_client``."""
         import ast
 

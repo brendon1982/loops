@@ -1,6 +1,6 @@
 """Engine tests: event sequence, cancellation, and result statuses.
 
-Run with:  python -m unittest ralph2.tests.test_engine -v
+Run with:  python -m unittest ralphman.loop.tests.test_engine -v
 """
 
 from __future__ import annotations
@@ -15,20 +15,20 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", ".."))
+                                "..", "..", ".."))
 
-from ralph2.engine import LoopResult, run_loop  # noqa: E402
-from ralph2.settings import Settings  # noqa: E402
-from ralph2.sinks import MemorySink  # noqa: E402
+from ralphman.loop.engine import LoopResult, run_loop  # noqa: E402
+from ralphman.loop.settings import Settings  # noqa: E402
+from ralphman.loop.sinks import MemorySink  # noqa: E402
 
-from .fakes import FakeChat, tool_call  # noqa: E402
+from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 
 GOAL = "Goal: do the thing."
 
 
 class EngineTestBase(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralph2-engine-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-engine-test-")
         self.workspace = Path(self.tmpdir)
         (self.workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
         (self.workspace / "PROGRESS.md").write_text(
@@ -306,10 +306,10 @@ class TestBoardPathPlumbing(EngineTestBase):
 
     def test_board_path_flows_into_execute_tool(self):
         # ``run_loop`` calls the ``execute_tool`` name bound in
-        # ``ralph2.engine`` (``from tools.loop_registry import
+        # ``ralphman.loop.engine`` (``from tools.loop_registry import
         # execute_tool``), so the spy must replace that module attribute,
         # not the one on ``tools.loop_registry``.
-        import ralph2.engine as engine_module
+        import ralphman.loop.engine as engine_module
 
         captured: dict = {}
         real_execute = engine_module.execute_tool
@@ -396,7 +396,7 @@ class TestProgressStorePath(EngineTestBase):
 
     def setUp(self):
         super().setUp()
-        from ralph2.progress_store import ProgressStore
+        from ralphman.loop.progress_store import ProgressStore
 
         self.goal_db = os.path.join(self.tmpdir, "goal.db")
         self.progress_store = ProgressStore(self.goal_db)

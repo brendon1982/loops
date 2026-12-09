@@ -886,7 +886,7 @@ class LoopConfigSeedTest(unittest.TestCase):
 
     def test_seed_defaults_to_the_module_default_when_blank(self):
         # No loop_prompt argument and no settings store reachable: the
-        # seed falls back to ralph2's default prompt text, never empty.
+        # seed falls back to the loop's default prompt text, never empty.
         BoardStore(self.board_path)
         row = self._prompt_row()
         self.assertIsNotNone(row)

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Log exporter: mirror goal-database events out to the ``.ralph`` tree.
 
-SQLite is the source of truth for loop events (written by the ralph2
-engine via :class:`ralph2.sinks.SqliteEventSink`). This module is the
+SQLite is the source of truth for loop events (written by the v2 loop
+engine via :class:`ralphman.loop.sinks.SqliteEventSink`). This module is the
 sync component that mirrors those events into the filesystem layout the
 existing Logs view reads::
 
@@ -319,7 +319,7 @@ class LogExporter:
                 DUPLICATE_STOP_AT,
                 DUPLICATE_WARN_AT,
             )
-            from ralph2.settings import Settings
+            from ralphman.loop.settings import Settings
         except ImportError:  # pragma: no cover - packaging guard
             return None
         try:

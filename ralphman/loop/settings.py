@@ -1,4 +1,4 @@
-"""Loop settings for the ralph2 engine.
+"""Loop settings for the v2 loop engine.
 
 A plain dataclass with the same knobs the ``ralph/`` CLI exposes, so the
 scheduler (goal 03) can construct one per card without argparse.
@@ -44,7 +44,7 @@ from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 @dataclass
 class Settings:
-    """Configuration for one :func:`ralph2.engine.run_loop` run."""
+    """Configuration for one :func:`ralphman.loop.engine.run_loop` run."""
 
     base_url: str = DEFAULT_BASE_URL
     api_key: str = ""

@@ -1,4 +1,4 @@
-"""Run-context assembly for the ralph2 loop: the system prompt builder.
+"""Run-context assembly for the v2 loop: the system prompt builder.
 
 Loop-only module, NOT a vendored copy: the system-prompt builder is a
 v2 concern. Unlike v1, the v2 builder does NOT read ``PROMPT.md``: the
@@ -21,7 +21,7 @@ def read_text(path: Path, limit: int = 20000) -> str | None:
     except FileNotFoundError:
         return None
     if len(text) > limit:
-        text = text[:limit] + "\n\n... [truncated by ralph2]"
+        text = text[:limit] + "\n\n... [truncated by the loop]"
     return text
 
 

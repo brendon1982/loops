@@ -1,7 +1,7 @@
 """PROGRESS.md maintenance: appending sections and stuck/blocked notes.
 
 Loop-only fallback, NOT a vendored copy: the production scheduler path
-always passes a :class:`~ralph2.progress_store.ProgressStore` and never
+always passes a :class:`~ralphman.loop.progress_store.ProgressStore` and never
 touches these file writers. They exist for standalone ``run_loop`` calls
 without a store (CLI use, tests, ``tools/verify_log_exporter.py``).
 """
@@ -20,7 +20,7 @@ def append_progress_section(progress_path: Path, section: str) -> None:
     except FileNotFoundError:
         existing = ""
     except OSError as exc:
-        print(f"[ralph2] warning: could not read {progress_path}: {exc}", file=sys.stderr)
+        print(f"[ralphman.loop] warning: could not read {progress_path}: {exc}", file=sys.stderr)
         return
 
     body = existing.rstrip()
@@ -30,7 +30,7 @@ def append_progress_section(progress_path: Path, section: str) -> None:
     try:
         progress_path.write_text(body, encoding="utf-8")
     except OSError as exc:
-        print(f"[ralph2] warning: could not write {progress_path}: {exc}", file=sys.stderr)
+        print(f"[ralphman.loop] warning: could not write {progress_path}: {exc}", file=sys.stderr)
 
 
 def fenced(text: str) -> str:

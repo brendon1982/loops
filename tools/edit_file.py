@@ -14,7 +14,7 @@ TOOL_NAME = "edit_file"
 #: Default cap on the number of hunks in one call. The loop used to allow
 #: unbounded hunk counts; 50 is far above any legitimate edit batch and
 #: protects against very large payloads. Configurable via ``maxEditHunks`` /
-#: ``--max-edit-hunks`` (see ``ralph2/settings.py``).
+#: ``--max-edit-hunks`` (see ``ralphman/loop/settings.py``).
 DEFAULT_MAX_HUNKS = 50
 
 TOOL_SPEC = {

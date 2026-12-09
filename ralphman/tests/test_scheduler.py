@@ -31,7 +31,7 @@ from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
 
 
 class FakeResult:
-    """Stand-in for ralph2.engine.LoopResult."""
+    """Stand-in for ralphman.loop.engine.LoopResult."""
 
     def __init__(self, status: str, error: str = ""):
         self.status = status

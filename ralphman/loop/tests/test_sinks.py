@@ -1,6 +1,6 @@
 """SqliteEventSink tests: rows round-trip through the goal database.
 
-Run with:  python -m unittest ralph2.tests.test_sinks -v
+Run with:  python -m unittest ralphman.loop.tests.test_sinks -v
 """
 
 from __future__ import annotations
@@ -13,14 +13,14 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", ".."))
+                                "..", "..", ".."))
 
-from ralph2.sinks import MemorySink, SqliteEventSink  # noqa: E402
+from ralphman.loop.sinks import MemorySink, SqliteEventSink  # noqa: E402
 
 
 class SqliteEventSinkTest(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralph2-sink-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-sink-test-")
         self.db_path = os.path.join(self.tmpdir, "goal-1.db")
         self.sink = SqliteEventSink(self.db_path)
 

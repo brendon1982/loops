@@ -14,13 +14,13 @@ Channel ownership (one source of truth per value):
 * This module owns the **feeder path** (``ralph_feeder.py`` -> ``ralph.cmd``)
   and the **RalphMan UI**; :func:`build_ralph_args` turns the settings file
   into the CLI flags defined in ``ralph/cli.py``.
-* ``ralph2/settings.py`` (``Settings``) owns the **engine path**
+* ``ralphman/loop/settings.py`` (``Settings``) owns the **engine path**
   (RalphMan board/scheduler); ``ralphman/server.py::_build_loop_settings``
   maps this module's keys onto the dataclass.
 * ``ralph/cli.py`` owns the **standalone path** (flags + ``RALPH_*`` env
   vars).
 
-Every key here must have a matching field in ``ralph2/settings.py`` and a
+Every key here must have a matching field in ``ralphman/loop/settings.py`` and a
 matching CLI flag/env var in ``ralph/cli.py``;
 ``ralphman/tests/test_settings.py::ChannelParityTest`` fails loudly when a
 key is missing from any channel.

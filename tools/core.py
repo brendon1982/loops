@@ -5,7 +5,7 @@ This module is the shared core behind the two registries:
 - ``tools/chat_registry.py`` — the tool set offered to the chat engine
   (``ralphman/chat_engine.py``).
 - ``tools/loop_registry.py`` — the tool set offered to the Ralph loops
-  (``ralph/`` and ``ralph2/engine.py``).
+  (``ralph/`` and ``ralphman/loop/engine.py``).
 
 Both registries build their public API (``TOOLS``, ``execute_tool``,
 ``tool_metadata``) from the factories in this module, so the tool
@@ -37,9 +37,9 @@ Board path plumbing
 -------------------
 
 ``execute_tool()`` accepts an optional ``board_path`` keyword argument:
-the board database the board tools operate on. Callers (the ralph2
+the board database the board tools operate on. Callers (the v2 loop
 engine, ``ralph/iteration.py``) pass the configured value from
-``ralph2/settings.py``; when it is ``None`` the board tools resolve
+``ralphman/loop/settings.py``; when it is ``None`` the board tools resolve
 their own default (``<workspace>/ralphman/data/board.db``, see
 ``tools/board_support.py``). Tool functions must never hard-code a data
 directory.
@@ -280,7 +280,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         can cancel the turn and kill the process tree.
 
         The remaining keyword arguments carry the configured tool settings
-        (see ``ralph2/settings.py`` / ``ralphman/settings.py``); each
+        (see ``ralphman/loop/settings.py`` / ``ralphman/settings.py``); each
         defaults to the value the tool module used to hard-code, so direct
         callers and tests are unaffected.
 
@@ -291,7 +291,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
 
         ``progress_read`` / ``progress_write`` (optional) are the
         ``ProgressStore`` callables the ``progress_update`` tool
-        operates on (the ralph2 engine wires them from its
+        operates on (the v2 loop engine wires them from its
         ``progress_store``); when either is ``None`` the tool reports an
         error instead of writing.
         """

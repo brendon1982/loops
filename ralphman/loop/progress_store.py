@@ -12,7 +12,7 @@ Design
 
 * The database is migrated to the current ``goal`` schema on
   construction — the same pattern as
-  :class:`ralph2.sinks.SqliteEventSink` — so a store can be pointed at a
+  :class:`ralphman.loop.sinks.SqliteEventSink` — so a store can be pointed at a
   fresh path in tests as well as at a card's real goal DB.
 * Every write is a read-modify-write inside one ``BEGIN IMMEDIATE``
   transaction via ``tools/sqlite_conn`` (per-write connect, WAL — the
@@ -49,7 +49,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 PROMPT_LIMIT = 20000
 
 #: The truncation marker, mirroring ``ralph/context.read_text``.
-TRUNCATION_MARKER = "\n\n... [truncated by ralph2]"
+TRUNCATION_MARKER = "\n\n... [truncated by the loop]"
 
 #: The placeholder shown when the record is empty.
 EMPTY_PLACEHOLDER = "(progress record is empty)"

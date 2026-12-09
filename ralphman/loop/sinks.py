@@ -1,4 +1,4 @@
-"""Event sinks for the ralph2 loop engine.
+"""Event sinks for the v2 loop engine.
 
 The engine never writes to the filesystem for logging; every event goes
 through an :class:`EventSink`. Two implementations ship here:

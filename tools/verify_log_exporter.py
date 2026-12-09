@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end verification for goal 06: a real loop run exported to .ralph.
 
-Runs the ralph2 engine against a fake chat client (no network), with a
+Runs the v2 loop engine against a fake chat client (no network), with a
 ``SqliteEventSink`` pointed at a card's goal database — exactly the
 production wiring — then runs ``LogExporter.flush_once()`` and checks
 the resulting ``.ralph/<run-id>/`` tree:
@@ -33,9 +33,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "ralphman"))
 
-from ralph2.engine import run_loop  # noqa: E402
-from ralph2.sinks import SqliteEventSink  # noqa: E402
-from ralph2.settings import Settings  # noqa: E402
+from ralphman.loop.engine import run_loop  # noqa: E402
+from ralphman.loop.sinks import SqliteEventSink  # noqa: E402
+from ralphman.loop.settings import Settings  # noqa: E402
 
 from board import BoardStore  # noqa: E402
 from log_exporter import LogExporter  # noqa: E402

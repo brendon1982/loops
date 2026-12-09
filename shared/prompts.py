@@ -1,7 +1,8 @@
 """Prompt text used by the Ralph loops: the default system prompt and the
 in-iteration instruction messages (progress phase, stuck reflection).
 
-This is the shared canonical copy (seeded from ``ralph2/prompts.py``);
+This is the shared canonical copy (seeded from the v2 loop's former
+vendored ``prompts.py``);
 every consumer except the frozen v1 loop uses this version. Goal C
 rewrote this module for the SQLite progress store: the progress record
 lives in the goal database and is updated through the ``progress_update``

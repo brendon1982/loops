@@ -1,10 +1,11 @@
 """OpenAI-compatible API access: raw requests, model resolution, chat.
 
-This is the shared canonical copy, seeded from ``ralph2/api.py`` (raw
-requests and chat) with ``resolve_model`` ported from ``ralph/api.py``.
-It is registry-neutral: :func:`chat` takes the tool list as a required
-``tools`` parameter, so this module never imports a tool registry or any
-of ``ralph/``, ``ralph2/``, ``ralphman/``.
+This is the shared canonical copy, seeded from the v2 loop's former
+vendored ``api.py`` (raw requests and chat) with ``resolve_model``
+ported from ``ralph/api.py``. It is registry-neutral: :func:`chat` takes the
+tool list as a required ``tools`` parameter, so this module never
+imports a tool registry or any of ``ralph/``, ``ralphman/`` (including
+``ralphman.loop``).
 """
 
 from __future__ import annotations

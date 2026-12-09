@@ -274,7 +274,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
 @migrations.migration(5, "create progress table")
 def _create_progress_table(conn):
     # Single-row table (``id = 1``) holding the loop's progress record:
-    # the ralph2 engine reads it for the system prompt and the model
+    # the v2 loop engine reads it for the system prompt and the model
     # updates it through the ``progress_update`` tool (goal C). The
     # filesystem (PROGRESS.md) is no longer part of the loop's progress
     # path.

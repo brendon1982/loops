@@ -12,16 +12,16 @@ import unittest
 from dataclasses import fields
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-# The workspace root hosts the ``ralph``/``ralph2`` packages the parity
-# test reads (the server runs from the workspace root, so this mirrors
-# production).
+# The workspace root hosts the ``ralph`` package and the ``ralphman``
+# package the parity test reads (the server runs from the workspace
+# root, so this mirrors production).
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
 import settings as loop_settings  # noqa: E402
-from ralph2.settings import Settings  # noqa: E402
+from ralphman.loop.settings import Settings  # noqa: E402
 
 
 class DefaultSettingsTest(unittest.TestCase):
@@ -308,7 +308,7 @@ class ChannelParityTest(unittest.TestCase):
     A key present in one channel but missing from another must fail here,
     not silently at runtime. The channels are:
 
-    * ``ralph2/settings.py`` ``Settings`` (engine path),
+    * ``ralphman/loop/settings.py`` ``Settings`` (engine path),
     * ``ralphman/settings.py`` ``DEFAULTS`` (feeder path / settings.json),
     * ``ralph/cli.py`` flags + ``RALPH_*`` env vars (standalone path).
     """
@@ -379,7 +379,7 @@ class ChannelParityTest(unittest.TestCase):
         settings_fields = {f.name for f in fields(Settings)}
         self.assertEqual(settings_fields - self.EXEMPT, set(self.EXPECTED),
                          "ChannelParityTest.EXPECTED is out of date with "
-                         "ralph2/settings.py")
+                         "ralphman/loop/settings.py")
 
     @staticmethod
     def _cli_source():

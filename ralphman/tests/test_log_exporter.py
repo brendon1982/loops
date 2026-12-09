@@ -20,9 +20,10 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-# The workspace root hosts the ``ralph``/``ralph2`` packages the
-# exporter's config builder reads constants and settings from (the
-# server runs from the workspace root, so this mirrors production).
+# The workspace root hosts the ``ralph`` package and the ``ralphman``
+# package the exporter's config builder reads constants and settings
+# from (the server runs from the workspace root, so this mirrors
+# production).
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))

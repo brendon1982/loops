@@ -1,6 +1,6 @@
-"""The v2 loop tool registry: the tool set offered to ``ralph2``.
+"""The v2 loop tool registry: the tool set offered to ``ralphman.loop``.
 
-``ralph2/engine.py`` and ``ralph2/api.py`` import ``TOOLS``,
+``ralphman/loop/engine.py`` and ``ralphman/loop/api.py`` import ``TOOLS``,
 ``execute_tool``, and ``tool_metadata`` from here. The v1 loop
 (``ralph/``) keeps importing the unchanged ``tools/loop_registry.py``:
 this module exists so the v2 loop can offer tools (``progress_update``,
@@ -23,7 +23,7 @@ from tools.core import (
     make_tool_metadata,
 )
 
-#: The tools the ralph2 loop offers to the model.
+#: The tools the v2 loop offers to the model.
 TOOLS = list(CORE_TOOL_SPECS) + [PROGRESS_UPDATE_TOOL_SPEC]
 
 execute_tool = make_execute_tool(TOOLS)

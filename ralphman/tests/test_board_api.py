@@ -552,7 +552,7 @@ class BoardApiTest(unittest.TestCase):
 
 
 class _FakeResult:
-    """Stand-in for ralph2.engine.LoopResult in scheduler tests."""
+    """Stand-in for ralphman.loop.engine.LoopResult in scheduler tests."""
 
     def __init__(self, status, error=""):
         self.status = status

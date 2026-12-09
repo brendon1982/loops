@@ -1,8 +1,8 @@
-"""The ralph2 loop engine: iterations, tool execution, and event emission.
+"""The v2 loop engine: iterations, tool execution, and event emission.
 
 Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
 
-* no filesystem logging — every event goes to an :class:`~ralph2.sinks.EventSink`;
+* no filesystem logging — every event goes to an :class:`~ralphman.loop.sinks.EventSink`;
 * the model client is injected (a callable ``(messages) -> message``), so
   tests run against a fake client with no network;
 * cancellation is a ``threading.Event`` checked between steps and polled
@@ -13,7 +13,7 @@ Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
 Ownership: the duplicate-detection ladder, normalisation, prompt helpers,
 and constants come from the shared canonical modules under ``shared/``;
 only the loop-specific pieces (the system-prompt builder, the PROGRESS.md
-file fallbacks, the progress store, the sinks) live under ``ralph2/``.
+file fallbacks, the progress store, the sinks) live under ``ralphman/loop/``.
 The v1 loop is a frozen disaster-recovery loop and keeps its own copies.
 """
 
@@ -166,13 +166,13 @@ def run_loop(
 
     ``goal_text`` overrides the workspace's GOAL.md for this run.
     ``sink`` receives every event; ``settings`` carries the knobs
-    (defaults in :class:`~ralph2.settings.Settings`). ``cancel_event`` is
+    (defaults in :class:`~ralphman.loop.settings.Settings`). ``cancel_event`` is
     checked between steps and polled during tool subprocesses; when set,
     the run stops and returns status ``stopped``.
 
     ``chat`` is the model client: a callable taking the message list and
     returning one assistant message dict (``content``, ``tool_calls``).
-    Defaults to the real OpenAI-compatible client from ``ralph2.api``.
+    Defaults to the real OpenAI-compatible client from ``ralphman.loop.api``.
     ``shell``/``shell_kind``/``shell_label`` default to the host shell
     detection from ``tools.run_command``.
 

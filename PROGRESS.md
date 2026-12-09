@@ -1,60 +1,77 @@
-# Goal 02 — ralph2 sheds its vendored copies in favour of the shared layer
+# Progress — Goal 03: move the v2 loop under ralphman as ralphman/loop
 
-## Status: COMPLETE
+## Done this iteration
 
-## What was done
+- **Moved the package** with `git mv ralph2 ralphman/loop` (history
+  preserved; `ralph2/` no longer exists at the workspace root).
+- **Rewrote package internals**: `ralphman/loop/__init__.py` docstring
+  now describes it as the v2 loop, a loop-concerns-only package under
+  RalphMan; all `ralph2.` docstring references in `api.py`, `context.py`,
+  `engine.py`, `progress_notes.py`, `progress_store.py`, `settings.py`,
+  `sinks.py` updated. `TRUNCATION_MARKER` and the `[ralph2]` warning
+  prefixes changed to neutral text (`[truncated by the loop]`,
+  `[ralphman.loop]`) — no test asserted the old strings.
+- **Rewired consumers**:
+  - `ralphman/scheduler_service.py`: `ralphman.loop.{settings,engine,
+    progress_store,sinks}` (absolute imports, matching existing style).
+  - `ralphman/log_exporter.py`: `ralphman.loop.settings`.
+  - `ralphman/board.py`: already imported `shared.prompts.DEFAULT_PROMPT`;
+    only a docstring mention was updated.
+  - `tools/verify_log_exporter.py`: `ralphman.loop.{engine,sinks,settings}`.
+  - Docstring/comment mentions updated in `ralphman/{board_api,scheduler,
+    settings,migrations/board_migrations}.py`, `ralphman/tests/*`,
+    `tools/{core,edit_file,run_command,write_file,progress_update,
+    loop_registry,loop_registry_v2}.py`, `shared/*` (docstrings + the
+    AST neutrality test's forbidden-root tuple), `README.md`,
+    `ralphman/README.md`, `run_tests.py` suite description.
+- **Tests stay inside the moved package** at `ralphman/loop/tests/`;
+  their sys.path hacks now point three levels up (workspace root).
+  `run_tests.py` needed no structural change: the `ralphman` suite
+  discovers `ralphman/tests/` only, and the loop suite is run separately
+  (see next step).
+- No `__main__`/CLI entry existed in `ralph2`, so none was added.
 
-1. **`ralph2/api.py` is now a thin binding** onto `shared.api_client`:
-   - Re-exports `api_request`, `resolve_model`, `DEFAULT_MAX_TOKENS`,
-     `DEFAULT_TEMPERATURE`, `DEFAULT_TOOL_CHOICE` from the shared module.
-   - `chat = partial(shared.api_client.chat, tools=TOOLS)` with `TOOLS`
-     from `tools.loop_registry_v2`, so `ralph2/engine.py` call sites
-     (`from .api import chat`) are unchanged.
-   - No HTTP/retry logic remains in the module (no urllib/socket/time/json
-     imports — asserted by a new AST test).
+## Verification run
 
-2. **Deleted the vendored modules** `ralph2/duplicates.py`,
-   `ralph2/normalization.py`, `ralph2/prompts.py`, `ralph2/constants.py`.
-   Importers rewired to `shared/`:
-   - `ralph2/engine.py` (constants, duplicates, normalization, prompts)
-   - `ralph2/settings.py` (constants)
-   - `ralph2/progress_notes.py` (normalization)
-   - `ralph2/context.py` (prompts)
-   - `ralph2/tests/test_engine.py` (prompts)
-   - `ralphman/board.py`, `ralphman/scheduler_service.py`,
-     `ralphman/tests/test_scheduler_service.py` (prompts)
-   - Stale docstring/comment references updated in `ralph2/engine.py`,
-     `ralphman/settings.py`, `ralphman/tests/test_scheduler_service.py`.
+- `python run_tests.py --python-only`: all suites PASS (tests, feeder,
+  tools, ralphman — 419 tests).
+- `python -m unittest discover -s ralphman/loop/tests -t .`: 51 tests OK.
+- `python tools/verify_log_exporter.py`: OK.
+- `grep -rn "ralph2" --include=*.py .` (excluding goals/, investigations/
+  historical docs): clean. Remaining mentions are only in GOAL.md,
+  goals/, investigations/ (historical docs), and runtime data logs.
+- `ralph/` and `tools/` registries untouched (tools changes are
+  docstring-only); `shared/` changes are docstring-only plus the AST
+  test tuple.
 
-3. **Loop-only fallbacks kept in the loop** (docstrings updated to say
-   they are loop-only fallbacks, not vendored copies):
-   - `ralph2/context.py` — system-prompt builder; imports
-     `shared.prompts.DEFAULT_PROMPT`, keeps its `read_text` helper.
-   - `ralph2/progress_notes.py` — PROGRESS.md fallback writers; imports
-     `shared.normalization`. `progress_store` remains optional.
+## This iteration (follow-up)
 
-4. **Tests:**
-   - New `ralph2/tests/test_api.py`: the chat binding sends
-     `loop_registry_v2.TOOLS` verbatim; the v2 tool list is exactly the
-     four core tools + `progress_update` (no board tools); the binding
-     re-exports the shared objects; no duplicated HTTP logic (AST check).
-   - `shared/tests/test_shared_helpers.py` rewritten: the cross-package
-     parity comparison against the deleted `ralph2/` copies is gone;
-     replaced with behavioural spot-checks of the shared modules.
+- **Fixed the standalone-execution issue**: `ralphman/loop/tests/
+  test_engine.py` now imports fakes absolutely
+  (`from ralphman.loop.tests.fakes import ...`) instead of via a
+  relative import, matching the other three loop test modules. It now
+  runs fine both directly (`python ralphman/loop/tests/test_engine.py`,
+  25 tests OK) and under discovery (51 tests OK).
+- **Wired the loop tests into `run_tests.py`** as a new `loop` suite
+  (`unittest discover -s ralphman/loop/tests -t .` from the repo root);
+  updated the module docstring's suite table accordingly.
+- **Re-verified everything**:
+  - `python run_tests.py --python-only`: all five suites PASS
+    (tests, feeder, tools, ralphman, loop).
+  - `python tools/verify_log_exporter.py`: OK.
+  - `grep -rn "ralph2" --include=*.py .` (excluding `__pycache__`):
+    clean.
+  - `git diff --cached -M --name-status` shows the moved files as
+    renames (R082–R100), so history is preserved.
 
-## Verification
+## Current state
 
-- `ralph2` suite: 51 tests OK (47 prior + 4 new api-binding tests).
-- `shared` suite: 27 tests OK.
-- `ralphman` suite: 419 tests OK.
-- `tests` suite: 27 OK; `tools` suite: 339 OK; feeder: 27 OK.
-- `ralph/` and `tools/` untouched (`git diff` empty for both).
-- No code imports the deleted modules (grep clean; only provenance
-  docstring mentions remain in `shared/`).
+All acceptance criteria are met. The full move is staged
+(`git add -A` was run in the previous working phase); the working tree
+is otherwise clean apart from this PROGRESS.md update.
 
-## Notes
+## Next step
 
-- Pre-existing unrelated working-tree changes were left untouched:
-  `GOAL.md` (goal 02 text), `goals/02-loop-uses-shared.md` (deleted by
-  the goal loader), and `ralphman/migrations/registry.py` (migration
-  batching/WAL work from another effort).
+1. Commit the staged changes with a concise message (e.g. "Goal 03:
+   move the v2 loop under ralphman as ralphman/loop"), then output
+   COMPLETE.

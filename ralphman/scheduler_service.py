@@ -65,13 +65,13 @@ def resolve_loop_instructions(board_path: str = None) -> str:
     return DEFAULT_PROMPT
 
 
-def _build_loop_settings() -> "ralph2.settings.Settings":
-    """Build a ralph2 Settings from the current settings store.
+def _build_loop_settings() -> "ralphman.loop.settings.Settings":
+    """Build a ralphman.loop Settings from the current settings store.
 
     The API key follows the same convention as ``ralph/main.py``:
     ``RALPH_API_KEY`` or ``OPENAI_API_KEY`` from the environment.
     """
-    from ralph2.settings import Settings
+    from ralphman.loop.settings import Settings
 
     import chat_api
     data = chat_api.get_settings()
@@ -97,21 +97,21 @@ def _build_loop_settings() -> "ralph2.settings.Settings":
 
 
 def _run_card_loop(card: dict, cancel_event: threading.Event):
-    """Production loop runner: run the ralph2 engine for one card.
+    """Production loop runner: run the v2 loop engine for one card.
 
     Called by the scheduler on its worker thread. The card's goal text
     comes from its goal database; events go to the goal database via
-    :class:`ralph2.sinks.SqliteEventSink`. Returns a
-    :class:`ralph2.engine.LoopResult`.
+    :class:`ralphman.loop.sinks.SqliteEventSink`. Returns a
+    :class:`ralphman.loop.engine.LoopResult`.
     """
-    from ralph2.engine import run_loop
-    from ralph2.progress_store import ProgressStore
-    from ralph2.sinks import SqliteEventSink
+    from ralphman.loop.engine import run_loop
+    from ralphman.loop.progress_store import ProgressStore
+    from ralphman.loop.sinks import SqliteEventSink
     from tools import sqlite_conn
 
     goal_db = card.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
-        from ralph2.engine import LoopResult
+        from ralphman.loop.engine import LoopResult
         return LoopResult("failed", error="goal database not found: %s"
                           % (goal_db or "<none>"))
     conn = sqlite_conn.connect(goal_db, mode="reader")
@@ -144,7 +144,7 @@ def get_scheduler() -> scheduler_module.Scheduler:
     """Return the module-level Scheduler, constructing it on first use.
 
     The scheduler is a daemon thread inside this process (never a
-    subprocess), wired with the real board store and the ralph2 loop
+    subprocess), wired with the real board store and the v2 loop
     runner. Tests may replace ``paths.scheduler`` directly.
     """
     if paths.scheduler is None:

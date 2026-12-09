@@ -1,6 +1,7 @@
 """Shared constants for the Ralph loop.
 
-This is the shared canonical copy (seeded from ``ralph2/constants.py``);
+This is the shared canonical copy (seeded from the v2 loop's former
+vendored ``constants.py``);
 every consumer except the frozen v1 loop uses this version.
 """
 

@@ -1,6 +1,7 @@
 """Normalisation of tool results and tool calls.
 
-This is the shared canonical copy (seeded from ``ralph2/normalization.py``);
+This is the shared canonical copy (seeded from the v2 loop's former
+vendored ``normalization.py``);
 every consumer except the frozen v1 loop uses this version.
 
 Tool results are normalised before duplicate detection so that cosmetic

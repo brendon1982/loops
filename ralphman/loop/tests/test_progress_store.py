@@ -1,7 +1,7 @@
 """ProgressStore tests: read/append/replace/append_note, prompt cap,
 placeholder, and concurrent read-modify-write safety.
 
-Run with:  python -m unittest ralph2.tests.test_progress_store -v
+Run with:  python -m unittest ralphman.loop.tests.test_progress_store -v
 """
 
 from __future__ import annotations
@@ -14,9 +14,9 @@ import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", ".."))
+                                "..", "..", ".."))
 
-from ralph2.progress_store import (  # noqa: E402
+from ralphman.loop.progress_store import (  # noqa: E402
     EMPTY_PLACEHOLDER,
     PROMPT_LIMIT,
     TRUNCATION_MARKER,
@@ -26,7 +26,7 @@ from ralph2.progress_store import (  # noqa: E402
 
 class ProgressStoreTestBase(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralph2-progress-store-")
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-progress-store-")
         self.db_path = os.path.join(self.tmpdir, "goal.db")
 
     def tearDown(self):

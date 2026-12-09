@@ -235,8 +235,9 @@ class ChatTests(unittest.TestCase):
 class RegistryNeutralityTests(unittest.TestCase):
     def test_module_has_no_registry_or_package_imports(self):
         """``shared/api_client.py`` must not import any registry or any of
-        ``ralph/``, ``ralph2/``, ``ralphman/`` (checked via the AST so
-        docstring mentions of the provenance are fine)."""
+        ``ralph/``, ``ralphman/`` (including ``ralphman.loop``)
+        (checked via the AST so docstring mentions of the provenance
+        are fine)."""
         import ast
 
         path = Path(__file__).resolve().parent.parent / "api_client.py"
@@ -249,7 +250,7 @@ class RegistryNeutralityTests(unittest.TestCase):
                 imported.append(node.module or "")
         for name in imported:
             root = name.split(".")[0]
-            self.assertNotIn(root, ("ralph", "ralph2", "ralphman", "tools"),
+            self.assertNotIn(root, ("ralph", "ralphman", "tools"),
                              f"api_client.py must not import {name!r}")
             self.assertNotIn("registry", name,
                              f"api_client.py must not import {name!r}")

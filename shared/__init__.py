@@ -2,12 +2,13 @@
 
 Dependency rule
 ---------------
-``shared/`` imports nothing from ``ralph/``, ``ralph2/``, ``ralphman/``, or
+``shared/`` imports nothing from ``ralph/``, ``ralphman/`` (including
+``ralphman.loop``), or
 the ``tools/`` registries (``tools.loop_registry``,
 ``tools.loop_registry_v2``, ``tools.chat_registry``). It is the neutral
 layer that every consumer except the frozen v1 loop can use:
 
-* the v2 loop (``ralph2/``),
+* the v2 loop (``ralphman/loop/``),
 * the RalphMan chat (``ralphman/chat_engine.py``),
 * future consumers.
 

@@ -1,7 +1,7 @@
 """The `progress_update` tool: update the loop's progress record.
 
-The ralph2 loop keeps its progress record in the card's goal database
-(``ralph2/progress_store.py``), not in a ``PROGRESS.md`` file. This tool
+The v2 loop keeps its progress record in the card's goal database
+(``ralphman/loop/progress_store.py``), not in a ``PROGRESS.md`` file. This tool
 is the model's write path to that record:
 
 * ``mode="append"`` (default): append ``content`` as a new section
@@ -13,7 +13,7 @@ is the model's write path to that record:
 
 Pure module: the tool function takes ``read``/``write`` callables
 (``read() -> str``, ``write(text) -> None``) and the engine wires them
-to the :class:`~ralph2.progress_store.ProgressStore`. The tool module
+to the :class:`~ralphman.loop.progress_store.ProgressStore`. The tool module
 never imports the store or touches SQLite itself.
 
 Registry isolation

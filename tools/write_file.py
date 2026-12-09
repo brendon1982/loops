@@ -14,7 +14,7 @@ TOOL_NAME = "write_file"
 #: unbounded writes; this default (1 MB) protects against the model
 #: attempting multi-megabyte writes in one call while staying far above
 #: any legitimate single write. Configurable via ``maxWriteSize`` /
-#: ``--max-write-size`` (see ``ralph2/settings.py``).
+#: ``--max-write-size`` (see ``ralphman/loop/settings.py``).
 DEFAULT_MAX_WRITE_SIZE = 1_000_000
 
 TOOL_SPEC = {

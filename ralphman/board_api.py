@@ -76,7 +76,7 @@ def _card_channel(card_id: str) -> str:
 #
 # Design decision (documented per the goal): the ``card-<id>`` SSE channel
 # is fed by **poll-and-publish from the server**, not by the engine.
-# The ralph2 engine writes events straight into the goal database and
+# The v2 loop engine writes events straight into the goal database and
 # stays free of any server dependency; a daemon thread in the server
 # polls each watched goal DB for rows past a high-water mark and
 # publishes them on the bus. The poller starts lazily on the first

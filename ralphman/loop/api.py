@@ -1,10 +1,10 @@
-"""OpenAI-compatible API access for the ralph2 loop: a thin binding.
+"""OpenAI-compatible API access for the v2 loop: a thin binding.
 
 The HTTP/retry logic, model resolution, and chat plumbing live in
 :mod:`shared.api_client` (the shared canonical copy). This module only
 binds the v2 loop's tool registry (:data:`tools.loop_registry_v2.TOOLS`)
 into :func:`chat` and re-exports the names the engine and tests import
-from ``ralph2.api``, so ``ralph2/engine.py`` call sites stay unchanged.
+from ``ralphman.loop.api``, so ``ralphman/loop/engine.py`` call sites stay unchanged.
 """
 
 from __future__ import annotations

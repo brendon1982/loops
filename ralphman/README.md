@@ -38,7 +38,7 @@ A side menu switches between six views:
 ## Source of truth
 
 **SQLite is the source of truth; `.ralph/` is a derived archive.** The loop
-engine (`ralph2/`) writes its events only to the goal's SQLite database;
+engine (`ralphman/loop/`) writes its events only to the goal's SQLite database;
 the log exporter (`log_exporter.py`) mirrors those events into the
 `.ralph/<run-id>/` filesystem tree so the Logs view keeps working and real
 file dates are preserved. Never edit `.ralph/` by hand expecting the change

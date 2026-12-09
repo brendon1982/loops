@@ -1,6 +1,7 @@
 """Duplicate-command detection.
 
-This is the shared canonical copy (seeded from ``ralph2/duplicates.py``);
+This is the shared canonical copy (seeded from the v2 loop's former
+vendored ``duplicates.py``);
 every consumer except the frozen v1 loop uses this version.
 
 Each tool call is mapped to a semantic key; repeated calls that produce the

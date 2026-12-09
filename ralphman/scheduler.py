@@ -19,7 +19,7 @@ down. It runs a single loop at a time:
     continues with the next to-do card.
 
 The loop runner is injected (a callable), so tests use a fake engine
-and the server wires in the real ``ralph2`` runner.
+and the server wires in the real v2 loop runner.
 
 Dependency gating: when scanning the ``todo`` column, a card whose
 ``depends_on`` links point at cards that are not all in ``done`` is
@@ -66,7 +66,7 @@ class Scheduler:
 
     where ``result`` is an object with ``status`` (``complete`` /
     ``failed`` / ``stopped``) and ``error`` attributes (the
-    :class:`ralph2.engine.LoopResult` shape). The scheduler calls it on
+    :class:`ralphman.loop.engine.LoopResult` shape). The scheduler calls it on
     its own worker thread and waits for it to finish before moving on.
     """
 
