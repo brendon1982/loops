@@ -795,6 +795,67 @@ class BoardStoreTest(unittest.TestCase):
         links = self.store.links_for_card(a["id"])
         self.assertEqual(links, [])
 
+    # -- comments -------------------------------------------------------------
+
+    def test_add_comment_records_the_annotation(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "user", "decided X")
+        self.assertEqual(comment["card_id"], card["id"])
+        self.assertEqual(comment["author"], "user")
+        self.assertEqual(comment["text"], "decided X")
+        self.assertIsInstance(comment["created"], float)
+        self.assertGreater(comment["id"], 0)
+
+    def test_add_comment_empty_author_defaults_to_assistant(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "", "note")
+        self.assertEqual(comment["author"], "assistant")
+
+    def test_add_comment_empty_text_raises(self):
+        card = self.store.create_card("Alpha")
+        with self.assertRaises(ValueError):
+            self.store.add_comment(card["id"], "user", "   ")
+
+    def test_add_comment_unknown_card_raises(self):
+        with self.assertRaises(CardNotFoundError):
+            self.store.add_comment("nope", "user", "note")
+
+    def test_comments_for_card_is_oldest_first(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "first")
+        self.store.add_comment(card["id"], "assistant", "second")
+        self.store.add_comment(card["id"], "user", "third")
+        comments = self.store.comments_for_card(card["id"])
+        self.assertEqual([c["text"] for c in comments],
+                         ["first", "second", "third"])
+        self.assertEqual([c["id"] for c in comments],
+                         sorted(c["id"] for c in comments))
+
+    def test_comments_for_card_is_empty_for_uncommented_card(self):
+        card = self.store.create_card("Alpha")
+        self.assertEqual(self.store.comments_for_card(card["id"]), [])
+
+    def test_comments_are_scoped_to_their_card(self):
+        a = self.store.create_card("Alpha")
+        b = self.store.create_card("Beta")
+        self.store.add_comment(a["id"], "user", "on alpha")
+        self.store.add_comment(b["id"], "user", "on beta")
+        self.assertEqual(
+            [c["text"] for c in self.store.comments_for_card(a["id"])],
+            ["on alpha"])
+
+    def test_delete_card_removes_its_comment_rows(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "note")
+        self.store.delete_card(card["id"])
+        conn = sqlite3.connect(self.board_path)
+        try:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM card_comments").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(count, 0)
+
 
 class BlockedCardsTest(unittest.TestCase):
     """blocked_cards(): todo cards with their unmet depends_on links."""

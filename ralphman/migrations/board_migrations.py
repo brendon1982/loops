@@ -8,7 +8,8 @@ the :mod:`migrations` registry:
   ``cards`` table (the Kanban catalogue), the append-only
   ``card_history`` movement log, the ``card_search`` FTS5 index
   over card text and goal text, the ``tags`` / ``card_tags``
-  card-tagging tables, and the ``card_links`` relations table;
+  card-tagging tables, the ``card_links`` relations table, and the
+  ``card_comments`` annotation table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -50,6 +51,10 @@ Design notes
   cards): when a card is deleted its link rows are removed explicitly
   by :class:`ralphman.board.BoardStore` (``delete_card``), and a link
   whose target card no longer exists simply resolves to ``(deleted)``.
+* ``card_comments.card_id`` is deliberately NOT a foreign key: when a
+  card is deleted its comment rows are removed explicitly by
+  :class:`ralphman.board.BoardStore` (``delete_card``) — comments
+  travel with the card and do not outlive it.
 * ``card_search`` is an FTS5 virtual table indexing card ``title`` /
   ``description`` and the goal ``title`` / ``body`` of each card's goal
   database. FTS5 lives in one database while goal text lives in
@@ -169,6 +174,24 @@ def _create_card_links_table(conn):
                             "card_links", "to_id")
 
 
+@migrations.migration(7, "create card_comments table")
+def _create_card_comments_table(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS card_comments (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               card_id TEXT NOT NULL,
+               author TEXT NOT NULL,
+               text TEXT NOT NULL,
+               created REAL NOT NULL
+           )"""
+    )
+    # card_id is deliberately NOT a foreign key: the store removes a
+    # card's comment rows explicitly on card deletion
+    # (BoardStore.delete_card) — comments travel with the card.
+    migrations.create_index(conn, "idx_card_comments_card_id",
+                            "card_comments", "card_id")
+
+
 @migrations.migration(1, "create goal table")
 def _create_goal_table(conn):
     conn.execute(
@@ -227,6 +250,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_card_search_table,
     _create_tags_tables,
     _create_card_links_table,
+    _create_card_comments_table,
 ])
 
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).

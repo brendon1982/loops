@@ -37,6 +37,10 @@ Design notes
   target card no longer exists simply resolves to ``(deleted)``.
   ``depends_on``/``blocks`` links are cycle-checked on insert; self
   links are refused for every kind.
+* ``card_comments`` holds the card's annotations (decisions, caveats,
+  context). Comments are append-only: there is no update or delete of
+  individual comments. ``card_id`` is deliberately NOT a foreign key;
+  deleting a card removes its comment rows explicitly.
 * The ``card_search`` FTS5 index (board database) covers card
   ``title``/``description`` and the goal ``title``/``body`` of each
   card's goal database. FTS5 triggers cannot reach across databases,
@@ -286,9 +290,10 @@ class BoardStore:
 
         ``card_history`` rows for the card are deliberately kept: the
         movement log is append-only and survives card deletion. The
-        card's ``card_search`` index rows, its ``card_tags`` rows, and
-        its ``card_links`` rows (in either direction) are removed with
-        it; orphan tag names may remain in ``tags``.
+        card's ``card_search`` index rows, its ``card_tags`` rows, its
+        ``card_links`` rows (in either direction), and its
+        ``card_comments`` rows are removed with it; orphan tag names
+        may remain in ``tags``.
         """
         card = self.get_card(card_id)  # existence check
         with self._board() as conn:
@@ -297,6 +302,8 @@ class BoardStore:
                          (card_id,))
             conn.execute("DELETE FROM card_links WHERE from_id = ? "
                          "OR to_id = ?", (card_id, card_id))
+            conn.execute("DELETE FROM card_comments WHERE card_id = ?",
+                         (card_id,))
             self._unindex_card(conn, card_id)
         path = card.get("goal_db") or goal_db_path(card_id, self.directory)
         self._remove_file(path)
@@ -644,6 +651,42 @@ class BoardStore:
             row = conn.execute("SELECT title FROM cards WHERE id = ?",
                                (card_id,)).fetchone()
         return row[0] if row is not None else None
+
+    # -- comments -------------------------------------------------------------
+
+    def add_comment(self, card_id: str, author: str, text: str) -> dict:
+        """Append one comment to a card; return the stored comment row.
+
+        Comments are append-only: there is no update or delete of
+        individual comments. ``author`` defaults to ``assistant`` when
+        empty; ``text`` must not be empty.
+        """
+        self.get_card(card_id)  # existence check
+        author = str(author or "").strip() or "assistant"
+        text = str(text or "").strip()
+        if not text:
+            raise ValueError("Comment text must not be empty.")
+        now = time.time()
+        with self._board() as conn:
+            cursor = conn.execute(
+                "INSERT INTO card_comments (card_id, author, text, "
+                "created) VALUES (?, ?, ?, ?)",
+                (card_id, author, text, now))
+            row = conn.execute(
+                "SELECT id, card_id, author, text, created "
+                "FROM card_comments WHERE id = ?",
+                (cursor.lastrowid,)).fetchone()
+        return dict(row)
+
+    def comments_for_card(self, card_id: str) -> list[dict]:
+        """Return the card's comments, oldest first."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT id, card_id, author, text, created "
+                "FROM card_comments WHERE card_id = ? ORDER BY id ASC",
+                (card_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     # -- full-text search index (card_search FTS5) ---------------------------
 

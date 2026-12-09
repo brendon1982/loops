@@ -290,7 +290,8 @@ class RegistryTests(unittest.TestCase):
              "board_list", "board_read", "board_create", "board_update",
              "board_delete", "board_move", "board_history",
              "board_events", "board_stats", "board_query",
-             "board_search", "board_tag", "board_link"],
+             "board_search", "board_tag", "board_link",
+             "board_comment"],
         )
 
     def test_dispatch_run_command(self):
@@ -484,7 +485,8 @@ class RegistrySplitTests(unittest.TestCase):
              "board_list", "board_read", "board_create", "board_update",
              "board_delete", "board_move", "board_history",
              "board_events", "board_stats", "board_query",
-             "board_search", "board_tag", "board_link"],
+             "board_search", "board_tag", "board_link",
+             "board_comment"],
         )
 
     def test_loop_registry_exposes_four_core_tools(self):

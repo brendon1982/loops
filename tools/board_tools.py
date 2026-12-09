@@ -404,6 +404,20 @@ def _fmt_link_rows(store, links: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _fmt_comment_rows(comments: list[dict]) -> str:
+    """The card's comments as compact lines (oldest first)."""
+    if not comments:
+        return "  (no comments)"
+    lines = []
+    for comment in comments:
+        lines.append("  - [%s] %s: %s" % (
+            _fmt_time(comment.get("created")),
+            comment.get("author") or "-",
+            comment.get("text") or "",
+        ))
+    return "\n".join(lines)
+
+
 def _fmt_blocked_by(store, card: dict) -> str:
     """Unmet dependency titles for a todo card (empty when eligible).
 
@@ -537,6 +551,10 @@ def board_read(store, card_id: str = None, title: str = None,
         links = store.links_for_card(card["id"])
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
+    try:
+        comments = store.comments_for_card(card["id"])
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return _error(exc)
 
     lines = ["card:", _fmt_card_record(card), "", "goal:"]
     lines.append("  title: %s" % goal["title"])
@@ -547,6 +565,9 @@ def board_read(store, card_id: str = None, title: str = None,
     lines.append(_fmt_link_rows(store, links))
     lines.append("")
     lines.append("blocked_by: %s" % _fmt_blocked_by(store, card))
+    lines.append("")
+    lines.append("comments:")
+    lines.append(_fmt_comment_rows(comments))
     lines.append("")
     lines.append("history (most recent %d of %d, oldest first):"
                  % (len(recent), len(history)))

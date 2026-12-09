@@ -1,50 +1,50 @@
-# Goal: Scheduler — dependency gating on card links
+# Goal: Board tools — comments
 
-Teach the scheduler to respect `depends_on` links when choosing the next
-card. The links data model and the `board_link` tool already exist
-(`card_links` table in the board catalogue database); this goal makes
-the scheduler read them.
+Add a `board_comment` tool as a first-class tool call plus a comments
+table in the board catalogue database: annotations that travel with a
+card (decisions, caveats, context) instead of living only in chat
+transcripts. Follow the same conventions as the existing board tools
+(TOOL_SPEC + pure function returning a result string + registration in
+`TOOLS`, `execute_tool()`, and `tool_metadata()` in the chat registry,
+`tools/chat_registry.py` — board tools are chat-only, never registered
+for the loops).
 
 ## What to build
 
-1. **Eligibility filter** in `ralphman/scheduler.py`:
-   - When scanning the `todo` column for the lowest-position card, skip
-     any card that has a `depends_on` link pointing at a card that is
-     not in `done`.
-   - A card whose dependencies are all `done` (or that has no
-     dependencies) is eligible as before.
+1. **Migration** (append to the board schema in
+   `ralphman/migrations/board_migrations.py`; never edit shipped
+   migrations):
+   - `card_comments` (`id`, `card_id`, `author`, `text`, `created`).
+     `card_id` is deliberately NOT a foreign key; deleting a card
+     removes its comment rows.
 
-2. **Blocked-card surfacing**:
-   - When the scheduler finds todo cards but all are blocked by
-     dependencies, it stays idle (no card runs) — but record why:
-     append a `card_history` row is NOT appropriate (no movement
-     happened); instead expose blocked state via a new store method
-     `blocked_cards()` returning todo cards with their unmet
-     dependencies, and include it in the scheduler status API
-     (`/api/scheduler/status`) so the UI and tools can see it.
+2. **Store methods** in `ralphman/board.py`:
+   - `add_comment(card_id, author, text)`, `comments_for_card(card_id)`
+     (oldest first). Comments are append-only: no update or delete of
+     individual comments in this goal.
 
-3. **Failure propagation rule**:
-   - If a dependency lands in `failed`, its dependents simply stay
-     blocked (no automatic movement). Document this rule in the
-     scheduler module docstring.
+3. **Tool** `tools/board_comment.py`:
+   - Args: `card_id`, `add` (comment text), `author` (optional, default
+     `assistant`), or neither for listing the card's comments.
+   - Output: the card's comment list after the operation (or for
+     listing), each with author, text, and timestamp.
 
-4. **Status visibility**:
-   - `board_read` output gains a `blocked_by` field for todo cards: the
-     titles of unmet dependencies (empty when eligible).
+4. **Visibility**: `board_read` output gains a `comments` section
+   showing the card's comments.
 
 ## Constraints
 
-- No changes to the links data model or the `board_link` tool.
-- The scheduler's existing lifecycle (complete -> done, failed ->
-  failed, stop -> failed, crash recovery) is unchanged.
-- Stdlib only.
+- Stdlib only. Migrations follow the append-only convention with
+  step-up tests.
+- Use the defensive store helper in the tool; errors are result strings.
+- Commenting is allowed on cards in any column (unlike edits, which are
+  backlog-only) — context can be added at any time.
 
 ## Definition of done
 
-- Scheduler tests (extending the existing fake-loop-engine suite)
-  cover: eligible pick order with dependencies; blocked cards skipped
-  in favour of lower-priority eligible ones; all-blocked idle state;
-  dependency moving to done unblocks the dependent on the next poll;
-  dependency failing leaves dependents blocked.
-- `blocked_cards()` and the status API addition are unit-tested.
+- Migration step-up tests pass for existing and fresh databases.
+- Store methods unit-tested (add/list ordering, cleanup on card
+  deletion).
+- `board_comment` is registered and dispatchable; `board_read` shows
+  comments.
 - All existing tests pass, plus the new ones.
