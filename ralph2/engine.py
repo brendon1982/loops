@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.loop_registry import execute_tool, tool_metadata
+from tools.loop_registry_v2 import execute_tool, tool_metadata
 
 from .constants import BLOCKED_RE, COMPLETE_RE
 from .context import build_system_prompt
@@ -40,8 +40,13 @@ from .duplicates import (
     evaluate_call,
 )
 from .normalization import normalize_tool_calls, normalize_tool_result
-from .progress_notes import append_blocked_note, append_stuck_note
+from .progress_notes import (
+    append_blocked_note,
+    append_stuck_note,
+    append_progress_section,
+)
 from .prompts import progress_message, reflection_message
+from .progress_store import ProgressStore
 
 from .settings import Settings
 from .sinks import EventSink
@@ -77,6 +82,28 @@ class _RunState:
     shell_label: str
     steps: int = 0
     started: float = field(default_factory=time.time)
+    #: The progress record store (goal C). ``None`` keeps the file-based
+    #: PROGRESS.md fallback for standalone CLI use and tests.
+    progress_store: ProgressStore | None = None
+
+    def progress_text(self, progress_path: Path) -> str | None:
+        """The progress text for the system prompt.
+
+        With a store, the record comes from the goal database; without
+        one, the file fallback reads ``progress_path`` (``None`` when
+        missing).
+        """
+        if self.progress_store is not None:
+            return self.progress_store.read_for_prompt()
+        from .context import read_text
+        return read_text(progress_path)
+
+    def add_progress_note(self, progress_path: Path, section: str) -> None:
+        """Append an engine diagnostic note to the progress record."""
+        if self.progress_store is not None:
+            self.progress_store.append_note(section)
+        else:
+            append_progress_section(progress_path, section)
 
     def now(self) -> float:
         return time.time()
@@ -133,6 +160,7 @@ def run_loop(
     shell_kind: str | None = None,
     shell_label: str | None = None,
     instructions: str | None = None,
+    progress_store: ProgressStore | None = None,
 ) -> LoopResult:
     """Run the loop until completion, failure, or cancellation.
 
@@ -153,6 +181,14 @@ def run_loop(
     settings / default. When empty or None, the v2 default prompt text
     (:data:`ralph2.prompts.DEFAULT_PROMPT`) is used. The v2 path never
     reads ``PROMPT.md``.
+
+    ``progress_store`` (optional, goal C) is the :class:`ProgressStore`
+    the loop's progress record lives in: the system prompt's progress
+    section comes from ``progress_store.read_for_prompt()``, stuck/blocked
+    diagnostics go through ``progress_store.append_note()``, and the
+    ``progress_update`` tool executes against the store. When ``None``
+    (standalone CLI use, tests), the file-based ``PROGRESS.md`` fallback
+    is kept.
     """
     workspace = Path(workspace)
     if not workspace.is_dir():
@@ -177,6 +213,7 @@ def run_loop(
         shell=shell,
         shell_kind=shell_kind,
         shell_label=shell_label,
+        progress_store=progress_store,
     )
 
     goal_path = workspace / "GOAL.md"
@@ -196,6 +233,7 @@ def run_loop(
             system_prompt = build_system_prompt(
                 workspace, goal_path, progress_path,
                 goal_text, state.shell_label, instructions,
+                progress_text=state.progress_text(progress_path),
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,
@@ -226,24 +264,19 @@ def run_loop(
                            {"content": outcome.get("final", "")})
                 return LoopResult(
                     STATUS_FAILED,
-                    error="blocked: see PROGRESS.md",
+                    error="blocked: see the progress record",
                     iterations=iteration,
                     final=outcome.get("final", ""),
                 )
             if status == "stuck":
-                append_stuck_note(
-                    progress_path, iteration,
-                    outcome.get("stuck_command", ""),
-                    outcome.get("stuck_count", 0),
-                    outcome.get("stuck_result", ""),
-                )
+                _write_stuck_note(state, progress_path, iteration, outcome)
                 state.emit(iteration, "stuck", None, {
                     "command": outcome.get("stuck_command", ""),
                     "count": outcome.get("stuck_count", 0),
                 })
                 stuck_key = outcome.get("stuck_key")
                 if stuck_key is not None and previous_stuck_key == stuck_key:
-                    append_blocked_note(progress_path, iteration,
+                    _write_blocked_note(state, progress_path, iteration,
                                         outcome.get("stuck_command", ""))
                     state.emit(iteration, "blocked", None,
                                {"reason": "repeated stuck pattern"})
@@ -281,6 +314,76 @@ def _stopped(state: _RunState, iteration: int) -> LoopResult:
     """Emit the stop events and build the stopped result."""
     state.emit(iteration, "stopped", None, {"reason": "cancel requested"})
     return LoopResult(STATUS_STOPPED, iterations=iteration)
+
+
+def _write_stuck_note(state: _RunState, progress_path: Path, iteration: int,
+                      outcome: dict) -> None:
+    """Record the stuck diagnostic in the progress record.
+
+    With a store, the note text is built here and appended through
+    ``progress_store.append_note``; without one, the file-based helper
+    keeps its own formatting.
+    """
+    if state.progress_store is not None:
+        state.progress_store.append_note(
+            _stuck_note_text(iteration, outcome))
+    else:
+        append_stuck_note(
+            progress_path, iteration,
+            outcome.get("stuck_command", ""),
+            outcome.get("stuck_count", 0),
+            outcome.get("stuck_result", ""),
+        )
+
+
+def _write_blocked_note(state: _RunState, progress_path: Path,
+                        iteration: int, command: str) -> None:
+    """Record the repeated-stuck-pattern note in the progress record."""
+    if state.progress_store is not None:
+        state.progress_store.append_note(
+            _blocked_note_text(iteration, command))
+    else:
+        append_blocked_note(progress_path, iteration, command)
+
+
+def _stuck_note_text(iteration: int, outcome: dict) -> str:
+    """The stuck-note section text (store path; mirrors the file helper)."""
+    from .progress_notes import fenced
+    from .normalization import normalize_tool_result
+
+    excerpt = normalize_tool_result(outcome.get("stuck_result", ""))
+    if len(excerpt) > 1000:
+        excerpt = excerpt[:1000] + "\n... [truncated]"
+    return f"""## Stuck
+
+- Iteration: {iteration}
+- Identical results: {outcome.get('stuck_count', 0)}
+- Do not retry unchanged. Change approach or declare the blocker.
+
+Command:
+
+{fenced(outcome.get('stuck_command', ''))}
+
+Last result:
+
+{fenced(excerpt)}
+"""
+
+
+def _blocked_note_text(iteration: int, command: str) -> str:
+    """The blocked-note section text (store path; mirrors the file helper)."""
+    from .progress_notes import fenced
+
+    return f"""## Blocked
+
+- Iteration: {iteration}
+- The same stuck command repeated across consecutive iterations.
+- Stopped with `BLOCKED: repeated stuck pattern`.
+
+Command:
+
+{fenced(command)}
+"""
 
 
 def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
@@ -498,6 +601,14 @@ def _execute_calls(state: _RunState, iteration: int, step: int,
                         max_write_size=state.settings.max_write_size,
                         max_hunks=state.settings.max_edit_hunks,
                         board_path=state.settings.board_path,
+                        progress_read=(
+                            state.progress_store.read
+                            if state.progress_store is not None else None
+                        ),
+                        progress_write=(
+                            state.progress_store.replace
+                            if state.progress_store is not None else None
+                        ),
                     )
                     result = outcome.result
                     exit_code = outcome.exit_code

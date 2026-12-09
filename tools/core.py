@@ -77,6 +77,8 @@ from tools.board_watch import board_watch
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
+from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
+from tools.progress_update import progress_update
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 from tools.read_file import read_file
 from tools.run_command import (
@@ -92,6 +94,12 @@ from tools.write_file import write_file
 
 #: The four core tools every registry starts from.
 CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC, EDIT_FILE_SPEC]
+
+#: The v2 loop's extra tool: the progress record lives in the goal
+#: database and is updated through this tool (goal C). Registered in
+#: ``tools/loop_registry_v2.py`` only — the v1 loop registry
+#: (``tools/loop_registry.py``) must never see it.
+PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
 #: The board tool names the registry is wired for. The tool modules and
 #: their dispatch branches arrive in later changes; the names are listed
@@ -262,6 +270,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
         max_hunks: int = DEFAULT_MAX_HUNKS,
         board_path: str | None = None,
+        progress_read=None,
+        progress_write=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -278,6 +288,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         tools operate on. It is forwarded to the board tool dispatch
         branches (which arrive with the board tools themselves); ``None``
         means the board tools resolve their default under the workspace.
+
+        ``progress_read`` / ``progress_write`` (optional) are the
+        ``ProgressStore`` callables the ``progress_update`` tool
+        operates on (the ralph2 engine wires them from its
+        ``progress_store``); when either is ``None`` the tool reports an
+        error instead of writing.
         """
         if name not in routable:
             return ToolOutcome(
@@ -352,6 +368,28 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 timed_out=False,
                 command=f"edit_file {path} ({len(edits)} hunk(s))",
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
+            )
+
+        if name == "progress_update":
+            mode = str(arguments.get("mode") or "append")
+            if progress_read is None or progress_write is None:
+                result = ("error: progress_update is not available in "
+                          "this run (no progress store wired)")
+            else:
+                try:
+                    result = progress_update(
+                        arguments, progress_read, progress_write,
+                        max_write_size=max_write_size, max_hunks=max_hunks,
+                    )
+                except Exception as exc:  # noqa: BLE001 - never escape a tool
+                    result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command=f"progress_update (mode={mode})",
+                metadata={"tool": name, "mode": mode},
             )
 
         # Implemented board tools dispatch through the table above; the
@@ -492,6 +530,10 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["path"] = path
             metadata["hunks"] = len(edits)
             metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+        elif name == "progress_update" and name in registered:
+            mode = str(arguments.get("mode") or "append")
+            metadata["mode"] = mode
+            metadata["label"] = f"progress_update (mode={mode})"
         elif name in BOARD_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _board_label(name, arguments)

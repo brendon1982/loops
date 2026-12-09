@@ -65,13 +65,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         self.assertEqual(board.latest_version, 8)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
-        self.assertEqual(goal.latest_version, 4)
+        self.assertEqual(goal.latest_version, 5)
 
     def test_board_schema_versions(self):
         self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 8)
 
     def test_goal_schema_versions(self):
-        self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
+        self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 5)
 
 
 class BoardSchemaTests(unittest.TestCase):
@@ -351,9 +351,10 @@ class GoalSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 4)
+            self.assertEqual(schema.current_version(conn), 5)
             self.assertEqual(_tables(conn),
-                             ["events", "exported", "goal", "iterations"])
+                             ["events", "exported", "goal", "iterations",
+                              "progress"])
             self.assertEqual(_columns(conn, "goal"),
                              ["id", "title", "body", "prompt"])
             self.assertEqual(_columns(conn, "iterations"), [
@@ -361,6 +362,35 @@ class GoalSchemaTests(unittest.TestCase):
             self.assertEqual(_columns(conn, "events"), [
                 "seq", "iteration", "kind", "step", "payload", "created"])
             self.assertEqual(_columns(conn, "exported"), ["id", "last_seq"])
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_4(self):
+        """A database at v4 (pre-progress) steps up and gains the table."""
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-4.
+            partial = migrations.Schema("goal", schema.migrations[:4])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 4)
+            self.assertNotIn("progress", _tables(conn))
+
+            # Step up with the full schema: the progress migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertIn("progress", _tables(conn))
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+            # The table is usable: the single-row progress record.
+            conn.execute(
+                "INSERT INTO progress (id, text, updated) "
+                "VALUES (1, 'did the thing', 1.0)")
+            row = conn.execute(
+                "SELECT text FROM progress WHERE id = 1").fetchone()
+            self.assertEqual(row[0], "did the thing")
         finally:
             conn.close()
 

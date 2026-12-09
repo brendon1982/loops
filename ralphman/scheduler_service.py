@@ -105,6 +105,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     :class:`ralph2.engine.LoopResult`.
     """
     from ralph2.engine import run_loop
+    from ralph2.progress_store import ProgressStore
     from ralph2.sinks import SqliteEventSink
     from tools import sqlite_conn
 
@@ -123,6 +124,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     if row:
         goal_text = "\n\n".join(part for part in row if part)
     sink = SqliteEventSink(goal_db)
+    progress_store = ProgressStore(goal_db)
     shell, shell_kind, shell_label = _detect_chat_shell()
     return run_loop(
         goal_text=goal_text,
@@ -134,6 +136,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         shell_kind=shell_kind,
         shell_label=shell_label,
         instructions=resolve_loop_instructions(paths.BOARD_DB_FILE),
+        progress_store=progress_store,
     )
 
 

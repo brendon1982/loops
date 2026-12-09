@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-from tools.loop_registry import TOOLS
+from tools.loop_registry_v2 import TOOLS
 
 
 def api_request(

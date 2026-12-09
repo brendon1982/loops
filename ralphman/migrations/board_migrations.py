@@ -271,12 +271,29 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_loop_config_table,
 ])
 
+@migrations.migration(5, "create progress table")
+def _create_progress_table(conn):
+    # Single-row table (``id = 1``) holding the loop's progress record:
+    # the ralph2 engine reads it for the system prompt and the model
+    # updates it through the ``progress_update`` tool (goal C). The
+    # filesystem (PROGRESS.md) is no longer part of the loop's progress
+    # path.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS progress (
+               id INTEGER PRIMARY KEY,
+               text TEXT NOT NULL DEFAULT '',
+               updated REAL
+           )"""
+    )
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
     _create_iterations_table,
     _create_events_table,
     _create_exported_table,
+    _create_progress_table,
 ])
 
 migrations.register(BOARD_SCHEMA)

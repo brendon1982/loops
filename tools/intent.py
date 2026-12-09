@@ -303,7 +303,16 @@ def canonical_json(arguments: dict) -> str:
     )
 
 
-def operation_key(name: str, arguments: dict) -> str:
+#: Tools exempt from the duplicate ladder: ``operation_key`` returns
+#: ``None`` and the caller skips duplicate bookkeeping. ``progress_update``
+#: is exempt because the progress record is expected to be updated once
+#: per iteration with similar (sometimes identical) content — a repeated
+#: identical update is the loop working as designed, not a duplicate
+#: loop (see ``tools/progress_update.py``'s docstring).
+_LADDER_EXEMPT_TOOLS = frozenset({"progress_update"})
+
+
+def operation_key(name: str, arguments: dict) -> str | None:
     """Duplicate-detection key for one tool call.
 
     `run_command` uses the semantic intent signature, so commands that
@@ -313,7 +322,12 @@ def operation_key(name: str, arguments: dict) -> str:
     intent. The structured file tools use an exact hash of the canonical
     arguments, so distinct operations (different line ranges, content, or
     edit hunks) get distinct keys even when the path matches.
+
+    Tools in :data:`_LADDER_EXEMPT_TOOLS` return ``None``: they are
+    exempt from the duplicate ladder entirely.
     """
+    if name in _LADDER_EXEMPT_TOOLS:
+        return None
     if name == "run_command" or name.startswith("board_"):
         return intent_signature(name, arguments)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()

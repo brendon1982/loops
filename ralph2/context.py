@@ -33,10 +33,17 @@ def build_system_prompt(
     goal_override: str | None,
     shell_label: str,
     instructions: str | None = None,
+    progress_text: str | None = None,
 ) -> str:
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
-    progress = read_text(progress_path)
+    # Goal C: with a progress store the engine passes the record text
+    # (already prompt-capped) via ``progress_text``; without one the
+    # file fallback reads ``progress_path``.
+    if progress_text is not None:
+        progress = progress_text
+    else:
+        progress = read_text(progress_path)
 
     return "\n\n".join(
         [
@@ -46,7 +53,7 @@ def build_system_prompt(
             f"Shell: {shell_label}",
             "## GOAL.md",
             (goal or "(GOAL.md is missing or empty)").strip(),
-            "## PROGRESS.md",
-            (progress or "(PROGRESS.md is missing or empty)").strip(),
+            "## Progress record",
+            (progress or "(progress record is empty)").strip(),
         ]
     )

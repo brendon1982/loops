@@ -133,7 +133,8 @@ class BoardStoreTest(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type='table' "
                 "AND name NOT LIKE 'sqlite_%'"))
             self.assertEqual(tables,
-                             ["events", "exported", "goal", "iterations"])
+                             ["events", "exported", "goal", "iterations",
+                              "progress"])
         finally:
             conn.close()
 
