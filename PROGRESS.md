@@ -25,9 +25,15 @@ iteration: full suite **329 tests OK**
 
 ## This iteration
 
-- Ran the full suite: 329 tests OK.
+- Ran the full suite from `ralphman/`: 329 tests OK (twice).
+- Ran the workspace-root suite (`tests/`): 27 tests OK.
 - Restored the deleted goal file (`git checkout -- goals/11-refactor-server.md`).
 - Recorded this verification in PROGRESS.md.
+- Note: `test_migrations.py` / `test_board_migrations.py` fail when run
+  as a *single* module from inside `ralphman/` (their `from ralphman
+  import ...` relies on the workspace root being importable, which the
+  full-suite run provides). This is pre-existing and unrelated to the
+  refactor; the full suite passes.
 
 ## Next step
 
