@@ -63,6 +63,6 @@
 
 ## Next step
 
-All definition-of-done items are satisfied. Next iteration: commit the
-workspace changes (runs.js/runs.css polish, runs.test.js, both READMEs,
-PROGRESS.md) with a concise message, then output COMPLETE.
+Committed as `303006c` ("Goal 07: polish Logs view with chat-style
+collapsible bubbles and update docs"). All definition-of-done items are
+satisfied — goal complete.
