@@ -372,7 +372,7 @@ class IndexRenderTest(unittest.TestCase):
         data = index_render._render_index().decode("utf-8")
         self.assertNotIn("<!-- partial:", data)
         for needle in ('id="goal-list"', 'id="chat-thread"',
-                       'id="confirm-overlay"', 'id="run-list"'):
+                       '<confirm-dialog', 'id="run-list"'):
             self.assertIn(needle, data)
         self.assertTrue(data.startswith("<!DOCTYPE html>"))
         self.assertTrue(data.rstrip().endswith("</html>"))
@@ -447,7 +447,7 @@ class StaticCacheControlTest(unittest.TestCase):
             body = resp.read().decode("utf-8")
         self.assertNotIn("<!-- partial:", body)
         for needle in ('id="goal-list"', 'id="chat-thread"',
-                       'id="confirm-overlay"'):
+                       '<confirm-dialog'):
             self.assertIn(needle, body)
 
     def test_index_html_returns_assembled_page(self):

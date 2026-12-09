@@ -1,115 +1,84 @@
 # Progress
 
-## Iteration 1 (done)
+## Goal
+Extract the confirmation dialogue into a `<confirm-dialog>` web component
+(shadow DOM, `ask()` API), delete `partials/modal.html` and `css/modal.css`,
+update `main.js`/`index.html`, keep all tests passing.
 
-Created `tools/sqlite_conn.py` with `connect(path, mode="writer", timeout=30,
-row_factory=True, **kwargs)` and the `connection()` context manager (commit on
-success, rollback on exception, always close). Modes: `writer` (WAL +
-synchronous=NORMAL pragmas, documented), `reader` (no pragmas), `readonly`
-(builds `file:...?mode=ro` URI via `pathlib.Path.as_uri()` for correct Windows
-escaping, opens with `uri=True`). Stdlib only, no ralphman imports.
+## Done (earlier iterations)
+- `static/js/confirm.js` rewritten as a `ConfirmDialogElement` custom element
+  (`customElements.define("confirm-dialog", ...)`). Shadow DOM holds the
+  overlay/dialog markup (moved from `partials/modal.html`) and all styles
+  (moved from `css/modal.css`, plus re-expressed button/`.danger` styles and
+  a `[hidden] { display: none !important; }` rule). Public API:
+  `ask(message, options)` → Promise<boolean> with `confirmLabel` option;
+  backdrop/Escape/Tab-trap/focus-restore behaviour preserved. Test hook
+  `createConfirmElement()` exported.
+- Deleted `static/partials/modal.html` and `static/css/modal.css`; removed
+  the `modal.css` `<link>` from `partials/head.html`.
+- `index.html`: replaced the `modal.html` partial with a literal
+  `<confirm-dialog></confirm-dialog>` tag.
+- `main.js`: removed the four `confirm*` entries from the `el` map and the
+  `createConfirmModule` wiring; `deps.confirm` delegates to
+  `document.querySelector("confirm-dialog").ask(...)`. `board.js`, `chat.js`,
+  `goals.js` untouched.
+- `tests/harness.js` extended: `parseFragment`-based `innerHTML` parsing,
+  `attachShadow`/`shadowRoot`/`upgradeWith`/subtree `getElementById`,
+  exclusive `focus()`, shared custom-element registry, `doc.querySelector`,
+  tag selectors with dashes. `tests/load.js` provides `HTMLElement`
+  (= FakeElement) and the shared registry in the vm context.
+- `tests/confirm.test.js` rewritten to drive the element via its shadow
+  root (16 tests).
+- Parser fixes: tag regex allows dashes and multi-line tags; `FakeElement`
+  defaults the tag to `"div"`.
 
-Migrated production call sites to the factory:
+## Done this iteration
+- **Root cause of the remaining failures found and fixed.** Two bugs:
+  1. The parser fix from last iteration was already working — a fresh debug
+     run showed `<confirm-dialog>` present in the tree with its shadow root.
+  2. The real bug: `upgradeWith(ctor)` constructed the element class on a
+     throwaway instance and *copied* its listeners/fields onto the document
+     node. The constructor's arrow-function listeners (`() =>
+     this._settle(true)` etc.) close over the throwaway instance, so clicks
+     settled the wrong object (`_pending` never cleared on the node the
+     tests held). **Fix:** `upgradeWith` now swaps identities — the
+     constructed instance takes over the node's place in the parent's
+     children array, tag name, classList, focus and `_ownerDocument`, and
+     the old node is detached. `buildDom`'s upgrade walk applies the swap
+     in place (updating parent children arrays and the `byId` map);
+     `registry.upgrade` returns the (possibly swapped) node.
+- **`tests/confirm.test.js`: 16/16 pass** (verified by running it).
+- **`tests/board.test.js`**: setup now uses
+  `confirmDialog = dom.querySelector("confirm-dialog")` and passes
+  `confirm: (message, options) => confirmDialog.ask(message, options)`;
+  all `confirm-overlay/ok/cancel/message` lookups replaced with
+  shadow-root queries.
+- **`tests/chat.test.js` and `tests/goals.test.js`**: same sed-style
+  replacement of all `dom.getElementById("confirm-*")` lookups with
+  `confirmDialog.shadowRoot` queries. **NOTE: their setup blocks still
+  reference `confirmModule`/`ctx.createConfirmModule` and the four
+  `confirm*` `el` entries — these edits were NOT yet applied** (the
+  edit_file call failed on a non-unique match and only the sed pass ran).
+- Deleted the temporary debug scripts (`tests/_dbg*.js`,
+  `tests/_debug_confirm.js`).
 
-- `ralphman/board.py` — `_read_goal_row` (reader mode) and `_board()` context
-  manager (delegates to `sqlite_conn.connection`; removed `_connect_board`).
-- `ralphman/chats.py` — `_connect_catalogue` and `_connect_chat` (writer mode,
-  `check_same_thread=False` passthrough).
-- `ralphman/board_api.py` — `_connect_goal_db` (writer mode).
-- `ralphman/scheduler_service.py` — goal-text read (reader mode).
-- `ralph2/sinks.py` — `_write` (writer), `events`/`iterations` (reader).
-- `tools/board_tools.py` — `_connect_goal_db` (writer).
-- `tools/board_query.py`, `tools/board_insight.py`, `tools/board_search.py` —
-  readonly helpers now delegate to the factory (URI construction removed).
+## Done this iteration (final)
+- `tests/chat.test.js` and `tests/goals.test.js` setup blocks finished:
+  `confirmModule`/`ctx.createConfirmModule` wiring removed, four `confirm*`
+  `el` entries deleted, `confirmDialog = dom.querySelector("confirm-dialog")`
+  and `confirm: (message, options) => confirmDialog.ask(message, options)`
+  passed to the module (mirrors board.test.js).
+- `tests/css.test.js`: the modal.css assertion replaced with a check that
+  confirm.js's shadow-root `<style>` block contains `[hidden] { display:
+  none !important; }` and `.modal-overlay { display: flex; }`; the
+  "confirm modal hidden in initial HTML" test now asserts the page contains
+  `<confirm-dialog`.
+- `tests/test_server.py`: both `id="confirm-overlay"` needles replaced with
+  `<confirm-dialog`.
+- Verified: `node ralphman/tests/run-all.js` → 11/11 files pass; root
+  `python run_tests.py` → total PASS (tests, feeder, tools, ralphman, js).
+- Grep confirms no remaining references to `modal.html`, `modal.css` or
+  `createConfirmModule` (one explanatory comment only).
 
-Import strategy for `tools.sqlite_conn` in ralphman modules: try
-`from tools import sqlite_conn`, on ImportError insert the workspace root
-(parent of ralphman/) into `sys.path` and retry (server runs with ralphman/
-itself on sys.path). Same pattern used in board.py, chats.py, board_api.py.
-
-## Iteration 2 (done)
-
-1. **`ralph2/sinks.py` import fallback** — added the same try/except
-   sys.path fallback around `from tools import sqlite_conn` (added `os` and
-   `sys` imports). Verified: with only `ralphman/` on sys.path,
-   `import ralph2.sinks` resolves `tools.sqlite_conn` to the workspace-root
-   module.
-2. **Deliberate-exclusion comment** — added to `ralphman/migrations/registry.py`
-   `connect()` docstring: migration connections are intentionally NOT routed
-   through the factory (autocommit `isolation_level=None`, own timeout
-   semantics, transaction control owned by `Schema.migrate`).
-3. **Regression test** — `tools/test_sqlite_conn.py` (11 tests, all pass):
-   - writer sets WAL + synchronous=NORMAL; reader inherits WAL; row factory
-     default; invalid mode rejected;
-   - board, chat catalogue, and goal DBs (migrated via the migrations
-     registry) opened through the factory return `PRAGMA journal_mode` = wal;
-   - readonly connection cannot write (OperationalError at connection level)
-     and a missing file is an error, not a new database;
-   - context manager closes on success (commit visible, connection closed →
-     ProgrammingError) and on exception (rollback: table exists but empty,
-     connection closed). Note: DDL is not rolled back in SQLite, so the
-     exception test creates the table outside the manager and rolls back an
-     INSERT inside it.
-4. **Fixed missing imports** — `tools/board_query.py`, `tools/board_insight.py`,
-   and `tools/board_search.py` used `sqlite_conn` without importing it
-   (iteration-1 bug; ~30 tools tests failed with NameError). Added
-   `from tools import sqlite_conn` to each.
-5. **Docstrings updated** — `tools/board_query.py` and `tools/board_insight.py`
-   read-only contract sections now reference the factory instead of the raw
-   URI form.
-6. **Verification** —
-   - `python run_tests.py --python-only`: all suites PASS (tests, feeder,
-     tools, ralphman; ~401+ tests).
-   - `python -m unittest discover -s ralph2/tests -t .`: 21 tests OK.
-   - Server-mode import check (only `ralphman/` on sys.path): `board`,
-     `chats`, `board_api`, `scheduler_service`, `ralph2.sinks` all import.
-   - Grep: no production `sqlite3.connect` remains outside
-     `ralphman/migrations/registry.py` (only docstring mentions in
-     `chats.py`, `board_query.py`, `board_insight.py`).
-
-## Iteration 3 (done)
-
-Verified final state and committed:
-- Grep confirms no production `sqlite3.connect` outside
-  `ralphman/migrations/registry.py` (only a docstring mention in chats.py).
-- `tools/test_sqlite_conn.py`: 11 tests OK.
-- `python run_tests.py --python-only`: all suites PASS.
-- `python -m unittest discover -s ralph2/tests -t .`: 21 tests OK.
-- Committed as 738b9a9.
-
-## Goal status: complete
-
-All Definition-of-done items satisfied. Workspace committed.
-
-## Stuck
-
-- Iteration: 2
-- Identical results: 4
-- Do not retry unchanged. Change approach or declare the blocker.
-
-Command:
-
-```text
-cd /c/systems/loops && git add -A && git commit -m "Route all production SQLite connections through tools/sqlite_conn factory
-
-- Add tools/sqlite_conn.py: connect() (writer/reader/readonly modes with
-  WAL+synchronous pragmas, busy timeout, row factory, ro URI construction)
-  and connection() context manager (commit/rollback/always-close).
-- Migrate all production sqlite3.connect call sites (board, board_api,
-  chats, scheduler_service, ralph2/sinks, board_tools, board_query,
-  board_insight, board_search) to the factory; migrations/registry.py
-  keeps its own creation with a deliberate-exclusion comment.
-- Add tools/test_sqlite_conn.py regression tests (WAL on board/catalogue/
-  goal DBs, readonly cannot write, context manager closes on success and
-  exception).
-- Fix missing sqlite_conn imports in board_query/board_insight/board_search." && git log --oneline -1
-```
-
-Last result:
-
-```text
-exit_code: 0
-output:
-tools pkg path: ['C:\\systems\\loops\\tools']
-sqlite_conn file: C:\systems\loops\tools\sqlite_conn.py
-```
+## Status
+Goal complete. All definition-of-done items satisfied; committed.

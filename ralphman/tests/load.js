@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { FakeElement } = require("./harness.js");
+const { FakeElement, sharedCustomElements } = require("./harness.js");
 
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
 const STATIC_DIR = path.join(__dirname, "..", "static");
@@ -58,7 +58,14 @@ function loadClientModules() {
     clearTimeout: (id) => clearTimeout(id),
     // confirm/alert are deliberately NOT provided: the app must use the
     // in-app confirmation dialogue instead of the browser dialogs.
+    // Minimal custom element registry shared across contexts (like the
+    // real one per window), so a class defined by one loaded confirm.js
+    // upgrades <confirm-dialog> elements in every test's fake DOM.
+    customElements: sharedCustomElements(),
   };
+  // The element class extends HTMLElement; the vm context has no such
+  // global, so provide a minimal base class.
+  context.HTMLElement = FakeElement;
   vm.createContext(context);
   for (const file of ["api.js", "confirm.js", "nav.js", "goals.js", "events.js",
                       "chat.js", "board.js", "feeder.js", "runs.js",
@@ -67,7 +74,7 @@ function loadClientModules() {
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
-    "Object.assign(__exports, { api, createConfirmModule, createNavModule, " +
+    "Object.assign(__exports, { api, createConfirmElement, createNavModule, " +
     "createGoalsModule, createEventStream, createChatModule, createBoardModule, " +
     "createFeederModule, createRunsModule, createSettingsModule });",
     context);

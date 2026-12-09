@@ -1,80 +1,81 @@
-# Goal: SQLite connection factory — one place for connection settings
+# Goal: Extract the confirmation dialogue into a `<confirm-dialog>` web component
 
-All SQLite connections in production code should be created through a
-single factory, so settings (WAL mode, synchronous level, busy timeout,
-row factory, read-only URIs) live in one place instead of being
-repeated — and forgotten — at every call site. Today the codebase has
-~14 production `sqlite3.connect` call sites with inconsistent pragmas:
-some hot writers set `journal_mode=WAL` + `synchronous=NORMAL`, others
-don't; busy timeouts vary; the open/commit/rollback/close context
-manager is duplicated between `ralphman/board.py` and `ralphman/chats.py`.
+The in-app confirmation dialogue (`ralphman/static/js/confirm.js`,
+`ralphman/static/partials/modal.html`, `ralphman/static/css/modal.css`)
+is the best candidate in the client for a native custom element: it is
+self-contained, has no shared state with the rest of the app, and its
+API is already a single function (`confirm.ask(message, options)` →
+Promise). Converting it to a standard web component (custom element +
+shadow DOM) proves the pattern on a low-risk piece before any wider
+componentization.
 
 ## What to build
 
-1. **A new shared module** `tools/sqlite_conn.py` (placed under `tools/`
-   because both the server and the loops import `tools/`, and `tools/`
-   must stay importable without `ralphman/` on the path). It exposes:
+1. **A new custom element `<confirm-dialog>`** defined in
+   `ralphman/static/js/confirm.js` (replace the current module, or add
+   the element definition alongside it — the module factory can go away
+   entirely if nothing else needs it).
 
-   - `connect(path, mode="writer", timeout=30, row_factory=True)`
-     returning a configured `sqlite3.Connection`:
-     - `mode="writer"`: sets `PRAGMA journal_mode=WAL` and
-       `PRAGMA synchronous=NORMAL` (documented in one comment: WAL is a
-       durable property of the database file set by a writer; the
-       pragmas must be set before any `BEGIN`, since the safety level
-       cannot change inside a transaction).
-     - `mode="reader"`: no pragmas (inherits WAL from the file); busy
-       timeout only.
-     - `mode="readonly"`: builds the `file:...?mode=ro` URI itself
-       (correct Windows path escaping) and opens with `uri=True`; no
-       pragmas, no writes possible.
-   - `connection(path, ...)` — a context manager yielding a connection
-     with the established discipline: commit on success, rollback on
-     exception, always close (the pattern currently duplicated in
-     `board.py` and `chats.py`, including its `ResourceWarning`
-     rationale).
-   - Optional keyword passthroughs only where a real call site needs
-     them (e.g. `check_same_thread` for the long-lived chats catalogue
-     connection). Keep the surface small.
+   - The element owns its own markup and styles via **shadow DOM**:
+     move the overlay/dialog markup from `partials/modal.html` into the
+     element, and move `css/modal.css` into the shadow root (a `<style>`
+     block or a linked stylesheet inside the shadow root). Delete
+     `partials/modal.html` and `css/modal.css` once nothing references
+     them.
+   - Public API (keep the existing call sites' semantics):
+     - `ask(message, options)` → `Promise<boolean>`. `options` keeps
+       supporting `confirmLabel` (default "Delete"). Resolves `true`
+       when confirmed, `false` when cancelled. A new `ask()` while one
+       is pending cancels the previous one (resolves it `false`).
+     - All current behaviour must be preserved: backdrop click cancels,
+       Escape cancels, Tab/Shift+Tab focus trap inside the dialog,
+       focus moves to the confirm button on open, focus returns to the
+       opener element on close, `aria-modal`/`aria-labelledby` roles.
+   - The element may expose `message` and `confirm-label` as
+     attributes/properties, but `ask()` is the primary API — call sites
+     must not need to know about attributes.
 
-2. **Migrate all production call sites** to the factory:
-   - Hot writers: `ralphman/board.py`, `ralphman/board_api.py`,
-     `ralphman/chats.py` (catalogue + per-chat), `ralph2/sinks.py`,
-     `tools/board_tools.py`.
-   - Ad-hoc readers: the goal-text read in `ralphman/board.py`,
-     `ralphman/scheduler_service.py`.
-   - Read-only: `tools/board_query.py`, `tools/board_insight.py`,
-     `tools/board_search.py` (these currently build the `mode=ro` URI
-     themselves; the factory takes over URI construction).
-   - Long-lived connections (chats catalogue, ralph2 sinks) keep their
-     create-once-reuse shape; the factory just configures them.
+2. **Update the call sites.**
 
-3. **Migration connections stay separate — do NOT route them through
-   the factory.** `ralphman/migrations/registry.py`'s `connect()` keeps
-   its own creation (autocommit `isolation_level=None`, its own timeout
-   semantics, transaction control owned by `Schema.migrate`). Add a
-   comment there stating the exclusion is deliberate.
+   - `main.js`: remove the `confirmOverlay`/`confirmMessage`/
+     `confirmOk`/`confirmCancel` entries from the `el` map, remove the
+     `createConfirmModule` wiring, and keep `deps.confirm` pointing at
+     the element's `ask()` (the element instance can be created in
+     `main.js` or found in the document — your call, but the `deps`
+     shape must stay the same so `board.js`, `chat.js` and `goals.js`
+     need no changes).
+   - `index.html` partials: replace the `modal.html` partial include
+     with a single `<confirm-dialog>` tag (or append the element from
+     JS — pick one and be consistent).
 
-4. **Regression test**: open the board, chat catalogue, and a goal
-   database through the factory and assert `PRAGMA journal_mode`
-   returns `wal`; assert a `readonly` connection cannot write; assert
-   the context manager closes the connection on both success and
-   exception paths.
+3. **Styling.** The shadow root isolates the modal's styles from the
+   rest of the app. Verify the modal still looks correct (overlay
+   covers the viewport, dialog centred, danger button styled) — the
+   overlay positioning rules in `modal.css` must be re-expressed inside
+   the shadow root, including the `hidden`-attribute handling (a
+   `[hidden]` rule inside the shadow root, since the host element's
+   `hidden` state now controls visibility).
 
 ## Constraints
 
-- No schema changes; no behaviour change beyond connection settings.
-- Stdlib only.
-- `tools/sqlite_conn.py` must be importable with only the workspace root
-  on `sys.path` (no `ralphman` imports).
-- Keep the factory small: four modes at most, no configuration
-  framework.
+- Native web components only: `customElements.define`, shadow DOM, no
+  libraries, no build step. The client is plain ES modules served
+  statically.
+- No behaviour change for users: same prompts, same labels, same
+  keyboard/focus behaviour, same look.
+- `board.js`, `chat.js`, `goals.js` call sites must not change (they
+  consume `deps.confirm`).
+- Keep the element small; no configuration framework, no slots beyond
+  what the markup needs.
 
 ## Definition of done
 
-- `tools/sqlite_conn.py` exists with `connect()` and `connection()`.
-- Every production `sqlite3.connect` call site except
-  `ralphman/migrations/registry.py` goes through the factory (grep
-  confirms; the migrations exclusion is commented).
-- The regression test above passes.
-- All existing tests pass (root suite and `ralphman` suite), plus the
-  new ones.
+- `<confirm-dialog>` is defined and used; `partials/modal.html` and
+  `css/modal.css` are deleted (or reduced to nothing) and no dead
+  references remain.
+- `confirm.js` no longer exports the old module factory (or the file
+  contains only the element definition).
+- Manual check: delete a chat, a goal, and a board card — each shows
+  the dialogue, Escape/backdrop/Cancel all cancel, confirm proceeds,
+  focus returns to the triggering button.
+- All existing tests pass (root suite and `ralphman` suite).

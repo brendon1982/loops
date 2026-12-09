@@ -25,7 +25,7 @@ const CHAT_C1 = {
 };
 
 describe("Chat view", () => {
-  let dom, ctx, chat, confirmModule, fetchMock, streamStub;
+  let dom, ctx, chat, confirmDialog, fetchMock, streamStub;
 
   // A minimal stand-in for events.js's createEventStream(): records the
   // chats it was attached to and dispatches emitted events to the chat
@@ -71,18 +71,17 @@ describe("Chat view", () => {
       btnSendChat: dom.getElementById("btn-send-chat"),
       btnDeleteChat: dom.getElementById("btn-delete-chat"),
       btnStopChat: dom.getElementById("btn-stop-chat"),
-      confirmOverlay: dom.getElementById("confirm-overlay"),
-      confirmMessage: dom.getElementById("confirm-message"),
-      confirmOk: dom.getElementById("confirm-ok"),
-      confirmCancel: dom.getElementById("confirm-cancel"),
     };
-    confirmModule = ctx.createConfirmModule({ el });
-    confirmModule.wire();
+    // The confirmation dialogue is a <confirm-dialog> custom element in
+    // the assembled page; its internals live in its shadow root.
+    confirmDialog = dom.querySelector("confirm-dialog");
     // A stub event stream: records attach() calls and lets tests emit
     // events to the chat module's subscribers.
     streamStub = createStreamStub();
     chat = ctx.createChatModule({
-      api: ctx.api, el, confirm: confirmModule.ask, stream: streamStub,
+      api: ctx.api, el,
+      confirm: (message, options) => confirmDialog.ask(message, options),
+      stream: streamStub,
     });
     chat.wire();
   }
@@ -177,7 +176,7 @@ describe("Chat view", () => {
     expect(dom.getElementById("btn-delete-chat").disabled).toBeFalsy();
     dom.getElementById("btn-delete-chat").click();
     await flush();
-    dom.getElementById("confirm-ok").click();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     await flush();
     expect(chat.state.selected).toBe(null);
@@ -197,8 +196,8 @@ describe("Chat view", () => {
     dom.getElementById("btn-delete-chat").click();
     await flush();
     // The in-app confirmation dialogue is shown, not a browser confirm().
-    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
-    dom.getElementById("confirm-ok").click();
+    expect(confirmDialog.shadowRoot.querySelector(".modal-overlay").hidden).toBeFalsy();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     await flush();
     // Correct behavior: the empty state is visible again and the thread
@@ -222,7 +221,7 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-title").textContent).toBe("First");
     dom.getElementById("btn-delete-chat").click();
     await flush();
-    dom.getElementById("confirm-ok").click();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     await flush();
     // No ghost of the deleted chat: messages, title and message line
@@ -267,10 +266,10 @@ describe("Chat view", () => {
     dom.getElementById("btn-delete-chat").click();
     await flush();
     // The dialogue is visible and names the chat being deleted.
-    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
-    expect(dom.getElementById("confirm-message").textContent)
+    expect(confirmDialog.shadowRoot.querySelector(".modal-overlay").hidden).toBeFalsy();
+    expect(confirmDialog.shadowRoot.getElementById("confirm-message").textContent)
       .toContain("First");
-    dom.getElementById("confirm-cancel").click();
+    confirmDialog.shadowRoot.querySelector(".modal-cancel").click();
     await flush();
     // No delete request was issued and the chat is still open.
     const deletes = fetchMock.calls.filter((c) => c.method === "DELETE");
@@ -333,7 +332,7 @@ describe("Chat view", () => {
     expect(deleteButton).toBeTruthy();
     deleteButton.click();
     await flush();
-    dom.getElementById("confirm-ok").click();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     await flush();
     expect(chat.state.chats).toHaveLength(1);
@@ -352,7 +351,7 @@ describe("Chat view", () => {
     await flush();
     dom.getElementById("btn-delete-chat").click();
     await flush();
-    dom.getElementById("confirm-ok").click();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     await flush();
     expect(chat.state.selected).toBe(null);

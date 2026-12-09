@@ -56,7 +56,7 @@ const HISTORY = [
 ];
 
 describe("Board view", () => {
-  let dom, ctx, board, confirmModule, fetchMock, streamStub;
+  let dom, ctx, board, confirmDialog, fetchMock, streamStub;
 
   // A minimal stand-in for events.js's createEventStream(): records the
   // board channels it was attached to and dispatches emitted events to
@@ -126,16 +126,15 @@ describe("Board view", () => {
       btnSchedulerStart: dom.getElementById("btn-scheduler-start"),
       btnSchedulerStop: dom.getElementById("btn-scheduler-stop"),
       schedulerStatus: dom.getElementById("scheduler-status"),
-      confirmOverlay: dom.getElementById("confirm-overlay"),
-      confirmMessage: dom.getElementById("confirm-message"),
-      confirmOk: dom.getElementById("confirm-ok"),
-      confirmCancel: dom.getElementById("confirm-cancel"),
     };
-    confirmModule = ctx.createConfirmModule({ el });
-    confirmModule.wire();
+    // The confirmation dialogue is a <confirm-dialog> custom element in
+    // the assembled page; its internals live in its shadow root.
+    confirmDialog = dom.querySelector("confirm-dialog");
     streamStub = createStreamStub();
     board = ctx.createBoardModule({
-      api: ctx.api, el, confirm: confirmModule.ask, stream: streamStub,
+      api: ctx.api, el,
+      confirm: (message, options) => confirmDialog.ask(message, options),
+      stream: streamStub,
     });
     board.wire();
   }
@@ -361,8 +360,8 @@ describe("Board view", () => {
     await flush();
     // The confirm dialogue is open; nothing has been deleted yet.
     expect(calls("DELETE", "/api/board/cards/b1")).toHaveLength(0);
-    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
-    dom.getElementById("confirm-ok").click();
+    expect(confirmDialog.shadowRoot.querySelector(".modal-overlay").hidden).toBeFalsy();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
     expect(calls("DELETE", "/api/board/cards/b1")).toHaveLength(1);
   });
@@ -374,7 +373,7 @@ describe("Board view", () => {
       .find((c) => c.hasClass("board-card-delete"));
     deleteButton.click();
     await flush();
-    dom.getElementById("confirm-cancel").click();
+    confirmDialog.shadowRoot.querySelector(".modal-cancel").click();
     await flush();
     expect(calls("DELETE", "/api/board/cards/b1")).toHaveLength(0);
   });

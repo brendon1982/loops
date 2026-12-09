@@ -63,20 +63,32 @@ describe("hidden attribute CSS", () => {
     expect(body).toContain("!important");
   });
 
-  it("component stylesheets still set explicit display on views and modals", () => {
+  it("component stylesheets still set explicit display on views", () => {
     // Sanity check: the bug only manifests because these rules exist.
     expect(ruleBody(readCss("layout.css"), ".view")).toContain("display: grid");
-    expect(ruleBody(readCss("modal.css"), ".modal-overlay")).toContain("display: flex");
+  });
+
+  it("the confirm-dialog shadow styles keep the [hidden] !important rule", () => {
+    // The modal now lives inside the <confirm-dialog> shadow root; its
+    // styles moved from css/modal.css into a <style> block in confirm.js.
+    // The overlay sets an explicit display, so the shadow root needs its
+    // own `[hidden] { display: none !important; }` rule.
+    const js = fs.readFileSync(path.join(STATIC_DIR, "js", "confirm.js"), "utf-8");
+    const styleMatch = /<style>([\s\S]*?)<\/style>/.exec(js);
+    expect(styleMatch).toBeTruthy();
+    const css = styleMatch[1];
+    expect(ruleBody(css, "[hidden]")).toContain("display: none !important");
+    expect(ruleBody(css, ".modal-overlay")).toContain("display: flex");
   });
 });
 
 describe("page load state", () => {
   const html = assembleIndexHtml();
 
-  it("marks the confirm modal hidden in the initial HTML", () => {
-    const m = /<div[^>]*id="confirm-overlay"[^>]*>/.exec(html);
-    expect(m).toBeTruthy();
-    expect(m[0]).toContain("hidden");
+  it("includes the confirm-dialog element in the initial HTML", () => {
+    // The overlay markup is created by the element at runtime (inside its
+    // shadow root, hidden by default), so the page only needs the tag.
+    expect(html).toContain("<confirm-dialog");
   });
 
   it("marks every view except goals hidden in the initial HTML", () => {

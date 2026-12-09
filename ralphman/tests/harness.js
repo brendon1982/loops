@@ -119,7 +119,10 @@ class FakeClassList {
 
 class FakeElement {
   constructor(tag) {
-    this.tagName = tag.toUpperCase();
+    // Custom-element subclasses call `super()` with no arguments (the
+    // browser supplies the tag via `new.target`); default to a generic
+    // tag so the base constructor stays usable as an HTMLElement stand-in.
+    this.tagName = String(tag || "div").toUpperCase();
     this.children = [];
     this.parentNode = null;
     this.attributes = {};
@@ -140,8 +143,37 @@ class FakeElement {
     this.classList = new FakeClassList(this);
   }
   focus() {
+    // Focus is exclusive: only one element is focused at a time.
+    if (this._ownerDocument && this._ownerDocument.activeElement === this) return;
+    if (this._ownerDocument && this._ownerDocument.activeElement) {
+      this._ownerDocument.activeElement.focused = false;
+    }
     this.focused = true;
     if (this._ownerDocument) this._ownerDocument.activeElement = this;
+  }
+  attachShadow() {
+    // The shadow root is a plain container node, not an element: it has
+    // no tagName (FakeElement's constructor requires one).
+    const root = Object.create(FakeElement.prototype);
+    root.tagName = "#shadow-root";
+    root.children = [];
+    root.parentNode = null;
+    root.attributes = {};
+    root.dataset = {};
+    root.listeners = {};
+    root._text = "";
+    root._value = "";
+    root.scrollTop = 0;
+    root.scrollHeight = 0;
+    root.clientHeight = 0;
+    root._childHeight = 0;
+    root.disabled = false;
+    root._hidden = false;
+    root.focused = false;
+    root.classList = new FakeClassList(root);
+    root._ownerDocument = this._ownerDocument;
+    this._shadowRoot = root;
+    return root;
   }
   blur() {
     this.focused = false;
@@ -175,7 +207,14 @@ class FakeElement {
   get innerHTML() { return this._html || ""; }
   set innerHTML(value) {
     this._html = value;
-    if (value === "") { this.children = []; this._text = ""; }
+    if (value === "") { this.children = []; this._text = ""; return; }
+    // Non-empty innerHTML: parse it with the same minimal parser the
+    // document uses, so shadow-DOM markup (e.g. the confirm dialog's
+    // template) becomes real nodes the tests can query and click.
+    const parsed = parseFragment(value);
+    this.children = [];
+    this._text = "";
+    for (const child of parsed) this.appendChild(child);
   }
   get hidden() { return this._hidden; }
   set hidden(v) { this._hidden = Boolean(v); }
@@ -248,6 +287,80 @@ class FakeElement {
       node = node.parentNode;
     }
   }
+  // Test helper: simulates the browser upgrading a custom element.
+  // The element class is a real ES class (loaded in a vm context), so it
+  // must be constructed with `new` — the constructor's `super()` call
+  // then runs FakeElement's constructor on this node, giving it the
+  // element's behaviour. The node's identity (and its place in the
+  // document tree) is preserved, so focus tracking keeps working.
+  upgradeWith(ctor) {
+    // The element class extends HTMLElement (FakeElement), whose
+    // constructor expects a tag name. In a browser the subclass's
+    // implicit `super()` forwards the node's tag via `new.target`; the
+    // fake base class takes it as a plain argument, so pass the node's
+    // own tag name explicitly. The subclass constructor ignores extra
+    // arguments, so this is safe for any element class.
+    const tag = this.tagName.toLowerCase();
+    const upgraded = new ctor(tag);
+    // The constructor's listeners and instance fields (e.g. the
+    // confirm dialog's click handlers) close over the constructed
+    // instance, so copying them onto this node would leave them
+    // settling a throwaway object. Instead, swap identities: this node
+    // takes over the constructed instance's state, and the constructed
+    // instance takes over this node's place in the document tree. The
+    // document then holds the very object the constructor's closures
+    // refer to.
+    const parent = this.parentNode;
+    const index = parent ? parent.children.indexOf(this) : -1;
+    // Give the constructed instance this node's document identity and
+    // tree position.
+    upgraded.parentNode = parent;
+    upgraded._ownerDocument = this._ownerDocument;
+    upgraded.tagName = tag.toUpperCase();
+    upgraded.classList = new FakeClassList(upgraded);
+    if (this.focused && this._ownerDocument) {
+      this._ownerDocument.activeElement = upgraded;
+    }
+    if (parent) {
+      if (index === -1) parent.children.push(upgraded);
+      else parent.children[index] = upgraded;
+    }
+    // Relink the document tree (and the shadow tree) to the new owner.
+    const link = (node) => {
+      node._ownerDocument = upgraded._ownerDocument;
+      for (const child of node.children) link(child);
+    };
+    link(upgraded);
+    if (upgraded._shadowRoot) {
+      upgraded._shadowRoot._ownerDocument = upgraded._ownerDocument;
+      for (const child of upgraded._shadowRoot.children) link(child);
+    }
+    // Hand this node the constructed instance's old (empty) state so it
+    // is no longer referenced as the live element.
+    this.parentNode = null;
+    this.children = [];
+    this.listeners = {};
+    this._shadowRoot = null;
+    return upgraded;
+  }
+  // Test helper: the shadow root the element attached its markup to.
+  get shadowRoot() { return this._shadowRoot || null; }
+  // Test helper: first descendant matching a simple selector ("tag",
+  // ".class", "tag.class"). Used by element code on its shadow root.
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+  // Test helper: id lookup within this element's subtree (shadow roots).
+  // The element's own id is not part of its subtree, so it is skipped.
+  getElementById(id) {
+    for (const child of this.children) {
+      if (child.attributes.id === id) return child;
+      const found = child.getElementById(id);
+      if (found) return found;
+    }
+    return null;
+  }
+
   // -- test helpers ------------------------------------------------------
   // Minimal selector support for focus-trap style queries: comma-separated
   // simple selectors ("tag", ".class", "[attr]"), matched against the
@@ -295,49 +408,65 @@ class FakeElement {
   hasClass(name) { return this.classList.contains(name); }
 }
 
-function buildDom(html) {
-  // Minimal HTML parser: enough for the RalphMan index.html structure
-  // (tags, attributes, nesting).
-  const root = new FakeElement("root");
-  const byId = {};
-  const stack = [root];
+// Minimal HTML parser: enough for the RalphMan index.html structure
+  // (tags, attributes, nesting). Parses `html` into a list of top-level
+  // nodes; when `byId` is given, elements with an id are registered in it.
   const voidTags = new Set(["meta", "link", "input", "br", "img", "hr"]);
-  const tagRe = /<\/?([a-zA-Z0-9]+)((?:\s+[a-zA-Z0-9-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/g;
-  let match;
-  while ((match = tagRe.exec(html)) !== null) {
-    const [full, tag, attrs, text] = match;
-    if (text !== undefined) {
-      if (text.trim()) stack[stack.length - 1]._text += text.trim();
-      continue;
-    }
-    if (full.startsWith("</")) {
-      if (stack.length > 1) stack.pop();
-      continue;
-    }
-    const node = new FakeElement(tag);
-    if (attrs) {
-      const attrRe = /([a-zA-Z0-9-]+)(?:="([^"]*)")?/g;
-      let a;
-      while ((a = attrRe.exec(attrs)) !== null) {
-        const name = a[1];
-        const value = a[2] === undefined ? "" : a[2];
-        if (name === "id") {
-          node.attributes.id = value;
-          byId[value] = node;
-        } else if (name === "class") {
-          for (const c of value.split(/\s+/)) if (c) node.classList.add(c);
-        } else if (name === "hidden") {
-          node._hidden = true;
-        } else if (name.startsWith("data-")) {
-          node.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
-        } else {
-          node.attributes[name] = value;
+  function parseFragment(html, byId) {
+    const roots = [];
+    const stack = [null];
+    // The attribute value pattern allows newlines so tags whose
+    // attributes wrap onto the next line (e.g. multi-line <input> tags in
+    // the partials) are matched as a single tag.
+    const tagRe = /<\/?([a-zA-Z0-9-]+)((?:\s+[a-zA-Z0-9-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/gs;
+    let match;
+    while ((match = tagRe.exec(html)) !== null) {
+      const [full, tag, attrs, text] = match;
+      if (text !== undefined) {
+        if (text.trim()) {
+          const top = stack[stack.length - 1];
+          if (top) top._text += text.trim();
+        }
+        continue;
+      }
+      if (full.startsWith("</")) {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const node = new FakeElement(tag);
+      if (attrs) {
+        const attrRe = /([a-zA-Z0-9-]+)(?:="([^"]*)")?/g;
+        let a;
+        while ((a = attrRe.exec(attrs)) !== null) {
+          const name = a[1];
+          const value = a[2] === undefined ? "" : a[2];
+          if (name === "id") {
+            node.attributes.id = value;
+            if (byId) byId[value] = node;
+          } else if (name === "class") {
+            for (const c of value.split(/\s+/)) if (c) node.classList.add(c);
+          } else if (name === "hidden") {
+            node._hidden = true;
+          } else if (name.startsWith("data-")) {
+            node.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+          } else {
+            node.attributes[name] = value;
+          }
         }
       }
+      const parent = stack[stack.length - 1];
+      if (parent) parent.appendChild(node); else roots.push(node);
+      if (!voidTags.has(tag) && !full.endsWith("/>")) stack.push(node);
     }
-    stack[stack.length - 1].appendChild(node);
-    if (!voidTags.has(tag) && !full.endsWith("/>")) stack.push(node);
+    return roots;
   }
+
+function buildDom(html) {
+  const root = new FakeElement("root");
+  const byId = {};
+  // Parse into a throwaway root, then move the top-level nodes onto the
+  // real root element (parseFragment only builds the tree).
+  for (const node of parseFragment(html, byId)) root.appendChild(node);
   const body = root.find((node) => node.tagName === "BODY");
   const doc = {
     root,
@@ -350,13 +479,23 @@ function buildDom(html) {
     },
     createElement: (tag) => new FakeElement(tag),
     getElementById: (id) => byId[id] || null,
+    // Minimal custom element registry: `define` records the class and
+    // `upgrade` instantiates it for a tag in the document, so tests can
+    // boot the real <confirm-dialog> element without a browser. The
+    // registry is shared across contexts (like the real one per window),
+    // so a class defined by one loaded confirm.js upgrades elements in
+    // every test's fake DOM.
+    customElements: sharedCustomElements(),
     querySelectorAll: (selector) => {
-      // Supports simple descendant selectors like "nav.side-nav button":
-      // each part is "tag" or "tag.class" or ".class"; parts must match
-      // nested elements in order.
+      // Supports simple descendant selectors like "nav.side-nav button"
+      // or a bare custom-element tag like "confirm-dialog": each part is
+      // "tag", "tag.class" or ".class"; parts must match nested elements
+      // in order.
       const parts = selector.trim().split(/\s+/).map((part) => {
-        const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
-        if (!m) throw new Error("buildDom.querySelectorAll does not support: " + part);
+        const m = /^([a-zA-Z][a-zA-Z0-9-]*)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
+        if (!m || (!m[1] && !m[2])) {
+          throw new Error("buildDom.querySelectorAll does not support: " + part);
+        }
         return {
           tag: m[1] ? m[1].toUpperCase() : null,
           cls: m[2] || null,
@@ -382,6 +521,9 @@ function buildDom(html) {
       walk(root, 0);
       return out;
     },
+    // Supports bare tag selectors (e.g. "confirm-dialog"); class and
+    // compound selectors are not needed by the app.
+    querySelector: (selector) => doc.querySelectorAll(selector)[0] || null,
   };
   // Track which document each element belongs to so focus() can update
   // doc.activeElement (needed to test focus traps).
@@ -390,7 +532,47 @@ function buildDom(html) {
     for (const child of node.children) link(child);
   };
   link(root);
+  // Upgrade custom elements present in the markup (e.g. <confirm-dialog>).
+  // upgradeWith swaps the parsed node for the constructed element
+  // instance (the constructor's closures must refer to the node the
+  // document holds), so the swap is applied in place: the parent's
+  // children array and the byId map are updated to the new node.
+  const upgrade = (node) => {
+    for (const child of [...node.children]) {
+      upgrade(child);
+      if (doc.customElements) {
+        const swapped = doc.customElements.upgrade(child);
+        if (swapped && swapped !== child) {
+          const i = node.children.indexOf(child);
+          if (i !== -1) node.children[i] = swapped;
+          swapped.parentNode = node;
+          const id = swapped.attributes && swapped.attributes.id;
+          if (id && byId[id] === child) byId[id] = swapped;
+        }
+      }
+    }
+  };
+  upgrade(root);
   return doc;
+}
+
+// The custom element registry shared by every fake document (see
+// loadClientModules). Defined lazily so harness.js stays standalone.
+let _sharedCustomElements = null;
+function sharedCustomElements() {
+  if (!_sharedCustomElements) {
+    _sharedCustomElements = {
+      _registry: {},
+      define(name, ctor) { this._registry[name] = ctor; },
+      get(name) { return this._registry[name] || undefined; },
+      upgrade(node) {
+        const ctor = this._registry[node.tagName.toLowerCase()];
+        if (ctor) return node.upgradeWith(ctor);
+        return node;
+      },
+    };
+  }
+  return _sharedCustomElements;
 }
 
 // ------------------------------------------------------------ fake fetch
@@ -460,4 +642,5 @@ function flush() {
 module.exports = {
   describe, it, before, beforeEach, afterEach, after,
   expect, buildDom, installFetch, run, flush, FakeElement,
+  sharedCustomElements,
 };

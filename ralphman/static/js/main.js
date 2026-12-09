@@ -54,11 +54,6 @@
     btnSchedulerStart: document.getElementById("btn-scheduler-start"),
     btnSchedulerStop: document.getElementById("btn-scheduler-stop"),
     schedulerStatus: document.getElementById("scheduler-status"),
-    // confirm dialogue
-    confirmOverlay: document.getElementById("confirm-overlay"),
-    confirmMessage: document.getElementById("confirm-message"),
-    confirmOk: document.getElementById("confirm-ok"),
-    confirmCancel: document.getElementById("confirm-cancel"),
     // feeder
     feederStatus: document.getElementById("feeder-status"),
     logOutput: document.getElementById("log-output"),
@@ -108,14 +103,16 @@
     navButtons: Array.from(document.querySelectorAll("nav.side-nav button")),
   };
 
-  const confirmDialogue = createConfirmModule({ el });
+  // The in-app confirmation dialogue is a <confirm-dialog> custom
+  // element in the page; ask() is its public API.
+  const confirmDialog = document.querySelector("confirm-dialog");
 
   // The single Server-Sent Events stream shared by every view. It is
   // attached to the selected chat by the chat module and closed when the
   // page is hidden (tab close / navigation away).
   const stream = createEventStream({ api });
 
-  const deps = { api, el, confirm: confirmDialogue.ask, stream };
+  const deps = { api, el, confirm: (message, options) => confirmDialog.ask(message, options), stream };
 
   const goals = createGoalsModule(deps);
   const chat = createChatModule(deps);
@@ -140,7 +137,6 @@
     },
   });
 
-  confirmDialogue.wire();
   nav.wire();
   goals.wire();
   chat.wire();

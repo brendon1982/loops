@@ -8,7 +8,7 @@ const path = require("path");
 const INDEX_HTML = assembleIndexHtml();
 
 describe("Goals panel", () => {
-  let ctx, dom, fetchMock, goals, confirmModule;
+  let ctx, dom, fetchMock, goals, confirmDialog;
 
   function setup(routes) {
     dom = buildDom(INDEX_HTML);
@@ -22,15 +22,13 @@ describe("Goals panel", () => {
       goalName: dom.getElementById("goal-name"),
       goalContent: dom.getElementById("goal-content"),
       editorMessage: dom.getElementById("editor-message"),
-      confirmOverlay: dom.getElementById("confirm-overlay"),
-      confirmMessage: dom.getElementById("confirm-message"),
-      confirmOk: dom.getElementById("confirm-ok"),
-      confirmCancel: dom.getElementById("confirm-cancel"),
     };
-    confirmModule = ctx.createConfirmModule({ el });
-    confirmModule.wire();
+    // The confirmation dialogue is a <confirm-dialog> custom element in
+    // the assembled page; its internals live in its shadow root.
+    confirmDialog = dom.querySelector("confirm-dialog");
     goals = ctx.createGoalsModule({
-      api: ctx.api, el, confirm: confirmModule.ask,
+      api: ctx.api, el,
+      confirm: (message, options) => confirmDialog.ask(message, options),
     });
     goals.wire();
   }
@@ -165,8 +163,8 @@ describe("Goals panel", () => {
     const removal = goals.remove();
     await flush();
     // The in-app confirmation dialogue is shown, not a browser confirm().
-    expect(dom.getElementById("confirm-overlay").hidden).toBeFalsy();
-    dom.getElementById("confirm-ok").click();
+    expect(confirmDialog.shadowRoot.querySelector(".modal-overlay").hidden).toBeFalsy();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await removal;
     const del = fetchMock.calls.find((c) => c.method === "DELETE");
     expect(del).toBeTruthy();
@@ -180,7 +178,7 @@ describe("Goals panel", () => {
     goals.state.selected = "keep.txt";
     const removal = goals.remove();
     await flush();
-    dom.getElementById("confirm-cancel").click();
+    confirmDialog.shadowRoot.querySelector(".modal-cancel").click();
     await removal;
     const del = fetchMock.calls.find((c) => c.method === "DELETE");
     expect(del).toBeFalsy();
