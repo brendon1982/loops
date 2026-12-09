@@ -31,7 +31,7 @@ def fake_chat_fn(responses):
     """Build a chat_fn that returns the given responses in order."""
     calls = {"count": 0}
 
-    def chat_fn(base_url, api_key, model, messages):
+    def chat_fn(base_url, api_key, model, messages, **kwargs):
         calls["count"] += 1
         return responses[min(calls["count"] - 1, len(responses) - 1)]
 
@@ -138,7 +138,7 @@ class TurnManagerTest(unittest.TestCase):
         started = threading.Event()
         release = threading.Event()
 
-        def chat_fn(base_url, api_key, model, messages):
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
             started.set()
             release.wait(timeout=5)
             return {"content": "", "tool_calls": [{
@@ -166,7 +166,7 @@ class TurnManagerTest(unittest.TestCase):
     def test_double_send_raises_turn_busy(self):
         release = threading.Event()
 
-        def chat_fn(base_url, api_key, model, messages):
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
             release.wait(timeout=5)
             return {"content": "done"}
 
@@ -238,7 +238,7 @@ class TurnManagerTest(unittest.TestCase):
     def test_cancel_all_and_running_chats(self):
         release = threading.Event()
 
-        def chat_fn(base_url, api_key, model, messages):
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
             release.wait(timeout=5)
             return {"content": "done"}
 

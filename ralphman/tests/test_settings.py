@@ -383,8 +383,14 @@ class ChannelParityTest(unittest.TestCase):
 
     @staticmethod
     def _cli_source():
-        import ralph.cli as cli
-        with open(cli.__file__, encoding="utf-8") as fh:
+        # Read the frozen v1 CLI source by path: this parity check must
+        # inspect ``ralph/cli.py`` without importing the v1 package (the
+        # ralphman/ codebase must not depend on the v1 package).
+        cli_path = os.path.join(
+            os.path.dirname(os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__)))),
+            "ralph", "cli.py")
+        with open(cli_path, encoding="utf-8") as fh:
             return fh.read()
 
 

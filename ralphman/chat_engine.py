@@ -21,9 +21,13 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 CHAT_SYSTEM_PROMPT = (
-    "You are a helpful assistant in the RalphMan chat. You have the same "
-    "tools as the Ralph loop: run_command, read_file, write_file and "
-    "edit_file. Use them when they help answer the user."
+    "You are a helpful assistant in the RalphMan chat. You have the core "
+    "tools run_command, read_file, write_file and edit_file, plus the "
+    "board tools for the shared task board: board_list, board_read, "
+    "board_create, board_update, board_delete, board_move, board_history, "
+    "board_events, board_stats, board_query, board_search, board_tag, "
+    "board_link, board_comment and board_watch. Use them when they help "
+    "answer the user."
 )
 
 # Chat duplicate ladder: warn/block match the loop, but the stop count is
@@ -88,8 +92,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   max_edit_hunks: int = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
-    ``chat_fn`` defaults to ``ralph.api.chat`` (the same function the loop
-    uses) and can be replaced in tests. Returns the assistant reply text.
+    ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
+    ``tools=TOOLS`` from ``tools.chat_registry`` (the full chat tool set,
+    core tools plus board tools). It can be replaced in tests. Returns the
+    assistant reply text.
 
     ``emit(event_type, payload)`` is called for every lifecycle event
     (``turn_started``, ``message``, ``turn_completed``, ``turn_cancelled``,
@@ -105,12 +111,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     default 8). Duplicate state is per-turn only: the same command in a
     later turn is never blocked.
     """
-    if chat_fn is None:
-        import ralph
-        chat_fn = ralph.chat
+    from shared.api_client import chat as default_chat_fn
     workspace = Path(workspace)
-    from tools.chat_registry import execute_tool
-    from ralph.duplicates import (
+    from tools.chat_registry import TOOLS, execute_tool, tool_metadata
+    from shared.duplicates import (
         ACTION_BLOCK,
         ACTION_STOP,
         ACTION_WARN,
@@ -119,9 +123,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         command_key,
         evaluate_call,
     )
-    from ralph.normalization import normalize_tool_result
-    from ralph.prompts import chat_reflection_message
-    from tools.chat_registry import tool_metadata
+    from shared.normalization import normalize_tool_result
+    from shared.prompts import chat_reflection_message
+
+    if chat_fn is None:
+        chat_fn = default_chat_fn
 
     thresholds = DuplicateThresholds(
         warn_at=CHAT_DUPLICATE_WARN_AT,
@@ -169,7 +175,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
-        message = chat_fn(base_url, api_key, model, messages, **chat_kwargs)
+        message = chat_fn(base_url, api_key, model, messages,
+                          tools=TOOLS, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
         if tool_calls:
@@ -288,8 +295,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
 def _resolve_default_model(base_url: str, api_key: str) -> str:
     """Pick the first model from /v1/models when no model is configured."""
-    import ralph
+    from shared.api_client import resolve_model
     try:
-        return ralph.resolve_model(base_url, api_key, "")
+        return resolve_model(base_url, api_key, "")
     except SystemExit as exc:
         raise ValueError(str(exc))

@@ -42,7 +42,7 @@ def fake_chat_fn(responses):
     """Build a chat_fn that returns the given responses in order."""
     calls = {"count": 0, "messages": []}
 
-    def chat_fn(base_url, api_key, model, messages):
+    def chat_fn(base_url, api_key, model, messages, **kwargs):
         calls["count"] += 1
         calls["messages"] = messages
         return responses[min(calls["count"] - 1, len(responses) - 1)]
@@ -450,7 +450,7 @@ class ChatEngineTest(unittest.TestCase):
     def test_model_and_base_url_come_from_settings(self):
         seen = {}
 
-        def chat_fn(base_url, api_key, model, messages):
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
             seen["base_url"] = base_url
             seen["model"] = model
             return {"content": "ok"}
@@ -459,12 +459,44 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(seen["base_url"], "http://127.0.0.1:8080/v1")
         self.assertEqual(seen["model"], "test-model")
 
+    def test_api_call_carries_full_chat_tool_registry(self):
+        # Regression test for the original bug: the chat used to call
+        # ``ralph.chat``, which hardcoded the core-only loop tool list,
+        # so the model never saw the board tools. The engine must pass
+        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 19 tools,
+        # board tools included) on every model call.
+        from tools.chat_registry import TOOLS
+        seen = []
+
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
+            seen.append(kwargs.get("tools"))
+            return {"content": "ok"}
+
+        self._turn(chat_fn)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0], TOOLS)
+        self.assertEqual(len(TOOLS), 19)
+        names = [tool["function"]["name"] for tool in TOOLS]
+        self.assertIn("board_list", names)
+        self.assertIn("board_create", names)
+        self.assertIn("run_command", names)
+
+    def test_default_system_prompt_mentions_board_tools(self):
+        prompt = chat_engine.CHAT_SYSTEM_PROMPT
+        for name in ("run_command", "read_file", "write_file", "edit_file",
+                     "board_list", "board_read", "board_create",
+                     "board_update", "board_delete", "board_move",
+                     "board_history", "board_events", "board_stats",
+                     "board_query", "board_search", "board_tag",
+                     "board_link", "board_comment", "board_watch"):
+            self.assertIn(name, prompt)
+
     def test_api_key_defaults_to_environment(self):
         os.environ["RALPH_API_KEY"] = "env-key"
         try:
             seen = {}
 
-            def chat_fn(base_url, api_key, model, messages):
+            def chat_fn(base_url, api_key, model, messages, **kwargs):
                 seen["api_key"] = api_key
                 return {"content": "ok"}
 

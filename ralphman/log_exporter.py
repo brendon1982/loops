@@ -311,10 +311,10 @@ class LogExporter:
         The values come from the card's workspace and the current loop
         settings (the same source the scheduler builds the engine's
         settings from). The duplicate thresholds are constants shared
-        with ``ralph/constants.py``.
+        with ``shared/constants.py``.
         """
         try:
-            from ralph.constants import (
+            from shared.constants import (
                 DUPLICATE_BLOCK_AT,
                 DUPLICATE_STOP_AT,
                 DUPLICATE_WARN_AT,
