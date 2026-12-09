@@ -1,68 +1,51 @@
-# Goal 02: Expose board tool limits in the settings menu
+# Goal 03: Use injected limits to make the board limit tests fast
 
-Wire the board tool row limits (added as injected kwargs in goal 01)
-through the settings file, the chat turn path, and the settings menu UI,
-so users can configure them like `maxWriteSize` / `maxEditHunks`.
+`tools/test_board_query.py::BoardQueryLimitTests` seeds
+`MAX_QUERY_LIMIT + 10` (510) cards through `BoardStore.create_card`,
+and each card creation eagerly creates and migrates a whole per-goal
+SQLite database file. The class takes ~22 seconds, almost all of it in
+`test_default_limit_truncates_with_marker`. Goal 01 added injected
+limits (`query_limit` / `search_limit` on `make_execute_tool`,
+`default_limit` on the tool functions); use them here.
 
-Depends on goal 01 (`query_limit` / `search_limit` kwargs on
-`make_execute_tool`, `default_limit` on `board_query` / `board_search`).
-
-## Context — the existing pattern to copy
-
-- `ralphman/settings.py`: `DEFAULTS` dict (e.g. `"maxWriteSize":
-  1_000_000`), field-type tables (`_INT_FIELDS` / `_FLOAT_FIELDS`),
-  validation, and `build_ralph_args` for the CLI channel.
-- `ralphman/chat_api.py`: reads `settings["maxWriteSize"]` etc. and
-  passes them to `chat_engine.run_chat_turn(...)`.
-- `ralphman/chat_engine.py::run_chat_turn`: accepts optional kwargs
-  (`max_write_size`, `max_edit_hunks`, ...) and forwards them into
-  `execute_tool(...)` via `tool_kwargs`.
-- `ralphman/static/partials/view-settings.html`,
-  `ralphman/static/js/main.js`, `ralphman/static/js/settings.js`:
-  input element, element registry, load/save mapping, and client-side
-  validation.
-- `ralphman/tests/settings.test.js` and the Python settings tests cover
-  the settings screen and validation.
+Depends on goal 01.
 
 ## What to build
 
-1. **Settings keys**: add `boardQueryLimit` (default 100) and
-   `boardSearchLimit` (default 20) to `ralphman/settings.py` `DEFAULTS`,
-   with integer validation (must be >= 1; values above the tool's hard
-   max are clamped by the tool itself, so no upper-bound validation is
-   required — but reject non-integers and values < 1).
+1. **`tools/test_board_query.py::BoardQueryLimitTests`**:
+   - `test_default_limit_truncates_with_marker`: seed just over the
+     *default* limit (e.g. 105 cards is still slow — prefer dispatching
+     through `execute_tool` with `query_limit=5` and seeding ~6 cards,
+     asserting the truncation marker and exact row count with the
+     injected default). Keep one cheap assertion that the shipped
+     default constant is what production uses:
+     `assertEqual(DEFAULT_QUERY_LIMIT, 100)` (import it from
+     `tools.board_query`) — a change-detector, not a behaviour test.
+   - `test_explicit_limit_truncates_with_marker`,
+     `test_limit_is_capped_at_maximum`,
+     `test_no_truncation_marker_when_under_limit`: keep seeding small
+     counts (3-5 cards) but dispatch through `execute_tool` with an
+     injected `query_limit` where the test needs a different default;
+     the explicit-`limit`-argument tests can stay as they are if they
+     are already fast.
+   - The goal is: no test in this class seeds more than ~10 cards.
 
-2. **Chat turn path**: thread the two values through
-   `ralphman/chat_api.py` -> `ralphman/chat_engine.py::run_chat_turn`
-   (new optional kwargs `query_limit` / `search_limit`, defaulting to
-   `None` like the existing knobs) -> `execute_tool(...)` as
-   `query_limit=` / `search_limit=`.
+2. **`tools/test_board_search.py`**: apply the same treatment to any
+   limit test that seeds heavily (check `BoardSearchLimitTests`; if it
+   already seeds only 3-5 cards, leave it alone and say so in
+   PROGRESS.md).
 
-3. **Settings menu UI**: add "Board query limit" and "Board search
-   limit" number inputs to `view-settings.html`, register them in
-   `main.js`, load/save them in `settings.js`, and add client-side
-   validation matching the Python rules.
-
-4. **Tests**:
-   - Python: settings defaults include the new keys; validation rejects
-     bad values; `chat_api`/`chat_engine` pass them through (extend the
-     existing settings / chat engine tests).
-   - JS: extend `ralphman/tests/settings.test.js` for the new fields.
-
-5. **CLI channel**: check whether `ralph/cli.py` and
-   `ralphman/loop/settings.py` need matching entries. The board tools
-   are chat-only (never registered for the loops), so if
-   `ChannelParityTest` does not require these keys, do NOT add loop
-   settings or CLI flags for them — document the decision in
-   PROGRESS.md instead. If the parity test does fail without them, add
-   the minimal matching entries it requires.
+3. **Verify the speedup**: time the affected test classes before and
+   after (e.g. `python -m unittest tools.test_board_query.BoardQueryLimitTests -v`
+   with timing) and record the numbers in PROGRESS.md.
 
 ## Acceptance criteria
 
-- [ ] `boardQueryLimit` / `boardSearchLimit` appear in the settings
-      defaults, validation, and the settings menu (load, save,
-      validate).
-- [ ] A chat turn dispatches `board_query` / `board_search` with the
-      configured limits.
-- [ ] Python and JS settings tests pass, including new coverage.
-- [ ] The full Python test suite passes.
+- [ ] No limit test seeds more than ~10 cards; the truncation/clamping
+      behaviour is still fully asserted via injected limits.
+- [ ] A cheap assertion pins `DEFAULT_QUERY_LIMIT == 100` (and the
+      search equivalent if applicable).
+- [ ] `python -m unittest tools.test_board_query tools.test_board_search`
+      passes, and the previously slow class runs in well under 5
+      seconds (record before/after timings in PROGRESS.md).
+- [ ] No production behaviour changes (this goal only touches tests).
