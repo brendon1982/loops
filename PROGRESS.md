@@ -67,6 +67,16 @@ itself on sys.path). Same pattern used in board.py, chats.py, board_api.py.
      `ralphman/migrations/registry.py` (only docstring mentions in
      `chats.py`, `board_query.py`, `board_insight.py`).
 
+## Iteration 3 (done)
+
+Verified final state and committed:
+- Grep confirms no production `sqlite3.connect` outside
+  `ralphman/migrations/registry.py` (only a docstring mention in chats.py).
+- `tools/test_sqlite_conn.py`: 11 tests OK.
+- `python run_tests.py --python-only`: all suites PASS.
+- `python -m unittest discover -s ralph2/tests -t .`: 21 tests OK.
+- Committed as 738b9a9.
+
 ## Goal status: complete
 
 All Definition-of-done items satisfied. Workspace committed.
