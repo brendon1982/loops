@@ -1,68 +1,56 @@
-# Goal 03: Move the v2 loop under ralphman as ralphman/loop
+# Goal 04: Freeze v1 — make ralph/ a true island
 
-RalphMan is becoming the primary source folder. The v2 loop
-(`ralph2/`) moves under it as `ralphman/loop/`, housing loop concerns
-only. After this goal there is no top-level `ralph2/` package; the
-scheduler, board, and chat import the loop from its new home. The
-registries stay in `tools/` — they are consumed by both the loop and
-the chat and must not move.
+The v1 loop (`ralph/`) is the frozen disaster-recovery loop: nothing
+should reference it and it should reference nothing. Goals 00–03 cut
+every inbound reference (the chat moved to the shared layer, the loop
+moved under ralphman). This goal verifies the isolation, enforces it
+with a guard test, and documents the freeze.
 
-Depends on goals 00, 01, and 02 (the loop must already import the
-shared layer, so the move is purely mechanical).
+Depends on goals 00, 01, 02, and 03.
 
 ## What to build
 
-1. **Move the package:** `git mv ralph2 ralphman/loop`. Preserve
-   history (use git mv, not copy+delete). Update `ralphman/loop/`
-   module docstrings: it is the v2 loop, a loop-concerns-only package
-   under RalphMan.
+1. **Verify isolation:** grep the workspace for `import ralph\b`,
+   `from ralph import`, and `from ralph.` (excluding `ralph2`/
+   `ralphman`/`ralph_feeder` matches and `ralph/` itself). Fix any
+   stragglers found.
 
-2. **Rewire imports** across the workspace:
-   - `ralphman/scheduler_service.py`: `ralph2.engine`,
-     `ralph2.progress_store`, `ralph2.sinks`, `ralph2.settings`,
-     `ralph2.prompts` → `ralphman.loop.*` (or the in-package relative
-     form used by sibling modules — match the existing ralphman import
-     style).
-   - `ralphman/board.py`: `ralph2.prompts.DEFAULT_PROMPT` → new home.
-   - `ralphman/log_exporter.py`: `ralph2.settings` → new home.
-   - `tools/verify_log_exporter.py`: `ralph2.engine`, `ralph2.sinks`,
-     `ralph2.settings` → new home.
-   - `run_tests.py` and any test discovery config: the loop's test
-     suite now lives under `ralphman/loop/tests/` (or
-     `ralphman/tests/loop/` — pick one and be consistent; prefer
-     keeping the tests inside the moved package as
-     `ralphman/loop/tests/`).
-   - Internal relative imports inside the package (`from .engine
-     import ...` etc.) need no change; fix any absolute `ralph2.`
-     imports inside the package itself.
+2. **Guard test:** add a test (e.g. `tests/test_v1_island.py`) that
+   scans all non-`ralph/` Python source in the workspace for imports
+   of the `ralph` package and fails if any are found. Allowlist:
+   nothing — the scan should be absolute. The test must also assert
+   the reverse direction: no module inside `ralph/` imports
+   `shared`, `tools`, `ralphman`, or the loop package (v1 keeps its
+   own copies of everything).
 
-3. **Standalone entry point:** if `ralph2` had a `__main__`/CLI entry,
-   preserve it at the new path (`python -m ralphman.loop` or the
-   equivalent). If there was none, do not add one.
+3. **Documentation:** update README.md (and PROGRESS.md notes) to
+   state that `ralph/` is the frozen disaster-recovery loop: it is
+   self-contained, imports nothing shared, and is referenced by
+   nothing. Future changes go to the loop under `ralphman/loop/`.
 
-4. **No `ralph2` references remain** outside git history: grep the
-   workspace for `ralph2` (code, configs, docs, test files) and update
-   or remove. README.md mentions may be updated for accuracy.
+4. **Do not modify `ralph/` itself.** The freeze means v1 stays
+   byte-identical; if the guard test finds a violation inside `ralph/`
+   (e.g. a stray shared import), fix the *other* side or document the
+   exception — never edit v1 to pass the test.
 
 ## Acceptance criteria
 
-- [ ] `ralph2/` no longer exists at the workspace root; the package
-      lives at `ralphman/loop/` with git history preserved
-      (`git log --follow` works on a moved file).
-- [ ] `grep -rn "ralph2" --include=*.py .` (excluding `.git`,
-      `__pycache__`, and historical docs) returns nothing.
-- [ ] All suites pass: ralphman (including the moved loop tests),
-      tools, tests/, and the verify script runs.
-- [ ] `tools/` registries are untouched and still at `tools/`.
-- [ ] `ralph/` untouched; `shared/` untouched.
+- [ ] The guard test passes: no module outside `ralph/` imports it,
+      and nothing inside `ralph/` imports `shared/`, `tools/`,
+      `ralphman/`, or the loop package.
+- [ ] `git status ralph/` is clean (v1 byte-identical to before this
+      goal).
+- [ ] v1's own tests pass untouched.
+- [ ] README.md documents the freeze.
+- [ ] Full test suite passes.
 
 ## Additional information
 
-- This goal is deliberately mechanical: no logic changes, no behaviour
-  changes. If a test fails for a reason other than an import path,
-  stop and diagnose rather than papering over it.
-- The scheduler importing `ralphman.loop.engine.run_loop` is the
-  legitimate loop-driver relationship; do not abstract it further.
-- `shared/` and `tools/` stay at the workspace root: they are consumed
-  by ralphman, the loop, and (for tools) the chat. Moving them under
-  ralphman would invert the dependency direction.
+- `ralph_feeder.py` imports `ralphman.settings` (not `ralph`), so it
+  is unaffected; verify rather than assume.
+- The guard test is the enforcement mechanism for the architecture
+  rule established across goals 00–03: v1 island, shared neutral
+  layer, loop under ralphman, registries in tools/.
+- After this goal the architecture is complete: chat and loop each
+  have their own registry in `tools/`, the shared API client is the
+  only meeting point, and v1 stands alone for disaster recovery.

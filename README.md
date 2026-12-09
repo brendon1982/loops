@@ -280,7 +280,7 @@ The client code is split into small modules under `ralphman/static/js/`
 
 | File | Purpose |
 | --- | --- |
-| `ralph/` | The loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`); dispatches tool calls via `tools/`. Frozen disaster-recovery path for manual loop execution |
+| `ralph/` | The v1 loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`). **Frozen disaster-recovery island**: self-contained, referenced by nothing, and its few remaining `tools/` imports are documented exceptions (see below). Future changes go to `ralphman/loop/` |
 | `ralphman/loop/` | The v2 board/scheduler loop engine (a loop-concerns-only package under RalphMan): emits events to a sink (SQLite in production), reuses `tools/` and the duplicate-detection ladder from `ralph/` |
 | `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
@@ -295,6 +295,28 @@ The client code is split into small modules under `ralphman/static/js/`
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI: goals, chat, board + scheduler, feeder, settings, logs |
 | `.ralph/` | Transcripts, generated per run; a derived archive mirrored from the goal databases by the log exporter |
+
+## The v1 freeze
+
+`ralph/` is the **frozen disaster-recovery loop**. It exists so a working
+loop survives even if everything else breaks: nothing outside `ralph/`
+and `tests/` (its own test suite) may import it, and it imports nothing
+from `shared/`, `ralphman/`, or the v2 loop package.
+
+The isolation is enforced by `tests/test_v1_island.py`, which scans the
+workspace for inbound and outbound imports of the `ralph` package.
+
+**Documented exception:** `ralph/` still imports `tools.loop_registry`,
+`tools.edit_file`, `tools.run_command`, `tools.write_file`, and
+`tools.intent` in 8 places. These imports were introduced by commit
+`61d6a29` ("Split tools registry...") *before* the freeze, and the
+freeze rule is *never edit `ralph/` to pass the guard test* — so they
+are grandfathered in the guard test instead of being removed. Any new
+outbound import inside `ralph/` fails the test.
+
+**Do not modify `ralph/`.** All future loop development happens in
+`ralphman/loop/`. If the guard test ever fails, fix the other side of
+the import or document a new exception — never edit v1.
 
 ## Safety
 
