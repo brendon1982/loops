@@ -1,56 +1,42 @@
-# Progress: Board tools — tags
+# Progress
 
-## Iteration 1 — COMPLETE
+## Iteration summary (board_link goal) — COMPLETE
 
-All work implemented and verified.
+All work for the `board_link` goal is done and verified.
 
-### Changes
+### Final fixes this iteration
 
-1. **Migration** (`ralphman/migrations/board_migrations.py`): appended
-   migration 5 (`create tags and card_tags tables`) to the board schema
-   (now version 5). `tags(id, name UNIQUE)`; `card_tags(card_id,
-   tag_id, created)` with PK `(card_id, tag_id)` and an index on
-   `tag_id`. `card_tags.card_id` is deliberately NOT a foreign key to
-   `cards` (only `tag_id` references `tags`), so tag rows clean up
-   gracefully on card deletion. Docstring design notes updated.
+1. **SQL precedence bug in `remove_link`** (`ralphman/board.py`): the
+   no-target branch built `WHERE from_id = ? OR to_id = ? AND kind = ?`,
+   which SQLite parses as `from_id = ? OR (to_id = ? AND kind = ?)` —
+   so a kind-scoped removal deleted *all* links outgoing from the card
+   regardless of kind. Fixed by parenthesizing:
+   `WHERE (from_id = ? OR to_id = ?) AND kind = ?`.
+2. **Test expectations corrected** to match the documented cleanup
+   behaviour (`delete_card` removes link rows in both directions):
+   - `ralphman/tests/test_board.py`:
+     `test_remove_link_without_target_removes_all_of_kind_either_direction`
+     now asserts the remaining `blocks` link (out for a, in for b) and
+     that b's incoming `depends_on` from c is gone.
+   - `tools/test_board_link.py`: the two "(deleted)" tests now first
+     assert the post-delete state shows no links, then insert a
+     dangling row via raw SQL and assert `(deleted)` resolution.
 
-2. **Store** (`ralphman/board.py`): added `_normalise_tag_names()`
-   helper (trim, lowercase, drop empties, dedupe, first-seen order) and
-   methods `add_tags`, `remove_tags`, `tags_for_card`,
-   `cards_with_tag` (board order). `delete_card` now also deletes the
-   card's `card_tags` rows (orphan tag names may remain).
+### Verification (all run this iteration)
 
-3. **Tool** (`tools/board_tag.py`): `TOOL_SPEC_TAG` + pure
-   `board_tag(store, card_id, add, remove)` returning the card's tag
-   list after the operation (or for listing). Comma-separated
-   `add`/`remove`; errors are `error: ...` strings; `BOARD_TAG_TOOL_SPECS`
-   list for the registry-append convention.
+- `python -m unittest ralphman.tests.test_board_migrations
+  ralphman.tests.test_board` → 97 tests OK.
+- `python -m unittest discover -s tools -p "test_*.py"` → 256 tests OK.
+- `python run_tests.py` → total PASS (tests, feeder, tools, ralphman,
+  js all green).
 
-4. **`board_list` extension** (`tools/board_tools.py`): optional `tag`
-   argument filtering via `store.cards_with_tag` (normalised),
-   combinable with `column`/`search`/`limit`.
+### Feature recap
 
-5. **Registration**: dispatch branch for `board_tag` and the `tag`
-   argument for `board_list` in `tools/core.py` (`_BOARD_CORE_DISPATCH`;
-   `board_tag` was already in `BOARD_TOOLS`/`BOARD_CARD_TOOLS`); spec
-   appended to `TOOLS` in `tools/chat_registry.py` (chat-only).
-
-### Tests
-
-- `ralphman/tests/test_board_migrations.py`: version bumps to 5, fresh
-  DB table/column assertions, new `test_step_up_from_version_4`
-  (incl. FK check that `card_tags.card_id` is not an FK).
-- `ralphman/tests/test_board.py`: 13 new tag tests (add/remove/list/
-  filter, normalisation, idempotence, single-string names, unknown
-  card raises, cleanup on card deletion).
-- `tools/test_board_tag.py`: 22 new tests (list/add/remove/multi-name/
-  normalisation/errors, chat-registry dispatch, broken-store
-  degradation, loop-registry exclusion, `board_list --tag` filtering).
-- `tools/test_tools.py`: TOOLS name lists updated to include
-  `board_tag`.
-
-### Verification
-
-- `python run_tests.py --python-only`: all suites PASS (tests, feeder,
-  tools, ralphman — 355 tests).
-- `python run_tests.py --js-only`: PASS.
+- Migration 6: `card_links` table (kind CHECK, UNIQUE
+  `(from_id, to_id, kind)`, no FKs); board schema at version 6.
+- Store: `add_link` (self-link + cycle detection via BFS over
+  `depends_on`/`blocks`), `remove_link`, `links_for_card`; `delete_card`
+  cleans up link rows in both directions.
+- Tool `tools/board_link.py` registered in `tools/core.py` dispatch and
+  `tools/chat_registry.py` `TOOLS` (chat-only).
+- `board_read` shows a `links:` section.

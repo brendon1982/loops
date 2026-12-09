@@ -62,6 +62,8 @@ from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
 from tools.board_insight import board_events
 from tools.board_insight import board_history
 from tools.board_insight import board_stats
+from tools.board_link import BOARD_LINK_TOOL_SPECS
+from tools.board_link import board_link
 from tools.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.board_query import board_query
 from tools.board_search import BOARD_SEARCH_TOOL_SPECS
@@ -194,6 +196,9 @@ _BOARD_CORE_DISPATCH = {
     "board_tag": lambda store, a: board_tag(
         store, card_id=a.get("card_id", ""), add=a.get("add"),
         remove=a.get("remove")),
+    "board_link": lambda store, a: board_link(
+        store, card_id=a.get("card_id", ""), link_to=a.get("link_to"),
+        kind=a.get("kind"), remove=a.get("remove")),
 }
 
 

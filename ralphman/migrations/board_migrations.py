@@ -7,8 +7,8 @@ the :mod:`migrations` registry:
 * ``"board"`` — the board catalogue database (``data/board.db``): the
   ``cards`` table (the Kanban catalogue), the append-only
   ``card_history`` movement log, the ``card_search`` FTS5 index
-  over card text and goal text, and the ``tags`` / ``card_tags``
-  card-tagging tables;
+  over card text and goal text, the ``tags`` / ``card_tags``
+  card-tagging tables, and the ``card_links`` relations table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -45,6 +45,11 @@ Design notes
   :class:`ralphman.board.BoardStore` (``delete_card``), and orphan tag
   names may remain in ``tags`` (a tag name is cheap to recreate on
   demand, so no cascade cleanup is attempted).
+* ``card_links.from_id`` / ``card_links.to_id`` are deliberately NOT
+  foreign keys either (the log-style tables in this schema outlive
+  cards): when a card is deleted its link rows are removed explicitly
+  by :class:`ralphman.board.BoardStore` (``delete_card``), and a link
+  whose target card no longer exists simply resolves to ``(deleted)``.
 * ``card_search`` is an FTS5 virtual table indexing card ``title`` /
   ``description`` and the goal ``title`` / ``body`` of each card's goal
   database. FTS5 lives in one database while goal text lives in
@@ -142,6 +147,28 @@ def _create_tags_tables(conn):
                             "card_tags", "tag_id")
 
 
+@migrations.migration(6, "create card_links table")
+def _create_card_links_table(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS card_links (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               from_id TEXT NOT NULL,
+               to_id TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN
+                   ('depends_on', 'related_to', 'blocks')),
+               created REAL NOT NULL,
+               UNIQUE (from_id, to_id, kind)
+           )"""
+    )
+    # from_id/to_id are deliberately NOT foreign keys: the log-style
+    # tables in this schema outlive cards. The store removes a card's
+    # link rows explicitly on card deletion (BoardStore.delete_card).
+    migrations.create_index(conn, "idx_card_links_from_id",
+                            "card_links", "from_id")
+    migrations.create_index(conn, "idx_card_links_to_id",
+                            "card_links", "to_id")
+
+
 @migrations.migration(1, "create goal table")
 def _create_goal_table(conn):
     conn.execute(
@@ -199,6 +226,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _index_card_history,
     _create_card_search_table,
     _create_tags_tables,
+    _create_card_links_table,
 ])
 
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).

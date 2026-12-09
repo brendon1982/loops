@@ -30,6 +30,13 @@ Design notes
   remain in ``tags`` (tag names are cheap to recreate on demand).
 * Tag names are normalised (trimmed, lowercased) and created on demand
   in the ``tags`` table; ``card_tags`` links cards to tags.
+* ``card_links`` records relations between cards (``depends_on``,
+  ``related_to``, ``blocks``). ``from_id``/``to_id`` are deliberately
+  NOT foreign keys (the log-style tables in this schema outlive cards):
+  deleting a card removes its link rows explicitly, and a link whose
+  target card no longer exists simply resolves to ``(deleted)``.
+  ``depends_on``/``blocks`` links are cycle-checked on insert; self
+  links are refused for every kind.
 * The ``card_search`` FTS5 index (board database) covers card
   ``title``/``description`` and the goal ``title``/``body`` of each
   card's goal database. FTS5 triggers cannot reach across databases,
@@ -66,6 +73,9 @@ COLUMNS = ("backlog", "todo", "wip", "done", "failed")
 
 #: The allowed movement reasons recorded in card_history.
 REASONS = ("create", "user", "scheduler", "recovery", "stop")
+
+#: The allowed card-link kinds recorded in card_links.
+LINK_KINDS = ("depends_on", "related_to", "blocks")
 
 _CARD_FIELDS = (
     "id", "title", "description", "column", "position",
@@ -276,14 +286,17 @@ class BoardStore:
 
         ``card_history`` rows for the card are deliberately kept: the
         movement log is append-only and survives card deletion. The
-        card's ``card_search`` index rows and its ``card_tags`` rows are
-        removed with it; orphan tag names may remain in ``tags``.
+        card's ``card_search`` index rows, its ``card_tags`` rows, and
+        its ``card_links`` rows (in either direction) are removed with
+        it; orphan tag names may remain in ``tags``.
         """
         card = self.get_card(card_id)  # existence check
         with self._board() as conn:
             conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
             conn.execute("DELETE FROM card_tags WHERE card_id = ?",
                          (card_id,))
+            conn.execute("DELETE FROM card_links WHERE from_id = ? "
+                         "OR to_id = ?", (card_id, card_id))
             self._unindex_card(conn, card_id)
         path = card.get("goal_db") or goal_db_path(card_id, self.directory)
         self._remove_file(path)
@@ -464,6 +477,127 @@ class BoardStore:
         order = {col: i for i, col in enumerate(COLUMNS)}
         cards.sort(key=lambda c: (order[c["column"]], c["position"], c["id"]))
         return cards
+
+    # -- links ----------------------------------------------------------------
+
+    def add_link(self, card_id: str, link_to: str, kind: str) -> list[dict]:
+        """Add a directed link from ``card_id`` to ``link_to``.
+
+        ``kind`` is one of ``depends_on``, ``related_to``, ``blocks``.
+        Adding the same ``(from_id, to_id, kind)`` triple twice is a
+        no-op (the UNIQUE constraint makes it idempotent). Self-links
+        are refused for every kind; ``depends_on`` and ``blocks`` links
+        that would create a cycle are refused with a ValueError naming
+        the cycle. Returns the card's link list after the operation.
+        """
+        self.get_card(card_id)  # existence check
+        self.get_card(link_to)  # existence check
+        kind = str(kind or "").strip()
+        if kind not in LINK_KINDS:
+            raise ValueError(
+                "Invalid link kind: %r (allowed: %s)"
+                % (kind, ", ".join(LINK_KINDS)))
+        if card_id == link_to:
+            raise ValueError(
+                "A card cannot link to itself: %s" % card_id)
+        if kind in ("depends_on", "blocks"):
+            self._check_link_cycle(card_id, link_to, kind)
+        with self._board() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO card_links (from_id, to_id, kind, "
+                "created) VALUES (?, ?, ?, ?)",
+                (card_id, link_to, kind, time.time()))
+        return self.links_for_card(card_id)
+
+    def remove_link(self, card_id: str, link_to: str = None,
+                    kind: str = None) -> list[dict]:
+        """Remove links of one card; return the remaining link list.
+
+        With ``link_to`` given, only links between the two cards are
+        removed (all kinds when ``kind`` is None, otherwise just that
+        kind). With ``link_to`` None, every link of ``kind`` touching
+        the card is removed in either direction (``kind`` None removes
+        all of the card's links). Removing a link that does not exist
+        is a no-op.
+        """
+        self.get_card(card_id)  # existence check
+        if kind is not None:
+            kind = str(kind).strip()
+            if kind not in LINK_KINDS:
+                raise ValueError(
+                    "Invalid link kind: %r (allowed: %s)"
+                    % (kind, ", ".join(LINK_KINDS)))
+        with self._board() as conn:
+            if link_to:
+                link_to = str(link_to).strip()
+                sql = "DELETE FROM card_links WHERE " \
+                      "((from_id = ? AND to_id = ?) OR (from_id = ? AND " \
+                      "to_id = ?))"
+                params = [card_id, link_to, link_to, card_id]
+                if kind is not None:
+                    sql += " AND kind = ?"
+                    params.append(kind)
+                conn.execute(sql, params)
+            else:
+                sql = "DELETE FROM card_links WHERE (from_id = ? OR " \
+                      "to_id = ?)"
+                params = [card_id, card_id]
+                if kind is not None:
+                    sql += " AND kind = ?"
+                    params.append(kind)
+                conn.execute(sql, params)
+        return self.links_for_card(card_id)
+
+    def links_for_card(self, card_id: str) -> list[dict]:
+        """Return the card's links, oldest first.
+
+        Each entry is ``{id, from_id, to_id, kind, created, direction}``
+        where ``direction`` is ``out`` when the card is the ``from_id``
+        and ``in`` when it is the ``to_id``. Links whose other card no
+        longer exists are included (the link rows outlive cards).
+        """
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT id, from_id, to_id, kind, created FROM card_links "
+                "WHERE from_id = ? OR to_id = ? ORDER BY id ASC",
+                (card_id, card_id),
+            ).fetchall()
+        links = []
+        for row in rows:
+            entry = dict(row)
+            entry["direction"] = "out" if entry["from_id"] == card_id else "in"
+            links.append(entry)
+        return links
+
+    def _check_link_cycle(self, card_id: str, link_to: str, kind: str) -> None:
+        """Refuse a ``depends_on``/``blocks`` link that would close a cycle.
+
+        The new link ``card_id -> link_to`` closes a cycle exactly when
+        ``card_id`` is already reachable from ``link_to`` through
+        existing ``depends_on``/``blocks`` links. ``related_to`` links
+        are symmetric and exempt (never traversed here).
+        """
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT from_id, to_id FROM card_links WHERE kind IN "
+                "('depends_on', 'blocks')").fetchall()
+        adjacency: dict = {}
+        for row in rows:
+            adjacency.setdefault(row[0], []).append(row[1])
+        # Breadth-first walk from link_to; if we reach card_id, the new
+        # edge would close a cycle.
+        seen = {link_to}
+        queue = [link_to]
+        while queue:
+            node = queue.pop(0)
+            if node == card_id:
+                raise ValueError(
+                    "Link would create a cycle: %s already reaches %s "
+                    "through %s links" % (link_to, card_id, kind))
+            for nxt in adjacency.get(node, ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append(nxt)
 
     # -- full-text search index (card_search FTS5) ---------------------------
 

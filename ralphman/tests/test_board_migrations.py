@@ -62,13 +62,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 5)
+        self.assertEqual(board.latest_version, 6)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 4)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 5)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 6)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
@@ -91,12 +91,15 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
-                ["card_history", "card_search", "card_tags", "cards", "tags"])
+                ["card_history", "card_links", "card_search", "card_tags",
+                 "cards", "tags"])
+            self.assertEqual(_columns(conn, "card_links"), [
+                "id", "from_id", "to_id", "kind", "created"])
             self.assertEqual(_columns(conn, "tags"), ["id", "name"])
             self.assertEqual(_columns(conn, "card_tags"),
                              ["card_id", "tag_id", "created"])
@@ -127,7 +130,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -145,7 +148,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -172,7 +175,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -186,6 +189,46 @@ class BoardSchemaTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO card_tags (card_id, tag_id, created) "
                 "VALUES ('ghost-card', ?, 1.0)", (tag_id,))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_5(self):
+        """A database at v5 (pre-links) steps up and gains card_links."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-5.
+            partial = migrations.Schema("board", schema.migrations[:5])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertNotIn("card_links", _tables(conn))
+
+            # Step up with the full schema: the link migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 6)
+            self.assertIn("card_links", _tables(conn))
+            self.assertEqual(_columns(conn, "card_links"), [
+                "id", "from_id", "to_id", "kind", "created"])
+            # from_id/to_id are deliberately NOT foreign keys.
+            fks = conn.execute(
+                "PRAGMA foreign_key_list(card_links)").fetchall()
+            self.assertEqual(fks, [])
+            # The table is usable: a link between card ids that are not
+            # (and need not be) present in the cards table.
+            conn.execute(
+                "INSERT INTO card_links (from_id, to_id, kind, created) "
+                "VALUES ('ghost-a', 'ghost-b', 'depends_on', 1.0)")
+            # The kind CHECK constraint rejects unknown kinds.
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO card_links (from_id, to_id, kind, "
+                    "created) VALUES ('a', 'b', 'nope', 1.0)")
+            # The UNIQUE constraint rejects duplicate triples.
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO card_links (from_id, to_id, kind, "
+                    "created) VALUES ('ghost-a', 'ghost-b', 'depends_on', "
+                    "2.0)")
         finally:
             conn.close()
 

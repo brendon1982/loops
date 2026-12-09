@@ -388,6 +388,22 @@ def _fmt_history_rows(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _fmt_link_rows(store, links: list[dict]) -> str:
+    """The card's links as compact lines, target titles resolved."""
+    if not links:
+        return "  (no links)"
+    lines = []
+    for link in links:
+        other = link["to_id"] if link["direction"] == "out" else link["from_id"]
+        try:
+            title = store.get_card(other)["title"]
+        except Exception:  # noqa: BLE001 — the target card is gone
+            title = "(deleted)"
+        lines.append("  - %s %s %s (%s)" % (
+            link["direction"], link["kind"], other, title))
+    return "\n".join(lines)
+
+
 def _error(exc: Exception) -> str:
     return "error: %s: %s" % (type(exc).__name__, exc)
 
@@ -498,11 +514,18 @@ def board_read(store, card_id: str = None, title: str = None,
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
     recent = history[-history_limit:]
+    try:
+        links = store.links_for_card(card["id"])
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return _error(exc)
 
     lines = ["card:", _fmt_card_record(card), "", "goal:"]
     lines.append("  title: %s" % goal["title"])
     lines.append("  body: %s" % (goal["body"] or "(empty)"))
     lines.append("  prompt: %s" % (goal["prompt"] or "(empty)"))
+    lines.append("")
+    lines.append("links:")
+    lines.append(_fmt_link_rows(store, links))
     lines.append("")
     lines.append("history (most recent %d of %d, oldest first):"
                  % (len(recent), len(history)))
