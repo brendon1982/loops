@@ -35,9 +35,11 @@ from chats import ChatNotFoundError, ChatStore
 
 try:
     from ralphman import board as board_module
+    from ralphman import log_exporter as log_exporter_module
     from ralphman import scheduler as scheduler_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
+    import log_exporter as log_exporter_module
     import scheduler as scheduler_module
 
 # --------------------------------------------------------------------------
@@ -112,6 +114,10 @@ board_store = None
 # get_scheduler(); configure() stops any running instance first.
 scheduler = None
 
+# The in-server log exporter thread (goal 06): mirrors goal-database
+# events out to the .ralph tree. Started/stopped with the server.
+log_exporter = None
+
 
 def get_chat_store() -> ChatStore:
     """Return the module-level ChatStore, constructing it on first use.
@@ -170,7 +176,7 @@ def configure(root=None, instance=None, data_dir=None):
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global CHAT_DB_FILE, chat_store
     global settings_store
-    global BOARD_DB_FILE, board_store, scheduler
+    global BOARD_DB_FILE, board_store, scheduler, log_exporter
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -199,6 +205,12 @@ def configure(root=None, instance=None, data_dir=None):
     if scheduler is not None:
         scheduler.stop()
     scheduler = None
+    # Stop the exporter before repointing the board store: it reads the
+    # store to enumerate goal databases, and its final flush should land
+    # against the old target root.
+    if log_exporter is not None:
+        log_exporter.stop()
+    log_exporter = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
     board_store = board_module.BoardStore(BOARD_DB_FILE)
 
@@ -436,6 +448,8 @@ def shutdown_all() -> None:
     """
     if scheduler is not None:
         scheduler.stop()
+    if log_exporter is not None:
+        log_exporter.stop()
     _stop_card_poller()
     feeder_stop()
     stop_loop()
@@ -526,6 +540,20 @@ def get_scheduler() -> scheduler_module.Scheduler:
         scheduler = scheduler_module.Scheduler(get_board_store(),
                                                _run_card_loop)
     return scheduler
+
+
+def get_log_exporter() -> log_exporter_module.LogExporter:
+    """Return the module-level LogExporter, constructing it on first use.
+
+    The exporter is a daemon thread inside this process, wired with the
+    real board store and the workspace's ``.ralph`` directory. Tests may
+    replace ``server.log_exporter`` directly.
+    """
+    global log_exporter
+    if log_exporter is None:
+        log_exporter = log_exporter_module.LogExporter(
+            get_board_store(), target_root=RUNS_DIR)
+    return log_exporter
 
 
 def scheduler_status() -> dict:
@@ -1776,6 +1804,9 @@ def main():
     # Crash recovery: any card left in wip died with the previous server
     # process; move it to failed so state never silently rots.
     get_scheduler().recover()
+    # Start the log exporter alongside the scheduler: it mirrors goal
+    # database events out to the .ralph tree in the background.
+    get_log_exporter().start()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)
