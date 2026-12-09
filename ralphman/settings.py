@@ -83,7 +83,7 @@ DEFAULTS = {
     # The loop's instruction text (the system prompt base). Seeded into
     # the board database's ``loop_config`` table when the board is
     # created/migrated; the scheduler resolves workspace DB row -> this
-    # setting -> ``ralph2.prompts.DEFAULT_PROMPT`` (see
+    # setting -> ``shared.prompts.DEFAULT_PROMPT`` (see
     # ``scheduler_service.resolve_loop_instructions``).
     "loopPrompt": (
         "You are Ralph, an autonomous coding agent. You are one iteration "

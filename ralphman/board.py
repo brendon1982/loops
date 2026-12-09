@@ -234,7 +234,7 @@ class BoardStore:
                            .get("loopPrompt") or "").strip()
         except Exception:  # noqa: BLE001 - seeding must never fail
             try:
-                from ralph2.prompts import DEFAULT_PROMPT
+                from shared.prompts import DEFAULT_PROMPT
                 return DEFAULT_PROMPT.strip()
             except Exception:  # noqa: BLE001
                 return ""

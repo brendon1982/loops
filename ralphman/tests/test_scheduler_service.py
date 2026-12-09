@@ -3,7 +3,7 @@
 
 The resolution order is the single point where the loop's instruction
 text is decided: workspace DB ``loop_config`` row -> global
-``loopPrompt`` setting -> ``ralph2.prompts.DEFAULT_PROMPT``. A later
+``loopPrompt`` setting -> ``shared.prompts.DEFAULT_PROMPT``. A later
 workspace-settings layer slots in as ``workspace ?? global ?? default``
 without touching the engine, so the fallbacks are tested explicitly.
 
@@ -30,7 +30,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import scheduler_service  # noqa: E402
 
-from ralph2.prompts import DEFAULT_PROMPT  # noqa: E402
+from shared.prompts import DEFAULT_PROMPT  # noqa: E402
 
 
 class ResolveLoopInstructionsTest(unittest.TestCase):

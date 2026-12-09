@@ -31,12 +31,12 @@ def resolve_loop_instructions(board_path: str = None) -> str:
 
     1. the board database's ``loop_config`` row (the workspace layer);
     2. the global ``loopPrompt`` setting;
-    3. ``ralph2.prompts.DEFAULT_PROMPT`` (the engine default).
+    3. ``shared.prompts.DEFAULT_PROMPT`` (the engine default).
 
     A missing/unreadable database or row simply falls through to the next
     layer; the resolution must never fail the loop.
     """
-    from ralph2.prompts import DEFAULT_PROMPT
+    from shared.prompts import DEFAULT_PROMPT
 
     if board_path is None:
         try:

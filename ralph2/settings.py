@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .constants import (
+from shared.constants import (
     DEFAULT_BASE_URL,
     DEFAULT_PROGRESS_STEPS,
     DUPLICATE_BLOCK_AT,

@@ -1,8 +1,9 @@
 """PROGRESS.md maintenance: appending sections and stuck/blocked notes.
 
-Vendored from ``ralph/progress_notes.py`` for the v2 loop. The v1 package
-is a frozen disaster-recovery loop, so v2 keeps its own copy. Goal C
-replaces these file-based notes with the SQLite progress store.
+Loop-only fallback, NOT a vendored copy: the production scheduler path
+always passes a :class:`~ralph2.progress_store.ProgressStore` and never
+touches these file writers. They exist for standalone ``run_loop`` calls
+without a store (CLI use, tests, ``tools/verify_log_exporter.py``).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .normalization import normalize_tool_result
+from shared.normalization import normalize_tool_result
 
 
 def append_progress_section(progress_path: Path, section: str) -> None:

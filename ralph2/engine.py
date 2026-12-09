@@ -11,10 +11,10 @@ Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
   process tree and the run returns status ``stopped``.
 
 Ownership: the duplicate-detection ladder, normalisation, prompt helpers,
-and progress notes are v2-owned copies under ``ralph2/`` (vendored from
-``ralph/`` on purpose). The v1 loop is a frozen disaster-recovery loop, so
-shared code would be a liability, not a benefit: fixes to one loop must
-never leak into the other. Only ``tools/`` remains shared infrastructure.
+and constants come from the shared canonical modules under ``shared/``;
+only the loop-specific pieces (the system-prompt builder, the PROGRESS.md
+file fallbacks, the progress store, the sinks) live under ``ralph2/``.
+The v1 loop is a frozen disaster-recovery loop and keeps its own copies.
 """
 
 from __future__ import annotations
@@ -26,11 +26,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.loop_registry_v2 import execute_tool, tool_metadata
-
-from .constants import BLOCKED_RE, COMPLETE_RE
-from .context import build_system_prompt
-from .duplicates import (
+from shared.constants import BLOCKED_RE, COMPLETE_RE
+from shared.duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
     ACTION_WARN,
@@ -39,13 +36,16 @@ from .duplicates import (
     command_key,
     evaluate_call,
 )
-from .normalization import normalize_tool_calls, normalize_tool_result
+from shared.normalization import normalize_tool_calls, normalize_tool_result
+from shared.prompts import progress_message, reflection_message
+from tools.loop_registry_v2 import execute_tool, tool_metadata
+
+from .context import build_system_prompt
 from .progress_notes import (
     append_blocked_note,
     append_stuck_note,
     append_progress_section,
 )
-from .prompts import progress_message, reflection_message
 from .progress_store import ProgressStore
 
 from .settings import Settings
@@ -179,7 +179,7 @@ def run_loop(
     ``instructions`` is the loop's instruction text (the system-prompt
     base): the scheduler resolves it from the workspace DB / global
     settings / default. When empty or None, the v2 default prompt text
-    (:data:`ralph2.prompts.DEFAULT_PROMPT`) is used. The v2 path never
+    (:data:`shared.prompts.DEFAULT_PROMPT`) is used. The v2 path never
     reads ``PROMPT.md``.
 
     ``progress_store`` (optional, goal C) is the :class:`ProgressStore`
@@ -349,7 +349,7 @@ def _write_blocked_note(state: _RunState, progress_path: Path,
 def _stuck_note_text(iteration: int, outcome: dict) -> str:
     """The stuck-note section text (store path; mirrors the file helper)."""
     from .progress_notes import fenced
-    from .normalization import normalize_tool_result
+    from shared.normalization import normalize_tool_result
 
     excerpt = normalize_tool_result(outcome.get("stuck_result", ""))
     if len(excerpt) > 1000:

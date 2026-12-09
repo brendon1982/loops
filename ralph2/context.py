@@ -1,18 +1,17 @@
 """Run-context assembly for the ralph2 loop: the system prompt builder.
 
-Vendored from ``ralph/context.py`` for the v2 loop. The v1 package is a
-frozen disaster-recovery loop, so v2 keeps its own copy. Unlike v1, the
-v2 builder does NOT read ``PROMPT.md``: the instruction text arrives as
-the ``instructions`` argument (resolved by the scheduler from the
-workspace DB / global settings / default), falling back to
-:data:`ralph2.prompts.DEFAULT_PROMPT` when empty.
+Loop-only module, NOT a vendored copy: the system-prompt builder is a
+v2 concern. Unlike v1, the v2 builder does NOT read ``PROMPT.md``: the
+instruction text arrives as the ``instructions`` argument (resolved by
+the scheduler from the workspace DB / global settings / default),
+falling back to :data:`shared.prompts.DEFAULT_PROMPT` when empty.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from .prompts import DEFAULT_PROMPT
+from shared.prompts import DEFAULT_PROMPT
 
 
 def read_text(path: Path, limit: int = 20000) -> str | None:

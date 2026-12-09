@@ -1,0 +1,98 @@
+"""Tests for the ``ralph2.api`` thin binding onto ``shared.api_client``.
+
+The binding must (a) contain no HTTP/retry logic of its own and (b) send
+the v2 loop's tool registry (``tools.loop_registry_v2.TOOLS``: the four
+core tools plus ``progress_update``, no board tools) on every chat call.
+"""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Allow running this module directly (`python ralph2/tests/test_api.py`)
+# as well as via discovery from the repository root.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+import ralph2.api as ralph2_api
+import shared.api_client
+from tools.loop_registry_v2 import TOOLS
+
+
+class _FakeResponse:
+    """Minimal stand-in for the urlopen context manager."""
+
+    def __init__(self, payload: dict):
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+    def read(self):
+        return self._body
+
+
+class ChatBindingTests(unittest.TestCase):
+    def test_chat_sends_v2_tool_registry(self):
+        """The binding must send ``loop_registry_v2.TOOLS`` verbatim."""
+        payload = {"choices": [{"message": {"content": "ok"}}]}
+        with mock.patch.object(
+                shared.api_client.urllib.request, "urlopen",
+                return_value=_FakeResponse(payload)) as urlopen:
+            message = ralph2_api.chat(
+                "http://fake/v1", "key", "model", [{"role": "user",
+                                                    "content": "hi"}])
+        self.assertEqual(message, {"content": "ok"})
+        request = urlopen.call_args[0][0]
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent["tools"], TOOLS)
+
+    def test_v2_tool_list_is_core_plus_progress_update(self):
+        """The v2 registry is the four core tools + progress_update only:
+        no board tools (create_card, move_card, ...) leak in."""
+        names = [tool["function"]["name"] for tool in TOOLS]
+        self.assertEqual(
+            sorted(names),
+            sorted(["run_command", "read_file", "write_file", "edit_file",
+                    "progress_update"]),
+        )
+
+    def test_binding_reexports_shared_names(self):
+        """The engine and tests import these from ``ralph2.api``; they
+        must be the shared canonical objects, not local copies."""
+        self.assertIs(ralph2_api.api_request, shared.api_client.api_request)
+        self.assertIs(ralph2_api.resolve_model,
+                      shared.api_client.resolve_model)
+        self.assertEqual(ralph2_api.DEFAULT_MAX_TOKENS,
+                         shared.api_client.DEFAULT_MAX_TOKENS)
+        self.assertEqual(ralph2_api.DEFAULT_TEMPERATURE,
+                         shared.api_client.DEFAULT_TEMPERATURE)
+        self.assertEqual(ralph2_api.DEFAULT_TOOL_CHOICE,
+                         shared.api_client.DEFAULT_TOOL_CHOICE)
+
+    def test_no_duplicated_http_logic_in_binding(self):
+        """``ralph2/api.py`` must not import urllib/socket/time itself:
+        all transport logic lives in ``shared.api_client``."""
+        import ast
+
+        path = Path(__file__).resolve().parent.parent / "api.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imported = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                imported.append(node.module or "")
+        for name in imported:
+            self.assertNotIn(name.split(".")[0],
+                             ("urllib", "socket", "time", "json"),
+                             f"api.py must not import {name!r}: the HTTP "
+                             "logic belongs to shared.api_client")
+
+
+if __name__ == "__main__":
+    unittest.main()

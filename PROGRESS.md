@@ -1,64 +1,60 @@
-# Goal 01 — Rewire the chat onto the shared API client; fix the board-tools bug
+# Goal 02 — ralph2 sheds its vendored copies in favour of the shared layer
 
 ## Status: COMPLETE
 
 ## What was done
 
-1. **`ralphman/chat_engine.py` rewired:**
-   - `chat_fn` default is now `shared.api_client.chat`, called with
-     `tools=TOOLS` from `tools.chat_registry` (all 19 tools, board tools
-     included). This fixes the original bug: the chat previously called
-     `ralph.chat`, which hardcoded the core-only loop tool list, so the
-     model never saw the board tools.
-   - `_resolve_default_model` uses `shared.api_client.resolve_model`.
-   - `duplicates`, `normalization`, and `prompts` imports come from
-     `shared/` instead of `ralph/`.
-   - `CHAT_SYSTEM_PROMPT` now describes the full chat tool set (four core
-     tools plus all 15 board tools) instead of "the same tools as the
-     Ralph loop".
-   - Every `import ralph` removed from the module.
+1. **`ralph2/api.py` is now a thin binding** onto `shared.api_client`:
+   - Re-exports `api_request`, `resolve_model`, `DEFAULT_MAX_TOKENS`,
+     `DEFAULT_TEMPERATURE`, `DEFAULT_TOOL_CHOICE` from the shared module.
+   - `chat = partial(shared.api_client.chat, tools=TOOLS)` with `TOOLS`
+     from `tools.loop_registry_v2`, so `ralph2/engine.py` call sites
+     (`from .api import chat`) are unchanged.
+   - No HTTP/retry logic remains in the module (no urllib/socket/time/json
+     imports — asserted by a new AST test).
 
-2. **`shared/prompts.py`:** added `chat_reflection_message` (moved from
-   `ralph/prompts.py`, which is frozen and untouched). The chat engine
-   imports it from `shared.prompts`.
+2. **Deleted the vendored modules** `ralph2/duplicates.py`,
+   `ralph2/normalization.py`, `ralph2/prompts.py`, `ralph2/constants.py`.
+   Importers rewired to `shared/`:
+   - `ralph2/engine.py` (constants, duplicates, normalization, prompts)
+   - `ralph2/settings.py` (constants)
+   - `ralph2/progress_notes.py` (normalization)
+   - `ralph2/context.py` (prompts)
+   - `ralph2/tests/test_engine.py` (prompts)
+   - `ralphman/board.py`, `ralphman/scheduler_service.py`,
+     `ralphman/tests/test_scheduler_service.py` (prompts)
+   - Stale docstring/comment references updated in `ralph2/engine.py`,
+     `ralphman/settings.py`, `ralphman/tests/test_scheduler_service.py`.
 
-3. **`ralphman/log_exporter.py`:** duplicate-threshold constants now come
-   from `shared.constants`; the adjacent `ralph2.settings` import stays
-   (scheduler owns loop settings; later goal).
+3. **Loop-only fallbacks kept in the loop** (docstrings updated to say
+   they are loop-only fallbacks, not vendored copies):
+   - `ralph2/context.py` — system-prompt builder; imports
+     `shared.prompts.DEFAULT_PROMPT`, keeps its `read_text` helper.
+   - `ralph2/progress_notes.py` — PROGRESS.md fallback writers; imports
+     `shared.normalization`. `progress_store` remains optional.
 
-4. **`ralphman/tests/test_settings.py`:** the CLI-parity test read
-   `ralph/cli.py` via `import ralph.cli`; it now reads the file by path so
-   the acceptance grep (`import ralph` / `from ralph.` in `ralphman/`)
-   returns nothing.
+4. **Tests:**
+   - New `ralph2/tests/test_api.py`: the chat binding sends
+     `loop_registry_v2.TOOLS` verbatim; the v2 tool list is exactly the
+     four core tools + `progress_update` (no board tools); the binding
+     re-exports the shared objects; no duplicated HTTP logic (AST check).
+   - `shared/tests/test_shared_helpers.py` rewritten: the cross-package
+     parity comparison against the deleted `ralph2/` copies is gone;
+     replaced with behavioural spot-checks of the shared modules.
 
-5. **Regression test added** (`ralphman/tests/test_chat_engine.py`):
-   - `test_api_call_carries_full_chat_tool_registry`: a fake `chat_fn`
-     captures the call; asserts the `tools` kwarg is exactly
-     `tools.chat_registry.TOOLS` (19 tools, board tools included).
-   - `test_default_system_prompt_mentions_board_tools`: asserts the
-     default system prompt names all 19 tools.
-   - All fake `chat_fn` signatures in `test_chat_engine.py` and
-     `test_turns.py` accept `**kwargs` since the engine now passes
-     `tools=TOOLS`.
+## Verification
 
-## Verification (all run)
+- `ralph2` suite: 51 tests OK (47 prior + 4 new api-binding tests).
+- `shared` suite: 27 tests OK.
+- `ralphman` suite: 419 tests OK.
+- `tests` suite: 27 OK; `tools` suite: 339 OK; feeder: 27 OK.
+- `ralph/` and `tools/` untouched (`git diff` empty for both).
+- No code imports the deleted modules (grep clean; only provenance
+  docstring mentions remain in `shared/`).
 
-- `grep -rn "import ralph\b\|from ralph\." ralphman/` (excluding ralph2
-  matches): no matches.
-- `python -m unittest ralphman.tests.test_chat_engine`: 22 tests OK
-  (includes the two new regression tests).
-- `python -m unittest discover -s ralphman/tests`: 419 tests OK.
-- `python -m unittest discover -s tests -t .`: 27 tests OK (v1).
-- `python -m unittest discover -s tools`: 339 tests OK (via run_tests.py
-  partial run).
-- `python -m unittest discover -s shared/tests`: 28 tests OK.
-- `python -m unittest test_ralph_feeder`: 27 tests OK.
-- `node ralphman/tests/run-all.js`: 11/11 files, 28 tests passed.
-- `git status ralph/`: clean — v1 untouched.
+## Notes
 
-## Notes for the next iteration
-
-- The running server must be restarted to pick up the chat_engine change;
-  do not attempt to restart it from inside the loop.
-- `ralph2` imports in `log_exporter.py` and `scheduler_service.py` are
-  legitimate loop-driver usage and stay until goal 03.
+- Pre-existing unrelated working-tree changes were left untouched:
+  `GOAL.md` (goal 02 text), `goals/02-loop-uses-shared.md` (deleted by
+  the goal loader), and `ralphman/migrations/registry.py` (migration
+  batching/WAL work from another effort).

@@ -356,7 +356,7 @@ class TestInstructions(EngineTestBase):
                       prompt_event["payload"]["content"])
 
     def test_empty_instructions_fall_back_to_default_prompt(self):
-        from ralph2.prompts import DEFAULT_PROMPT
+        from shared.prompts import DEFAULT_PROMPT
 
         sink = MemorySink()
         chat = FakeChat([
