@@ -5,8 +5,9 @@ All DDL for the board databases lives here, as migrations registered in
 the :mod:`migrations` registry:
 
 * ``"board"`` — the board catalogue database (``data/board.db``): the
-  ``cards`` table (the Kanban catalogue) and the append-only
-  ``card_history`` movement log;
+  ``cards`` table (the Kanban catalogue), the append-only
+  ``card_history`` movement log, and the ``card_search`` FTS5 index
+  over card text and goal text;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -38,6 +39,15 @@ Design notes
   prompt override without a key/value indirection.
 * ``exported`` is a single-row table (``id = 1``) with a ``last_seq``
   high-water mark, making the log exporter idempotent and restart-safe.
+* ``card_search`` is an FTS5 virtual table indexing card ``title`` /
+  ``description`` and the goal ``title`` / ``body`` of each card's goal
+  database. FTS5 lives in one database while goal text lives in
+  per-card databases, so the index is a single FTS table in the board
+  database with columns ``(card_id, source, text)`` where ``source`` is
+  ``card`` or ``goal``. Triggers cannot reach across databases, so the
+  table is kept in sync by explicit rebuild/refresh calls from
+  :class:`ralphman.board.BoardStore` (``rebuild_search_index`` and the
+  per-card index hooks), not by DDL here.
 """
 
 from __future__ import annotations
@@ -90,6 +100,17 @@ def _create_card_history_table(conn):
 def _index_card_history(conn):
     migrations.create_index(conn, "idx_card_history_card_id",
                             "card_history", "card_id")
+
+
+@migrations.migration(4, "create card_search FTS5 index")
+def _create_card_search_table(conn):
+    conn.execute(
+        """CREATE VIRTUAL TABLE IF NOT EXISTS card_search USING fts5(
+               card_id UNINDEXED,
+               source UNINDEXED,
+               text
+           )"""
+    )
 
 
 @migrations.migration(1, "create goal table")
@@ -147,6 +168,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_cards_table,
     _create_card_history_table,
     _index_card_history,
+    _create_card_search_table,
 ])
 
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).

@@ -64,6 +64,8 @@ from tools.board_insight import board_history
 from tools.board_insight import board_stats
 from tools.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.board_query import board_query
+from tools.board_search import BOARD_SEARCH_TOOL_SPECS
+from tools.board_search import board_search
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -183,6 +185,9 @@ _BOARD_CORE_DISPATCH = {
         store, since_days=a.get("since_days")),
     "board_query": lambda store, a: board_query(
         store, db=a.get("db", ""), sql=a.get("sql", ""),
+        limit=a.get("limit")),
+    "board_search": lambda store, a: board_search(
+        store, query=a.get("query", ""), column=a.get("column"),
         limit=a.get("limit")),
 }
 

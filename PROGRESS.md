@@ -1,48 +1,46 @@
-# Progress
+# Progress: board_search (FTS5) — COMPLETE
 
-## Goal: `board_query` read-only SQL tool — DONE
+## Done this iteration
 
-### What was built
+1. **Fixed the migration test ordering** in
+   `ralphman/tests/test_board_migrations.py`: `_tables()` returns
+   sorted names, so the fresh-database expectation is now
+   `["card_history", "card_search", "cards"]`. All 11 migration tests
+   pass.
+2. **Added store index tests** to `ralphman/tests/test_board.py`
+   (10 new tests): create indexes the card row, update refreshes the
+   index, delete unindexes, goal rows are indexed after
+   `refresh_card_search`, refresh replaces stale goal rows, refresh of
+   an unknown card is a no-op, `rebuild_search_index` counts rows and
+   is idempotent, bootstrap rebuilds an empty index over existing
+   cards, and bootstrap does not fire on an empty board. All 48 board
+   tests pass.
+3. **Wrote `tools/test_board_search.py`** (22 tests, mirroring
+   `test_board_query.py`): matching on card title/description/goal
+   text, both-sources listing (`card+goal`), snippet context, phrase
+   and prefix queries, rank ordering, column filter, empty results,
+   empty query / invalid column / bad limit errors, invalid MATCH
+   syntax degrading to `error: invalid search query: ...`, limit
+   truncation and cap, dispatch via the chat registry, broken-store
+   degradation, and non-dispatchability in the loop registry. All pass.
 
-- **`tools/board_query.py`** — new module with `TOOL_SPEC_QUERY` /
-  `BOARD_QUERY_TOOL_SPECS` and the pure function `board_query(store, db,
-  sql, limit=None)` returning a result string (errors always `error: ...`).
-  - `db` argument: `board` (catalogue) or `goal:<card_id>` (card's goal
-    db; nonexistent card or missing goal db is an error, never created).
-  - Statement validation: comments (`--`, `/* */`) stripped (string
-    literals respected), exactly one statement (semicolon outside a
-    literal must be trailing), first keyword must be `SELECT` or `WITH`.
-  - Read-only connection: `sqlite3.connect("file:...?mode=ro", uri=True)`
-    — writes fail at the connection level; URI form without
-    `SQLITE_OPEN_CREATE` also guarantees a missing file is never created.
-  - Row cap: default 100, `limit` argument clamped to hard max 500;
-    explicit `... truncated: more rows exist (limit=N)` marker when hit.
-  - Output format (documented in the tool description): JSON lines — one
-    compact JSON object per row, keys are column names — after a header
-    line with row count / truncation / limit.
-- **`tools/core.py`** — `board_query` added to `_BOARD_CORE_DISPATCH`
-  (dispatch + metadata labelling already route via `BOARD_TOOLS`).
-- **`tools/chat_registry.py`** — `BOARD_QUERY_TOOL_SPECS` appended to
-  `TOOLS` (chat-only; loop registry untouched).
-- **`tools/test_tools.py`** — expected registered-tool-name lists updated
-  to include `board_query` (both occurrences).
+## Verification (all run this iteration)
 
-### Tests
+- `python -m unittest ralphman.tests.test_board_migrations` — 11 OK
+- `python -m unittest ralphman.tests.test_board` — 48 OK
+- `python -m unittest tools.test_board_search` — 22 OK
+- `python -m unittest discover -s tools -t .` — 208 OK
+- `python -m unittest discover -s tests -t .` — 27 OK
+- Remaining `ralphman.tests` modules (board_api, board_sse,
+  migrations, chat_*, events, log_exporter, module_split, scheduler,
+  server, settings, sse, turns) — 282 OK
 
-- **`tools/test_board_query.py`** — 27 tests covering: SELECT on board
-  db and goal db (incl. CTE, trailing semicolon, comments, empty
-  result); rejection of INSERT/UPDATE/DELETE/DROP/ATTACH/CREATE/PRAGMA
-  (with and without leading comments); rejection of multiple statements;
-  semicolon inside a string literal; nonexistent goal card; missing goal
-  db; bad limit; truncation marker at default and explicit limits and
-  limit clamping; connection-level read-only proof (direct `mode=ro`
-  write attempts raise `sqlite3.OperationalError`, db bytes unchanged);
-  read-only connection refuses to create a missing database; dispatch
-  through `execute_tool()`; broken store degrades to error string;
-  not dispatchable in the loop registry.
+## Definition of done — status
 
-### Verification
-
-- `python -m unittest discover -s tools` — 186 tests OK.
-- `python -m unittest discover -s tests` — 27 tests OK.
-- `python run_tests.py` — feeder/tools/ralphman/js all PASS.
+- Migration step-up tests pass (existing v3 database steps up; fresh
+  database builds the index). ✔
+- Index stays correct across create/update/delete and goal text edits
+  (unit-tested). ✔
+- `board_search` registered and dispatchable; tests cover matching,
+  ranking, column filtering, empty results, invalid syntax. ✔
+- All existing tests pass, plus the new ones. ✔

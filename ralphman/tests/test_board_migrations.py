@@ -62,13 +62,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 3)
+        self.assertEqual(board.latest_version, 4)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 4)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 3)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 4)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 4)
@@ -91,8 +91,12 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 3)
-            self.assertEqual(_tables(conn), ["card_history", "cards"])
+            self.assertEqual(schema.current_version(conn), 4)
+            # FTS5 creates shadow tables (card_search_data, _idx, ...);
+            # filter them out so the assertion covers user tables only.
+            self.assertEqual(
+                [t for t in _tables(conn) if not t.startswith("card_search_")],
+                ["card_history", "card_search", "cards"])
             self.assertEqual(_columns(conn, "cards"), [
                 "id", "title", "description", "column", "position",
                 "workspace", "instance", "goal_db",
@@ -118,10 +122,36 @@ class BoardSchemaTests(unittest.TestCase):
             self.assertEqual(schema.current_version(conn), 2)
             self.assertNotIn("idx_card_history_card_id", _indexes(conn))
 
-            # Step up with the full schema: exactly one migration runs.
+            # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 3)
+            self.assertEqual(schema.current_version(conn), 4)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_3(self):
+        """A database at v3 (pre-FTS5) steps up and gains card_search."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-3.
+            partial = migrations.Schema("board", schema.migrations[:3])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 3)
+            self.assertNotIn("card_search", _tables(conn))
+
+            # Step up with the full schema: the FTS5 migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 4)
+            self.assertIn("card_search", _tables(conn))
+            # The FTS table is usable: insert and match a row.
+            conn.execute(
+                "INSERT INTO card_search (card_id, source, text) "
+                "VALUES ('c1', 'card', 'hello world')")
+            hits = conn.execute(
+                "SELECT card_id FROM card_search "
+                "WHERE card_search MATCH 'hello'").fetchall()
+            self.assertEqual([r[0] for r in hits], ["c1"])
         finally:
             conn.close()
 

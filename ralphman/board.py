@@ -27,6 +27,15 @@ Design notes
 * Card deletion removes the card row and its goal database file, but
   ``card_history`` rows survive: the log is append-only and outlives the
   cards it describes.
+* The ``card_search`` FTS5 index (board database) covers card
+  ``title``/``description`` and the goal ``title``/``body`` of each
+  card's goal database. FTS5 triggers cannot reach across databases,
+  so the index is maintained by explicit calls: :meth:`
+  BoardStore.rebuild_search_index` for a full rebuild, and the
+  per-card hooks (:meth:`_index_card`, :meth:`_unindex_card`,
+  :meth:`refresh_card_search`) invoked from create/update/delete and
+  goal-text writes. A one-time bootstrap rebuilds the index on first
+  store construction when it is empty but cards exist.
 """
 
 from __future__ import annotations
@@ -68,6 +77,27 @@ _HISTORY_FIELDS = (
 )
 
 
+def _read_goal_row(goal_db) -> tuple | None:
+    """Return the goal row's (title, body) or None when unavailable.
+
+    Used by the search-index rebuild/refresh paths: a missing goal
+    database file or a missing goal row simply contributes no ``goal``
+    index row.
+    """
+    if not goal_db or not os.path.isfile(goal_db):
+        return None
+    try:
+        conn = sqlite3.connect(goal_db, timeout=30)
+        try:
+            row = conn.execute(
+                "SELECT title, body FROM goal WHERE id = 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return tuple(row) if row is not None else None
+
+
 def goal_db_path(card_id: str, directory: str = None) -> str:
     """Return the per-goal database path for a card id.
 
@@ -96,6 +126,7 @@ class BoardStore:
         os.makedirs(os.path.dirname(self.board_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
         self._migrate_board()
+        self._bootstrap_search_index()
 
     # -- catalogue ---------------------------------------------------------
 
@@ -174,6 +205,9 @@ class BoardStore:
             )
             self._record_history(conn, card_id, None, column, "create",
                                  exit_status=None, error=None, when=now)
+            self._index_card(conn, {"id": card_id, "title": title,
+                                   "description": description or "",
+                                   "goal_db": goal_db})
         # Create and migrate the per-goal database eagerly so the file
         # exists right after card creation, as the goal_db path promises.
         self._migrate_goal_db(goal_db)
@@ -212,17 +246,21 @@ class BoardStore:
             with self._board() as conn:
                 conn.execute("UPDATE cards SET %s WHERE id = ?"
                              % ", ".join(sets), params)
+            # Keep the search index in step with the edited text.
+            self.refresh_card_search(card_id)
         return self.get_card(card_id)
 
     def delete_card(self, card_id: str) -> None:
         """Delete a card and its goal database.
 
         ``card_history`` rows for the card are deliberately kept: the
-        movement log is append-only and survives card deletion.
+        movement log is append-only and survives card deletion. The
+        card's ``card_search`` index rows are removed with it.
         """
         card = self.get_card(card_id)  # existence check
         with self._board() as conn:
             conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+            self._unindex_card(conn, card_id)
         path = card.get("goal_db") or goal_db_path(card_id, self.directory)
         self._remove_file(path)
 
@@ -323,6 +361,91 @@ class BoardStore:
         for card in self.list_cards():
             grouped[card["column"]].append(card)
         return grouped
+
+    # -- full-text search index (card_search FTS5) ---------------------------
+
+    def rebuild_search_index(self) -> int:
+        """Rebuild the whole ``card_search`` index; return the row count.
+
+        Every card contributes one ``card`` row (title + description)
+        and, when its goal database exists and holds a goal row, one
+        ``goal`` row (goal title + body). The rebuild is a single
+        transaction: delete all index rows, then re-insert from the
+        catalogue and the per-card goal databases.
+        """
+        cards = self.list_cards()
+        with self._board() as conn:
+            conn.execute("DELETE FROM card_search")
+            for card in cards:
+                self._index_card(conn, card)
+            count = conn.execute(
+                "SELECT COUNT(*) FROM card_search").fetchone()[0]
+        return int(count)
+
+    def refresh_card_search(self, card_id: str) -> None:
+        """Re-index one card (call after its goal text was written).
+
+        Deletes the card's existing index rows and re-inserts them from
+        the current catalogue record and goal database. A no-op for an
+        unknown card id (the card may have just been deleted).
+        """
+        try:
+            card = self.get_card(card_id)
+        except CardNotFoundError:
+            return
+        with self._board() as conn:
+            self._unindex_card(conn, card_id)
+            self._index_card(conn, card)
+
+    def _bootstrap_search_index(self) -> None:
+        """One-time bootstrap: rebuild the index if it is empty but cards exist.
+
+        Runs on every store construction; the check is two cheap
+        COUNT queries, and the rebuild only fires for databases created
+        before the FTS5 migration (or after an index wipe).
+        """
+        try:
+            with self._board() as conn:
+                indexed = conn.execute(
+                    "SELECT COUNT(*) FROM card_search").fetchone()[0]
+                cards = conn.execute(
+                    "SELECT COUNT(*) FROM cards").fetchone()[0]
+        except sqlite3.Error:
+            return  # never let the bootstrap break store construction
+        if not indexed and cards:
+            self.rebuild_search_index()
+
+    @staticmethod
+    def _index_card(conn: sqlite3.Connection, card: dict) -> None:
+        """Insert one card's index rows inside the caller's transaction.
+
+        The ``card`` row holds the catalogue title and description; the
+        ``goal`` row (when the goal database exists and has a goal row)
+        holds the goal title and body. Empty text is skipped so the
+        index stays small.
+        """
+        card_text = " ".join(
+            part for part in (card.get("title"), card.get("description"))
+            if part and part.strip())
+        if card_text:
+            conn.execute(
+                "INSERT INTO card_search (card_id, source, text) "
+                "VALUES (?, 'card', ?)",
+                (card["id"], card_text))
+        goal = _read_goal_row(card.get("goal_db"))
+        if goal is not None:
+            goal_text = " ".join(
+                part for part in goal if part and part.strip())
+            if goal_text:
+                conn.execute(
+                    "INSERT INTO card_search (card_id, source, text) "
+                    "VALUES (?, 'goal', ?)",
+                    (card["id"], goal_text))
+
+    @staticmethod
+    def _unindex_card(conn: sqlite3.Connection, card_id: str) -> None:
+        """Delete one card's index rows inside the caller's transaction."""
+        conn.execute("DELETE FROM card_search WHERE card_id = ?", (card_id,))
 
     # -- internals ----------------------------------------------------------
 

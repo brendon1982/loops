@@ -167,7 +167,8 @@ def create_board_card(title: str, description: str = "",
         raise ValueError("Card title must not be empty.")
     store = paths.get_board_store()
     card = store.create_card(title, description=description or "")
-    _write_goal_text(card["goal_db"], title, goal_text or "")
+    _write_goal_text(card["goal_db"], title, goal_text or "",
+                     card_id=card["id"])
     _publish_board("card_created", {"card": card})
     return card
 
@@ -196,7 +197,8 @@ def update_board_card(card_id: str, title: str = None,
     if goal_text is not None:
         # The goal row's title follows the card's (possibly just edited)
         # title; the goal text supplies the body.
-        _write_goal_text(card["goal_db"], card["title"], goal_text)
+        _write_goal_text(card["goal_db"], card["title"], goal_text,
+                         card_id=card_id)
         card["goal"] = _read_goal_text(card["goal_db"])
     _publish_board("card_updated", {"card": card})
     return card
@@ -297,8 +299,15 @@ def _connect_goal_db(path: str) -> sqlite3.Connection:
     return conn
 
 
-def _write_goal_text(goal_db: str, title: str, goal_text: str) -> None:
-    """Write the goal row: first line -> title, the rest -> body."""
+def _write_goal_text(goal_db: str, title: str, goal_text: str,
+                     card_id: str = None) -> None:
+    """Write the goal row: first line -> title, the rest -> body.
+
+    When ``card_id`` is given, the card's ``card_search`` index rows are
+    refreshed afterwards (the goal text is part of the full-text index;
+    FTS5 triggers cannot reach across databases, so the refresh is an
+    explicit call).
+    """
     goal_text = goal_text or ""
     lines = goal_text.split("\n", 1)
     body = lines[1] if len(lines) > 1 else ""
@@ -311,6 +320,8 @@ def _write_goal_text(goal_db: str, title: str, goal_text: str) -> None:
         conn.commit()
     finally:
         conn.close()
+    if card_id:
+        paths.get_board_store().refresh_card_search(card_id)
 
 
 def _read_goal_text(goal_db: str) -> dict:
