@@ -472,10 +472,14 @@ class BoardStore:
             params.append(time.time())
             params.append(feature_id)
             with self._board() as conn:
+                # Read the pre-update status first: the history row must
+                # record the transition from the old status, not from
+                # the one just written.
+                before = (self._feature_status(feature_id)
+                          if status is not None else None)
                 conn.execute("UPDATE features SET %s WHERE id = ?"
                              % ", ".join(sets), params)
                 if status is not None:
-                    before = self._feature_status(feature_id)
                     self._record_feature_history(
                         conn, feature_id, before, status, "status")
             if text_changed:
@@ -602,6 +606,167 @@ class BoardStore:
                 (feature_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    # -- review pipeline storage (goal 13/14) ----------------------------------
+    #
+    # The pipeline tables (``pipeline_runs`` / ``pipeline_steps`` /
+    # ``pipeline_events`` / ``goal_proposals``, board schema migration 11)
+    # are written by the feature coordinator (goal 14): the run/step
+    # lifecycle rows here, the event stream through
+    # ``ralphman.agent.sinks.PipelineEventSink``, and the consolidation
+    # proposals through :meth:`record_proposal` (the ``propose_goal``
+    # tool's write path).
+
+    def create_pipeline_run(self, feature_id: str, round: int) -> int:
+        """Insert a ``pipeline_runs`` row (status ``running``); return its id.
+
+        ``round`` is the feature's pipeline round number (1-based). The
+        feature must exist. The row starts ``running`` with ``started``
+        set; :meth:`finish_pipeline_run` closes it.
+        """
+        self.get_feature(feature_id)  # existence check
+        now = time.time()
+        with self._board() as conn:
+            cursor = conn.execute(
+                "INSERT INTO pipeline_runs (feature_id, round, status, "
+                "started, finished, outcome) VALUES (?, ?, 'running', ?, "
+                "NULL, NULL)",
+                (feature_id, int(round), now),
+            )
+            return int(cursor.lastrowid)
+
+    def get_pipeline_run(self, run_id: int) -> dict | None:
+        """Return one ``pipeline_runs`` row as a dict, or None."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT id, feature_id, round, status, started, finished, "
+                "outcome FROM pipeline_runs WHERE id = ?",
+                (int(run_id),),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def finish_pipeline_run(self, run_id: int, status: str,
+                            outcome: str = None) -> None:
+        """Close a pipeline run: set ``status``/``outcome``/``finished``.
+
+        ``status`` is ``complete`` (the run finished), ``failed`` (a
+        step or the consolidation errored), or ``stopped`` (cancelled).
+        """
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE pipeline_runs SET status = ?, outcome = ?, "
+                "finished = ? WHERE id = ?",
+                (status, outcome, time.time(), int(run_id)),
+            )
+
+    def list_pipeline_runs(self, feature_id: str = None) -> list[dict]:
+        """Return pipeline runs (optionally per feature), oldest first."""
+        sql = ("SELECT id, feature_id, round, status, started, finished, "
+               "outcome FROM pipeline_runs")
+        params: tuple = ()
+        if feature_id is not None:
+            sql += " WHERE feature_id = ?"
+            params = (feature_id,)
+        sql += " ORDER BY id ASC"
+        with self._board() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_pipeline_step(self, run_id: int, name: str,
+                             system_prompt: str) -> int:
+        """Insert a ``pipeline_steps`` row (status ``running``); return id.
+
+        The row snapshots the step config (name + system prompt) as it
+        was at run time. ``run_id`` must name an existing run.
+        """
+        if self.get_pipeline_run(run_id) is None:
+            raise ValueError("Pipeline run not found: %s" % run_id)
+        now = time.time()
+        with self._board() as conn:
+            cursor = conn.execute(
+                "INSERT INTO pipeline_steps (run_id, name, system_prompt, "
+                "status, started, finished, tokens, steps, error) "
+                "VALUES (?, ?, ?, 'running', ?, NULL, NULL, NULL, NULL)",
+                (int(run_id), name, system_prompt, now),
+            )
+            return int(cursor.lastrowid)
+
+    def finish_pipeline_step(self, run_id: int, step_id: int, status: str,
+                             *, tokens: int = None, steps: int = None,
+                             error: str = None) -> None:
+        """Close a pipeline step: status, counters, error, ``finished``."""
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE pipeline_steps SET status = ?, finished = ?, "
+                "tokens = ?, steps = ?, error = ? WHERE id = ? AND run_id = ?",
+                (status, time.time(), tokens, steps, error, int(step_id),
+                 int(run_id)),
+            )
+
+    def list_pipeline_steps(self, run_id: int) -> list[dict]:
+        """Return a run's steps in execution order."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT id, run_id, name, system_prompt, status, started, "
+                "finished, tokens, steps, error FROM pipeline_steps "
+                "WHERE run_id = ? ORDER BY id ASC", (int(run_id),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_proposal(self, feature_id: str, run_id: int, title: str,
+                        body: str = "", rationale: str = "") -> int:
+        """Insert a ``goal_proposals`` row (status ``proposed``); return id.
+
+        The write path of the ``propose_goal`` tool (consolidation
+        registry only). ``feature_id`` must name an existing feature;
+        ``run_id`` must name an existing pipeline run. The title must
+        not be empty.
+        """
+        self.get_feature(feature_id)  # existence check
+        if self.get_pipeline_run(run_id) is None:
+            raise ValueError("Pipeline run not found: %s" % run_id)
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Proposal title must not be empty.")
+        with self._board() as conn:
+            cursor = conn.execute(
+                "INSERT INTO goal_proposals (feature_id, run_id, title, "
+                "body, rationale, status, created, materialized_card_id) "
+                "VALUES (?, ?, ?, ?, ?, 'proposed', ?, NULL)",
+                (feature_id, int(run_id), title, body or "",
+                 rationale or "", time.time()),
+            )
+            return int(cursor.lastrowid)
+
+    def list_proposals(self, feature_id: str = None,
+                       status: str = None) -> list[dict]:
+        """Return proposals (optionally filtered), oldest first."""
+        sql = ("SELECT id, feature_id, run_id, title, body, rationale, "
+               "status, created, materialized_card_id FROM goal_proposals")
+        clauses = []
+        params: list = []
+        if feature_id is not None:
+            clauses.append("feature_id = ?")
+            params.append(feature_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY id ASC"
+        with self._board() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_proposal_materialized(self, proposal_id: int,
+                                   card_id: str) -> None:
+        """Mark a proposal ``materialized`` with its goal card id."""
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE goal_proposals SET status = 'materialized', "
+                "materialized_card_id = ? WHERE id = ?",
+                (card_id, int(proposal_id)),
+            )
 
     # -- movement and ordering ----------------------------------------------
 

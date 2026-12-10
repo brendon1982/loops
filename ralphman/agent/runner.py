@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from shared.normalization import normalize_tool_calls, normalize_tool_result
-from tools.review_registry import execute_tool, tool_metadata
+from tools import consolidation_registry, review_registry
 
 from ralphman.loop.engine import resolve_shell
 from ralphman.loop.settings import Settings
@@ -68,6 +68,13 @@ class _AgentState:
     max_steps: int
     steps: int = 0
     started: float = field(default_factory=time.time)
+    #: The run's tool registry wiring (set by :func:`run_agent`): the
+    #: dispatch/labelling functions, the tool specs bound into the chat
+    #: client, and the ``propose_goal`` context callable (or None).
+    execute_tool: object = None
+    tool_metadata: object = None
+    tool_specs: list = field(default_factory=list)
+    proposal_context: object = None
 
     def now(self) -> float:
         return time.time()
@@ -81,18 +88,19 @@ class _AgentState:
 
 
 def _default_chat(messages: list[dict], settings: Settings,
-                  model: str | None = None) -> dict:
+                  model: str | None = None, tool_specs: list | None = None) -> dict:
     """Production model client: one OpenAI-compatible chat call.
 
-    Binds the review registry's tool specs (core tools only) into the
-    shared OpenAI-compatible client. ``model`` overrides the settings
-    model (a pipeline step may pin its own model).
+    Binds the registry's tool specs into the shared OpenAI-compatible
+    client. ``tool_specs`` (injected by :func:`run_agent` from the run's
+    registry) defaults to the review registry's core tools. ``model``
+    overrides the settings model (a pipeline step may pin its own model).
     """
     from shared.api_client import chat
-    from tools.review_registry import TOOLS
 
+    specs = tool_specs if tool_specs is not None else review_registry.TOOLS
     return chat(settings.base_url, settings.api_key,
-                model or settings.model, messages, tools=TOOLS,
+                model or settings.model, messages, tools=specs,
                 max_tokens=settings.max_tokens)
 
 
@@ -111,6 +119,8 @@ def run_agent(
     max_iterations: int | None = None,
     max_steps: int | None = None,
     model: str | None = None,
+    registry=None,
+    proposal_context=None,
 ) -> AgentResult:
     """Run one bounded agent session until completion, failure, or stop.
 
@@ -128,9 +138,18 @@ def run_agent(
 
     ``chat`` is the model client: a callable taking the message list and
     returning one assistant message dict (``content``, ``tool_calls``).
-    Defaults to the real OpenAI-compatible client bound to the review
+    Defaults to the real OpenAI-compatible client bound to the run's
     registry. ``shell``/``shell_kind``/``shell_label`` default to the
     host shell detection (shared with the loop engine).
+
+    ``registry`` selects the tool registry the run executes against
+    (default: :mod:`tools.review_registry`; the consolidation stage of
+    a pipeline run passes :mod:`tools.consolidation_registry`). The
+    registry's tool specs are bound into the default chat client; a
+    custom ``chat`` that accepts a ``tool_specs`` keyword receives them
+    too. ``proposal_context`` (optional) is the zero-argument callable
+    the ``propose_goal`` tool resolves its ``(feature_id, run_id)``
+    binding through (wired by the coordinator, goal 14).
 
     Unlike the loop engine there are no promise tags, no progress
     record, and no stuck/duplicate machinery: the run completes when the
@@ -148,6 +167,8 @@ def run_agent(
     shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
                                                    shell_label)
 
+    if registry is None:
+        registry = review_registry
     state = _AgentState(
         sink=sink,
         workspace=workspace,
@@ -161,6 +182,10 @@ def run_agent(
                            else settings.max_iterations),
         max_steps=max(1, max_steps if max_steps is not None
                       else settings.max_steps),
+        execute_tool=registry.execute_tool,
+        tool_metadata=registry.tool_metadata,
+        tool_specs=list(registry.TOOLS),
+        proposal_context=proposal_context,
     )
 
     iteration = 0
@@ -180,6 +205,7 @@ def run_agent(
             })
 
             outcome = _run_iteration(state, iteration, system_prompt, chat)
+
             status = outcome["status"]
 
             # Cancellation wins over everything: a stop is reported even
@@ -222,6 +248,22 @@ def run_agent(
               "without completion",
         iterations=iteration, steps=state.steps,
     )
+
+
+def _chat_accepts_tool_specs(chat) -> bool:
+    """True when the chat client accepts a ``tool_specs`` keyword.
+
+    The production client binds the registry's tool specs per call (the
+    consolidation run needs the consolidation registry's specs); fake
+    test clients take only the message list, so the runner adapts.
+    """
+    import inspect
+
+    try:
+        signature = inspect.signature(chat)
+    except (TypeError, ValueError):
+        return False
+    return "tool_specs" in signature.parameters
 
 
 def _build_system_prompt(goal_text: str, instructions: str,
@@ -270,12 +312,18 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         },
     ]
 
+    # The production client binds the registry's tool specs per call;
+    # fake test clients take only the message list, so the runner adapts.
+    chat_kwargs = {}
+    if _chat_accepts_tool_specs(chat):
+        chat_kwargs["tool_specs"] = state.tool_specs
+
     for step in range(1, state.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
         state.steps += 1
 
-        message = chat(messages)
+        message = chat(messages, **chat_kwargs)
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
 
@@ -318,7 +366,8 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
             arguments = json.loads(raw_arguments or "{}")
             if not isinstance(arguments, dict):
                 raise ValueError("arguments must be a JSON object")
-            command = tool_metadata(name, arguments).get("label", name)
+            command = state.tool_metadata(name, arguments).get(
+                "label", name)
         except (json.JSONDecodeError, ValueError) as exc:
             result = f"error: tool arguments are not valid JSON: {exc}"
             exit_code = None
@@ -332,7 +381,7 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                 "command": command,
                 "arguments": arguments,
             })
-            outcome = execute_tool(
+            outcome = state.execute_tool(
                 name,
                 arguments,
                 workspace=state.workspace,
@@ -347,6 +396,7 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                 max_write_size=state.settings.max_write_size,
                 max_hunks=state.settings.max_edit_hunks,
                 board_path=state.settings.board_path,
+                proposal_context=state.proposal_context,
             )
             result = outcome.result
             exit_code = outcome.exit_code

@@ -64,6 +64,12 @@ board_store = None
 # get_scheduler(); configure() stops any running instance first.
 scheduler = None
 
+# The in-server feature coordinator (goal 14). Built lazily by
+# scheduler_service.get_coordinator(); configure() stops any running
+# instance first. The coordinator's hooks are wired onto the scheduler
+# when both are built.
+coordinator = None
+
 # The in-server log exporter thread (goal 06): mirrors goal-database
 # events out to the .ralph tree. Started/stopped with the server.
 log_exporter = None
@@ -155,7 +161,7 @@ def configure(root=None, instance=None, data_dir=None):
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
     global CHAT_DB_FILE, chat_store
     global settings_store
-    global BOARD_DB_FILE, board_store, scheduler, log_exporter
+    global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -184,6 +190,12 @@ def configure(root=None, instance=None, data_dir=None):
     if scheduler is not None:
         scheduler.stop()
     scheduler = None
+    # Stop the coordinator before repointing the board store: it reads
+    # the store to watch feature state, and its cancel event stops any
+    # in-flight pipeline run (no agent subprocess is orphaned).
+    if coordinator is not None:
+        coordinator.stop()
+    coordinator = None
     # Drop the old store's stop hook: it resolves the scheduler through
     # this module, and the hook must not outlive the store it guards.
     if board_store is not None:

@@ -14,9 +14,11 @@ import threading
 import paths
 
 try:
+    from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
     from ralphman import scheduler as scheduler_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import coordinator as coordinator_module
     import log_exporter as log_exporter_module
     import scheduler as scheduler_module
 
@@ -146,6 +148,11 @@ def get_scheduler() -> scheduler_module.Scheduler:
     The scheduler is a daemon thread inside this process (never a
     subprocess), wired with the real board store and the v2 loop
     runner. Tests may replace ``paths.scheduler`` directly.
+
+    When the feature coordinator (goal 14) exists, the scheduler's
+    coordinator hooks are (re)wired onto it: rollup detection and
+    attention flagging run inline on the scheduler thread, and the
+    coordinator's eligibility/ordering hooks gate the todo scan.
     """
     if paths.scheduler is None:
         store = paths.get_board_store()
@@ -155,7 +162,42 @@ def get_scheduler() -> scheduler_module.Scheduler:
         # (see BoardStore.delete_feature).
         store.stop_hook = _stop_current_loop
         paths.scheduler = scheduler_module.Scheduler(store, _run_card_loop)
+    _wire_coordinator_hooks(paths.scheduler)
     return paths.scheduler
+
+
+def get_coordinator() -> coordinator_module.Coordinator:
+    """Return the module-level Coordinator, constructing it on first use.
+
+    The coordinator is the feature-lifecycle brain (goal 14): a daemon
+    thread inside this process whose hooks are wired onto the
+    scheduler. Building it also builds the scheduler (the hooks need
+    it), so the two are always consistent. Tests may replace
+    ``paths.coordinator`` directly.
+    """
+    if paths.coordinator is None:
+        store = paths.get_board_store()
+        paths.coordinator = coordinator_module.Coordinator(
+            store, board_path=paths.BOARD_DB_FILE,
+            workspace=paths.ROOT_DIR)
+    get_scheduler()  # ensures the scheduler exists and the hooks are wired
+    return paths.coordinator
+
+
+def _wire_coordinator_hooks(scheduler) -> None:
+    """Wire the coordinator's hooks onto the scheduler (idempotent).
+
+    The scheduler stays feature-agnostic: it only calls the injected
+    hooks. When no coordinator exists yet the hooks stay None (the
+    scheduler behaves exactly as before — plain cards keep working).
+    """
+    coordinator = paths.coordinator
+    if coordinator is None:
+        return
+    scheduler.on_card_done = coordinator.on_card_done
+    scheduler.on_card_failed = coordinator.on_card_failed
+    scheduler.eligibility = coordinator.card_eligible
+    scheduler.order_key = coordinator.feature_order_key
 
 
 def _stop_current_loop() -> bool:
@@ -188,13 +230,31 @@ def scheduler_status() -> dict:
 
     Also reports ``blockedCards``: the todo cards whose ``depends_on``
     links are not all satisfied, each with its unmet dependencies (so
-    the UI and tools can see why the scheduler is idle).
+    the UI and tools can see why the scheduler is idle), and the
+    feature coordinator's state (goal 14): ``coordinator`` with its
+    ``running`` flag and the feature whose pipeline run is in flight.
     """
     sched = get_scheduler()
     return {
         "running": sched.is_running,
         "currentCardId": sched.current_card_id,
         "blockedCards": _blocked_cards_payload(sched.store),
+        "coordinator": coordinator_status_payload(),
+    }
+
+
+def coordinator_status_payload() -> dict:
+    """Serialise the coordinator's state for the status API.
+
+    Degrades to a stopped payload when no coordinator exists (the
+    status endpoint must never fail because of the coordinator).
+    """
+    coordinator = paths.coordinator
+    if coordinator is None:
+        return {"running": False, "currentFeatureId": None}
+    return {
+        "running": coordinator.is_running,
+        "currentFeatureId": coordinator.current_feature_id,
     }
 
 
@@ -253,6 +313,112 @@ def scheduler_stop_current() -> tuple[bool, str]:
     if not sched.stop_current():
         return False, "No loop is running."
     return True, "Loop stop requested."
+
+
+# -- feature coordinator control (goal 14) -----------------------------------
+#
+# The coordinator is wired like the scheduler (a daemon thread in this
+# process, lazily built, stopped by configure()/shutdown_all). The
+# system-level start/stop below is what the UI's single "Start work /
+# Stop work" button calls; the individual coordinator endpoints remain
+# for finer control but are not surfaced as separate UI switches.
+
+
+def coordinator_start() -> tuple[bool, str]:
+    """Start the coordinator thread. Returns (ok, message).
+
+    The coordinator resumes watching feature state: rollup detection,
+    pipeline triggering, materialization, and the attention-flag
+    refresh. Crash recovery of stale ``reviewing`` features runs first
+    (the same contract as the scheduler's recovery).
+    """
+    import board_api
+
+    coord = get_coordinator()
+    if coord.is_running:
+        return False, "Coordinator is already running."
+    coord.recover()
+    coord.start()
+    board_api._publish_board("coordinator_status", coordinator_status_payload())
+    return True, "Coordinator started."
+
+
+def coordinator_stop() -> tuple[bool, str]:
+    """Stop the coordinator (cancelling any in-flight pipeline). (ok, msg).
+
+    Goal loops keep running: the scheduler is independent. A stopped
+    coordinator does no rollup detection, no pipeline triggering, and
+    no materialization.
+    """
+    import board_api
+
+    coord = paths.coordinator
+    if coord is None or not coord.is_running:
+        return False, "Coordinator is not running."
+    coord.stop()
+    board_api._publish_board("coordinator_status",
+                             {"running": False, "currentFeatureId": None})
+    return True, "Coordinator stopped."
+
+
+def system_start() -> tuple[bool, str]:
+    """Start the goal scheduler and the coordinator together.
+
+    The UI's single "Start work" action: the user never reasons about
+    individual components. Returns (ok, message); a component that is
+    already running is not an error (the call is idempotent).
+    """
+    messages = []
+    sched = get_scheduler()
+    if sched.is_running:
+        messages.append("Scheduler already running.")
+    else:
+        sched.recover()
+        sched.start()
+        messages.append("Scheduler started.")
+    coord = get_coordinator()
+    if coord.is_running:
+        messages.append("Coordinator already running.")
+    else:
+        coord.recover()
+        coord.start()
+        messages.append("Coordinator started.")
+    import board_api
+    board_api._publish_board("scheduler_status", scheduler_status())
+    return True, " ".join(messages)
+
+
+def system_stop() -> tuple[bool, str]:
+    """Stop the goal scheduler and the coordinator together.
+
+    The UI's single "Stop work" action. Stopping the scheduler cancels
+    any running loop; stopping the coordinator cancels any in-flight
+    pipeline run. Both are safe when already stopped.
+    """
+    messages = []
+    sched = paths.scheduler
+    if sched is not None and sched.is_running:
+        sched.stop()
+        messages.append("Scheduler stopped.")
+    else:
+        messages.append("Scheduler not running.")
+    coord = paths.coordinator
+    if coord is not None and coord.is_running:
+        coord.stop()
+        messages.append("Coordinator stopped.")
+    else:
+        messages.append("Coordinator not running.")
+    import board_api
+    board_api._publish_board("scheduler_status", scheduler_status())
+    return True, " ".join(messages)
+
+
+def system_status() -> dict:
+    """Combined scheduler + coordinator status for the system endpoints."""
+    return {
+        "scheduler": scheduler_status(),
+        "coordinator": coordinator_status_payload(),
+    }
 
 
 def _detect_chat_shell():

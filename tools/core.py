@@ -51,6 +51,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.board_support import get_board_store, resolve_board_path
+from tools.propose_goal import TOOL_SPEC as PROPOSE_GOAL_SPEC
+from tools.propose_goal import propose_goal as _propose_goal
 from tools.board_tools import BOARD_CORE_TOOL_SPECS
 from tools.board_tools import board_create
 from tools.board_tools import board_delete
@@ -357,6 +359,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         board_path: str | None = None,
         progress_read=None,
         progress_write=None,
+        proposal_context=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -384,6 +387,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         ``ProgressStore`` callables the ``progress_update`` tool
         operates on (the v2 loop engine wires them from its
         ``progress_store``); when either is ``None`` the tool reports an
+        error instead of writing.
+
+        ``proposal_context`` (optional) is the callable the
+        ``propose_goal`` tool (consolidation registry only) uses to
+        resolve its ``(feature_id, run_id)`` binding: a zero-argument
+        callable returning a ``(feature_id, run_id)`` tuple, wired by
+        the coordinator (goal 14). When ``None`` the tool reports an
         error instead of writing.
         """
         if name not in routable:
@@ -459,6 +469,38 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 timed_out=False,
                 command=f"edit_file {path} ({len(edits)} hunk(s))",
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
+            )
+
+        if name == "propose_goal":
+            # The consolidation agent's only write path (goal 14). The
+            # coordinator binds the (feature_id, run_id) context through
+            # ``proposal_context``; the agent's model never supplies it.
+            if proposal_context is None:
+                result = ("error: propose_goal is not bound to a "
+                          "feature/run in this context")
+            else:
+                try:
+                    feature_id, run_id = proposal_context()
+                except Exception as exc:  # noqa: BLE001 - never escape
+                    feature_id = run_id = None
+                    result = f"error: {type(exc).__name__}: {exc}"
+                else:
+                    resolved_board_path = resolve_board_path(
+                        board_path, workspace)
+                    store = get_board_store(resolved_board_path, workspace)
+                    if isinstance(store, str):
+                        result = store
+                    else:
+                        result = _propose_goal(
+                            store, arguments,
+                            feature_id=feature_id, run_id=run_id)
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command="propose_goal",
+                metadata={"tool": name},
             )
 
         if name == "progress_update":
@@ -626,6 +668,11 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["path"] = path
             metadata["hunks"] = len(edits)
             metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+        elif name == "propose_goal" and name in registered:
+            title = str(arguments.get("title") or "").strip()
+            metadata["title"] = title
+            metadata["label"] = ("propose_goal %s" % title) if title \
+                else "propose_goal"
         elif name == "progress_update" and name in registered:
             mode = str(arguments.get("mode") or "append")
             metadata["mode"] = mode

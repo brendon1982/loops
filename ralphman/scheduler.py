@@ -38,6 +38,23 @@ the same id) reaches ``done``, or the link is removed.
 Crash recovery: :meth:`Scheduler.recover` is called at server startup
 and moves any card left in ``wip`` (its loop died with the process) to
 ``failed`` with an explanatory error, so state never silently rots.
+
+Feature-coordinator hooks (goal 14): the scheduler exposes three
+injection points the feature coordinator (:mod:`ralphman.coordinator`)
+uses without the scheduler knowing about features:
+
+* ``eligibility`` — an optional ``(card) -> bool`` hook consulted for
+  every todo card after dependency gating; a card the hook rejects is
+  skipped (the coordinator uses it for feature-status gating);
+* ``order_key`` — an optional ``(card) -> tuple`` hook replacing the
+  ``(position, id)`` pick key (the coordinator uses it for FIFO by
+  feature position);
+* ``on_card_done(card)`` / ``on_card_failed(card)`` — called inline on
+  the scheduler thread right after the lifecycle move, so the
+  coordinator's rollup detection and attention flagging are immediate
+  (no polling). Because the hooks run on the scheduler thread, a
+  pipeline run triggered from ``on_card_done`` executes while no goal
+  loop is in flight — the single-worker constraint holds.
 """
 
 from __future__ import annotations
@@ -70,10 +87,18 @@ class Scheduler:
     its own worker thread and waits for it to finish before moving on.
     """
 
-    def __init__(self, store, loop_runner, poll_interval: float = POLL_INTERVAL):
+    def __init__(self, store, loop_runner, poll_interval: float = POLL_INTERVAL,
+                 eligibility=None, order_key=None, on_card_done=None,
+                 on_card_failed=None):
         self.store = store
         self.loop_runner = loop_runner
         self.poll_interval = poll_interval
+        # Feature-coordinator hooks (goal 14); all optional, so the
+        # scheduler behaves exactly as before when none are wired.
+        self.eligibility = eligibility
+        self.order_key = order_key
+        self.on_card_done = on_card_done
+        self.on_card_failed = on_card_failed
         self._thread: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -179,9 +204,36 @@ class Scheduler:
             return None
         blocked_ids = {entry["id"] for entry in self.store.blocked_cards()}
         eligible = [c for c in todo if c["id"] not in blocked_ids]
+        if self.eligibility is not None:
+            eligible = [c for c in eligible if self._eligible(c)]
         if not eligible:
             return None
+        # The ordering hook (goal 14) may reorder the pick: feature
+        # ordering is FIFO by feature position, so the scheduler asks
+        # the hook for the sort key instead of using the raw card
+        # position. Without a hook the plain (position, id) pick applies.
+        if self.order_key is not None:
+            return min(eligible, key=self._order_key)
         return min(eligible, key=lambda c: (c["position"], c["id"]))
+
+    def _order_key(self, card: dict):
+        """Consult the ordering hook; a raising hook falls back to position."""
+        try:
+            return self.order_key(card)
+        except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            return (card["position"], card["id"])
+
+    def _eligible(self, card: dict) -> bool:
+        """Consult the eligibility hook; a raising hook means "not eligible".
+
+        The hook is the coordinator's feature-status gate (goal 14);
+        an exception from it must never crash the scheduler, so a
+        broken hook degrades to skipping the card.
+        """
+        try:
+            return bool(self.eligibility(card))
+        except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            return False
 
     def _run_card(self, card: dict) -> None:
         """Move one card to wip, run its loop, apply the lifecycle rules."""
@@ -236,17 +288,44 @@ class Scheduler:
                                  exit_status="complete")
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="complete", error=None)
+            self._notify_done(card_id)
         elif status == "stopped":
             self.store.move_card(card_id, "failed", reason="stop",
                                  exit_status="stopped")
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="stopped", error=None)
+            self._notify_failed(card_id)
         else:
             error = getattr(result, "error", "") or "loop failed"
             self.store.move_card(card_id, "failed", reason="scheduler",
                                  exit_status="failed", error=error)
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="failed", error=error)
+            self._notify_failed(card_id)
+
+    def _notify_done(self, card_id: str) -> None:
+        """Call the ``on_card_done`` hook (coordinator rollup, goal 14).
+
+        Runs inline on the scheduler thread after the lifecycle move;
+        a raising hook is logged away so the scheduler never dies.
+        """
+        hook = self.on_card_done
+        if hook is None:
+            return
+        try:
+            hook(self.store.get_card(card_id))
+        except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            pass
+
+    def _notify_failed(self, card_id: str) -> None:
+        """Call the ``on_card_failed`` hook (attention flag, goal 14)."""
+        hook = self.on_card_failed
+        if hook is None:
+            return
+        try:
+            hook(self.store.get_card(card_id))
+        except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            pass
 
     # -- internals -------------------------------------------------------------
 

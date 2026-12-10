@@ -203,6 +203,14 @@ class RalphManHandler(BaseHTTPRequestHandler):
             ok, message = scheduler_service.scheduler_start()
             return self._send_json({"ok": ok, "message": message},
                                    200 if ok else 409)
+        if parsed.path == "/api/coordinator/start":
+            ok, message = scheduler_service.coordinator_start()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/system/start":
+            ok, message = scheduler_service.system_start()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
         if parsed.path == "/api/chats" \
                 or parsed.path.startswith("/api/chats/"):
             return chat_api.handle_chats_post(self, parsed.path, parsed)
@@ -224,6 +232,14 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return goals_api.handle_goals_delete(self, parsed.path, parsed)
         if parsed.path == "/api/scheduler/stop":
             ok, message = scheduler_service.scheduler_stop()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/coordinator/stop":
+            ok, message = scheduler_service.coordinator_stop()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/system/stop":
+            ok, message = scheduler_service.system_stop()
             return self._send_json({"ok": ok, "message": message},
                                    200 if ok else 409)
         if parsed.path.startswith("/api/board/features/"):
@@ -280,6 +296,11 @@ def main():
     # Crash recovery: any card left in wip died with the previous server
     # process; move it to failed so state never silently rots.
     scheduler_service.get_scheduler().recover()
+    # Coordinator crash recovery (goal 14): a feature left in
+    # ``reviewing`` died with the previous server process; its
+    # in-flight pipeline run is marked failed and the feature flagged
+    # attention (no auto re-run — the user decides).
+    scheduler_service.get_coordinator().recover()
     # Start the log exporter alongside the scheduler: it mirrors goal
     # database events out to the .ralph tree in the background.
     scheduler_service.get_log_exporter().start()

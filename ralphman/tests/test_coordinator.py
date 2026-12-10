@@ -1,0 +1,480 @@
+#!/usr/bin/env python3
+"""Unit tests for the feature coordinator (ralphman/coordinator.py).
+
+The agent runner is injected as a fake, so no network, no model, and no
+subprocesses are involved. The board store is a real ``BoardStore`` in a
+temp dir (the pipeline/proposal tables are part of the contract under
+test).
+
+Run with:  python -m unittest ralphman.tests.test_coordinator -v
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import migrations
+
+import board_migrations  # noqa: E402,F401  (registers the schemas)
+from board import BoardStore  # noqa: E402
+from coordinator import (  # noqa: E402
+    GOAL_TEXT_TEMPLATE,
+    RECOVERY_ERROR,
+    Coordinator,
+)
+from scheduler import Scheduler  # noqa: E402
+
+
+class FakeResult:
+    """Stand-in for ralphman.agent.runner.AgentResult."""
+
+    def __init__(self, status: str, error: str = ""):
+        self.status = status
+        self.error = error
+        self.iterations = 1
+        self.steps = 1
+
+
+class FakeAgentRunner:
+    """Scripted agent runner for the coordinator's pipeline runs.
+
+    Every call is recorded as a dict of the keyword arguments the
+    coordinator passes (``registry``, ``proposal_context``,
+    ``goal_text``, ...). The scripted result for a call is chosen by
+    the ``responder`` callable ``(call_index, call) -> FakeResult |
+    str``; a string result is treated as ``FakeResult(string)``. When
+    the responder returns None the call performs no side effect and
+    returns ``FakeResult("complete")``.
+    """
+
+    def __init__(self, responder=None):
+        self.responder = responder or (lambda index, call: None)
+        self.calls = []
+        self._lock = threading.Lock()
+
+    def __call__(self, goal_text, instructions, sink, settings,
+                 cancel_event, *, model=None, max_iterations=None,
+                 max_steps=None, registry=None, proposal_context=None,
+                 workspace=None):
+        with self._lock:
+            call = {
+                "goal_text": goal_text,
+                "instructions": instructions,
+                "sink": sink,
+                "settings": settings,
+                "cancel_event": cancel_event,
+                "model": model,
+                "max_iterations": max_iterations,
+                "max_steps": max_steps,
+                "registry": registry,
+                "proposal_context": proposal_context,
+                "workspace": workspace,
+            }
+            index = len(self.calls)
+            self.calls.append(call)
+        result = self.responder(index, call)
+        if result is None:
+            return FakeResult("complete")
+        if isinstance(result, str):
+            return FakeResult(result)
+        return result
+
+
+class CoordinatorTestBase(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-coordinator-test-")
+        self.board_path = os.path.join(self.tmpdir, "board.db")
+        self.store = BoardStore(self.board_path)
+        self.settings = {
+            "reviewPipeline": [
+                {"name": "lint", "systemPrompt": "Check the lint."},
+                {"name": "docs", "systemPrompt": "Check the docs."},
+            ],
+            "maxPipelineRounds": 2,
+        }
+        self.coordinator = Coordinator(
+            self.store,
+            agent_runner=FakeAgentRunner(),
+            settings_provider=lambda: self.settings,
+            board_path=self.board_path,
+            workspace=self.tmpdir,
+            refresh_interval=0.02,
+        )
+
+    def tearDown(self):
+        self.coordinator.stop()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    # -- helpers -----------------------------------------------------------
+
+    def make_feature(self, title="Feature", status="running",
+                     position=None) -> dict:
+        return self.store.create_feature(title, status=status,
+                                         position=position)
+
+    def make_card(self, feature_id=None, title="Card",
+                  column="todo") -> dict:
+        return self.store.create_card(title, column=column,
+                                      feature_id=feature_id)
+
+    def wait_for(self, predicate, timeout: float = 5.0) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def start_coordinator(self):
+        self.coordinator.start()
+        self.assertTrue(self.wait_for(lambda: self.coordinator.is_running))
+
+
+class RollupTest(CoordinatorTestBase):
+    def test_rollup_triggers_pipeline_and_clean_round_completes(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.get_card(card["id"]))  # still in wip: no rollup
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "running")
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        # The feature moved to reviewing and the pipeline ran inline.
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "complete")
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["round"], 1)
+        self.assertEqual(runs[0]["status"], "complete")
+        self.assertEqual(runs[0]["outcome"], "clean")
+        # Both review steps plus the consolidation ran, in order.
+        steps = self.store.list_pipeline_steps(runs[0]["id"])
+        self.assertEqual([s["name"] for s in steps],
+                         ["lint", "docs", "consolidation"])
+        self.assertTrue(all(s["status"] == "complete" for s in steps))
+        # The status transitions are recorded in the feature history.
+        history = self.store.feature_history(feature["id"])
+        transitions = [(row["from_column"], row["to_column"])
+                       for row in history if row["reason"] == "status"]
+        self.assertIn(("running", "reviewing"), transitions)
+        self.assertIn(("reviewing", "complete"), transitions)
+
+    def test_findings_materialize_goals_and_return_feature_to_running(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+
+        def responder(index, call):
+            if call["proposal_context"] is not None:
+                # The consolidation agent proposes two follow-up goals.
+                self.store.record_proposal(
+                    feature["id"], call["proposal_context"][1],
+                    title="Fix the lint", body="Repair the lint errors.",
+                    rationale="The review found lint failures.")
+                self.store.record_proposal(
+                    feature["id"], call["proposal_context"][1],
+                    title="Update the docs", body="Refresh the docs.",
+                    rationale="The review found stale docs.")
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "running")
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(runs[0]["outcome"], "findings")
+        # The proposals are materialized as todo cards scoped to the
+        # feature, with the goal text from title/body/rationale.
+        proposals = self.store.list_proposals(feature_id=feature["id"])
+        self.assertEqual(len(proposals), 2)
+        self.assertTrue(all(p["status"] == "materialized"
+                            for p in proposals))
+        cards = self.store.cards_for_feature(feature["id"])
+        new_cards = [c for c in cards if c["id"] != card["id"]]
+        self.assertEqual(len(new_cards), 2)
+        for proposal, new_card in zip(proposals, new_cards):
+            self.assertEqual(new_card["column"], "todo")
+            self.assertEqual(new_card["title"], proposal["title"])
+            self.assertEqual(new_card["description"],
+                             GOAL_TEXT_TEMPLATE.format(
+                                 title=proposal["title"],
+                                 body=proposal["body"],
+                                 rationale=proposal["rationale"]))
+            self.assertEqual(proposal["materialized_card_id"],
+                             new_card["id"])
+
+    def test_consolidation_binds_feature_and_run_context(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        calls = self.coordinator._agent_runner.calls
+        self.assertEqual(len(calls), 3)  # lint, docs, consolidation
+        # Only the consolidation run carries the proposal context.
+        self.assertIsNone(calls[0]["proposal_context"])
+        self.assertIsNone(calls[1]["proposal_context"])
+        context = calls[2]["proposal_context"]
+        self.assertIsNotNone(context)
+        feature_id, run_id = context
+        self.assertEqual(feature_id, feature["id"])
+        self.assertEqual(run_id,
+                         self.store.list_pipeline_runs(feature["id"])[0]["id"])
+        # The consolidation registry is the review registry + propose_goal.
+        from tools import consolidation_registry
+        self.assertIs(calls[2]["registry"], consolidation_registry)
+        names = [spec["function"]["name"]
+                 for spec in consolidation_registry.TOOLS]
+        self.assertIn("propose_goal", names)
+
+    def test_step_failure_fails_the_run(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+
+        def responder(index, call):
+            if call["instructions"] == "Check the docs.":
+                return FakeResult("failed", "docs step exploded")
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(runs[0]["status"], "failed")
+        self.assertIn("docs", runs[0]["outcome"])
+        # The feature stays reviewing (the user decides the re-run).
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "reviewing")
+
+
+class RoundCapTest(CoordinatorTestBase):
+    def test_round_cap_with_findings_goes_to_attention(self):
+        feature = self.make_feature()
+        # A failed card keeps findings present across rounds.
+        self.make_card(feature["id"], title="broken", column="failed")
+        self.start_coordinator()
+        # Rounds 1 and 2 run (the cap is 2). The fake runner proposes
+        # nothing, so each round is clean and completes the feature;
+        # the coordinator re-enters reviewing before each round, exactly
+        # as a real rollup would.
+        for _ in range(2):
+            self.store.update_feature(feature["id"], status="reviewing")
+            self.coordinator.run_pipeline(feature["id"])
+            self.assertEqual(
+                self.store.get_feature(feature["id"])["status"],
+                "complete")
+        # Round 3 exceeds the cap (maxPipelineRounds = 2): the run is
+        # recorded, the feature goes to attention, no more rounds run.
+        # (The feature must be reviewing for a round to start; a real
+        # rollup would have put it there.)
+        self.store.update_feature(feature["id"], status="reviewing")
+        self.coordinator.run_pipeline(feature["id"])
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 3)
+        self.assertEqual(runs[2]["outcome"], "cap")
+        self.assertEqual(runs[2]["status"], "complete")
+        feature_row = self.store.get_feature(feature["id"])
+        self.assertEqual(feature_row["status"], "attention")
+        self.assertEqual(feature_row["needs_attention"], 1)
+        self.assertIn("[attention]", feature_row["description"])
+        # A further round does nothing: the feature is not reviewing.
+        self.assertIsNone(self.coordinator.run_pipeline(feature["id"]))
+        self.assertEqual(len(self.store.list_pipeline_runs(feature["id"])), 3)
+        # The queue is blocked while the feature needs attention.
+        other = self.make_feature(title="other")
+        self.assertFalse(self.coordinator.card_eligible(
+            self.make_card(other["id"])))
+
+
+class FailureFlagTest(CoordinatorTestBase):
+    def test_goal_failure_flags_attention_and_flag_clears(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()
+        self.coordinator.on_card_failed(
+            self.store.move_card(card["id"], "failed", reason="scheduler"))
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 1)
+        # The user resolves the failed card (moves it back to todo).
+        self.store.move_card(card["id"], "todo", reason="user")
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["needs_attention"]
+            == 0))
+
+    def test_attention_status_keeps_flag_until_user_moves_feature(self):
+        feature = self.make_feature()
+        self.store.update_feature(feature["id"], status="attention",
+                                  needs_attention=1)
+        self.start_coordinator()
+        # No failed cards, but the status is attention: the flag stays
+        # until the user moves the feature back (their decision).
+        self.assertTrue(self.wait_for(lambda: True, timeout=0.1))
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 1)
+
+
+class EligibilityTest(CoordinatorTestBase):
+    def test_plain_cards_always_eligible(self):
+        plain = self.make_card(title="plain")
+        self.assertTrue(self.coordinator.card_eligible(plain))
+
+    def test_feature_scoped_card_eligible_only_when_feature_running(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"])
+        self.assertTrue(self.coordinator.card_eligible(card))
+        self.store.update_feature(feature["id"], status="draft")
+        self.assertFalse(self.coordinator.card_eligible(card))
+
+    def test_attention_feature_blocks_the_whole_queue(self):
+        blocked = self.make_feature(title="blocked", status="attention")
+        other = self.make_feature(title="other")
+        other_card = self.make_card(other["id"])
+        self.assertFalse(self.coordinator.card_eligible(other_card))
+        self.assertTrue(self.coordinator.card_eligible(
+            self.make_card(title="plain")))
+
+    def test_reviewing_feature_blocks_the_whole_queue(self):
+        reviewing = self.make_feature(title="reviewing", status="reviewing")
+        other = self.make_feature(title="other")
+        other_card = self.make_card(other["id"])
+        self.assertFalse(self.coordinator.card_eligible(other_card))
+
+    def test_order_key_prefers_older_features_fifo(self):
+        old = self.make_feature(title="old", position=1.0)
+        new = self.make_feature(title="new", position=2.0)
+        old_card = self.make_card(old["id"], title="old card")
+        new_card = self.make_card(new["id"], title="new card")
+        plain = self.make_card(title="plain")
+        self.assertLess(self.coordinator.feature_order_key(old_card),
+                        self.coordinator.feature_order_key(new_card))
+        # Plain cards sort among themselves by their own position.
+        self.assertEqual(self.coordinator.feature_order_key(plain),
+                         (0.0, plain["position"], plain["id"]))
+
+    def test_scheduler_picks_older_feature_first(self):
+        old = self.make_feature(title="old", position=1.0)
+        new = self.make_feature(title="new", position=2.0)
+        old_card = self.make_card(old["id"], title="old card")
+        new_card = self.make_card(new["id"], title="new card")
+        runner_calls = []
+
+        def loop_runner(card, cancel_event):
+            runner_calls.append(card["id"])
+            return FakeResult("complete")
+
+        scheduler = Scheduler(
+            self.store, loop_runner, poll_interval=0.01,
+            eligibility=self.coordinator.card_eligible,
+            order_key=self.coordinator.feature_order_key)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(new_card["id"])["column"]
+                == "done"))
+        finally:
+            scheduler.stop()
+        # The older feature's goal ran first, even though the newer
+        # feature's card has the lower board position.
+        self.assertEqual(runner_calls, [old_card["id"], new_card["id"]])
+
+
+class RecoveryTest(CoordinatorTestBase):
+    def test_stale_reviewing_feature_is_recovered(self):
+        feature = self.make_feature(status="reviewing")
+        run_id = self.store.create_pipeline_run(feature["id"], 1)
+        recovered = self.coordinator.recover()
+        self.assertEqual(recovered, [feature["id"]])
+        run = self.store.get_pipeline_run(run_id)
+        self.assertEqual(run["status"], "failed")
+        self.assertEqual(run["outcome"], RECOVERY_ERROR)
+        feature_row = self.store.get_feature(feature["id"])
+        self.assertEqual(feature_row["needs_attention"], 1)
+        self.assertIn(RECOVERY_ERROR, feature_row["description"])
+        # No auto re-run: the feature stays reviewing, no new run.
+        self.assertEqual(feature_row["status"], "reviewing")
+        self.assertEqual(len(self.store.list_pipeline_runs(feature["id"])), 1)
+
+    def test_recovery_ignores_other_statuses(self):
+        running = self.make_feature(title="running", status="running")
+        self.store.create_pipeline_run(running["id"], 1)
+        self.assertEqual(self.coordinator.recover(), [])
+        self.assertEqual(
+            self.store.get_pipeline_run(
+                self.store.list_pipeline_runs(running["id"])[0]["id"]
+            )["status"], "running")
+
+
+class StoppedCoordinatorTest(CoordinatorTestBase):
+    def test_stopped_coordinator_does_not_run_pipelines(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        # Not started: on_card_done still moves the feature to
+        # reviewing (the rollup transition), but run_pipeline is gated
+        # on is_running, so no pipeline run happens.
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "reviewing")
+        self.assertEqual(self.store.list_pipeline_runs(feature["id"]), [])
+        self.assertIsNone(self.coordinator.run_pipeline(feature["id"]))
+
+    def test_started_coordinator_resumes(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(self.store.list_pipeline_runs(feature["id"]), [])
+        self.start_coordinator()
+        # A second rollup (the feature is reviewing again) runs the
+        # pipeline now that the coordinator is running.
+        self.coordinator.run_pipeline(feature["id"])
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["outcome"], "clean")
+
+
+class SchedulerIntegrationTest(CoordinatorTestBase):
+    def test_scheduler_hooks_drive_rollup_end_to_end(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="todo")
+        self.start_coordinator()
+        scheduler = Scheduler(
+            self.store,
+            lambda card_arg, cancel_event: FakeResult("complete"),
+            poll_interval=0.01,
+            eligibility=self.coordinator.card_eligible,
+            order_key=self.coordinator.feature_order_key,
+            on_card_done=self.coordinator.on_card_done,
+            on_card_failed=self.coordinator.on_card_failed)
+        scheduler.start()
+        try:
+            # The goal loop completes; the rollup hook fires inline and
+            # the clean round completes the feature.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_feature(feature["id"])["status"]
+                == "complete"))
+        finally:
+            scheduler.stop()
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["outcome"], "clean")
+
+
+if __name__ == "__main__":
+    unittest.main()

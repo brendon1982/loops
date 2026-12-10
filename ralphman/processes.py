@@ -241,6 +241,8 @@ def shutdown_all() -> None:
 
     if paths.scheduler is not None:
         paths.scheduler.stop()
+    if paths.coordinator is not None:
+        paths.coordinator.stop()
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
     board_api._stop_card_poller()

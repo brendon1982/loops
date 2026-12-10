@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import board_api  # noqa: E402
 import chat_api  # noqa: E402
+import coordinator  # noqa: E402
 import goals_api  # noqa: E402
 import index_render  # noqa: E402
 import paths  # noqa: E402
@@ -41,7 +42,12 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "FEEDER_SCRIPT", "FEEDER_LOG", "FEEDER_PID_FILE",
             "LOOP_PID_FILE", "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
             "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
-            "scheduler", "log_exporter",
+            "scheduler", "coordinator", "log_exporter",
+        ])
+
+    def test_coordinator(self):
+        self.assert_names(coordinator, [
+            "Coordinator", "GOAL_TEXT_TEMPLATE", "RECOVERY_ERROR",
         ])
 
     def test_processes(self):
@@ -57,6 +63,9 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "_run_card_loop", "get_scheduler",
             "get_log_exporter", "scheduler_status", "scheduler_start",
             "scheduler_stop", "scheduler_stop_current",
+            "get_coordinator", "coordinator_status_payload",
+            "coordinator_start", "coordinator_stop",
+            "system_start", "system_stop", "system_status",
         ])
 
     def test_board_api(self):
