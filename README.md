@@ -248,6 +248,33 @@ python run_tests.py --js-only
 python run_tests.py -v           # verbose unittest output
 ```
 
+For a faster full run, `run_tests_parallel.py` shards every Python test
+module across worker processes instead of running whole suites
+sequentially:
+
+```bash
+python run_tests_parallel.py     # everything, one worker per CPU core
+python run_tests_parallel.py -j 4  # exactly 4 workers
+python run_tests_parallel.py --js   # also run the JS suite afterwards
+```
+
+Useful flags:
+
+```bash
+python run_tests_parallel.py --list   # show the discovered module list
+python run_tests_parallel.py -k board # only modules whose label matches (repeatable)
+python run_tests_parallel.py -j 8     # 8 worker processes (default: os.cpu_count())
+```
+
+Each module runs in its own subprocess with its output captured, so
+failures are reported per module (full output printed first, then a
+per-module PASS/FAIL summary table with wall time). The script exits
+non-zero if any module fails, so it works as a pre-commit check too.
+
+Reach for the parallel runner for the full suite / pre-commit on
+multi-core machines; use the sequential `run_tests.py` when debugging a
+single failing module or when interleaved live output matters.
+
 The suites are:
 
 | Suite | What it runs |
@@ -256,12 +283,18 @@ The suites are:
 | `feeder` | `test_ralph_feeder.py` |
 | `tools` | `tools/test_tools.py` and `tools/test_intent.py` |
 | `ralphman` | Web UI server tests, discovered from inside `ralphman/` |
+| `loop` | Board/scheduler loop tests in `ralphman/loop/tests/`, discovered from the repository root |
 | `js` | Client behaviour tests via `node ralphman/tests/run-all.js`; skipped automatically when `node` is not on PATH |
 
 The Python suites are `unittest`-based; `pytest` is not required and is not
 installed. Note that `ralphman/` is not an importable package, so its suite
 must be discovered from inside that directory — `run_tests.py` handles this
 for you.
+
+The parallel runner does not use the suite grouping above: it discovers
+every Python test module individually (including `shared/tests/`, which
+the sequential runner does not cover) and reports results per module
+rather than per suite.
 
 The client code has behavior-based tests with a small DSL test harness
 (fake DOM, fake fetch). Run them on their own with:
