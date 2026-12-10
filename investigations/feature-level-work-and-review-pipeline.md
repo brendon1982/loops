@@ -74,7 +74,7 @@ scheduler → coordinator (goal completion rollup).
 | 15 | Feature stop / wip moves | A feature with a running goal loop shows a **Stop button**; drag out of `wip` is blocked while a loop is in flight, allowed after the stop lands. |
 | 16 | Crash recovery (pipeline) | A feature left in `reviewing` at startup: mark the in-flight run `failed`, flag the feature `attention` — **no auto re-run**; the user decides. |
 | 17 | Rollup hook | **Hook the scheduler's `_apply_result`** (immediate rollup, no polling). |
-| 18 | System control | **One system start/stop switch** in the UI governing scheduler + coordinator together; individual endpoints remain underneath. Queue work via the chat bot, start the system when ready. |
+| 18 | System control | **One "Start work / Stop work" switch** in the UI; what it starts/stops under the hood (scheduler + coordinator) is transparent to the UI via a system-level endpoint. Individual endpoints remain underneath but are not separate UI switches. Queue work via the chat bot, start work when ready. |
 | 19 | Feature ordering | **Feature-level FIFO by position** (oldest feature's goals first); no cross-feature goal dependencies. |
 | 20 | Failure blocking | **Halt the whole queue on attention**: a feature needing attention blocks all other features' goals (single shared repo/branch today — a failed goal leaves the tree in an unknown state). Revisit in the worktree era (per-feature blocking). |
 | 12 | UI layout | **Board is the centerpiece**: full-width board; details open via dialogs (click/drag/buttons), not a side pane. |

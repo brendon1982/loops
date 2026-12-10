@@ -94,6 +94,13 @@ Depends on: goals 10, 12, 13.
    - `POST /api/coordinator/start` and `DELETE /api/coordinator/stop`
      endpoints, and the coordinator's running state in
      `/api/scheduler/status` (or a sibling status endpoint).
+   - **System-level control (settled)**: a `POST /api/system/start`
+     and `POST /api/system/stop` endpoint that starts/stops the goal
+     scheduler and the coordinator together — the UI's single
+     "Start work / Stop work" button calls this and never reasons
+     about individual components. The individual scheduler and
+     coordinator endpoints remain for finer control but are not
+     surfaced as separate UI switches.
    - Stopped coordinator: goal loops still run (the scheduler is
      independent), but no rollup detection, no pipeline triggering,
      no materialization. Started: the coordinator resumes watching
@@ -119,6 +126,8 @@ Depends on: goals 10, 12, 13.
      (no auto re-run).
    - Coordinator start/stop endpoints: stopped coordinator does not
      trigger pipelines or materialize; started coordinator resumes.
+   - System start/stop endpoint: starts/stops scheduler + coordinator
+     together; status reflects both.
 
 ## Acceptance criteria
 

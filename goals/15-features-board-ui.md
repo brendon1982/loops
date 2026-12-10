@@ -53,16 +53,22 @@ Depends on: goals 10, 11 (features API + SSE).
    in the UI. Creation happens through the chat bot only. (Keep the
    API endpoints — they serve the chat tools.)
 
-6. **System controls**: a single **system start/stop** control in
-   the board header that governs both the goal scheduler and the
-   feature coordinator together (settled: one switch for "is the
-   system working or not" — queue work via the chat bot, then start
-   the system when ready). The individual scheduler/coordinator
-   endpoints remain available underneath for finer control, but the
-   UI surfaces the combined switch. Keep the per-feature stop
-   affordance: a feature with a running goal loop shows a Stop
-   button (card and/or dialog); drag out of `wip` is blocked while a
-   loop is in flight and allowed after the stop lands.
+6. **System controls**: a single **Start work / Stop work** control
+   in the board header (settled: one switch for "is the system
+   working or not" — queue work via the chat bot, then start work
+   when ready). **What it starts/stops under the hood is
+   transparent to the UI**: the button drives one system-level
+   endpoint that governs both the goal scheduler and the feature
+   coordinator; the UI never reasons about which component is
+   running. Implementation note: add a system-level start/stop
+   endpoint (e.g. `POST /api/system/start`, `POST /api/system/stop`)
+   that starts/stops the scheduler and coordinator together; the
+   individual scheduler/coordinator endpoints remain available
+   underneath for finer control but are not surfaced as separate UI
+   switches. Keep the per-feature stop affordance: a feature with a
+   running goal loop shows a Stop button (card and/or dialog); drag
+   out of `wip` is blocked while a loop is in flight and allowed
+   after the stop lands.
 
 7. **Tests**: extend `board.test.js` — feature rendering, nesting,
    dialog open/edit flows, drag-and-drop of features, SSE re-render,
