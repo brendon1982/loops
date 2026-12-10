@@ -144,7 +144,8 @@ def get_settings_store() -> loop_settings.SettingsStore:
     return settings_store
 
 
-def configure(root=None, instance=None, data_dir=None):
+def configure(root=None, instance=None, data_dir=None,
+              journal_mode=None):
     """Point RalphMan at a workspace root (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
@@ -155,6 +156,12 @@ def configure(root=None, instance=None, data_dir=None):
     settings and chat databases). When ``None`` the module default
     ``APP_DIR/data`` is used, exactly as before. Tests pass a temp dir so
     they never write into the real data directory.
+
+    ``journal_mode`` is a test-only seam forwarded to the chat and board
+    stores (see ``tools/sqlite_conn.py``). ``None`` — the production
+    default — keeps WAL; tests may pass e.g. ``"OFF"`` so throwaway
+    databases skip the WAL close-time checkpoint. Production never passes
+    it.
     """
     global DATA_DIR
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
@@ -178,7 +185,7 @@ def configure(root=None, instance=None, data_dir=None):
     # replacing it, so reconfiguring does not leak SQLite handles.
     if chat_store is not None:
         chat_store.close()
-    chat_store = ChatStore(CHAT_DB_FILE)
+    chat_store = ChatStore(CHAT_DB_FILE, journal_mode=journal_mode)
     # Rebuild the settings store so its path is re-resolved for the new
     # data directory / instance. Settings are stateless files, so there is
     # nothing to close - only the path changes.
@@ -207,4 +214,5 @@ def configure(root=None, instance=None, data_dir=None):
         log_exporter.stop()
     log_exporter = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
-    board_store = board_module.BoardStore(BOARD_DB_FILE)
+    board_store = board_module.BoardStore(BOARD_DB_FILE,
+                                          journal_mode=journal_mode)

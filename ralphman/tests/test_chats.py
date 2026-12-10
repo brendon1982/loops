@@ -422,5 +422,59 @@ class ChatStoreTest(unittest.TestCase):
             store.close()
 
 
+class JournalModeSeamTest(unittest.TestCase):
+    """The ``journal_mode`` seam on ``ChatStore`` is test-only.
+
+    The production default (no argument) must keep WAL everywhere;
+    an explicit value (e.g. ``"OFF"``) is the throwaway-database seam
+    used by the API test modules.
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-chats-seam-test-")
+        self.catalogue = os.path.join(self.tmpdir, "chats.db")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _journal_mode(self, db_path):
+        conn = sqlite3.connect(db_path)
+        try:
+            return conn.execute("PRAGMA journal_mode").fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_default_is_wal(self):
+        # Production default: no journal_mode argument at all. The
+        # catalogue is migrated eagerly at init; the per-chat database
+        # is migrated lazily on first connect.
+        store = ChatStore(self.catalogue)
+        try:
+            self.assertEqual(self._journal_mode(self.catalogue).lower(),
+                             "wal")
+            chat_id = store.create_chat("T")["id"]
+            store.list_messages(chat_id)
+            self.assertEqual(
+                self._journal_mode(chat_db_path(chat_id,
+                                                store.directory)).lower(),
+                "wal")
+        finally:
+            store.close()
+
+    def test_explicit_off_is_not_wal(self):
+        store = ChatStore(self.catalogue, journal_mode="OFF")
+        try:
+            self.assertNotEqual(self._journal_mode(self.catalogue).lower(),
+                                "wal")
+            chat_id = store.create_chat("T")["id"]
+            store.list_messages(chat_id)
+            chat_path = chat_db_path(chat_id, store.directory)
+            self.assertNotEqual(self._journal_mode(chat_path).lower(), "wal")
+            self.assertFalse(os.path.exists(chat_path + "-wal"))
+            self.assertFalse(os.path.exists(chat_path + "-shm"))
+        finally:
+            store.close()
+
+
 if __name__ == "__main__":
     unittest.main()

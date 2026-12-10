@@ -99,19 +99,35 @@ class FakeHandler:
 
 
 class PipelineApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # One HTTP server for the whole class (see ``test_board_api.py``
+        # for the full rationale): the handler resolves the board store
+        # through ``paths`` at request time, so each test's
+        # ``paths.configure()`` is honoured by the shared server.
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0),
+                                         server.RalphManHandler)
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``); data isolation is unchanged.
         paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                          server.RalphManHandler)
-        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
-        self.thread = threading.Thread(
-            target=self.server.serve_forever,
-            kwargs={"poll_interval": TEST_POLL_INTERVAL},
-            daemon=True)
-        self.thread.start()
+                         data_dir=os.path.join(self.tmpdir, "data"),
+                         journal_mode="OFF")
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
         sse.SSE_HEARTBEAT_SECONDS = 0.05
         sse.sse_shutdown.clear()
@@ -119,9 +135,6 @@ class PipelineApiTest(unittest.TestCase):
     def tearDown(self):
         sse.sse_shutdown.set()
         sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
         for name, value in self._orig.items():
             setattr(paths, name, value)
         if paths.chat_store is not None:

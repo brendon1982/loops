@@ -69,7 +69,11 @@ class FakeRunner:
 class SchedulerTestBase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-scheduler-test-")
-        self.store = BoardStore(os.path.join(self.tmpdir, "board.db"))
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # close-time checkpoint. Data isolation is unchanged.
+        self.store = BoardStore(os.path.join(self.tmpdir, "board.db"),
+                                journal_mode="OFF")
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -83,6 +87,33 @@ class SchedulerTestBase(unittest.TestCase):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def _wait_idle(self, scheduler, cycles: int = 5,
+                   timeout: float = 5.0) -> bool:
+        """Wait until ``cycles`` idle poll cycles have elapsed.
+
+        An idle cycle is one where the scheduler found no eligible card
+        and slept for ``poll_interval``. The count is derived from the
+        scheduler's own ``_stop_event.wait`` calls (the sleep at the
+        bottom of each idle iteration of ``_run``), so it advances even
+        when every todo card is blocked and no pick hook is consulted.
+        Test-only: wraps an existing attribute, no production change.
+        """
+        if not hasattr(scheduler, "_test_idle_count"):
+            scheduler._test_idle_count = 0
+            real_wait = scheduler._stop_event.wait
+
+            def counting_wait(t=None):
+                scheduler._test_idle_count += 1
+                return real_wait(t)
+
+            scheduler._stop_event.wait = counting_wait
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if scheduler._test_idle_count >= cycles:
                 return True
             time.sleep(0.01)
         return False
@@ -231,7 +262,8 @@ class StopTest(SchedulerTestBase):
         scheduler.start()
         try:
             self.assertTrue(self.wait_for(
-                lambda: scheduler.current_card_id == card["id"]))
+                lambda: scheduler.current_card_id == card["id"]
+                and runner.calls))
             self.assertTrue(scheduler.stop_current())
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(card["id"])["column"] == "failed"))
@@ -248,7 +280,8 @@ class StopTest(SchedulerTestBase):
         scheduler = Scheduler(self.store, runner, poll_interval=0.01)
         scheduler.start()
         self.assertTrue(self.wait_for(
-            lambda: scheduler.current_card_id == card["id"]))
+            lambda: scheduler.current_card_id == card["id"]
+            and runner.calls))
         cancel_event = runner.calls[0][1]
         scheduler.stop()
         # stop() returned: the loop observed the cancel and finished.
@@ -303,6 +336,21 @@ class DependencyGatingTest(SchedulerTestBase):
         blocked = self.make_todo("blocked", position=1.0)
         dep = self.make_todo("dependency", position=2.0)
         self.store.add_link(blocked["id"], dep["id"], "depends_on")
+        # A permanent second blocker keeps the card blocked even after
+        # ``dep`` completes: ``blocked_cards()`` only reports a todo
+        # card while *some* depends_on link is unmet, so without this
+        # the card would become eligible the moment ``dep`` is done and
+        # the scheduler would pick it (the old fixed sleep masked that
+        # window). The blocker stays in backlog forever, mirroring the
+        # ``test_all_blocked_scheduler_stays_idle`` fixture.
+        blocker = self.store.create_card("blocker", column="backlog")
+        self.store.add_link(blocked["id"], blocker["id"], "depends_on")
+        # The scripted "wait" result for the second call simulates a
+        # loop that observes a user stop: ``stop()`` sets its cancel
+        # event, the runner returns "stopped", and the scheduler moves
+        # the card to "failed". The final assertion below only holds
+        # while the blocked card is never picked, so the idle-cycle
+        # observation window must elapse *before* the stop.
         runner = FakeRunner([FakeResult("complete"), "wait"])
         scheduler = Scheduler(self.store, runner, poll_interval=0.01)
         scheduler.start()
@@ -311,6 +359,9 @@ class DependencyGatingTest(SchedulerTestBase):
             # higher-position eligible one.
             self.assertTrue(self.wait_for(
                 lambda: runner.calls and runner.calls[0][0] == dep["id"]))
+            # Condition-based wait: several idle poll cycles must pass
+            # without the blocked card being picked.
+            self.assertTrue(self._wait_idle(scheduler))
         finally:
             scheduler.stop()
         self.assertEqual(self.store.get_card(blocked["id"])["column"], "todo")
@@ -326,7 +377,10 @@ class DependencyGatingTest(SchedulerTestBase):
         scheduler = Scheduler(self.store, runner, poll_interval=0.01)
         scheduler.start()
         try:
-            time.sleep(0.15)
+            # Condition-based wait instead of a fixed sleep: observe
+            # several idle poll cycles (each cycle is one
+            # ``poll_interval`` wait) so a spurious pick would surface.
+            self.assertTrue(self._wait_idle(scheduler))
         finally:
             scheduler.stop()
         self.assertEqual(runner.calls, [])
@@ -370,7 +424,9 @@ class DependencyGatingTest(SchedulerTestBase):
         try:
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(dep["id"])["column"] == "failed"))
-            time.sleep(0.15)
+            # Condition-based wait: several idle poll cycles must pass
+            # without the dependent being picked.
+            self.assertTrue(self._wait_idle(scheduler))
         finally:
             scheduler.stop()
         # The dependent stays blocked: no automatic movement.

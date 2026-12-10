@@ -9,6 +9,7 @@ Run with:  python -m unittest ralphman.tests.test_server -v
 
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -137,6 +138,36 @@ class ConfigureTest(unittest.TestCase):
                          os.path.join(data_dir, "settings-beta.json"))
         self.assertEqual(paths.CHAT_DB_FILE,
                          os.path.join(data_dir, "chats-beta.db"))
+
+    def test_journal_mode_seam_defaults_to_wal(self):
+        # Production default: no journal_mode argument at all. Both the
+        # chat catalogue and the board database must stay WAL.
+        paths.configure(root=self.tmpdir,
+                         data_dir=os.path.join(self.tmpdir, "data"))
+        for db_path in (paths.CHAT_DB_FILE, paths.BOARD_DB_FILE):
+            conn = sqlite3.connect(db_path)
+            try:
+                mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+                self.assertEqual(mode.lower(), "wal", db_path)
+            finally:
+                conn.close()
+
+    def test_journal_mode_seam_off_is_forwarded_to_both_stores(self):
+        # Test-only seam: an explicit journal mode replaces the WAL
+        # pragma in both stores so throwaway databases skip the WAL
+        # close-time checkpoint.
+        paths.configure(root=self.tmpdir,
+                         data_dir=os.path.join(self.tmpdir, "data"),
+                         journal_mode="OFF")
+        for db_path in (paths.CHAT_DB_FILE, paths.BOARD_DB_FILE):
+            conn = sqlite3.connect(db_path)
+            try:
+                mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+                self.assertNotEqual(mode.lower(), "wal", db_path)
+            finally:
+                conn.close()
+            self.assertFalse(os.path.exists(db_path + "-wal"))
+            self.assertFalse(os.path.exists(db_path + "-shm"))
 
 
 class MainArgsTest(unittest.TestCase):

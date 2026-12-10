@@ -1,87 +1,82 @@
-# Goal: Cut SQLite connection churn in the ralphman board tests
+# Goal: Speed up the HTTP-server and scheduler test modules in ralphman/tests
 
-`ralphman/tests/test_board.py` takes ~15.5 seconds for 142 tests, and
-profiling shows the cost is almost entirely SQLite connection lifecycle
-work on throwaway databases. Reduce that overhead without weakening
-what the tests assert.
+After the board-test SQLite work and the parallel runner, the next
+largest items in the `ralphman` suite are the modules that spin up real
+HTTP servers, scheduler threads, and poll loops per test. Profile them
+and remove the avoidable overhead.
 
 ## Context — the problem
 
-Profile of `test_board.py` (see `investigations/profile_board.py`):
+Per-module timings (see `investigations/time_ralphman_modules.py`):
 
-- 1,807 `sqlite3.Connection.close()` calls costing ~5.4s total (~3ms
-  each). Closing the last connection to a WAL database triggers a
-  checkpoint and deletion of the `-wal`/`-shm` files; on Windows this
-  is the single biggest line item.
-- 297 `registry.connect()` calls (migrations) costing ~3.4s (~11ms
-  each: `sqlite3.connect` + `PRAGMA journal_mode=WAL`, which needs an
-  exclusive lock and rewrites the journal mode on a fresh file).
-- 1,481 `commit()` calls costing ~2.6s.
-- `BoardStore.__init__` runs a full board migration + FTS bootstrap +
-  loop-config seed per test (150 constructions).
-- `create_card` **eagerly creates and migrates a separate goal SQLite
-  database per card** (`ralphman/board.py` ~lines 313-329): 149 cards
-  across the suite = 149 extra database files, each with its own
-  migration transaction. Most card-creating tests never touch the goal
-  DB.
+```
+test_board_api       6.3s  (37 tests)
+test_coordinator     5.2s  (20 tests)  <- new module, not yet profiled
+test_features_api    4.5s  (33 tests)  <- new module, not yet profiled
+test_scheduler       4.4s  (19 tests)
+test_pipeline_api    2.6s  (17 tests)  <- new module, not yet profiled
+test_chat_endpoints  2.3s  (18 tests)
+```
 
-The tests themselves are reasonable (~1 card per test; link/cycle tests
-legitimately need 3). The waste is in the per-test infrastructure cost,
-not the test logic.
+Known patterns from reading the code:
 
-Note: a previous change already moved the temp-dir creation to
-`setUpClass` (one `mkdtemp`/`rmtree` per test class, fresh subdirectory
-per test). That saved ~0.15s — the dir churn was never the bottleneck.
-Keep that structure; it is parallelism-safe.
+- `test_board_api.py` and `test_chat_endpoints.py` bind a real
+  `ThreadingHTTPServer` in `setUp` and shut it down in `tearDown` —
+  55 server lifecycles, each with socket bind/listen, a `serve_forever`
+  thread, blocking `shutdown()`, and thread join. `test_server.py`'s
+  `StaticCacheControlTest` already demonstrates the better pattern:
+  one server per class via `setUpClass`/`tearDownClass`.
+- `test_scheduler.py` starts a real `Scheduler` thread per test with
+  `wait_for()` poll loops (`sleep(0.01)`, 5s deadlines) and three
+  hard-coded `time.sleep(0.15)` blocks.
+- `test_board_sse.py`, `test_sse.py`, `test_turns.py`, and
+  `test_log_exporter.py` use the same spawn-thread-then-poll pattern.
+- The four newer modules (`test_coordinator`, `test_features_api`,
+  `test_pipeline_api`, `test_coordinator_api`) have not been profiled
+  at all; they may share the same patterns or have their own.
 
 ## What to build
 
-Pick the approach(s) that measure best; each must keep per-test
-isolation (fresh board state per test) and stay process-parallel-safe
-(the parallel runner goal shards by module, but tests within a module
-must not depend on shared mutable state):
-
-1. **Pre-migrated template database**: build one migrated `board.db`
-   (and optionally one migrated goal-DB template) once per test class
-   in `setUpClass`, and have each test copy the template file(s) into
-   its own subdirectory instead of migrating from scratch. `Schema.migrate`
-   is a no-op on an already-current database, so `BoardStore.__init__`
-   stays cheap. Verify the FTS bootstrap and loop-config seed still
-   behave (they are idempotent checks, but measure).
-2. **Cheaper throwaway connections for tests**: investigate whether the
-   test-only databases can skip WAL (e.g. `journal_mode=MEMORY` or
-   `journal_mode=OFF` via a test seam) to avoid the close-time
-   checkpoint tax. This must be a *test-side* seam — production code
-   keeps WAL + synchronous=NORMAL exactly as today. If no clean seam
-   exists, adding a narrowly-scoped, documented one to
-   `tools/sqlite_conn.py` or `ralphman/migrations/registry.py` is
-   acceptable, but it must not change production behaviour.
-3. **Lazy goal-DB creation (optional, only if clean)**: if the engine
-   and board API can tolerate it, allow goal-DB creation to be deferred
-   (created on first access) behind an explicit flag used by tests.
-   Production behaviour (eager creation) must not change. Only do this
-   if it does not complicate `board.py`'s invariants.
+1. **Profile first**: run each of the six modules above under
+   `cProfile` (pattern: `investigations/profile_board.py`) and record
+   the top costs in PROGRESS.md before changing anything.
+2. **Class-level HTTP servers**: convert `test_board_api.py` and
+   `test_chat_endpoints.py` to `setUpClass`/`tearDownClass` servers
+   where tests allow it. Tests that need a *fresh* server (e.g. after
+   mutating global `paths` state) may keep per-test servers — judge per
+   test, not per file. Isolation of board/chat *data* between tests
+   must be preserved (each test still gets its own store/temp state).
+3. **Scheduler/SSE poll loops**: where the production code already
+   supports injection (e.g. `poll_interval` parameters, injectable
+   sleep/clock as in `tools/board_watch.py`), use it to shrink the
+   fixed sleeps. Replace hard-coded `time.sleep(0.15)` "let a few poll
+   cycles pass" blocks with condition-based waits on the smallest
+   sane interval. Do not change production defaults.
+4. **New modules**: apply whatever the profile shows for
+   `test_coordinator`, `test_features_api`, `test_pipeline_api`, and
+   `test_coordinator_api` — same principles: class-level resources
+   where safe, injected intervals over fixed sleeps, no assertion
+   changes.
 
 ## Constraints
 
-- No test may lose isolation or change its assertions.
-- Production behaviour (WAL, eager goal DBs, migration semantics) must
-  not change.
-- Keep the `setUpClass` temp-dir structure from the previous change.
-- Measure before and after with `investigations/time_ralphman_modules.py`
-  (or equivalent) and record the numbers in PROGRESS.md.
+- No test may change its assertions or lose isolation.
+- Production code behaviour must not change; only test-side use of
+  existing injection points (or new, documented, test-only seams).
+- Keep everything process-parallel-safe: no shared mutable state
+  across tests within a module beyond what already exists, and no
+  reliance on test execution order.
+- Measure before and after per module; record numbers in PROGRESS.md.
 
 ## Tests
 
-- All 142 `test_board.py` tests must pass unchanged (assertions
-  untouched).
-- Any new seam (template DB helper, journal-mode flag) needs its own
-  unit tests proving production defaults are unaffected.
+- All tests in the touched modules must pass unchanged.
+- Any new test-only seam needs a unit test proving production defaults
+  are unaffected.
 
 ## Acceptance criteria
 
-- `test_board.py` wall time drops materially (target: under ~8s, i.e.
-  roughly halved) with all tests still passing.
-- The full `ralphman` suite shows the corresponding improvement.
-- No production code path changes behaviour; any new seam is
-  test-only and documented.
+- The six modules above together run in materially less time than the
+  ~25s baseline (target: under ~15s combined), all tests passing.
+- PROGRESS.md records the before/after per-module numbers.
+- No production behaviour changes.

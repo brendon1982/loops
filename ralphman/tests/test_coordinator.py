@@ -96,6 +96,14 @@ class CoordinatorTestBase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-coordinator-test-")
         self.board_path = os.path.join(self.tmpdir, "board.db")
+        # NOTE: this module deliberately keeps the WAL default (no
+        # ``journal_mode="OFF"`` seam). The coordinator's pipeline steps
+        # touch the board database concurrently (store + sink + agent
+        # responder), and ``PRAGMA journal_mode=OFF`` is unsafe on a
+        # database that is being read/written concurrently — it fails
+        # with "database is locked". The WAL default matches production
+        # behaviour; the module's cost is sqlite churn, not the
+        # server/sleep patterns the other modules had.
         self.store = BoardStore(self.board_path)
         self.settings = {
             "reviewPipeline": [
@@ -387,6 +395,12 @@ class EligibilityTest(CoordinatorTestBase):
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(new_card["id"])["column"]
                 == "done"))
+            # Wait until both cards are done: the assertion below
+            # compares the full call list, so it must not race the
+            # scheduler's second loop iteration.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(old_card["id"])["column"]
+                == "done"))
         finally:
             scheduler.stop()
         # The older feature's goal ran first, even though the newer
@@ -469,6 +483,13 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_feature(feature["id"])["status"]
                 == "complete"))
+            # Wait until the scheduler thread has left the rollup hook
+            # (it fires inline on the scheduler thread): the run-count
+            # assertion below must not race the hook's tail. The hook
+            # runs before the card's ``done`` transition is committed,
+            # so the card column is the right completion signal.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "done"))
         finally:
             scheduler.stop()
         runs = self.store.list_pipeline_runs(feature["id"])

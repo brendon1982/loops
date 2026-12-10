@@ -57,15 +57,22 @@ class PipelineEventSink:
 
     def __init__(self, db_path: str, run_id: int,
                  step_id: int | None = None,
-                 on_event=None) -> None:
+                 on_event=None, journal_mode: str = None) -> None:
         self.db_path = db_path
         self.run_id = run_id
         self.step_id = step_id
+        # Test-only seam mirroring :func:`tools.sqlite_conn.connect`:
+        # ``None`` keeps the production WAL behaviour; an explicit value
+        # (e.g. ``"OFF"``) is forwarded to every connection this sink
+        # opens (migration, writes, reads) so throwaway test databases
+        # skip the WAL close-time checkpoint. Production call sites
+        # never pass it.
+        self.journal_mode = journal_mode
         # Optional callback invoked after each successful event write
         # with the row dict (goal 16: the coordinator publishes the row
         # on the feature's SSE channel for live transcript updates).
         self.on_event = on_event
-        conn = _migrations.connect(db_path)
+        conn = _migrations.connect(db_path, journal_mode=self.journal_mode)
         try:
             board_migrations.BOARD_SCHEMA.migrate(conn)
         finally:
@@ -85,7 +92,8 @@ class PipelineEventSink:
         # WAL + synchronous=NORMAL (set by the factory): same reasoning
         # as SqliteEventSink — the runner emits an event per step, so
         # this is the hottest write path during a pipeline run.
-        conn = sqlite_conn.connect(self.db_path)
+        conn = sqlite_conn.connect(self.db_path,
+                                   journal_mode=self.journal_mode)
         try:
             lastrowid = None
             conn.execute("BEGIN IMMEDIATE")
@@ -147,7 +155,8 @@ class PipelineEventSink:
 
     def events(self, after_seq: int = 0) -> list[dict]:
         """All events with ``seq`` greater than ``after_seq``, in order."""
-        conn = sqlite_conn.connect(self.db_path, mode="reader")
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
         try:
             rows = conn.execute(
                 "SELECT seq, run_id, step_id, iteration, kind, step, "

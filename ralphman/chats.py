@@ -66,10 +66,16 @@ class ChatStore:
     methods and be dropped in.
     """
 
-    def __init__(self, catalogue_path: str = None, directory: str = None):
+    def __init__(self, catalogue_path: str = None, directory: str = None,
+                 journal_mode: str = None):
         self.catalogue_path = catalogue_path or CATALOGUE_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.catalogue_path), "chats")
+        # Test-only seam (see tools/sqlite_conn.py): ``None`` — the
+        # production default — keeps WAL everywhere. Tests may pass an
+        # explicit journal mode (e.g. "OFF") so throwaway databases skip
+        # the WAL close-time checkpoint. Production never passes it.
+        self.journal_mode = journal_mode
         os.makedirs(os.path.dirname(self.catalogue_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
         # Cached per-chat connections, keyed by chat id. They are closed on
@@ -109,6 +115,7 @@ class ChatStore:
             # HTTP server thread may close or use the catalogue connection
             # opened by the main thread during delete_chat.
             conn = sqlite_conn.connect(self.catalogue_path,
+                                       journal_mode=self.journal_mode,
                                        check_same_thread=False)
             self._catalogue_connection = conn
         return self._catalogue_connection
@@ -152,7 +159,8 @@ class ChatStore:
         so migration 0001 runs on them; for databases whose schema
         already matches migration 0001 this is a no-op schema-wise.
         """
-        conn = chat_migrations.migrations.connect(self.catalogue_path)
+        conn = chat_migrations.migrations.connect(
+            self.catalogue_path, journal_mode=self.journal_mode)
         try:
             chat_migrations.CHATS_SCHEMA.migrate(conn)
         finally:
@@ -283,7 +291,8 @@ class ChatStore:
         are stamped and migrated on first connect.
         """
         conn = chat_migrations.migrations.connect(
-            chat_db_path(chat_id, self.directory))
+            chat_db_path(chat_id, self.directory),
+            journal_mode=self.journal_mode)
         try:
             chat_migrations.CHAT_MESSAGES_SCHEMA.migrate(conn)
         finally:
@@ -312,6 +321,7 @@ class ChatStore:
             # main thread during delete_chat.
             conn = sqlite_conn.connect(
                 chat_db_path(chat_id, self.directory),
+                journal_mode=self.journal_mode,
                 check_same_thread=False)
             self._chat_connections[chat_id] = conn
         return conn

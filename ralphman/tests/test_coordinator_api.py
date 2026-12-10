@@ -59,24 +59,37 @@ def _request(url, method="GET", body=None):
 
 
 class CoordinatorApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # One HTTP server for the whole class (see ``test_board_api.py``
+        # for the full rationale): the handler resolves the board store
+        # through ``paths`` at request time, so each test's
+        # ``paths.configure()`` is honoured by the shared server.
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0),
+                                         server.RalphManHandler)
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``); data isolation is unchanged.
         paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                          server.RalphManHandler)
-        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
-        self.thread = threading.Thread(
-            target=self.server.serve_forever,
-            kwargs={"poll_interval": TEST_POLL_INTERVAL},
-            daemon=True)
-        self.thread.start()
+                         data_dir=os.path.join(self.tmpdir, "data"),
+                         journal_mode="OFF")
 
     def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
         if paths.scheduler is not None:
             paths.scheduler.stop()
         if paths.coordinator is not None:

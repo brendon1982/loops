@@ -59,29 +59,45 @@ def _request(url, method="GET", body=None):
 
 
 class BoardApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # One HTTP server for the whole class: the handler resolves the
+        # board store through ``paths`` at request time, so each test's
+        # ``paths.configure()`` (fresh temp dir, fresh store) is honoured
+        # by the shared server. Per-test servers cost a socket bind,
+        # listen, serve_forever thread and blocking shutdown per test.
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0),
+                                         server.RalphManHandler)
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+        # ``serve_forever`` polls for the shutdown flag every
+        # ``poll_interval`` seconds, and ``shutdown()`` blocks until the
+        # loop observes it. The 0.5s default therefore charges the class
+        # a flat half-second on teardown; 0.01s keeps shutdown responsive
+        # without meaningfully loading the CPU.
+        cls.thread = threading.Thread(
+            target=cls.server.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # close-time checkpoint. Data isolation is unchanged - every
+        # test still gets its own temp dir and store.
         paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0),
-                                          server.RalphManHandler)
-        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
-        # ``serve_forever`` polls for the shutdown flag every
-        # ``poll_interval`` seconds, and ``shutdown()`` blocks until the
-        # loop observes it. The 0.5s default therefore charges every test
-        # a flat half-second on teardown; 0.01s keeps shutdown responsive
-        # without meaningfully loading the CPU.
-        self.thread = threading.Thread(
-            target=self.server.serve_forever,
-            kwargs={"poll_interval": TEST_POLL_INTERVAL},
-            daemon=True)
-        self.thread.start()
+                         data_dir=os.path.join(self.tmpdir, "data"),
+                         journal_mode="OFF")
 
     def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
         if paths.scheduler is not None:
             paths.scheduler.stop()
         for name, value in self._orig.items():
