@@ -1,28 +1,60 @@
-# Progress
+# PROGRESS
 
-## Goal 18: prompt layers + settings UI for progress discipline
+## Goal: parallel test runner (shard Python suites across processes)
 
-### Done (complete)
-- Fixed the flaky coordinator-API test: `test_system_start_recovers_stale_reviewing_feature`
-  now creates a card in the `failed` column for the feature, so the settled
-  rule in `refresh_attention()` (clear the flag only when no failed cards
-  remain) legitimately keeps the recovery flag alive across the
-  housekeeping thread's periodic refreshes. The explicit
-  `refresh_attention()` call was removed (it was the thing clearing the
-  flag). Test passes.
-- Full suite via `python run_tests.py`: **all suites PASS** (tests, feeder,
-  tools, ralphman, loop, js — 96.9s total).
-- Goal 18 work verified complete in prior iterations:
-  - `shared/prompts.py` DEFAULT_PROMPT + `progress_message()` carry the
-    keep-the-record-small discipline, consistent with goal 17's marker.
-  - `ralphman/settings.py` `loopPrompt` default updated; `progressPromptLimit`
-    default present.
-  - `ralphman/board.py::_seed_loop_config` seeds the new default and replaces
-    verbatim-old-default rows (customised rows untouched) — covered by
-    `test_board.py` LoopConfigSeedTest.
-  - Settings UI exposes `progressPromptLimit` (number input, integer >= 1000
-    validation) following the `boardQueryLimit` pattern — covered by
-    `settings.test.js` and Python settings tests.
+### Done
 
-### Remaining
-- Nothing. Commit and finish.
+- **`run_tests_parallel.py`** (new, additive — `run_tests.py` untouched):
+  - Discovers all 50 Python test modules across `tests/`, `tools/`,
+    `shared/tests/`, `ralphman/tests/`, `ralphman/loop/tests/`, and
+    `test_ralph_feeder.py` (`--list` to see them).
+  - Sorts modules deterministically, shards round-robin across
+    `N = os.cpu_count()` workers (`-j N` to override), runs each module
+    in a fresh subprocess via `multiprocessing` **spawn** context.
+  - Captures per-module stdout/stderr (no interleaving); prints failing
+    module output, then a summary table (module, status, seconds) plus
+    wall time vs sequential sum. Exits non-zero on any failure.
+  - `-k <substr>` filter (repeatable); `--js` optionally runs the JS
+    suite via node afterwards (skipped if node absent).
+- **`test_run_tests_parallel.py`** (new, 15 tests, all pass): discovery
+  completeness/uniqueness/sortedness, sharding (exactly-once,
+  deterministic, balanced, edge cases), summary formatting, `_run_one`
+  pass/fail/unstartable-command, and end-to-end `main()` exit-code
+  propagation with a real failing dummy module.
+
+### Key finding
+
+`test_migrations` and `test_board_migrations` do
+`from ralphman import migrations`, which needs the repo root on
+`sys.path`. `run_tests.py`'s ralphman suite command
+(`cwd=ralphman/`, `-s tests -t tests`) happens to work in full-suite
+discovery on this machine (verified: full discovery exits 0), but the
+parallel runner uses the more robust `cwd=ROOT`,
+`-s ralphman/tests -t ralphman/tests -p <file>` per module, which works
+for every module in isolation. The sequential `run_tests.py` path was
+left exactly as-is per the goal's constraint.
+
+### Verified
+
+- `python run_tests_parallel.py -j 8`: 50/50 PASS, wall 30.5s vs
+  sequential sum 171s (~5.6x).
+- `python run_tests_parallel.py -j 16`: 50/50 PASS, wall 26.5s.
+- `python run_tests.py --python-only`: still works, all suites PASS
+  (88.5s), unchanged.
+- `python -m unittest test_run_tests_parallel`: 15/15 OK.
+
+### Current state
+
+All acceptance criteria are met and verified (see Verified above).
+Changes are uncommitted in the working tree: new files
+`run_tests_parallel.py`, `test_run_tests_parallel.py`, updated
+`PROGRESS.md` (plus pre-existing uncommitted edits from earlier goals:
+`GOAL.md`, `ralphman/tests/test_board.py`, `goals/`,
+`investigations/`).
+
+### Remaining / next steps
+
+- Next iteration: verify the goal is fully achieved, then commit all
+  workspace changes with a concise message (no push).
+- Optional polish (not required): `--parallel` passthrough in
+  `run_tests.py`, or a `run_tests_parallel.cmd` wrapper.

@@ -36,8 +36,20 @@ from board import (  # noqa: E402
 
 
 class BoardStoreTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # One temp dir per class instead of per test: the expensive part
+        # is mkdtemp/rmtree on Windows, not the per-test board.db inside
+        # it. Each test still gets a fresh, isolated store.
+        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
+
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="test-",
+                                       dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
         self.store = BoardStore(self.board_path)
 
@@ -863,8 +875,17 @@ class BoardStoreTest(unittest.TestCase):
 class LoopConfigSeedTest(unittest.TestCase):
     """The board DB always carries a seeded ``loop_config`` prompt row."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
+
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="test-",
+                                       dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
 
     def tearDown(self):
@@ -938,8 +959,17 @@ class LoopConfigSeedTest(unittest.TestCase):
 class BlockedCardsTest(unittest.TestCase):
     """blocked_cards(): todo cards with their unmet depends_on links."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
+
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="test-",
+                                       dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
         self.store = BoardStore(self.board_path)
 
@@ -1009,8 +1039,17 @@ class BlockedCardsTest(unittest.TestCase):
 class FeatureStoreTest(unittest.TestCase):
     """Feature CRUD, scoping, rollup, deletion policy, and FTS (goal 10)."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
+
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        self.tmpdir = tempfile.mkdtemp(prefix="test-",
+                                       dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
         self.store = BoardStore(self.board_path)
 

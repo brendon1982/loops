@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Run the repository's Python test suites in parallel across processes.
+
+Usage:
+    python run_tests_parallel.py            # N = os.cpu_count() workers
+    python run_tests_parallel.py -j 4       # 4 workers
+    python run_tests_parallel.py --list     # show the module list and exit
+    python run_tests_parallel.py -k board   # only modules matching a filter
+    python run_tests_parallel.py --js       # also run the JS suite (node)
+
+Every Python test module in the repository is discovered, sorted, and
+sharded across worker processes. Each module runs in its own fresh
+subprocess (``multiprocessing`` with the ``spawn`` start method) with the
+same ``cwd``/``sys.path`` conventions the sequential ``run_tests.py``
+suites use, so imports behave identically. Per-module pass/fail and
+timing are collected and printed as a summary table; the script exits
+non-zero if any module fails.
+
+The sequential ``run_tests.py`` path is untouched; this runner is purely
+additive.
+"""
+
+import argparse
+import multiprocessing
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+#: (module_label, cwd, argv) for one test module. ``module_label`` is
+#: relative to ``cwd`` and is what the summary table shows.
+Task = tuple  # (label, cwd, argv)
+
+
+def discover_tasks():
+    """Return the sorted list of (label, cwd, argv) tasks.
+
+    Mirrors the per-suite cwd conventions of ``run_tests.py``:
+
+    * ``tests/`` and ``tools/`` are discovered from the repository root
+      with ``-t .``.
+    * ``ralphman/tests/`` is discovered with ``-s ralphman/tests
+      -t ralphman/tests`` from the repository root. (``run_tests.py``
+      uses ``-s tests -t tests`` from inside ``ralphman/``, but that
+      breaks ``test_migrations``/``test_board_migrations``, which import
+      via ``from ralphman import ...`` and need the repo root on the
+      path; the top-level-directory form works for every module.)
+    * ``ralphman/loop/tests/`` is discovered from the repository root.
+    * ``shared/tests/`` is discovered from the repository root.
+    * ``test_ralph_feeder.py`` runs as a single module from the root.
+    """
+    tasks = []
+
+    def add(label, cwd, argv):
+        tasks.append((label, cwd, argv))
+
+    py = sys.executable
+
+    # tests/ (from repo root)
+    for f in sorted(os.listdir(os.path.join(ROOT, "tests"))):
+        if f.startswith("test_") and f.endswith(".py"):
+            add("tests/" + f[:-3], ROOT,
+                [py, "-m", "unittest", "tests." + f[:-3]])
+
+    # tools/ (from repo root)
+    for f in sorted(os.listdir(os.path.join(ROOT, "tools"))):
+        if f.startswith("test_") and f.endswith(".py"):
+            add("tools/" + f[:-3], ROOT,
+                [py, "-m", "unittest", "tools." + f[:-3]])
+
+    # shared/tests/ (from repo root)
+    for f in sorted(os.listdir(os.path.join(ROOT, "shared", "tests"))):
+        if f.startswith("test_") and f.endswith(".py"):
+            add("shared/tests/" + f[:-3], ROOT,
+                [py, "-m", "unittest", "shared.tests." + f[:-3]])
+
+    # ralphman/tests/ (discovered from the repo root; see discover_tasks
+    # docstring for why the cwd differs from run_tests.py's ralphman suite)
+    rm_tests = os.path.join(ROOT, "ralphman", "tests")
+    for f in sorted(os.listdir(rm_tests)):
+        if f.startswith("test_") and f.endswith(".py"):
+            add("ralphman/tests/" + f[:-3], ROOT,
+                [py, "-m", "unittest", "discover",
+                 "-s", os.path.join("ralphman", "tests"),
+                 "-t", os.path.join("ralphman", "tests"), "-p", f])
+
+    # ralphman/loop/tests/ (from repo root)
+    for f in sorted(os.listdir(os.path.join(ROOT, "ralphman", "loop",
+                                            "tests"))):
+        if f.startswith("test_") and f.endswith(".py"):
+            add("ralphman/loop/tests/" + f[:-3], ROOT,
+                [py, "-m", "unittest",
+                 "ralphman.loop.tests." + f[:-3]])
+
+    # feeder (single module at the repo root)
+    add("test_ralph_feeder", ROOT, [py, "-m", "unittest", "test_ralph_feeder"])
+
+    # Deterministic order: sort by label so sharding is reproducible.
+    tasks.sort(key=lambda t: t[0])
+    return tasks
+
+
+def shard(tasks, n):
+    """Split ``tasks`` into ``n`` balanced shards (round-robin over the
+    sorted list). Every task appears exactly once."""
+    n = max(1, min(n, len(tasks))) if tasks else 1
+    shards = [[] for _ in range(n)]
+    for i, task in enumerate(tasks):
+        shards[i % n].append(task)
+    return [s for s in shards if s]
+
+
+def _run_one(task):
+    """Worker entry point: run one task in a fresh subprocess.
+
+    Returns ``(label, ok, elapsed, output)``. Output is captured (not
+    interleaved) so failures can be reported per module.
+    """
+    label, cwd, argv = task
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(argv, cwd=cwd, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
+        ok = proc.returncode == 0
+        output = proc.stdout.decode("utf-8", "replace")
+    except OSError as exc:
+        ok = False
+        output = "could not start: %s" % exc
+    return (label, ok, time.monotonic() - start, output)
+
+
+def run_parallel(tasks, n):
+    """Run ``tasks`` across ``n`` worker processes; returns results list."""
+    shards = shard(tasks, n)
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Pool(processes=len(shards)) as pool:
+        results = pool.map(_run_one, [t for s in shards for t in s])
+    # pool.map preserves order, which matches the sorted task order.
+    return results
+
+
+def format_summary(results):
+    """Return (lines, failed_labels) for the summary table."""
+    lines = []
+    failed = []
+    width = max([len(r[0]) for r in results] + [len("total")])
+    for label, ok, elapsed, _out in results:
+        status = "PASS" if ok else "FAIL"
+        lines.append("%-*s %-8s %6.2fs" % (width, label, status, elapsed))
+        if not ok:
+            failed.append(label)
+    total = sum(r[2] for r in results)
+    lines.append("-" * (width + 18))
+    lines.append("%-*s %-8s %6.2fs" % (width, "total",
+                                       "FAIL" if failed else "PASS", total))
+    return lines, failed
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Run the repository's Python test suites in parallel.")
+    parser.add_argument("-j", "--jobs", type=int, default=None,
+                        help="number of worker processes "
+                             "(default: os.cpu_count())")
+    parser.add_argument("-k", "--filter", action="append", default=[],
+                        help="only run modules whose label contains this "
+                             "string (repeatable)")
+    parser.add_argument("--js", action="store_true",
+                        help="also run the JS suite via node (sequentially, "
+                             "after the Python modules)")
+    parser.add_argument("--list", action="store_true",
+                        help="list the discovered modules and exit")
+    args = parser.parse_args()
+
+    tasks = discover_tasks()
+    if args.filter:
+        needles = [f.lower() for f in args.filter]
+        tasks = [t for t in tasks
+                 if any(n in t[0].lower() for n in needles)]
+
+    if args.list:
+        for label, _cwd, _argv in tasks:
+            print(label)
+        return 0
+
+    if not tasks:
+        print("no modules match; available filters see --list")
+        return 2
+
+    n = args.jobs if args.jobs else (os.cpu_count() or 1)
+    print("running %d modules on %d workers" % (len(tasks), n), flush=True)
+    wall_start = time.monotonic()
+    results = run_parallel(tasks, n)
+    wall = time.monotonic() - wall_start
+
+    # Print captured output for failures first, then the summary table.
+    failures = [r for r in results if not r[1]]
+    for label, _ok, _elapsed, output in failures:
+        print("\n=== FAIL: %s ===" % label, flush=True)
+        print(output, flush=True)
+
+    print("\n" + "=" * 60)
+    print("summary")
+    print("=" * 60)
+    lines, failed = format_summary(results)
+    print("\n".join(lines))
+    print("wall time: %.2fs (sequential sum: %.2fs)"
+          % (wall, sum(r[2] for r in results)))
+
+    js_ok = True
+    if args.js:
+        if shutil.which("node") is None:
+            print("[js] skipped: node is not on PATH")
+        else:
+            print("\n=== js ===", flush=True)
+            proc = subprocess.run(
+                ["node", os.path.join("ralphman", "tests", "run-all.js")],
+                cwd=ROOT)
+            js_ok = proc.returncode == 0
+
+    if failed or not js_ok:
+        if failed:
+            print("\nfailed modules: %s" % ", ".join(failed))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

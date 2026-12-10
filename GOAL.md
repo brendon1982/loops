@@ -1,88 +1,87 @@
-# Goal 18: Progress discipline — prompt layers and settings UI
+# Goal: Parallel test runner — shard Python test suites across processes
 
-Teach the loop to keep its progress record small in the first place:
-prevention instructions in both prompt layers (the standing rules and
-the end-of-iteration phase message), the `loopPrompt` default updated
-across all resolution layers, and `progressPromptLimit` surfaced in
-the settings UI. V2 only — v1 is frozen.
+Make the repository's Python test suites run in parallel across worker
+processes, cutting the wall-clock time of a full `run_tests.py` run
+roughly in proportion to the number of cores, without changing what any
+test asserts.
 
-Depends on: goal 17 (the setting and the recovery marker must exist
-before the prompts reference them).
+## Context — the problem
 
-## Context — the prompt/instruction layers (all must be updated)
+`run_tests.py` runs six suites strictly sequentially, each in its own
+subprocess. The `ralphman` suite alone takes ~40-55 seconds. Profiling
+(show in `investigations/time_ralphman_modules.py` and
+`investigations/profile_board.py`) established:
 
-The v2 loop's instruction text resolves through three layers
-(`ralphman/scheduler_service.py::resolve_loop_instructions`):
-
-1. **Board DB `loop_config` row** (workspace layer) — seeded at board
-   creation from the global `loopPrompt` setting
-   (`ralphman/board.py::_seed_loop_config`); the row wins over the
-   setting once it exists.
-2. **Global `loopPrompt` setting** (`ralphman/settings.py` DEFAULTS →
-   settings file → settings UI).
-3. **`shared/prompts.DEFAULT_PROMPT`** (engine fallback).
-
-The end-of-iteration instruction is a **separate** message:
-`shared/prompts.py::progress_message(steps)` — not part of
-`DEFAULT_PROMPT`. The prevention discipline must land in both.
-
-**No existing data concern**: the user has not used the feature yet,
-so there are no customised `loop_config` rows to preserve — the seed
-and default can simply be overridden. (If rows exist at implementation
-time, replace only rows still holding the verbatim old default; never
-touch user-customised rows.)
-
-## Context — the existing patterns to copy
-
-- `shared/prompts.py`: `DEFAULT_PROMPT` (standing rules) and
-  `progress_message()` (end-of-iteration phase).
-- `ralphman/settings.py`: `loopPrompt` DEFAULTS text; the
-  `boardQueryLimit` precedent for settings-UI fields.
-- `ralphman/static/partials/view-settings.html`,
-  `ralphman/static/js/main.js`, `ralphman/static/js/settings.js`:
-  the settings-screen pattern (element registry, load/save mapping,
-  client-side validation).
-- `ralphman/tests/settings.test.js` and the Python settings tests.
+- The suite is ~470 tests across 21 modules in `ralphman/tests/`, plus
+  `tests/`, `tools/`, `shared/tests/`, `ralphman/loop/tests/`, and
+  `test_ralph_feeder.py`.
+- The slowness is I/O-bound: SQLite connection churn, real HTTP servers,
+  real threads, and poll loops — not CPU. Process-level parallelism is
+  therefore close to a free win.
+- **The suite is already process-parallel-friendly by design**: every
+  test module creates its own temp dirs and monkey-patches module
+  globals (`paths.configure`, `sse.sse_shutdown`,
+  `board_api.CARD_POLL_INTERVAL`, `chat_api.chat_engine.run_chat_turn`,
+  etc.) at module scope. That is safe across *processes* and fatal
+  across *threads*.
+- The migration tests share a schema *registry* within a process (see
+  the comment in `ralphman/tests/test_board_migrations.py`), which is
+  another reason the right granularity is **one test module per worker
+  task**, never in-process thread parallelism.
 
 ## What to build
 
-1. **`DEFAULT_PROMPT` (and the `loopPrompt` DEFAULTS text)**: add a
-   standing rule along the lines of — keep the progress record under
-   the prompt limit; condense older sections rather than appending
-   indefinitely; when the truncation marker appears in the record, run
-   the recovery procedure (read the full record via `progress_update`
-   mode `read`, assess, replace with a condensed version) before
-   continuing work. Keep the wording consistent with goal 17's marker.
+1. **A parallel runner** (new module, e.g. `run_tests_parallel.py`, or
+   an opt-in `--parallel/-j N` flag on `run_tests.py`):
+   - Discover every Python test module in the repository's suites
+     (`tests/`, `tools/`, `shared/tests/`, `ralphman/tests/`,
+     `ralphman/loop/tests/`, `test_ralph_feeder.py`).
+   - Shard the module list across `N` worker processes
+     (`multiprocessing` or `concurrent.futures.ProcessPoolExecutor`;
+     default `N = os.cpu_count()`).
+   - Each worker runs its assigned modules via
+     `unittest` in a fresh subprocess (or fresh process pool task) with
+     the same `cwd`/`sys.path` setup the current suites use, so module
+     imports behave identically to today.
+   - Collect per-module pass/fail and timing; print a summary table
+     (module, status, seconds) plus a total, and exit non-zero if any
+     module fails.
+2. **Keep the sequential path working**: `run_tests.py` must remain
+   usable unchanged (the parallel runner is additive, or an opt-in
+   flag). Do not delete or restructure the existing suites.
+3. **Deterministic sharding**: sort module names before sharding so
+   runs are reproducible; balance shards by count (weights optional).
+4. **Windows-safe**: the repo targets Windows (`.cmd` files, `cmd /c`
+   shells). Use the `spawn` start method explicitly if relying on
+   `multiprocessing`, and make sure worker stdout/stderr is captured
+   and reported per module rather than interleaved.
 
-2. **`progress_message()`**: add the same discipline to the
-   end-of-iteration phase — if the record is long, condense earlier
-   sections in this phase instead of only appending; the record must
-   stay under the limit.
+## Constraints
 
-3. **`loop_config` seed**: update the seeded default so fresh boards
-   get the new prompt. Per the no-existing-data decision, simply
-   override; if any row holds the verbatim old default at
-   implementation time, replace it (do not preserve it); never touch
-   rows that differ from the old default.
+- No test may change its assertions or its isolation model. This goal
+  is about *how* tests are scheduled, not what they do.
+- Do not introduce in-process (thread) parallelism anywhere.
+- The JS suite (`ralphman/tests/run-all.js`) is out of scope; leave it
+  sequential (it can be run as one "suite" task by the parallel
+  runner).
+- Respect the existing per-suite `cwd` conventions in `run_tests.py`
+  (the `ralphman` suite discovers from inside `ralphman/` because that
+  directory is not an importable package).
 
-4. **Settings UI**: expose `progressPromptLimit` (number input,
-   client-side validation mirroring the Python rule: integer >= 1000)
-   in the settings view, following the `boardQueryLimit` pattern
-   (view-settings.html, main.js registry, settings.js load/save).
+## Tests
 
-5. **Tests**:
-   - Python: `DEFAULT_PROMPT` and the `loopPrompt` default contain the
-     new discipline text; `progress_message()` contains the condense
-     instruction; the seed writes the new default (and replaces a
-     verbatim-old-default row if one exists).
-   - JS: extend `ralphman/tests/settings.test.js` for the new field.
+- The runner itself needs tests (e.g. `test_run_tests_parallel.py`):
+  sharding logic (all modules assigned exactly once, deterministic
+  order), summary formatting, and exit-code propagation on a failing
+  dummy module.
+- A full parallel run must produce the same pass/fail outcome as the
+  sequential run on this repository.
 
 ## Acceptance criteria
 
-- [ ] Both prompt layers carry the keep-the-record-small discipline,
-      consistent with goal 17's recovery marker.
-- [ ] Fresh boards seed the new prompt; the global `loopPrompt`
-      default is updated.
-- [ ] `progressPromptLimit` is editable in the settings UI with
-      validation.
-- [ ] Python and JS tests pass; the full test suite passes.
+- `python run_tests_parallel.py` (or `python run_tests.py --parallel`)
+  runs every Python test module and reports per-module status and time.
+- On a multi-core machine the total wall time is materially below the
+  sequential total (target: at least 2x faster on 4+ cores).
+- All existing tests still pass, unchanged.
+- The sequential `run_tests.py` path still works exactly as before.
