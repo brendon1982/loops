@@ -28,6 +28,13 @@ const SETTINGS = {
   chatSystemPrompt: "You are a helpful assistant.",
   chatDuplicateStopAt: 8,
   loopPrompt: "You are Ralph, an autonomous coding agent.",
+  maxPipelineRounds: 5,
+  reviewPipeline: [
+    { name: "architecture", systemPrompt: "Review the architecture.",
+      model: "", maxIterations: 20, maxSteps: 50 },
+    { name: "code", systemPrompt: "Review the code.",
+      model: "", maxIterations: 20, maxSteps: 50 },
+  ],
 };
 
 describe("Settings view", () => {
@@ -59,6 +66,9 @@ describe("Settings view", () => {
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
+      settingMaxPipelineRounds: dom.getElementById("setting-max-pipeline-rounds"),
+      pipelineSteps: dom.getElementById("pipeline-steps"),
+      btnAddPipelineStep: dom.getElementById("btn-add-pipeline-step"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
@@ -84,7 +94,7 @@ describe("Settings view", () => {
       }
       return inner(url, options);
     };
-    mod = ctx.createSettingsModule({ api: ctx.api, el });
+    mod = ctx.createSettingsModule({ api: ctx.api, el, document: dom });
     mod.wire();
   }
 
@@ -121,6 +131,166 @@ describe("Settings view", () => {
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
     expect(el.settingChatDuplicateStopAt.value).toBe("8");
     expect(el.settingLoopPrompt.value).toBe("You are Ralph, an autonomous coding agent.");
+    expect(el.settingMaxPipelineRounds.value).toBe("5");
+  });
+
+  // -- review pipeline editor -------------------------------------------
+
+  function pipelineRows() {
+    return el.pipelineSteps.children.filter(
+      (c) => c.hasClass("pipeline-step"));
+  }
+
+  it("renders one row per review pipeline step", async () => {
+    setup();
+    await mod.refresh();
+    const rows = pipelineRows();
+    expect(rows).toHaveLength(2);
+    const nameInput = rows[0].children.find(
+      (c) => c.hasClass("pipeline-step-name"));
+    expect(nameInput.value).toBe("architecture");
+    const promptInput = rows[1].children.find(
+      (c) => c.hasClass("pipeline-step-prompt"));
+    expect(promptInput.value).toBe("Review the code.");
+  });
+
+  it("the add button appends an empty step row", async () => {
+    setup();
+    await mod.refresh();
+    el.btnAddPipelineStep.click();
+    expect(pipelineRows()).toHaveLength(3);
+    const nameInput = pipelineRows()[2].children.find(
+      (c) => c.hasClass("pipeline-step-name"));
+    expect(nameInput.value).toBe("");
+  });
+
+  it("the remove button deletes a step", async () => {
+    setup();
+    await mod.refresh();
+    const removeButton = pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-remove"));
+    removeButton.click();
+    expect(pipelineRows()).toHaveLength(1);
+    const nameInput = pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-name"));
+    expect(nameInput.value).toBe("code");
+  });
+
+  it("the up/down buttons reorder steps", async () => {
+    setup();
+    await mod.refresh();
+    const downButton = pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-down"));
+    downButton.click();
+    const names = pipelineRows().map((row) => row.children.find(
+      (c) => c.hasClass("pipeline-step-name")).value);
+    expect(names).toEqual(["code", "architecture"]);
+  });
+
+  it("edits to step fields flow into the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    const rows = pipelineRows();
+    const nameInput = rows[0].children.find(
+      (c) => c.hasClass("pipeline-step-name"));
+    nameInput.value = "  security  ";
+    nameInput.dispatchEvent({ type: "input" });
+    const modelInput = rows[0].children.find(
+      (c) => c.hasClass("pipeline-step-model"));
+    modelInput.value = "m9";
+    modelInput.dispatchEvent({ type: "input" });
+    el.settingMaxPipelineRounds.value = "3";
+    el.btnSaveSettings.click();
+    await flush();
+    const payload = fetchMock.lastBody;
+    expect(payload.maxPipelineRounds).toBe(3);
+    expect(payload.reviewPipeline[0].name).toBe("security");
+    expect(payload.reviewPipeline[0].model).toBe("m9");
+    expect(payload.reviewPipeline[1].name).toBe("code");
+  });
+
+  it("rejects a max pipeline rounds below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxPipelineRounds.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max pipeline rounds");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects a pipeline step without a name", async () => {
+    setup();
+    await mod.refresh();
+    el.btnAddPipelineStep.click();
+    const promptInput = pipelineRows()[2].children.find(
+      (c) => c.hasClass("pipeline-step-prompt"));
+    promptInput.value = "Do something.";
+    promptInput.dispatchEvent({ type: "input" });
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("must have a name");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects a pipeline step without a system prompt", async () => {
+    setup();
+    await mod.refresh();
+    el.btnAddPipelineStep.click();
+    const nameInput = pipelineRows()[2].children.find(
+      (c) => c.hasClass("pipeline-step-name"));
+    nameInput.value = "extra";
+    nameInput.dispatchEvent({ type: "input" });
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("system prompt");
+  });
+
+  it("rejects a non-positive step cap", async () => {
+    setup();
+    await mod.refresh();
+    const capsInput = pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-maxiterations"));
+    capsInput.value = "0";
+    capsInput.dispatchEvent({ type: "input" });
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("maxIterations");
+  });
+
+  it("an empty step cap is omitted from the payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    const capsInput = pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-maxiterations"));
+    capsInput.value = "";
+    capsInput.dispatchEvent({ type: "input" });
+    el.btnSaveSettings.click();
+    await flush();
+    const step = fetchMock.lastBody.reviewPipeline[0];
+    expect(step.maxIterations).toBeUndefined();
+    expect(step.maxSteps).toBe(50);
+  });
+
+  it("the reset button restores the default pipeline", async () => {
+    setup();
+    await mod.refresh();
+    el.btnAddPipelineStep.click();
+    expect(pipelineRows()).toHaveLength(3);
+    el.btnResetSettings.click();
+    await flush();
+    expect(pipelineRows()).toHaveLength(2);
+    expect(el.settingMaxPipelineRounds.value).toBe("5");
   });
 
   it("populates the chat system prompt field from the settings", async () => {

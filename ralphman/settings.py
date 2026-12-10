@@ -28,6 +28,7 @@ key is missing from any channel.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import tempfile
@@ -77,6 +78,41 @@ DEFAULTS = {
     # counterpart; see ChannelParityTest in ralphman/tests/test_settings.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
+    # Review pipeline (server-side only: consumed by the review
+    # coordinator, never passed to the loop CLI — see ChannelParityTest
+    # in ralphman/tests/test_settings.py). ``reviewPipeline`` is an
+    # ordered list of review steps; each step has a required ``name``
+    # and ``systemPrompt``, an optional ``model``, and optional
+    # ``maxIterations``/``maxSteps`` caps. ``maxPipelineRounds`` bounds
+    # how many times the whole pipeline may run per review.
+    "reviewPipeline": [
+        {
+            "name": "architecture",
+            "systemPrompt": (
+                "You are an architecture reviewer. Check the change "
+                "against the project's structure and boundaries: module "
+                "ownership, layering, and public interfaces. Report "
+                "concrete problems with file references; do not restate "
+                "what the change does."
+            ),
+            "model": "",
+            "maxIterations": 20,
+            "maxSteps": 50,
+        },
+        {
+            "name": "code",
+            "systemPrompt": (
+                "You are a code reviewer. Check the change for bugs, "
+                "missing tests, and rule violations (never claim work "
+                "you did not run, keep changes inside the workspace). "
+                "Report concrete problems with file references."
+            ),
+            "model": "",
+            "maxIterations": 20,
+            "maxSteps": 50,
+        },
+    ],
+    "maxPipelineRounds": 5,
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (
@@ -139,10 +175,92 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
+#: Optional per-step integer caps in a review pipeline step.
+_PIPELINE_STEP_INT_FIELDS = ("maxIterations", "maxSteps")
+
+
+def _validate_pipeline_step(step, index):
+    """Validate and normalise one review pipeline step.
+
+    Returns a clean dict with only the known keys. Raises ValueError
+    with a step-indexed message on any problem.
+    """
+    where = "Review pipeline step %d" % index
+    if not isinstance(step, dict):
+        raise ValueError("%s must be an object." % where)
+    name = step.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("%s must have a non-empty name." % where)
+    system_prompt = step.get("systemPrompt")
+    if not isinstance(system_prompt, str) or not system_prompt.strip():
+        raise ValueError("%s '%s' must have a non-empty systemPrompt."
+                         % (where, name.strip()))
+    model = step.get("model", "")
+    if not isinstance(model, str):
+        raise ValueError("%s '%s': model must be a string." % (where, name.strip()))
+    clean = {
+        "name": name.strip(),
+        "systemPrompt": system_prompt.strip(),
+        "model": model.strip(),
+    }
+    for field in _PIPELINE_STEP_INT_FIELDS:
+        if field not in step:
+            continue
+        value = step[field]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("%s '%s': %s must be an integer."
+                             % (where, name.strip(), field))
+        if value < 1:
+            raise ValueError("%s '%s': %s must be at least 1."
+                             % (where, name.strip(), field))
+        clean[field] = value
+    return clean
+
+
+def validate_review_pipeline(pipeline):
+    """Validate a review pipeline (list of step dicts).
+
+    Returns a new list of normalised steps; raises ValueError on any
+    malformed step. An empty list is allowed (no review steps).
+    """
+    if not isinstance(pipeline, list):
+        raise ValueError("Review pipeline must be a list of steps.")
+    return [_validate_pipeline_step(step, i)
+            for i, step in enumerate(pipeline)]
+
+
+def resolve_review_pipeline(settings, feature=None):
+    """Resolve the review pipeline for a feature.
+
+    Layered resolution (intended design, only the global layer exists
+    today):
+
+    1. **Global** — ``settings["reviewPipeline"]`` from the settings
+       file (this function's only implemented layer).
+    2. **Workspace** — a workspace-level override (e.g. a
+       ``reviewPipeline`` key in the workspace's board DB or a
+       workspace settings file) that replaces the global pipeline.
+       Not implemented yet.
+    3. **Per-feature** — a feature-level override stored with the
+       feature record that replaces the workspace/global pipeline.
+       Not implemented yet; ``feature`` is accepted now so callers can
+       pass it without changing signature later.
+
+    Callers must always go through this function (never read
+    ``settings["reviewPipeline"]`` directly) so adding the workspace
+    and per-feature layers does not change any call site.
+    """
+    # Global layer only; workspace/per-feature layers are future work.
+    return validate_review_pipeline(settings.get("reviewPipeline", []))
+
 
 def default_settings() -> dict:
-    """Return a copy of the built-in default settings."""
-    return dict(DEFAULTS)
+    """Return a deep copy of the built-in default settings.
+
+    The copy is deep so callers can freely mutate nested structures
+    (e.g. ``reviewPipeline`` step dicts) without corrupting DEFAULTS.
+    """
+    return copy.deepcopy(DEFAULTS)
 
 
 def validate_settings(data) -> dict:
@@ -188,6 +306,14 @@ def validate_settings(data) -> dict:
         raise ValueError("Chat system prompt must be a string.")
     result["chatSystemPrompt"] = chat_prompt.strip()
 
+    pipeline = data.get("reviewPipeline", result["reviewPipeline"])
+    result["reviewPipeline"] = validate_review_pipeline(pipeline)
+
+    max_rounds = data.get("maxPipelineRounds", result["maxPipelineRounds"])
+    if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+        raise ValueError("Max pipeline rounds must be an integer.")
+    result["maxPipelineRounds"] = max_rounds
+
     loop_prompt = data.get("loopPrompt", result["loopPrompt"])
     if not isinstance(loop_prompt, str):
         raise ValueError("Loop prompt must be a string.")
@@ -230,6 +356,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Board query limit must be at least 1.")
     if result["boardSearchLimit"] < 1:
         raise ValueError("Board search limit must be at least 1.")
+    if result["maxPipelineRounds"] < 1:
+        raise ValueError("Max pipeline rounds must be at least 1.")
     return result
 
 

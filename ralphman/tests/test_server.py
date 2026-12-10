@@ -315,6 +315,20 @@ class SettingsEndpointTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(alpha_path))
         self.assertTrue(os.path.isfile(beta_path))
 
+    def test_review_pipeline_roundtrips_through_the_server(self):
+        data_dir = os.path.join(self.tmpdir, "data")
+        paths.configure(root=self.tmpdir, data_dir=data_dir)
+        pipeline = [{"name": "code", "systemPrompt": "be terse"}]
+        saved = server.save_settings({"reviewPipeline": pipeline,
+                                      "maxPipelineRounds": 2})
+        # Validation normalises steps (adds the empty default model).
+        self.assertEqual(saved["reviewPipeline"], [
+            {"name": "code", "systemPrompt": "be terse", "model": ""}])
+        self.assertEqual(saved["maxPipelineRounds"], 2)
+        self.assertEqual(server.get_settings()["reviewPipeline"],
+                         saved["reviewPipeline"])
+        self.assertEqual(server.get_settings()["maxPipelineRounds"], 2)
+
 
 class ChatStoreShutdownTest(unittest.TestCase):
     """shutdown_all() and configure() must close cached SQLite connections."""

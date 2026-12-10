@@ -7,11 +7,22 @@
 
 function createSettingsModule(deps) {
   const { api, el } = deps;
+  // The settings module creates pipeline-editor rows dynamically; use
+  // the injected document when present, falling back to the global one.
+  const elDocument = deps.document ||
+    (typeof document !== "undefined" ? document : null);
 
   const state = {
     settings: null,
     defaults: null,
+    // The review pipeline being edited: an array of step objects
+    // ({name, systemPrompt, model, maxIterations, maxSteps}). The DOM
+    // rows in #pipeline-steps mirror this array one-to-one.
+    pipeline: [],
   };
+
+  // Per-step integer caps (mirrors ralphman/settings.py).
+  const PIPELINE_STEP_INT_FIELDS = ["maxIterations", "maxSteps"];
 
   function setMessage(text, isError) {
     el.settingsMessage.textContent = text;
@@ -40,6 +51,118 @@ function createSettingsModule(deps) {
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
+    el.settingMaxPipelineRounds.value = String(settings.maxPipelineRounds);
+    state.pipeline = Array.isArray(settings.reviewPipeline)
+      ? settings.reviewPipeline.map((step) => Object.assign({}, step))
+      : [];
+    renderPipeline();
+  }
+
+  // -- review pipeline editor -------------------------------------------
+
+  function renderPipeline() {
+    el.pipelineSteps.textContent = "";
+    state.pipeline.forEach((step, index) => {
+      el.pipelineSteps.appendChild(buildPipelineRow(step, index));
+    });
+  }
+
+  function buildPipelineRow(step, index) {
+    const row = elDocument.createElement("div");
+    row.className = "pipeline-step";
+
+    const nameInput = elDocument.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "pipeline-step-name";
+    nameInput.value = step.name || "";
+    nameInput.addEventListener("input", () => {
+      state.pipeline[index].name = nameInput.value;
+    });
+
+    const promptInput = elDocument.createElement("textarea");
+    promptInput.rows = 3;
+    promptInput.className = "pipeline-step-prompt";
+    promptInput.value = step.systemPrompt || "";
+    promptInput.addEventListener("input", () => {
+      state.pipeline[index].systemPrompt = promptInput.value;
+    });
+
+    const modelInput = elDocument.createElement("input");
+    modelInput.type = "text";
+    modelInput.className = "pipeline-step-model";
+    modelInput.placeholder = "(empty = default model)";
+    modelInput.value = step.model || "";
+    modelInput.addEventListener("input", () => {
+      state.pipeline[index].model = modelInput.value;
+    });
+
+    const capsInputs = {};
+    for (const field of PIPELINE_STEP_INT_FIELDS) {
+      const input = elDocument.createElement("input");
+      input.type = "number";
+      input.min = "1";
+      input.className = "pipeline-step-" + field.toLowerCase();
+      input.value = step[field] === undefined ? "" : String(step[field]);
+      input.addEventListener("input", () => {
+        const raw = input.value.trim();
+        if (raw === "") {
+          delete state.pipeline[index][field];
+        } else {
+          state.pipeline[index][field] = Number(raw);
+        }
+      });
+      capsInputs[field] = input;
+    }
+
+    const upButton = elDocument.createElement("button");
+    upButton.type = "button";
+    upButton.className = "pipeline-step-up";
+    upButton.textContent = "Up";
+    upButton.disabled = index === 0;
+    upButton.addEventListener("click", () => moveStep(index, -1));
+
+    const downButton = elDocument.createElement("button");
+    downButton.type = "button";
+    downButton.className = "pipeline-step-down";
+    downButton.textContent = "Down";
+    downButton.disabled = index === state.pipeline.length - 1;
+    downButton.addEventListener("click", () => moveStep(index, 1));
+
+    const removeButton = elDocument.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "pipeline-step-remove";
+    removeButton.textContent = "Remove";
+    removeButton.addEventListener("click", () => removeStep(index));
+
+    row.appendChild(nameInput);
+    row.appendChild(promptInput);
+    row.appendChild(modelInput);
+    for (const field of PIPELINE_STEP_INT_FIELDS) {
+      row.appendChild(capsInputs[field]);
+    }
+    row.appendChild(upButton);
+    row.appendChild(downButton);
+    row.appendChild(removeButton);
+    return row;
+  }
+
+  function moveStep(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= state.pipeline.length) return;
+    const steps = state.pipeline;
+    const moved = steps.splice(index, 1)[0];
+    steps.splice(target, 0, moved);
+    renderPipeline();
+  }
+
+  function removeStep(index) {
+    state.pipeline.splice(index, 1);
+    renderPipeline();
+  }
+
+  function addStep() {
+    state.pipeline.push({ name: "", systemPrompt: "", model: "" });
+    renderPipeline();
   }
 
   function collect() {
@@ -64,6 +187,18 @@ function createSettingsModule(deps) {
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
+      maxPipelineRounds: Number(el.settingMaxPipelineRounds.value),
+      reviewPipeline: state.pipeline.map((step) => {
+        const clean = {
+          name: (step.name || "").trim(),
+          systemPrompt: (step.systemPrompt || "").trim(),
+          model: (step.model || "").trim(),
+        };
+        for (const field of PIPELINE_STEP_INT_FIELDS) {
+          if (step[field] !== undefined) clean[field] = step[field];
+        }
+        return clean;
+      }),
     };
   }
 
@@ -124,6 +259,29 @@ function createSettingsModule(deps) {
     if (data.loopPrompt.length > 65536) {
       return "Loop prompt must be at most 65536 characters.";
     }
+    if (!Number.isInteger(data.maxPipelineRounds) || data.maxPipelineRounds < 1) {
+      return "Max pipeline rounds must be at least 1.";
+    }
+    if (!Array.isArray(data.reviewPipeline)) {
+      return "Review pipeline must be a list of steps.";
+    }
+    for (let i = 0; i < data.reviewPipeline.length; i += 1) {
+      const step = data.reviewPipeline[i];
+      const where = "Review pipeline step " + (i + 1);
+      if (!step.name) {
+        return where + " must have a name.";
+      }
+      if (!step.systemPrompt) {
+        return where + " (" + step.name + ") must have a system prompt.";
+      }
+      for (const field of PIPELINE_STEP_INT_FIELDS) {
+        if (step[field] === undefined) continue;
+        if (!Number.isInteger(step[field]) || step[field] < 1) {
+          return where + " (" + step.name + "): " + field +
+            " must be at least 1.";
+        }
+      }
+    }
     return "";
   }
 
@@ -175,6 +333,10 @@ function createSettingsModule(deps) {
     el.settingsForm.addEventListener("submit", (event) => {
       if (event && event.preventDefault) event.preventDefault();
       save();
+    });
+    el.btnAddPipelineStep.addEventListener("click", (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      addStep();
     });
   }
 

@@ -1,81 +1,64 @@
-# Goal 11: Features API and chat tools
+# Goal 12: Review pipeline settings
 
-Expose features over REST + SSE and give the chat bot the tools to
-create, read, update, and decompose features. After this goal the
-chat bot is the only creator of features and goals (manual UI
-creation is removed in goal 15).
+Add the review pipeline configuration to the settings system: a
+global `reviewPipeline` (ordered list of review steps) and
+`maxPipelineRounds`, with validation, a settings-UI editor, and
+scaffolding for layered resolution (global → workspace → per-feature)
+where only the global layer is implemented now.
 
-Depends on: goal 10 (features schema and store).
+Depends on: nothing (can run in parallel with goals 10-11).
 
 ## Context — the existing patterns to copy
 
-- `ralphman/board_api.py`: card endpoints (`/api/board/cards...`),
-  goal text split into title/body, validation, SSE emission on
-  changes. Feature endpoints mirror these.
-- `ralphman/server.py`: thin router — add `/api/board/features...`
-  routes.
-- `ralphman/events.py` / SSE: board channels (`board`, `card-<id>`);
-  add feature-scoped events (`feature_moved`, `feature_updated`)
-  following the existing card event shape.
-- `tools/board_tools.py` + `tools/core.py`: the three registration
-  points (spec list, dispatch branch, metadata label). Board tools
-  are chat-registry only — keep it that way.
-- `tools/board_support.py`: board path resolution.
+- `ralphman/settings.py`: `DEFAULTS` dict, field-type tables,
+  `validate_settings`, `build_ralph_args` (CLI channel). Note the
+  `ChannelParityTest` convention: every key must exist in every
+  channel that consumes it — the review pipeline is server-side only
+  (never a loop CLI flag), so document that decision if parity
+  requires it (see how `boardQueryLimit` was handled).
+- `ralphman/static/partials/view-settings.html`,
+  `ralphman/static/js/main.js`, `ralphman/static/js/settings.js`:
+  the settings screen pattern (element registry, load/save mapping,
+  client-side validation).
+- `ralphman/loop/settings.py`: engine-path settings dataclass — the
+  pipeline config is consumed by the coordinator (goal 14), not the
+  loop engine, so no loop-settings change is expected.
 
 ## What to build
 
-1. **REST endpoints** (mirror the card endpoints):
-   - `GET /api/board/features` — all features with status, position,
-     needs_attention, and their cards (ids + titles + columns).
-   - `POST /api/board/features` — create (title, description).
-   - `GET/PUT/DELETE /api/board/features/<id>` — read / edit
-     (title, description, status where allowed) / delete.
-   - `POST /api/board/features/<id>/move` — status/position change
-     (user-driven moves). **Settled policy:** a feature may be moved
-     between any columns except out of `wip` while one of its goal
-     loops is in flight; the user stops the feature first (stop
-     button, see below), then may move it.
-   - `POST /api/board/features/<id>/stop` — stop the feature's
-     currently running goal loop (same mechanism as the per-card
-     stop: the scheduler's cancel event, scoped to the feature's wip
-     card). After the stop lands (goal card leaves `wip`, feature
-     gets its attention flag), the feature becomes movable.
-   - `GET /api/board/features/<id>/history`.
-   - Card creation accepts an optional `feature_id` (validated: the
-     feature must exist).
+1. **Settings keys** (`ralphman/settings.py`):
+   - `reviewPipeline`: JSON array of step objects. Each step:
+     `name` (required, non-empty), `systemPrompt` (required,
+     non-empty), optional `model` (string), optional `maxIterations`
+     / `maxSteps` (ints, positive). Ship a sensible default pipeline
+     (e.g. an architecture review step and a code review step) so
+     the system works out of the box.
+   - `maxPipelineRounds`: int, default 5, must be >= 1.
+   - Validation: reject malformed JSON, missing/empty required
+     fields, non-positive ints; normalise on save.
 
-2. **SSE**: emit feature events on create/update/move/delete so the
-   board view re-renders live (same pattern as `card_moved`).
+2. **Layered-resolution scaffolding**: a resolver function
+   (e.g. `resolve_review_pipeline(settings, feature=None)`) that
+   today only reads the global layer but is structured so workspace
+   and per-feature layers can be added without changing callers
+   (document the intended layering in the docstring).
 
-3. **Chat tools** (chat registry only, three registration points
-   each):
-   - `feature_create(title, description)` — creates a feature in
-     `backlog` (or `todo` if the bot is told to start work).
-   - `feature_list(status?, limit?)`.
-   - `feature_read(feature_id)` — feature record + its goals (titles,
-     columns, statuses) + recent history.
-   - `feature_update(feature_id, title?, description?, status?)`.
-   - `feature_delete(feature_id)`.
-   - `board_create` gains an optional `feature_id` parameter so the
-     bot decomposes a feature into goal cards in the same call.
-   - `board_search`/`board_query` already cover feature search once
-     goal 10 indexed feature text — no changes needed, but add a
-     note to the tool descriptions that features are searchable.
+3. **Settings UI**: a pipeline editor in the settings view — list of
+   steps with add/remove/reorder, per-step name/systemPrompt/model/
+   caps fields, plus the max-rounds input. Keep it simple (no
+   drag-and-drop required; up/down buttons are fine). Client-side
+   validation mirroring the Python rules.
 
 4. **Tests**:
-   - Python: endpoint tests (extend `test_board_api.py` style), SSE
-     event tests, chat tool dispatch tests (extend
-     `tools/test_board_tools.py` style), `feature_id` validation on
-     card creation.
-   - JS: extend the board/chat test harness only if endpoints are
-     consumed by existing views (goal 15 does the UI); otherwise
-     skip.
+   - Python: defaults, validation (good/bad JSON, missing fields),
+     resolver returns the global layer, save/load round-trip.
+   - JS: extend `ralphman/tests/settings.test.js` for the new
+     fields and editor behaviour.
 
 ## Acceptance criteria
 
-- [ ] Feature CRUD + move + history endpoints work with validation
-      and SSE events.
-- [ ] Chat bot can create features, list/read/update them, and
-      create goal cards attached to a feature.
-- [ ] Loops still have no board access (registry unchanged).
+- [ ] `reviewPipeline` and `maxPipelineRounds` live in settings
+      defaults, validation, load/save, and the settings UI.
+- [ ] The resolver is layered-ready but global-only.
+- [ ] Python and JS settings tests pass, including new coverage.
 - [ ] The full Python test suite passes.

@@ -56,6 +56,11 @@
             <label for="setting-loop-prompt">Loop prompt</label>
             <textarea id="setting-loop-prompt" rows="10"
                       placeholder="(the loop's instruction text; must not be empty)"></textarea>
+            <label for="setting-max-pipeline-rounds">Max pipeline rounds</label>
+            <input id="setting-max-pipeline-rounds" type="number" min="1">
+            <label>Review pipeline</label>
+            <div id="pipeline-steps" class="pipeline-steps"></div>
+            <button id="btn-add-pipeline-step" type="button">Add step</button>
           </form>
           <p id="settings-message" class="message"></p>
         </div>

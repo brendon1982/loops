@@ -43,10 +43,25 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["boardQueryLimit"], 100)
         self.assertEqual(defaults["boardSearchLimit"], 20)
 
+    def test_review_pipeline_defaults(self):
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["maxPipelineRounds"], 5)
+        pipeline = defaults["reviewPipeline"]
+        self.assertIsInstance(pipeline, list)
+        self.assertGreaterEqual(len(pipeline), 2)
+        names = [step["name"] for step in pipeline]
+        self.assertIn("architecture", names)
+        self.assertIn("code", names)
+        for step in pipeline:
+            self.assertTrue(step["systemPrompt"].strip())
+
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()
         a["maxSteps"] = 1
         self.assertEqual(loop_settings.default_settings()["maxSteps"], 250)
+        a["reviewPipeline"].append({"name": "x"})
+        self.assertNotIn("x", [s["name"]
+                               for s in loop_settings.default_settings()["reviewPipeline"]])
 
 
 class ValidateSettingsTest(unittest.TestCase):
@@ -144,6 +159,64 @@ class ValidateSettingsTest(unittest.TestCase):
             {"loopPrompt": "x" * loop_settings.LOOP_PROMPT_MAX})
         self.assertEqual(len(ok["loopPrompt"]), loop_settings.LOOP_PROMPT_MAX)
 
+    def test_max_pipeline_rounds_must_be_int(self):
+        for bad in ("5", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"maxPipelineRounds": bad})
+
+    def test_max_pipeline_rounds_must_be_positive(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"maxPipelineRounds": 0})
+
+    def test_review_pipeline_must_be_a_list(self):
+        for bad in ("[]", {}, 5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"reviewPipeline": bad})
+
+    def test_review_pipeline_step_must_be_object(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"reviewPipeline": ["code"]})
+
+    def test_review_pipeline_step_requires_name(self):
+        for bad in ({"systemPrompt": "x"}, {"name": "", "systemPrompt": "x"},
+                    {"name": "  ", "systemPrompt": "x"},
+                    {"name": 5, "systemPrompt": "x"}):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"reviewPipeline": [bad]})
+
+    def test_review_pipeline_step_requires_system_prompt(self):
+        for bad in ({"name": "x"}, {"name": "x", "systemPrompt": ""},
+                    {"name": "x", "systemPrompt": "  "},
+                    {"name": "x", "systemPrompt": 5}):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"reviewPipeline": [bad]})
+
+    def test_review_pipeline_step_model_must_be_string(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"reviewPipeline": [{"name": "x", "systemPrompt": "y",
+                                     "model": 5}]})
+
+    def test_review_pipeline_step_caps_must_be_positive_ints(self):
+        for field in ("maxIterations", "maxSteps"):
+            for bad in ("5", True, 0, -1):
+                with self.assertRaises(ValueError):
+                    loop_settings.validate_settings(
+                        {"reviewPipeline": [{"name": "x",
+                                             "systemPrompt": "y",
+                                             field: bad}]})
+
+    def test_review_pipeline_is_normalised_on_save(self):
+        result = loop_settings.validate_settings({"reviewPipeline": [
+            {"name": "  code  ", "systemPrompt": "  be terse  ",
+             "model": "  m1  "}]})
+        self.assertEqual(result["reviewPipeline"], [
+            {"name": "code", "systemPrompt": "be terse", "model": "m1"}])
+
+    def test_review_pipeline_empty_list_is_allowed(self):
+        result = loop_settings.validate_settings({"reviewPipeline": []})
+        self.assertEqual(result["reviewPipeline"], [])
+
     def test_range_checks_mirror_ralph(self):
         cases = [
             ({"maxIterations": 0}, "Max iterations"),
@@ -237,6 +310,27 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(beta.load(), loop_settings.default_settings())
         self.assertEqual(alpha.load()["maxSteps"], 3)
 
+    def test_review_pipeline_roundtrip(self):
+        store = loop_settings.SettingsStore(path=self.path)
+        pipeline = [{"name": "code", "systemPrompt": "be terse",
+                     "model": "m1", "maxIterations": 3}]
+        saved = store.save({"reviewPipeline": pipeline,
+                            "maxPipelineRounds": 2})
+        self.assertEqual(saved["reviewPipeline"], pipeline)
+        self.assertEqual(saved["maxPipelineRounds"], 2)
+        self.assertEqual(store.load(), saved)
+
+    def test_save_rejects_bad_pipeline_and_leaves_file_untouched(self):
+        store = loop_settings.SettingsStore(path=self.path)
+        store.save({"maxPipelineRounds": 3})
+        with self.assertRaises(ValueError):
+            store.save({"reviewPipeline": [{"name": "x"}],
+                        "maxPipelineRounds": 9})
+        loaded = store.load()
+        self.assertEqual(loaded["maxPipelineRounds"], 3)
+        self.assertEqual(loaded["reviewPipeline"],
+                         loop_settings.default_settings()["reviewPipeline"])
+
     def test_save_creates_missing_directories(self):
         nested = os.path.join(self.tmp.name, "sub", "dir", "settings.json")
         store = loop_settings.SettingsStore(path=nested)
@@ -314,6 +408,35 @@ class BuildRalphArgsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--taskkill-timeout") + 1], "3.0")
         self.assertEqual(args[args.index("--max-write-size") + 1], "2048")
         self.assertEqual(args[args.index("--max-edit-hunks") + 1], "7")
+
+
+class ResolveReviewPipelineTest(unittest.TestCase):
+    """The resolver is layered-ready but global-only for now."""
+
+    def test_returns_the_global_layer(self):
+        settings = loop_settings.default_settings()
+        resolved = loop_settings.resolve_review_pipeline(settings)
+        self.assertEqual(resolved, settings["reviewPipeline"])
+
+    def test_feature_argument_is_accepted_but_ignored(self):
+        settings = loop_settings.default_settings()
+        self.assertEqual(
+            loop_settings.resolve_review_pipeline(settings, feature="f1"),
+            settings["reviewPipeline"])
+
+    def test_missing_key_yields_empty_list(self):
+        self.assertEqual(loop_settings.resolve_review_pipeline({}), [])
+
+    def test_result_is_a_fresh_normalised_copy(self):
+        settings = loop_settings.default_settings()
+        resolved = loop_settings.resolve_review_pipeline(settings)
+        resolved[0]["name"] = "mutated"
+        self.assertNotEqual(settings["reviewPipeline"][0]["name"], "mutated")
+
+    def test_malformed_pipeline_raises(self):
+        with self.assertRaises(ValueError):
+            loop_settings.resolve_review_pipeline(
+                {"reviewPipeline": [{"name": "x"}]})
 
 
 class ChannelParityTest(unittest.TestCase):
