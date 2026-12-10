@@ -76,6 +76,7 @@ scheduler → coordinator (goal completion rollup).
 | 17 | Rollup hook | **Hook the scheduler's `_apply_result`** (immediate rollup, no polling). |
 | 18 | System control | **One system start/stop switch** in the UI governing scheduler + coordinator together; individual endpoints remain underneath. Queue work via the chat bot, start the system when ready. |
 | 19 | Feature ordering | **Feature-level FIFO by position** (oldest feature's goals first); no cross-feature goal dependencies. |
+| 20 | Failure blocking | **Halt the whole queue on attention**: a feature needing attention blocks all other features' goals (single shared repo/branch today — a failed goal leaves the tree in an unknown state). Revisit in the worktree era (per-feature blocking). |
 | 12 | UI layout | **Board is the centerpiece**: full-width board; details open via dialogs (click/drag/buttons), not a side pane. |
 | 13 | Manual creation | **Removed from the UI.** Chat bot creates features and goals; user edits via dialogs afterwards. |
 

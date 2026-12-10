@@ -76,6 +76,16 @@ Depends on: goals 10, 12, 13.
      eligibility rule, not a link. (Exact rule: among eligible
      goals, prefer the goal whose feature has the lowest position;
      within a feature, prefer the lowest-position goal.)
+   - **Halt on failure (settled): a feature in `attention` blocks the
+     whole queue.** While any feature has the needs_attention flag
+     (e.g. a failed goal card), no other feature's goals run — the
+     scheduler stays idle, like the existing all-blocked case. Rationale:
+     everything shares one repo/branch today, so a failed goal leaves
+     the working tree in an unknown state; starting the next feature
+     on top of it would be chaos. When the user resolves the failed
+     card and the flag clears, the queue resumes. (Worktree era:
+     revisit — with per-feature isolation, blocking can become
+     per-feature instead of queue-wide.)
    - The coordinator does not run goal loops; it only creates cards
      and changes feature state.
 
