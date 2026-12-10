@@ -54,7 +54,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
         self.assert_names(processes, [
             "feeder_start", "feeder_stop", "feeder_running",
             "stop_loop", "loop_running", "stop_feeder_and_loop",
-            "shutdown_all",
+            "shutdown_all", "_shutdown_all_once",
         ])
 
     def test_scheduler_service(self):

@@ -1,107 +1,90 @@
-# Goal: Shared DB-template test harness, applied to the remaining churn-heavy suites
+# Goal: Re-land goal 06 (reliable shutdown) with the startup bug fixed
 
-Goal 02 introduced the pre-migrated template-database pattern inside
-`ralphman/tests/test_board.py` (build one migrated `board.db` per test
-class, copy it per test, open with the test-only `journal_mode="OFF"`
-seam). The same pattern is now duplicated in four classes in that file
-and is needed by roughly eight more modules. Extract it into a shared
-test harness and apply it where the per-test migration churn is worst.
+The goal-06 implementation was committed (`d46be2e`) and then fully
+reverted (`c837088`) because it broke server startup. The implementation
+was correct except for one bug. This goal: re-land it with the bug
+fixed, and commit.
 
-## Context — the problem
+## What happened (context)
 
-The pattern already exists, copy-pasted in `test_board.py`
-(`BoardStoreTest`, `LoopConfigSeedTest`, `BlockedCardsTest`,
-`FeatureStoreTest`): identical `setUpClass` (build template with
-`BoardStore(template_path, journal_mode="OFF")`) and `setUp`
-(`mkdtemp` inside the class dir + `shutil.copyfile` + open the copy).
+Commit `d46be2e` ("Goal 06: reliable shutdown — SIGTERM handler,
+idempotent shutdown_all, atexit backstop") added:
 
-Modules with the same per-test fresh-database churn, by size:
+- `ralphman/processes.py`: idempotent `shutdown_all()` guarded by
+  `_shutdown_lock` / `_shutdown_done`, with the real work moved into
+  `_shutdown_all_once()`.
+- `ralphman/server.py`: `install_shutdown_handlers(server)` registering
+  a SIGTERM handler (raises `SystemExit(0)` so the `finally` block in
+  `main()` runs the clean shutdown) plus an `atexit` backstop;
+  `main()` catches `(KeyboardInterrupt, SystemExit)`.
+- Tests: idempotency (`test_shutdown_all_twice_is_safe`), handler
+  registration (`ShutdownHandlersTest`), and a `test_module_split.py`
+  name-list update.
+- A drive-by fix in `ralphman/agent/sinks.py` (corrected `sys.path`
+  insert depth).
 
-1. **`tools/test_board_*.py` + `tools/test_feature_tools.py` — ~260
-   tests, the biggest hidden win.** Every test in the shared
-   `BoardToolTestCase` base (`tools/test_board_tools.py`) does
-   `TemporaryDirectory` -> `get_board_store(board_path)` -> full
-   `BoardStore.__init__` (migrations + FTS bootstrap + seed). This
-   suite has never been profiled module-by-module.
-2. **`ralphman/tests/test_scheduler.py` (19), `test_coordinator.py`
-   (20), `test_log_exporter.py` (15)** — real `BoardStore` per test in
-   `setUp`.
-3. **`ralphman/tests/test_board_api.py` (37), `test_features_api.py`
-   (33), `test_pipeline_api.py` (17), `test_board_sse.py` (10)** —
-   stores are built per test through `paths.configure()` /
-   `paths.get_board_store()`; applying the template needs a small seam
-   (e.g. pre-place a template `board.db` before first access, or a
-   paths-level hook).
-4. **`ralphman/tests/test_chats.py` (38)** — `ChatStore` per test; the
-   catalogue migration is cheaper (no FTS) but the same idea applies
-   and the `journal_mode` seam already exists in `chats.py`.
-5. **`ralphman/loop/tests/test_progress_store.py` (19)** — same
-   pattern; check and apply if it pays.
+**The bug**: `install_shutdown_handlers()` accepted a `server`
+argument and, when given one, called `server.shutdown()` immediately.
+`main()` passed the freshly constructed `ThreadingHTTPServer` to it
+*before* `serve_forever()`. `BaseServer.shutdown()` stops
+`serve_forever()`, so the server shut itself down the instant it
+started: it printed the serving line and exited within milliseconds.
+The tests missed it because they tested the helper in isolation and
+stubbed `ThreadingHTTPServer` in `MainArgsTest`.
 
-Explicitly NOT templated: `test_migrations.py` /
-`test_board_migrations.py` (they test migrations from scratch — a
-template would defeat the purpose), and modules with no DB churn
-(`test_settings.py`, `test_events.py`, `test_module_split.py`).
+## What to do
 
-## What to build
+1. **Revert the revert**: `git revert --no-edit c837088` (the revert
+   of "Goal 06 ..."). This re-applies the goal-06 changes. Resolve any
+   conflicts trivially (the tree should be at the same state as
+   `d46be2e` for the affected files).
 
-1. **A shared harness module** (e.g. `ralphman/tests/db_template.py`,
-   or under `tools/` if the board-tool tests must use it — see
-   constraints) providing a mixin or helper that encapsulates:
-   - class-level template construction (one migration run per class);
-   - per-test isolated copy into a fresh subdirectory of the class
-     temp dir;
-   - opening the copy with the test-only `journal_mode` seam;
-   - class-level and per-test cleanup.
-   Refactor the four `test_board.py` classes onto it as the first
-   consumers (behaviour must not change).
-2. **Apply it to the modules listed above**, biggest first. For the
-   `paths`-based API modules, add the smallest seam that lets a
-   pre-migrated template be placed before first store access; do not
-   restructure `paths`.
-3. **Measure before and after per module** (pattern:
-   `investigations/time_ralphman_modules.py`; extend or add a
-   variant for the `tools` suite) and record the numbers in
-   PROGRESS.md. Profile the `tools` board-tool suite first — it has
-   never been measured.
+2. **Apply the one-line fix**: remove the eager `server.shutdown()`
+   call from `install_shutdown_handlers()`. The cleanest form: drop
+   the `server` parameter entirely — the function's job is only to
+   register the SIGTERM handler and the atexit backstop. The SIGTERM
+   handler raising `SystemExit` is sufficient to unwind
+   `serve_forever()` and reach the `finally` block in `main()`; no
+   explicit `server.shutdown()` call is needed anywhere. Update
+   `main()` to call `install_shutdown_handlers()` with no argument,
+   and update the docstrings accordingly.
+
+3. **Add a regression test** that would have caught the bug: construct
+   a real `ThreadingHTTPServer` (on an ephemeral port), call
+   `install_shutdown_handlers()`, and assert that `serve_forever()`
+   actually blocks (e.g. run it on a thread, assert it is still alive
+   after a short sleep, then stop it via `server.shutdown()` from the
+   test and join). Keep it fast and deterministic.
+
+4. **Run the full test suite** (`run_tests.py`) and make sure it
+   passes.
+
+5. **Commit** with a message like:
+   `Goal 06 (re-land): reliable shutdown — SIGTERM handler, idempotent shutdown_all, atexit backstop; fix startup bug (no eager server.shutdown())`
 
 ## Constraints
 
-- **The `journal_mode="OFF"` seam stays test-only.** Production paths
-  must keep WAL + synchronous=NORMAL exactly as today; the harness
-  defaults to the seam but production code never sees it.
-- **No shared mutable state across tests.** The harness must not hold
-  state that leaks between tests within a module, and must not depend
-  on test execution order. The parallel runner (goal 01) shards by
-  module across processes, so a shared helper module is fine — each
-  worker process imports it independently — but in-process isolation
-  rules still apply.
-- **`tools/` import discipline**: the board-tool tests import
-  `ralphman.board` defensively (`tools/board_support.get_board_store`
-  degrades to an error string when the import fails). A harness living
-  in `tools/` must not hard-depend on `ralphman` at import time.
-- **No assertion changes** in any touched test module; isolation of
-  board/chat data between tests must be preserved.
-- Do not template the goal databases unless goal 02's PROGRESS.md
-  notes show `create_card`'s eager goal-DB migration is still a
-  measurable cost and a clean seam exists; that is a deeper `board.py`
-  change and out of scope by default.
-
-## Tests
-
-- The harness itself needs unit tests: template built once per class,
-  each test gets an isolated copy, cleanup removes everything, and the
-  seam never reaches production defaults.
-- All tests in every touched module must pass unchanged.
+- **Do NOT launch the web server** (`python server.py` / `ralphman.sh`)
+  at any point. Verification is exclusively via the test suite: the
+  regression test proves `serve_forever()` blocks after handler
+  installation, which is the startup guarantee. If you are tempted to
+  start the server to "check it works", don't — the tests cover it.
+- Do not change the shutdown *order* in `shutdown_all()`; the
+  idempotency guard and `_shutdown_all_once()` split from `d46be2e`
+  stay as they are.
+- Do not change the SIGTERM handler's `SystemExit(0)` mechanism or the
+  `atexit` backstop.
+- Keep the `sinks.py` path fix from `d46be2e`.
+- Stdlib only (`signal`, `atexit`).
 
 ## Acceptance criteria
 
-- The duplicated template blocks in `test_board.py` are replaced by
-  the shared harness.
-- The harness is applied to the `tools` board-tool suite and at least
-  the scheduler/coordinator/log-exporter modules; the `paths`-based
-  API modules are converted or explicitly deferred with a reason in
-  PROGRESS.md.
-- PROGRESS.md records before/after per-module timings, including the
-  first-ever profile of the `tools` board-tool suite.
-- All touched suites pass; production behaviour is unchanged.
+- [ ] The revert of `c837088` is applied (goal-06 changes are back).
+- [ ] `install_shutdown_handlers()` no longer stops the server; the
+      regression test proves `serve_forever()` blocks after handler
+      installation (verified via tests only — the web server was never
+      launched).
+- [ ] A regression test proves `serve_forever()` blocks after handler
+      installation.
+- [ ] Full test suite passes.
+- [ ] A single commit lands the re-land plus the fix.
