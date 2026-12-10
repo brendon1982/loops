@@ -13,6 +13,7 @@ const SETTINGS = {
   maxIterations: 100,
   maxSteps: 250,
   progressSteps: 5,
+  progressPromptLimit: 20000,
   commandTimeout: 120,
   maxOutput: 102400,
   maxTokens: 16384,
@@ -51,6 +52,7 @@ describe("Settings view", () => {
       settingMaxIterations: dom.getElementById("setting-max-iterations"),
       settingMaxSteps: dom.getElementById("setting-max-steps"),
       settingProgressSteps: dom.getElementById("setting-progress-steps"),
+      settingProgressPromptLimit: dom.getElementById("setting-progress-prompt-limit"),
       settingCommandTimeout: dom.getElementById("setting-command-timeout"),
       settingMaxOutput: dom.getElementById("setting-max-output"),
       settingMaxTokens: dom.getElementById("setting-max-tokens"),
@@ -531,6 +533,27 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Board search limit");
   });
 
+  it("rejects a progress prompt limit below 1000", async () => {
+    setup();
+    await mod.refresh();
+    el.settingProgressPromptLimit.value = "999";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Progress prompt limit");
+  });
+
+  it("accepts a progress prompt limit of exactly 1000", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingProgressPromptLimit.value = "1000";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+  });
+
   it("sends the new tool settings in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -546,6 +569,7 @@ describe("Settings view", () => {
     el.settingMaxEditHunks.value = "10";
     el.settingBoardQueryLimit.value = "25";
     el.settingBoardSearchLimit.value = "5";
+    el.settingProgressPromptLimit.value = "30000";
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.maxTokens).toBe(4096);
@@ -556,6 +580,7 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.maxEditHunks).toBe(10);
     expect(fetchMock.lastBody.boardQueryLimit).toBe(25);
     expect(fetchMock.lastBody.boardSearchLimit).toBe(5);
+    expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);
   });
 
   it("reports server-side errors in the message line", async () => {

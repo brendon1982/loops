@@ -50,6 +50,12 @@ Rules:
 - Do not push to a remote or publish anything.
 - The progress record lives in the goal database: update it only through
   `progress_update`, never through file tools.
+- Keep the progress record under the prompt limit: condense older
+  sections instead of appending indefinitely. If the record shows the
+  truncation marker ("characters omitted — the progress record exceeds
+  the prompt limit"), run the recovery procedure before continuing work:
+  read the full record with `progress_update` mode "read", assess it,
+  then replace it with a condensed version via mode "replace".
 """
 
 
@@ -65,7 +71,10 @@ Using at most {steps} step(s):
    mode "replace" (with `content` for a wholesale rewrite, or `edits` with
    exact-match {{find, replace}} hunks for a precise edit).
 2. Keep the record concise and factual; never claim work you did not run.
-3. When the record is updated, reply with a short plain-text summary of
+3. Keep the record under the prompt limit: if it is long, condense earlier
+   sections in this phase (mode "replace" or "replace" with edits) instead
+   of only appending; the record must stay under the limit.
+4. When the record is updated, reply with a short plain-text summary of
    the update. Do not output <promise>COMPLETE</promise> or
    <promise>BLOCKED</promise> in this phase; those markers are only for
    the working phase and would end the whole loop.

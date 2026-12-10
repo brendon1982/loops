@@ -244,20 +244,45 @@ class BoardStore:
         exists. The seed value is ``loop_prompt`` when given, otherwise
         the global ``loopPrompt`` setting (via ``paths`` when available,
         falling back to the module default). An existing row is never
-        overwritten: the workspace layer owns the row once written.
+        overwritten — except when it still holds the verbatim pre-goal-18
+        default (``settings.LEGACY_LOOP_PROMPT``): such a row is not
+        user-customised, so the seed replaces it with the current default.
         """
         if loop_prompt is None:
             loop_prompt = self._default_loop_prompt()
         loop_prompt = str(loop_prompt or "").strip()
         with self._board() as conn:
             row = conn.execute(
-                "SELECT id FROM loop_config WHERE id = 1").fetchone()
+                "SELECT id, prompt FROM loop_config WHERE id = 1").fetchone()
             if row is None:
                 conn.execute(
                     "INSERT INTO loop_config (id, prompt, updated) "
                     "VALUES (1, ?, ?)",
                     (loop_prompt, time.time()),
                 )
+            elif str(row[1] or "").strip() == self._legacy_loop_prompt().strip():
+                conn.execute(
+                    "UPDATE loop_config SET prompt = ?, updated = ? "
+                    "WHERE id = 1",
+                    (loop_prompt, time.time()),
+                )
+
+    @staticmethod
+    def _legacy_loop_prompt() -> str:
+        """The verbatim pre-goal-18 default prompt, or ``None``.
+
+        ``None`` when the settings module is unreachable: without the
+        legacy text no row can be recognised as un-customised, so the
+        seed simply leaves every existing row alone.
+        """
+        try:
+            try:
+                import settings as loop_settings
+            except ImportError:
+                import ralphman.settings as loop_settings
+            return str(loop_settings.LEGACY_LOOP_PROMPT).strip()
+        except Exception:  # noqa: BLE001 - seeding must never fail
+            return None
 
     @staticmethod
     def _default_loop_prompt() -> str:

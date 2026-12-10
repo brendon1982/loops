@@ -36,6 +36,7 @@ function createSettingsModule(deps) {
     el.settingMaxIterations.value = String(settings.maxIterations);
     el.settingMaxSteps.value = String(settings.maxSteps);
     el.settingProgressSteps.value = String(settings.progressSteps);
+    el.settingProgressPromptLimit.value = String(settings.progressPromptLimit);
     el.settingCommandTimeout.value = String(settings.commandTimeout);
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
@@ -172,6 +173,7 @@ function createSettingsModule(deps) {
       maxIterations: Number(el.settingMaxIterations.value),
       maxSteps: Number(el.settingMaxSteps.value),
       progressSteps: Number(el.settingProgressSteps.value),
+      progressPromptLimit: Number(el.settingProgressPromptLimit.value),
       commandTimeout: Number(el.settingCommandTimeout.value),
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
@@ -216,6 +218,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.progressSteps) || data.progressSteps < 1) {
       return "Progress steps must be at least 1.";
+    }
+    if (!Number.isInteger(data.progressPromptLimit) || data.progressPromptLimit < 1000) {
+      return "Progress prompt limit must be at least 1000.";
     }
     if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
       return "Command timeout must be positive.";

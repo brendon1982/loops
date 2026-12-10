@@ -99,11 +99,30 @@ class PromptsTests(unittest.TestCase):
     def test_default_prompt(self):
         self.assertIn("You are Ralph", shared_prompts.DEFAULT_PROMPT)
 
+    def test_default_prompt_carries_the_progress_discipline(self):
+        # Goal 18: the standing rules must tell the loop to keep the
+        # record under the prompt limit and to run the recovery
+        # procedure when the truncation marker appears.
+        prompt = shared_prompts.DEFAULT_PROMPT
+        self.assertIn("Keep the progress record under the prompt limit",
+                      prompt)
+        self.assertIn("condense older", prompt)
+        self.assertIn('mode "read"', prompt)
+        self.assertIn('mode "replace"', prompt)
+        self.assertIn("progress_update", prompt)
+
     def test_progress_message(self):
         for steps in (1, 5, 10):
             with self.subTest(steps=steps):
                 self.assertIn(f"{steps} step(s)",
                               shared_prompts.progress_message(steps))
+
+    def test_progress_message_carries_the_condense_instruction(self):
+        # Goal 18: the end-of-iteration phase must instruct the loop to
+        # condense earlier sections instead of only appending.
+        message = shared_prompts.progress_message(5)
+        self.assertIn("condense earlier", message)
+        self.assertIn("under the prompt limit", message)
 
     def test_reflection_message(self):
         self.assertIn("git status",

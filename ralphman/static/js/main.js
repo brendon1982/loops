@@ -91,6 +91,7 @@
     settingMaxIterations: document.getElementById("setting-max-iterations"),
     settingMaxSteps: document.getElementById("setting-max-steps"),
     settingProgressSteps: document.getElementById("setting-progress-steps"),
+    settingProgressPromptLimit: document.getElementById("setting-progress-prompt-limit"),
     settingCommandTimeout: document.getElementById("setting-command-timeout"),
     settingMaxOutput: document.getElementById("setting-max-output"),
     settingMaxTokens: document.getElementById("setting-max-tokens"),

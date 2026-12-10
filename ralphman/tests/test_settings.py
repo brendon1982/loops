@@ -152,6 +152,25 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({})
         self.assertIn("You are Ralph", result["loopPrompt"])
 
+    def test_loop_prompt_default_carries_the_progress_discipline(self):
+        # Goal 18: the default prompt must tell the loop to keep the
+        # progress record small and to run the recovery procedure when
+        # the truncation marker appears.
+        result = loop_settings.validate_settings({})
+        prompt = result["loopPrompt"]
+        self.assertIn("Keep the progress record under the prompt limit",
+                      prompt)
+        self.assertIn("condense older", prompt)
+        self.assertIn("truncation marker", prompt)
+        self.assertIn("progress_update", prompt)
+
+    def test_legacy_loop_prompt_is_the_verbatim_old_default(self):
+        # The legacy text must NOT carry the goal-18 discipline rule,
+        # otherwise verbatim-old rows could never be recognised.
+        self.assertNotIn("Keep the progress record under the prompt limit",
+                         loop_settings.LEGACY_LOOP_PROMPT)
+        self.assertIn("You are Ralph", loop_settings.LEGACY_LOOP_PROMPT)
+
     def test_loop_prompt_is_trimmed(self):
         result = loop_settings.validate_settings(
             {"loopPrompt": "  do the thing  "})

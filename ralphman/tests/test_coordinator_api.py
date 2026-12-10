@@ -197,11 +197,24 @@ class CoordinatorApiTest(unittest.TestCase):
     def test_system_start_recovers_stale_reviewing_feature(self):
         store = paths.get_board_store()
         feature = store.create_feature("F", status="reviewing")
+        # Give the feature a card in the ``failed`` column so the
+        # settled rule in ``refresh_attention`` (clear the flag only
+        # when no failed cards remain) keeps the recovery flag alive
+        # across the housekeeping thread's periodic refreshes.
+        store.create_card("stale card", column="failed",
+                          feature_id=feature["id"])
         run_id = store.create_pipeline_run(feature["id"], 1)
         status, body = _request(self.base + "/api/system/start", "POST")
         self.assertEqual(status, 200)
         run = store.get_pipeline_run(run_id)
         self.assertEqual(run["status"], "failed")
+        # Wait until the housekeeping thread is up (so at least one
+        # refresh has run) before asserting the flag survived.
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if paths.coordinator is not None and paths.coordinator.is_running:
+                break
+            time.sleep(TEST_POLL_INTERVAL)
         self.assertEqual(store.get_feature(feature["id"])["needs_attention"], 1)
         status, body = _request(self.base + "/api/system/stop", "DELETE")
         self.assertEqual(status, 200)

@@ -900,6 +900,40 @@ class LoopConfigSeedTest(unittest.TestCase):
         row = self._prompt_row()
         self.assertEqual(row[1], "First.")
 
+    def _set_prompt_row(self, prompt: str) -> None:
+        conn = sqlite3.connect(self.board_path)
+        try:
+            conn.execute(
+                "UPDATE loop_config SET prompt = ? WHERE id = 1", (prompt,))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_legacy_default_row_is_replaced_on_seed(self):
+        # A row still holding the verbatim pre-goal-18 default is not
+        # user-customised: reopening the board replaces it with the
+        # current default.
+        try:
+            import settings as loop_settings
+        except ImportError:
+            import ralphman.settings as loop_settings
+        legacy = loop_settings.LEGACY_LOOP_PROMPT.strip()
+        BoardStore(self.board_path, loop_prompt=legacy)
+        self.assertEqual(self._prompt_row()[1], legacy)
+        BoardStore(self.board_path)
+        row = self._prompt_row()
+        self.assertNotEqual(row[1], loop_settings.LEGACY_LOOP_PROMPT)
+        self.assertIn("Keep the progress record under the prompt limit",
+                      str(row[1]))
+
+    def test_customised_row_is_never_replaced(self):
+        # A row that differs from the legacy default is user-owned and
+        # must survive a reopen untouched.
+        BoardStore(self.board_path, loop_prompt="My own prompt.")
+        self._set_prompt_row("My own prompt.")
+        BoardStore(self.board_path)
+        self.assertEqual(self._prompt_row()[1], "My own prompt.")
+
 
 class BlockedCardsTest(unittest.TestCase):
     """blocked_cards(): todo cards with their unmet depends_on links."""
