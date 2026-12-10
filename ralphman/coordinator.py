@@ -53,6 +53,10 @@ The coordinator installs a ``Scheduler.eligibility`` hook
 * a feature in ``attention`` or ``reviewing`` blocks the **whole
   queue** — no feature-scoped card is eligible while any feature is
   in either state (everything shares one repo/branch today);
+* a feature with the ``needs_attention`` **flag** set blocks the
+  whole queue the same way (a failed goal leaves the tree in an
+  unknown state; the flag clears automatically once no ``failed``
+  cards remain, and the halt lifts with it);
 * among eligible feature-scoped cards, the goal whose feature has the
   **lowest position** wins (FIFO by feature position); within a
   feature, the lowest-position goal;
@@ -282,18 +286,23 @@ class Coordinator:
         """The scheduler eligibility hook (settled rules, see docstring).
 
         Plain cards (no ``feature_id``) are always eligible. While any
-        feature is in ``attention`` or ``reviewing`` the whole queue
-        is blocked: no feature-scoped card is eligible. Otherwise a
-        feature-scoped card is eligible when its feature is
-        ``running``; the scheduler's FIFO-by-position pick then
-        prefers the lowest-position feature's goals (feature position
-        is the primary ordering key the wiring layer applies).
+        feature is in ``attention`` or ``reviewing`` — or has the
+        ``needs_attention`` flag set (a failed goal; the flag clears
+        automatically once no ``failed`` cards remain, and the halt
+        lifts with it) — the whole queue is blocked: no feature-scoped
+        card is eligible. Otherwise a feature-scoped card is eligible
+        when its feature is ``running``; the scheduler's FIFO-by-
+        position pick then prefers the lowest-position feature's goals
+        (feature position is the primary ordering key the wiring layer
+        applies).
         """
         feature_id = card.get("feature_id")
         if not feature_id:
             return True
         for feature in self.store.list_features():
             if feature["status"] in ("attention", "reviewing"):
+                return False
+            if feature["needs_attention"]:
                 return False
         try:
             feature = self.store.get_feature(feature_id)

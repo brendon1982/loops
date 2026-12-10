@@ -1,44 +1,49 @@
-# Progress
+# Progress — Goal 21: needs_attention flag must block the queue
 
-## Iteration 2 (implementation — goal complete)
+## Done
 
-### Changes made
+1. **Fix in `ralphman/coordinator.py::Coordinator.card_eligible`**:
+   the eligibility loop now also returns False when any feature has
+   `needs_attention` set (in addition to the existing
+   `attention`/`reviewing` status block). Plain cards (no
+   `feature_id`) keep today's behaviour: always eligible. The halt
+   lifts automatically because `refresh_attention` clears the flag
+   once no `failed` cards remain — no manual unblocking action.
 
-**`ralphman/loop/engine.py`**
-- Replaced `_default_chat(messages, settings)` with a factory
-  `_make_default_chat(settings)` that closes over settings and returns a
-  `default_chat(messages)` callable (one-arg contract).
-- `run_loop` now assigns `chat = _make_default_chat(settings)` when no
-  chat is injected.
-- The `run_loop` docstring already described the one-arg contract
-  ("a callable taking the message list") — now accurate.
+2. **Docstrings updated**: the module docstring's eligibility section
+   and `card_eligible`'s docstring now state the flag-blocking rule
+   (and that the halt lifts with the flag).
 
-**`ralphman/agent/runner.py`**
-- Replaced `_default_chat(messages, settings, model=None, tool_specs=None)`
-  with a factory `_make_default_chat(settings, model=None, tool_specs=None)`
-  closing over settings/model/tool specs, returning `default_chat(messages)`.
-- Moved the `chat is None` assignment after the registry/state setup so the
-  factory can bind `state.tool_specs` (the run's registry specs).
-- The `_chat_accepts_tool_specs` adaptation at the call site is unchanged
-  (harmless for one-arg fakes; the factory's signature has no `tool_specs`
-  param so fakes and the default both get `chat(messages)`).
-- The `run_agent` docstring already described the one-arg contract.
+3. **UI verification (read-only, no changes)**: the feature card
+   already renders a "⚠ needs attention" badge whenever
+   `needs_attention` is set (`ralphman/static/js/board.js`, feature
+   card render), and the feature dialog's attention block explains
+   the failed goals and how to resolve them. The queue halt is
+   visible enough via the badge; no UI addition made.
 
-**Regression tests added**
-- `ralphman/loop/tests/test_engine.py::TestDefaultChat`: runs `run_loop`
-  with no injected `chat`, monkeypatches `ralphman.loop.api.chat`, asserts
-  the loop completes (tool call then promise), two model calls with message
-  lists only, no error events.
-- `ralphman/agent/tests/test_runner.py::TestDefaultChat`: equivalent for
-  `run_agent` with no injected `chat`, monkeypatching `shared.api_client.chat`.
+4. **Tests added** (`ralphman/tests/test_coordinator.py`):
+   - `test_needs_attention_flag_blocks_the_whole_queue` — flagged
+     feature's own goal and another feature's goal are ineligible;
+     plain cards stay eligible.
+   - `test_halt_lifts_when_flag_clears` — after the failed card is
+     moved out of `failed` and `refresh_attention` clears the flag,
+     `card_eligible` returns True again.
+   - `test_failed_goal_halts_queue_until_flag_clears` (integration,
+     scheduler with coordinator hooks wired) — goal 1 fails → goal 2
+     of the same feature does NOT start while the flag is set; after
+     the user resolves the failed card the queue drains and goal 2
+     runs.
 
-### Verification
-- Both new regression tests pass.
-- Full suite: `python run_tests.py` → 11/11 test files passed, 0 failures.
+## Verification
 
-### Acceptance criteria
-- [x] `run_loop` default chat path no longer raises TypeError (test).
-- [x] Contract consistent: docstrings, defaults, call sites, fakes all use
-      `chat(messages)`.
-- [x] Agent runner default path fixed and verified by test.
-- [x] Full test suite passes.
+- `python -m unittest ralphman.tests.test_coordinator` — 23 tests OK.
+- `python run_tests.py` — 11/11 test files passed (one earlier run
+  flaked on `test_board_sse` under parallel load; it passes
+  standalone and on re-run — unrelated to this change).
+
+## Notes
+
+- The integration test asserts `calls[:2] == [card1, card2]`: after
+  goal 2 completes, the resolved card1 (re-queued at the end of the
+  column) may be re-picked before `stop()` lands, so only the first
+  two calls are asserted.
