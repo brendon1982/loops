@@ -52,9 +52,11 @@ Changes are uncommitted in the working tree: new files
 `GOAL.md`, `ralphman/tests/test_board.py`, `goals/`,
 `investigations/`).
 
-### Remaining / next steps
+### Final state
 
-- Next iteration: verify the goal is fully achieved, then commit all
-  workspace changes with a concise message (no push).
-- Optional polish (not required): `--parallel` passthrough in
-  `run_tests.py`, or a `run_tests_parallel.cmd` wrapper.
+- Re-verified this iteration: `test_run_tests_parallel` 15/15 OK;
+  `run_tests_parallel.py -j 8` 50/50 PASS, wall 31.5s vs sequential
+  sum 176.5s (~5.6x).
+- Committed as `afd8d46` ("Add parallel test runner: shard Python test
+  modules across processes"). No push.
+- Goal fully achieved.
