@@ -1,0 +1,103 @@
+# Goal 14: Feature coordinator
+
+Build the feature coordinator: the component that drives the feature
+lifecycle — rollup of goal completion, review pipeline execution,
+proposal materialization, round caps, and the attention flag. This
+is the brain of the feature-level work; goals 10-13 are its
+primitives.
+
+Depends on: goals 10, 12, 13.
+
+## Context — the existing patterns to copy
+
+- `ralphman/scheduler.py`: the goal scheduler — single worker, poll
+  loop, lifecycle application, crash recovery. The coordinator is a
+  sibling component, NOT a rewrite of the scheduler. It shares the
+  single-worker constraint: pipeline runs happen when no goal loop is
+  in flight (coordinate via the scheduler's state or a shared lock;
+  document the chosen mechanism).
+- `ralphman/scheduler_service.py`: how the server wires the
+  scheduler (store, runner, threads, shutdown). The coordinator is
+  wired the same way (daemon thread or scheduler-internal hook —
+  pick one, document it).
+- `ralphman/loop/engine.py` + goal 13's runner: review steps and
+  consolidation are agent runs.
+- `tools/core.py`: the `propose_goal` tool registration pattern
+  (spec, dispatch, label) — but registered ONLY in the
+  consolidation agent's registry (a variant of the review registry
+  plus `propose_goal`).
+
+## What to build
+
+1. **Coordinator module** (e.g. `ralphman/coordinator.py`):
+   - **Rollup detection**: when all of a feature's goal cards are
+     `done` (and the feature is `running`), move the feature to
+     `reviewing` and trigger a pipeline run. **Settled: hook the
+     scheduler's result application (`_apply_result`)** so rollup is
+     immediate — no polling.
+   - **Pipeline run execution**: for round N of the feature, run
+     each configured review step in order via the agent runner
+     (goal 13), logging runs/steps/events to board.db. Then run the
+     consolidation agent (review registry + `propose_goal`).
+   - **`propose_goal` tool**: the consolidation agent calls it with
+     `(title, body, rationale)`; it inserts a `goal_proposals` row
+     (status `proposed`) bound to the feature and current run. The
+     agent never sees the board.
+   - **Materialization**: after consolidation, materialize all
+     `proposed` proposals as goal cards (`feature_id` set, column
+     `todo`, goal text from title/body/rationale); mark proposals
+     `materialized` with the card id. Zero proposals → feature
+     `complete`.
+   - **Round cap**: `maxPipelineRounds` exceeded with findings still
+     present → feature `attention` (needs_attention flag), stop
+     running rounds.
+   - **Goal failure handling**: when a goal card fails (scheduler
+     moves it to `failed`), set the feature's `needs_attention`
+     flag; the feature stays in `wip`. **Settled: the flag clears
+     automatically when no `failed` cards remain for the feature**
+     (the user resolves by moving/re-running the failed card; no
+     manual flag-clearing action is required).
+   - **Feature status transitions**: `draft → running` (when its
+     first goal is created or the user starts it), `running →
+     reviewing` (rollup), `reviewing → running` (proposals
+     materialized) or `reviewing → complete` (clean round),
+     `→ attention` (cap or failure). Record transitions in history.
+
+2. **Scheduler integration**:
+   - Goal eligibility: a goal card is eligible when its feature is
+     `running` (features without `feature_id` remain eligible as
+     today — plain cards keep working).
+   - The coordinator does not run goal loops; it only creates cards
+     and changes feature state.
+
+3. **Server wiring**: start/stop the coordinator with the server
+   (like the scheduler); crash recovery: a feature left in
+   `reviewing` at startup (its pipeline run died with the process) →
+   **settled: mark the in-flight run `failed` and flag the feature
+   `attention` with an explanatory note — the user decides whether to
+   re-run.** Do not auto-re-run a partial pipeline.
+
+4. **Tests** (mirror `test_scheduler.py` style — fake runner, fake
+   store where useful):
+   - Rollup triggers a pipeline run; clean round completes the
+     feature; findings materialize goals and return the feature to
+     `running`.
+   - Round cap → attention. Goal failure → attention flag; flag
+     clears automatically when no failed cards remain.
+   - `propose_goal` writes proposals; materialization creates cards
+     with the right feature_id and goal text.
+   - Eligibility gating by feature status.
+   - Crash recovery: a feature left in `reviewing` at startup gets
+     its run marked failed and the feature flagged `attention`
+     (no auto re-run).
+
+## Acceptance criteria
+
+- [ ] A feature with goals runs its review pipeline automatically
+      when all goals complete, and loops (capped) until a clean
+      round.
+- [ ] Proposals are recorded, materialized as goal cards, and
+      auditable before/after materialization.
+- [ ] Failures and cap-exceeded conditions surface as `attention`.
+- [ ] Plain cards (no feature) behave exactly as before.
+- [ ] The full Python test suite passes.
