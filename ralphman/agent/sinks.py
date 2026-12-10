@@ -40,7 +40,10 @@ except ImportError:  # running with ralphman/ itself on sys.path
 try:
     from tools import sqlite_conn
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # ``tools`` lives in the workspace root, two levels up from this
+    # file (ralphman/agent/sinks.py -> ralphman/ -> workspace root).
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))))
     from tools import sqlite_conn
 
 
