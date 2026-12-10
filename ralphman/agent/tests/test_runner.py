@@ -55,6 +55,49 @@ class RunnerTestBase(unittest.TestCase):
         )
 
 
+class TestDefaultChat(RunnerTestBase):
+    """Regression: the runner's default chat path must not raise TypeError.
+
+    The runner's default chat callable takes only the message list
+    (settings, model, and tool specs are captured by the factory); a
+    previous mismatch between the default's signature and the call site
+    crashed every default-path run with ``TypeError: missing 1 required
+    positional argument: 'settings'``.
+    """
+    def test_default_chat_reaches_the_model_call(self):
+        import shared.api_client as api_client
+
+        calls: list[list[dict]] = []
+
+        def fake_chat(base_url, api_key, model, messages, **kwargs):
+            calls.append(messages)
+            if len(calls) == 1:
+                return {"content": "", "tool_calls": [
+                    tool_call("c1", "read_file", {"path": "GOAL.md"})]}
+            return {"content": "No problems found.", "tool_calls": []}
+
+        original = api_client.chat
+        api_client.chat = fake_chat
+        try:
+            sink = MemorySink()
+            result = run_agent(
+                GOAL, INSTRUCTIONS, sink, self.settings(),
+                workspace=self.workspace,
+                shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
+            )
+        finally:
+            api_client.chat = original
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.final, "No problems found.")
+        # The model was called once per step with the message list only.
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(isinstance(m, list) for m in calls))
+        # No TypeError leaked into the event stream.
+        errors = [e for e in sink.events if e["kind"] == "error"]
+        self.assertEqual(errors, [])
+
+
 class TestCompletion(RunnerTestBase):
     def test_completes_on_text_reply_without_tool_calls(self):
         sink = MemorySink()

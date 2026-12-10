@@ -117,12 +117,21 @@ class _RunState:
         self.sink.emit(iteration, kind, step, payload, self.now())
 
 
-def _default_chat(messages: list[dict], settings: Settings) -> dict:
-    """Production model client: one OpenAI-compatible chat call."""
+def _make_default_chat(settings: Settings):
+    """Build the production model client bound to ``settings``.
+
+    The returned callable takes only the message list (the ``chat``
+    contract used by the loop and by injected test fakes) and makes one
+    OpenAI-compatible chat call with the settings' base URL, key, model,
+    and token cap.
+    """
     from .api import chat
 
-    return chat(settings.base_url, settings.api_key, settings.model,
-                messages, max_tokens=settings.max_tokens)
+    def default_chat(messages: list[dict]) -> dict:
+        return chat(settings.base_url, settings.api_key, settings.model,
+                    messages, max_tokens=settings.max_tokens)
+
+    return default_chat
 
 
 def resolve_shell(shell: list[str] | None,
@@ -214,7 +223,7 @@ def run_loop(
     if cancel_event is None:
         cancel_event = threading.Event()
     if chat is None:
-        chat = _default_chat
+        chat = _make_default_chat(settings)
     shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
                                                    shell_label)
 

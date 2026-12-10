@@ -87,21 +87,28 @@ class _AgentState:
         self.sink.emit(iteration, kind, step, payload, self.now())
 
 
-def _default_chat(messages: list[dict], settings: Settings,
-                  model: str | None = None, tool_specs: list | None = None) -> dict:
-    """Production model client: one OpenAI-compatible chat call.
+def _make_default_chat(settings: Settings, model: str | None = None,
+                       tool_specs: list | None = None):
+    """Build the production model client bound to the run's settings.
 
-    Binds the registry's tool specs into the shared OpenAI-compatible
-    client. ``tool_specs`` (injected by :func:`run_agent` from the run's
-    registry) defaults to the review registry's core tools. ``model``
-    overrides the settings model (a pipeline step may pin its own model).
+    The returned callable takes only the message list (the ``chat``
+    contract used by the runner and by injected test fakes) and makes
+    one OpenAI-compatible chat call through the shared client. It binds
+    the registry's tool specs (``tool_specs``, injected by
+    :func:`run_agent` from the run's registry; defaults to the review
+    registry's core tools) and the model override (a pipeline step may
+    pin its own model).
     """
     from shared.api_client import chat
 
     specs = tool_specs if tool_specs is not None else review_registry.TOOLS
-    return chat(settings.base_url, settings.api_key,
-                model or settings.model, messages, tools=specs,
-                max_tokens=settings.max_tokens)
+
+    def default_chat(messages: list[dict]) -> dict:
+        return chat(settings.base_url, settings.api_key,
+                    model or settings.model, messages, tools=specs,
+                    max_tokens=settings.max_tokens)
+
+    return default_chat
 
 
 def run_agent(
@@ -162,11 +169,6 @@ def run_agent(
     settings = settings or Settings()
     if cancel_event is None:
         cancel_event = threading.Event()
-    if chat is None:
-        chat = _default_chat
-    shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
-                                                   shell_label)
-
     if registry is None:
         registry = review_registry
     state = _AgentState(
@@ -187,6 +189,10 @@ def run_agent(
         tool_specs=list(registry.TOOLS),
         proposal_context=proposal_context,
     )
+
+    if chat is None:
+        chat = _make_default_chat(settings, model=model,
+                                  tool_specs=state.tool_specs)
 
     iteration = 0
     try:
