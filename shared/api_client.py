@@ -12,9 +12,20 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
+
+
+class ModelResolutionError(RuntimeError):
+    """Raised when no model can be resolved for a request.
+
+    This replaces the former ``SystemExit``: a library raising
+    ``SystemExit`` inside the scheduler's worker thread kills the thread
+    silently, so callers (the loop engine, the chat engine, the CLI) get
+    a proper exception they can catch and report instead.
+    """
 
 
 def api_request(
@@ -60,8 +71,44 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
     response = api_request(base_url, "/models", api_key)
     models = response.get("data") or response.get("models") or []
     if not models:
-        raise SystemExit("no models returned by /v1/models; pass --model")
+        raise ModelResolutionError(
+            f"no models available at {base_url.rstrip('/')}; "
+            "configure a model in settings or pass --model")
     return str(models[0]["id"])
+
+
+#: Cache of resolved default models, keyed by normalised ``base_url``.
+#: The loop calls :func:`chat` once per iteration; without the cache
+#: every call would pay an extra ``/models`` round-trip. Settings
+#: changes are rare and a server restart clears the cache — call
+#: :func:`clear_model_cache` after changing settings if you need the
+#: new value picked up without a restart.
+_model_cache: dict[str, str] = {}
+_model_cache_lock = threading.Lock()
+
+
+def clear_model_cache() -> None:
+    """Drop every cached resolved model (e.g. after a settings change)."""
+    with _model_cache_lock:
+        _model_cache.clear()
+
+
+def _resolve_cached_model(base_url: str, api_key: str) -> str:
+    """Resolve the default model for ``base_url``, caching per endpoint.
+
+    Thread-safe: the scheduler worker thread and the chat thread may
+    resolve concurrently. The lock is held across the ``/models``
+    round-trip so concurrent callers share one request instead of
+    stampeding the endpoint.
+    """
+    key = base_url.rstrip("/")
+    with _model_cache_lock:
+        cached = _model_cache.get(key)
+        if cached is not None:
+            return cached
+        model = resolve_model(base_url, api_key, "")
+        _model_cache[key] = model
+        return model
 
 
 #: Response token cap. Large file writes (a full test module, say) can
@@ -83,6 +130,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          max_tokens: int = DEFAULT_MAX_TOKENS,
          temperature: float = DEFAULT_TEMPERATURE,
          tool_choice: str = DEFAULT_TOOL_CHOICE) -> dict:
+    if not model:
+        # No model configured: resolve the endpoint's first model (once
+        # per base_url, cached) so every caller gets the fallback.
+        model = _resolve_cached_model(base_url, api_key)
     response = api_request(
         base_url,
         "/chat/completions",

@@ -169,13 +169,18 @@ class ResolveModelTests(unittest.TestCase):
                 api_client.resolve_model("http://fake/v1", "key", ""), "only"
             )
 
-    def test_no_models_raises_system_exit(self):
+    def test_no_models_raises_model_resolution_error(self):
         with mock.patch.object(
             api_client.urllib.request, "urlopen",
             return_value=_ok_response({"data": []}),
         ):
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(api_client.ModelResolutionError) as ctx:
                 api_client.resolve_model("http://fake/v1", "key", "")
+        # Readable message: names the endpoint and the fix.
+        self.assertIn("http://fake/v1", str(ctx.exception))
+        self.assertIn("configure a model", str(ctx.exception))
+        # Never SystemExit: a library must not kill the caller's thread.
+        self.assertNotIsInstance(ctx.exception, SystemExit)
 
 
 class ChatTests(unittest.TestCase):
@@ -222,6 +227,78 @@ class ChatTests(unittest.TestCase):
     def test_tools_argument_is_required(self):
         with self.assertRaises(TypeError):
             api_client.chat("http://fake/v1", "key", "model-x", [])
+
+    def test_empty_model_resolves_via_models_endpoint(self):
+        """``model=""`` resolves the first model from /v1/models."""
+        captured = []
+
+        def fake_urlopen(request, timeout=None):
+            captured.append(request.full_url)
+            if request.full_url.endswith("/models"):
+                return _ok_response({"data": [{"id": "first"},
+                                              {"id": "second"}]})
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            api_client.chat("http://fake/v1", "key", "",
+                            [{"role": "user", "content": "hello"}], [])
+
+        self.assertEqual(captured, ["http://fake/v1/models",
+                                    "http://fake/v1/chat/completions"])
+
+    def test_empty_model_with_no_models_raises_resolution_error(self):
+        api_client.clear_model_cache()
+        self.addCleanup(api_client.clear_model_cache)
+        with mock.patch.object(
+            api_client.urllib.request, "urlopen",
+            return_value=_ok_response({"data": []}),
+        ):
+            with self.assertRaises(api_client.ModelResolutionError):
+                api_client.chat("http://fake/v1", "key", "", [], [])
+
+    def test_empty_model_cache_hits_models_endpoint_once(self):
+        """Two ``chat()`` calls with ``model=""`` hit /models only once."""
+        api_client.clear_model_cache()
+        self.addCleanup(api_client.clear_model_cache)
+        calls = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request.full_url)
+            if request.full_url.endswith("/models"):
+                return _ok_response({"data": [{"id": "cached-model"}]})
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        messages = [{"role": "user", "content": "hello"}]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            api_client.chat("http://fake/v1", "key", "", messages, [])
+            api_client.chat("http://fake/v1", "key", "", messages, [])
+
+        self.assertEqual(calls.count("http://fake/v1/models"), 1)
+        self.assertEqual(calls.count("http://fake/v1/chat/completions"), 2)
+
+    def test_configured_model_never_calls_models_endpoint(self):
+        """With a model configured the payload is unchanged: no /models."""
+        api_client.clear_model_cache()
+        self.addCleanup(api_client.clear_model_cache)
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            [{"role": "user", "content": "hello"}], [])
+
+        self.assertEqual(captured["url"], "http://fake/v1/chat/completions")
+        self.assertEqual(captured["body"]["model"], "model-x")
 
     def test_no_choices_raises(self):
         with mock.patch.object(

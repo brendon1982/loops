@@ -15,8 +15,10 @@ from shared.api_client import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_TEMPERATURE,
     DEFAULT_TOOL_CHOICE,
+    ModelResolutionError,
     api_request,
     chat as _shared_chat,
+    clear_model_cache,
     resolve_model,
 )
 from tools.loop_registry_v2 import TOOLS
@@ -29,7 +31,9 @@ chat = partial(_shared_chat, tools=TOOLS)
 
 __all__ = [
     "api_request",
+    "clear_model_cache",
     "resolve_model",
+    "ModelResolutionError",
     "chat",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_TEMPERATURE",

@@ -1,49 +1,52 @@
-# Progress — Goal 21: needs_attention flag must block the queue
+# Progress
 
-## Done
+## Goal 22: Model fallback in the shared API client — COMPLETE
 
-1. **Fix in `ralphman/coordinator.py::Coordinator.card_eligible`**:
-   the eligibility loop now also returns False when any feature has
-   `needs_attention` set (in addition to the existing
-   `attention`/`reviewing` status block). Plain cards (no
-   `feature_id`) keep today's behaviour: always eligible. The halt
-   lifts automatically because `refresh_attention` clears the flag
-   once no `failed` cards remain — no manual unblocking action.
+### Changes
 
-2. **Docstrings updated**: the module docstring's eligibility section
-   and `card_eligible`'s docstring now state the flag-blocking rule
-   (and that the halt lifts with the flag).
+- `shared/api_client.py`
+  - Added `ModelResolutionError(RuntimeError)`; `resolve_model` raises it
+    (readable message: "no models available at <base_url>; configure a
+    model in settings or pass --model") instead of `SystemExit`.
+  - `chat()` resolves a falsy `model` via `_resolve_cached_model()`
+    before the request: per-`base_url` cache (`_model_cache` dict)
+    guarded by a `threading.Lock` held across the `/models` round-trip
+    (concurrent callers share one request). `clear_model_cache()` added
+    as the settings-change invalidation hook (documented: restart also
+    clears it).
+  - No behaviour change when a model is configured (payload identical).
+- `ralphman/chat_engine.py`: removed `_resolve_default_model`; the
+  engine now passes the (possibly empty) model straight to
+  `shared.api_client.chat`, which resolves it. Behaviour unchanged.
+- `ralphman/loop/api.py`: re-exports `ModelResolutionError` and
+  `clear_model_cache`.
+- `ralph/main.py`: wraps the `resolve_model` call in
+  `try/except SystemExit -> SystemExit(str(exc))` to keep the friendly
+  CLI message. (v1 `ralph/api.py` still raises `SystemExit` — the v1
+  island must stay self-contained and cannot import `shared/`; the
+  except clause covers it.)
+- `ralphman/loop/engine.py` / `ralphman/agent/runner.py`: verified —
+  both already convert exceptions to failed `LoopResult`s, and both
+  default chat factories go through `shared.api_client.chat`, so the
+  fallback and the proper exception apply for free. The scheduler's
+  `_apply_result` moves the card to `failed` with `result.error`.
 
-3. **UI verification (read-only, no changes)**: the feature card
-   already renders a "⚠ needs attention" badge whenever
-   `needs_attention` is set (`ralphman/static/js/board.js`, feature
-   card render), and the feature dialog's attention block explains
-   the failed goals and how to resolve them. The queue halt is
-   visible enough via the badge; no UI addition made.
+### Tests
 
-4. **Tests added** (`ralphman/tests/test_coordinator.py`):
-   - `test_needs_attention_flag_blocks_the_whole_queue` — flagged
-     feature's own goal and another feature's goal are ineligible;
-     plain cards stay eligible.
-   - `test_halt_lifts_when_flag_clears` — after the failed card is
-     moved out of `failed` and `refresh_attention` clears the flag,
-     `card_eligible` returns True again.
-   - `test_failed_goal_halts_queue_until_flag_clears` (integration,
-     scheduler with coordinator hooks wired) — goal 1 fails → goal 2
-     of the same feature does NOT start while the flag is set; after
-     the user resolves the failed card the queue drains and goal 2
-     runs.
+- `shared/tests/test_api_client.py`: `SystemExit` test replaced with
+  `ModelResolutionError` assertions; new tests for empty-model
+  resolution, no-models error, cache (one `/models` hit for two
+  `chat()` calls), and configured-model (no `/models` call, payload
+  unchanged).
+- `ralphman/loop/tests/test_model_fallback.py` (new): integration-style
+  — default chat path with `model=""` resolves via `/v1/models` and
+  completes; no models → failed `LoopResult` with a readable
+  `ModelResolutionError` message; exception is not `SystemExit`.
+- Full suite: `python run_tests.py` → 11/11 test files passed.
 
-## Verification
+### Notes
 
-- `python -m unittest ralphman.tests.test_coordinator` — 23 tests OK.
-- `python run_tests.py` — 11/11 test files passed (one earlier run
-  flaked on `test_board_sse` under parallel load; it passes
-  standalone and on re-run — unrelated to this change).
-
-## Notes
-
-- The integration test asserts `calls[:2] == [card1, card2]`: after
-  goal 2 completes, the resolved card1 (re-queued at the end of the
-  column) may be re-picked before `stop()` lands, so only the first
-  two calls are asserted.
+- `ralph/` (v1) is a frozen island: `tests/test_v1_island.py` forbids
+  `ralph/` importing `shared/`, so v1 keeps its own `SystemExit`
+  raising `resolve_model`; only the shared client got the new
+  exception.

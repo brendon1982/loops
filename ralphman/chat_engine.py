@@ -156,9 +156,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         return message
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
+    # An empty model is fine: ``shared.api_client.chat`` resolves the
+    # endpoint's first model (cached per base_url) and raises
+    # ``ModelResolutionError`` when none is available.
     model = str(settings.get("model") or "")
-    if not model:
-        model = _resolve_default_model(base_url, api_key)
 
     emit("turn_started", {"chatId": chat_id})
     _add("user", user_text)
@@ -297,12 +298,3 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     _add("assistant", reply)
     emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}
-
-
-def _resolve_default_model(base_url: str, api_key: str) -> str:
-    """Pick the first model from /v1/models when no model is configured."""
-    from shared.api_client import resolve_model
-    try:
-        return resolve_model(base_url, api_key, "")
-    except SystemExit as exc:
-        raise ValueError(str(exc))

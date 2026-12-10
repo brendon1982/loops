@@ -1,98 +1,124 @@
-# Goal 21: needs_attention flag must block the queue
+# Goal 22: Model fallback in the shared API client
 
-A failed goal sets the feature's `needs_attention` flag, but the
-scheduler keeps running goals anyway — including the next goal of the
-same feature and goals of other features. The settled design says the
-flag halts the whole queue.
+When no model is configured (`settings["model"]` is empty), the loop
+engine sends `model: ""` to `/v1/chat/completions` and the request
+fails with `model_not_found`. The chat engine works around this with a
+bespoke fallback (`_resolve_default_model` in `ralphman/chat_engine.py`);
+the loop engine has no fallback at all. The fallback belongs in the
+shared code path so every caller gets it.
 
-## Context — the bug
+## Context — the current state
 
-Settled design (`investigations/feature-level-work-and-review-pipeline.md`,
-decision 20):
+- `shared/api_client.py` is the canonical OpenAI-compatible client:
+  `api_request()`, `resolve_model()`, and `chat()`. It is
+  registry-neutral (imports nothing from `ralph/` or `ralphman/`).
+- `resolve_model(base_url, api_key, requested)` already implements
+  "use `requested` if non-empty, else query `/v1/models` and take the
+  first model" — but it raises `SystemExit` when no models are
+  returned.
+- `chat()` takes `model` as a required parameter and never validates
+  it; an empty model goes straight into the request payload.
+- Call sites today:
+  - `ralphman/chat_engine.py` (~line 159): reads `settings["model"]`,
+    and when empty calls `_resolve_default_model()` (a thin wrapper
+    around `shared.api_client.resolve_model`). Works.
+  - `ralphman/scheduler_service.py::_build_loop_settings`: passes
+    `data["model"]` (empty) straight into `Settings`; the loop's
+    `_make_default_chat` factory then calls `chat()` with `model=""`.
+    Fails with `model_not_found`.
+  - `ralphman/agent/runner.py`: its own default chat factory — check
+    whether it has the same gap and align it.
 
-> **Failure blocking**: Halt the whole queue on attention: a feature
-> needing attention blocks all other features' goals (single shared
-> repo/branch today — a failed goal leaves the tree in an unknown
-> state).
+Observed on 2026-12-10: the "Hello world file feature" goals failed
+with `RuntimeError: ... HTTP 404 ... The model '' does not exist`
+while the chat engine worked against the same endpoint.
 
-And decision 6: a failed goal card moves to `failed`; the feature
-stays in its current status (`running`) with the `needs_attention`
-flag set; the flag clears automatically when no `failed` cards remain.
+## What to build
 
-The implementation has a gap:
+1. **Fallback inside `shared.api_client.chat()`**: when `model` is
+   falsy, resolve it via `resolve_model(base_url, api_key, "")`
+   before making the request. One place, every caller benefits.
 
-- `ralphman/coordinator.py::Coordinator.on_card_failed` sets
-  `needs_attention=1` on the feature (correct).
-- `ralphman/coordinator.py::Coordinator.card_eligible` (the scheduler
-  eligibility hook) blocks the queue only when a feature's **status**
-  is `attention` or `reviewing`. It never consults the
-  `needs_attention` **flag**.
-- Since a failed goal keeps the feature in `running` status (by
-  design), the flag never blocks anything.
+2. **Cache the resolved model per `base_url`** in the module (a simple
+   dict). The loop calls `chat()` once per iteration; without a cache
+   every call pays an extra `/models` round-trip. Settings changes are
+   rare and a server restart clears the cache. (If a settings-change
+   invalidation hook is trivial to add, add it; otherwise document
+   that a restart is required.)
 
-Observed on 2026-12-10: goal 1 of the "Hello world file feature"
-failed; the scheduler immediately picked goal 2 of the same feature
-(one second later) and ran it. The feature showed `needs_attention: 1`
-the whole time.
+3. **Replace `SystemExit` with a proper exception.** `resolve_model`
+   currently raises `SystemExit("no models returned by /v1/models;
+   pass --model")` when the endpoint returns no models. `SystemExit`
+   inside a library called from the scheduler's worker thread kills
+   the thread silently — the goal would hang in `wip` until crash
+   recovery. Define a dedicated exception (e.g. `ModelResolutionError`,
+   subclassing `RuntimeError`) and raise it instead. Update any caller
+   that catches `SystemExit` (check `ralph/main.py` and the CLI paths —
+   they may want to keep the friendly CLI message by catching the new
+   exception and printing it).
 
-## What to fix
+4. **The error must flow through to the goal record.** The failure
+   path is: `chat()` raises → the loop engine's iteration fails →
+   `run_loop` returns `LoopResult("failed", error=...)` → the
+   scheduler's `_apply_result` moves the card to `failed` with the
+   error string. Verify end-to-end that a model-resolution failure
+   produces a readable error on the goal card (e.g. "no models
+   available at <base_url>; configure a model in settings") and does
+   NOT kill the scheduler thread or leave the card stuck in `wip`.
+   If the loop engine currently lets exceptions escape `run_loop`
+   instead of converting them to a failed `LoopResult`, fix that too —
+   the scheduler must always get a result object.
 
-1. **`Coordinator.card_eligible`**: while any feature has
-   `needs_attention` set, no feature-scoped card is eligible (the
-   whole queue halts — same rule as the `attention`/`reviewing`
-   status block). Plain cards (no `feature_id`) keep today's
-   behaviour: always eligible.
+5. **Delete the chat engine's bespoke fallback**: remove
+   `_resolve_default_model` from `ralphman/chat_engine.py` and let
+   `chat()` handle the empty model. Keep the chat engine's behaviour
+   identical (it should resolve the same way, just via the shared
+   path).
 
-   Note the interaction with `refresh_attention`: the flag clears
-   automatically once no `failed` cards remain for the feature, so
-   the halt lifts itself when the user resolves the failed goal(s)
-   (moves them out of `failed`). A feature in `attention` status
-   keeps the flag until the user moves it back — that path is
-   unchanged.
-
-2. **Check the UI reflection** (read-only verification, no changes
-   expected): the feature dialog's attention block already explains
-   failed goals ("N goal(s) failed: ... Resolve the failed goal(s) to
-   clear the flag"). Confirm the queue-halt is visible enough — e.g.
-   the scheduler status endpoint or the feature card badge. If a
-   small UI addition is warranted (e.g. a "queue halted" indicator),
-   keep it minimal and note it in PROGRESS.md; otherwise leave the UI
-   alone.
-
-3. **Docstring**: update `card_eligible`'s docstring (and the
-   coordinator module docstring's eligibility section) to state the
-   flag-blocking rule.
+6. **Check the agent runner** (`ralphman/agent/runner.py`): its
+   default chat factory should get the fallback for free once `chat()`
+   resolves; verify and align if needed.
 
 ## Constraints
 
-- No behaviour changes beyond the fix: the flag-clearing rule, the
-  `attention`/`reviewing` status block, FIFO ordering, and plain-card
-  eligibility all stay as they are.
-- The halt must lift automatically when the flag clears (no manual
-  unblocking action).
+- `shared/api_client.py` stays registry-neutral: no imports from
+  `ralph/` or `ralphman/`.
+- No behaviour change when a model IS configured: the request payload
+  is identical.
 - Stdlib only; no new dependencies.
+- The cache must be thread-safe (the scheduler worker thread and the
+  chat thread can resolve concurrently) — a lock around the dict or
+  `threading.Lock`-guarded access is fine.
 
 ## Tests
 
-- Unit test: a feature with `needs_attention=1` and a `todo` goal —
-  `card_eligible` returns False for that goal (and for goals of other
-  features).
-- Unit test: once the failed card is moved out of `failed` and
-  `refresh_attention` clears the flag, `card_eligible` returns True
-  again (the halt lifts).
-- Unit test: plain cards (no `feature_id`) remain eligible while a
-  feature is flagged.
-- Integration-style test (scheduler with the coordinator hooks
-  wired): goal 1 fails → goal 2 of the same feature does NOT start
-  until the flag clears.
+- Unit: `chat()` with `model=""` and a stubbed `api_request` returns
+  models → the request payload carries the first model id.
+- Unit: `chat()` with `model=""` and no models returned → raises
+  `ModelResolutionError` (not `SystemExit`), with a readable message.
+- Unit: the cache — two `chat()` calls with `model=""` hit `/models`
+  only once (stub and count).
+- Unit: `chat()` with a model configured → no `/models` call, payload
+  unchanged.
+- Integration-style: a loop run (default chat path) against a stubbed
+  API that returns no models → `run_loop` returns a failed
+  `LoopResult` with the resolution error in `error`; the scheduler
+  would move the card to `failed` (assert the result object, not the
+  thread behaviour).
+- The chat engine's existing tests must still pass with the bespoke
+  fallback removed.
 - The full test suite must pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] A feature with `needs_attention` set blocks all feature-scoped
-      cards from running (same feature and other features).
-- [ ] The halt lifts automatically when the flag clears (no failed
-      cards remain).
-- [ ] Plain cards are unaffected.
-- [ ] Docstrings state the rule.
+- [ ] `shared.api_client.chat()` resolves an empty model via
+      `/v1/models` (cached per base_url, thread-safe).
+- [ ] No `SystemExit` from library code; a dedicated exception with a
+      readable message is raised instead.
+- [ ] A model-resolution failure flows through `run_loop` →
+      `LoopResult("failed", error=...)` → the goal card's `error`
+      field; the scheduler thread survives.
+- [ ] The chat engine's `_resolve_default_model` wrapper is removed;
+      its behaviour is unchanged.
+- [ ] The agent runner's default path is verified.
 - [ ] Full test suite passes.

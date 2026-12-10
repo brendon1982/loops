@@ -37,7 +37,11 @@ def main() -> int:
     api_key = os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
     # Resolved through the package namespace so tests can patch
     # ``ralph.resolve_model`` and have the change take effect here.
-    model = _ralph.resolve_model(base_url, api_key, args.model)
+    try:
+        model = _ralph.resolve_model(base_url, api_key, args.model)
+    except SystemExit as exc:
+        # Keep the friendly CLI message instead of a traceback.
+        raise SystemExit(str(exc))
     shell, shell_kind, shell_label = detect_shell()
 
     prompt_path = workspace / "PROMPT.md"
