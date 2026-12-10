@@ -7,8 +7,10 @@ instance-suffixed pid/log/settings files, feeder launch arguments).
 Run with:  python -m unittest ralphman.tests.test_server -v
 """
 
+import atexit
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -179,6 +181,7 @@ class MainArgsTest(unittest.TestCase):
         self._orig_serve = server.ThreadingHTTPServer
         self._orig_ensure = goals_api.ensure_goals_dir
         self._orig_shutdown = processes.shutdown_all
+        self._orig_sigterm = signal.getsignal(signal.SIGTERM)
 
     def tearDown(self):
         for name, value in self._orig.items():
@@ -186,6 +189,7 @@ class MainArgsTest(unittest.TestCase):
         server.ThreadingHTTPServer = self._orig_serve
         goals_api.ensure_goals_dir = self._orig_ensure
         processes.shutdown_all = self._orig_shutdown
+        signal.signal(signal.SIGTERM, self._orig_sigterm)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _run_main(self, argv):
@@ -372,6 +376,8 @@ class ChatStoreShutdownTest(unittest.TestCase):
         processes._feeder_process = None
         processes._read_pid = lambda: None
         processes._read_loop_pid = lambda: None
+        self._orig_shutdown_done = processes._shutdown_done
+        processes._shutdown_done = False
 
     def tearDown(self):
         for name, value in self._orig.items():
@@ -379,6 +385,7 @@ class ChatStoreShutdownTest(unittest.TestCase):
         processes._read_pid = self._orig_read_pid
         processes._read_loop_pid = self._orig_read_loop_pid
         processes._feeder_process = None
+        processes._shutdown_done = self._orig_shutdown_done
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _make_store_with_open_connection(self):
@@ -399,6 +406,15 @@ class ChatStoreShutdownTest(unittest.TestCase):
         with self.assertRaises(Exception):
             conn.execute("SELECT 1")
 
+    def test_shutdown_all_twice_is_safe(self):
+        # Goal 06: shutdown_all() is idempotent — the signal path, the
+        # finally block and the atexit backstop can all reach it; the
+        # second call must be a no-op that raises nothing.
+        store, chat_id = self._make_store_with_open_connection()
+        processes.shutdown_all()
+        self.assertEqual(store._chat_connections, {})
+        processes.shutdown_all()  # must not raise
+
     def test_configure_twice_closes_first_store_connections(self):
         first_store, chat_id = self._make_store_with_open_connection()
         first_conn = first_store._chat_connections[chat_id]
@@ -408,6 +424,45 @@ class ChatStoreShutdownTest(unittest.TestCase):
         self.assertEqual(first_store._chat_connections, {})
         with self.assertRaises(Exception):
             first_conn.execute("SELECT 1")
+
+
+class ShutdownHandlersTest(unittest.TestCase):
+    """install_shutdown_handlers() must register SIGTERM + atexit backstop."""
+
+    def setUp(self):
+        self._orig_sigterm = signal.getsignal(signal.SIGTERM)
+        self._orig_atexit = atexit._ncallbacks()
+
+    def tearDown(self):
+        signal.signal(signal.SIGTERM, self._orig_sigterm)
+        # Drop the backstop so it does not fire at interpreter exit
+        # during the test run (atexit has no public unregister API).
+        atexit._clear()
+
+    def test_sigterm_handler_is_installed(self):
+        server.install_shutdown_handlers()
+        self.assertIsNot(signal.getsignal(signal.SIGTERM), self._orig_sigterm)
+
+    def test_sigterm_handler_raises_systemexit(self):
+        server.install_shutdown_handlers()
+        handler = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit):
+            handler(signal.SIGTERM, None)
+
+    def test_atexit_backstop_is_registered(self):
+        server.install_shutdown_handlers()
+        self.assertGreater(atexit._ncallbacks(), self._orig_atexit)
+
+    def test_server_shutdown_is_called_when_given(self):
+        calls = []
+
+        class FakeServer:
+            def shutdown(self):
+                calls.append(True)
+
+        fake = FakeServer()
+        self.assertIs(server.install_shutdown_handlers(fake), fake)
+        self.assertEqual(calls, [True])
 
 
 class IndexRenderTest(unittest.TestCase):

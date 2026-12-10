@@ -1,107 +1,84 @@
-# Goal: Shared DB-template test harness, applied to the remaining churn-heavy suites
+# Goal: Reliable shutdown — SIGTERM handling and an atexit backstop
 
-Goal 02 introduced the pre-migrated template-database pattern inside
-`ralphman/tests/test_board.py` (build one migrated `board.db` per test
-class, copy it per test, open with the test-only `journal_mode="OFF"`
-seam). The same pattern is now duplicated in four classes in that file
-and is needed by roughly eight more modules. Extract it into a shared
-test harness and apply it where the per-test migration churn is worst.
+Make the server's clean shutdown path run no matter how the process is
+stopped, so chat data and running loops are never abandoned mid-flight.
 
 ## Context — the problem
 
-The pattern already exists, copy-pasted in `test_board.py`
-(`BoardStoreTest`, `LoopConfigSeedTest`, `BlockedCardsTest`,
-`FeatureStoreTest`): identical `setUpClass` (build template with
-`BoardStore(template_path, journal_mode="OFF")`) and `setUp`
-(`mkdtemp` inside the class dir + `shutil.copyfile` + open the copy).
+`ralphman/server.py::main` only reaches `processes.shutdown_all()` via
+`KeyboardInterrupt` (Ctrl+C) or a normal exit:
 
-Modules with the same per-test fresh-database churn, by size:
+```python
+try:
+    server.serve_forever()
+except KeyboardInterrupt:
+    print("RalphMan shutting down.", flush=True)
+finally:
+    processes.shutdown_all()
+```
 
-1. **`tools/test_board_*.py` + `tools/test_feature_tools.py` — ~260
-   tests, the biggest hidden win.** Every test in the shared
-   `BoardToolTestCase` base (`tools/test_board_tools.py`) does
-   `TemporaryDirectory` -> `get_board_store(board_path)` -> full
-   `BoardStore.__init__` (migrations + FTS bootstrap + seed). This
-   suite has never been profiled module-by-module.
-2. **`ralphman/tests/test_scheduler.py` (19), `test_coordinator.py`
-   (20), `test_log_exporter.py` (15)** — real `BoardStore` per test in
-   `setUp`.
-3. **`ralphman/tests/test_board_api.py` (37), `test_features_api.py`
-   (33), `test_pipeline_api.py` (17), `test_board_sse.py` (10)** —
-   stores are built per test through `paths.configure()` /
-   `paths.get_board_store()`; applying the template needs a small seam
-   (e.g. pre-place a template `board.db` before first access, or a
-   paths-level hook).
-4. **`ralphman/tests/test_chats.py` (38)** — `ChatStore` per test; the
-   catalogue migration is cheaper (no FTS) but the same idea applies
-   and the `journal_mode` seam already exists in `chats.py`.
-5. **`ralphman/loop/tests/test_progress_store.py` (19)** — same
-   pattern; check and apply if it pays.
+There is **no SIGTERM handler** and **no `atexit` backstop**. If the
+server is stopped by closing the console window, `taskkill /F`, or a
+plain `kill` (POSIX), the process dies hard and none of the shutdown
+work runs:
 
-Explicitly NOT templated: `test_migrations.py` /
-`test_board_migrations.py` (they test migrations from scratch — a
-template would defeat the purpose), and modules with no DB churn
-(`test_settings.py`, `test_events.py`, `test_module_split.py`).
+- running chat turns are not cancelled and their workers die mid-turn;
+- the chat store's buffered catalogue writes are never flushed;
+- the log exporter never does its final flush;
+- the scheduler/coordinator never cancel and join their loops, so tool
+  subprocesses can be orphaned.
+
+This is the most likely cause of recently lost chat content: a hard
+kill mid-turn loses everything after the last persisted message.
+
+Note: `ralph_feeder.py` already has the pattern to copy —
+`signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))` at line ~28.
 
 ## What to build
 
-1. **A shared harness module** (e.g. `ralphman/tests/db_template.py`,
-   or under `tools/` if the board-tool tests must use it — see
-   constraints) providing a mixin or helper that encapsulates:
-   - class-level template construction (one migration run per class);
-   - per-test isolated copy into a fresh subdirectory of the class
-     temp dir;
-   - opening the copy with the test-only `journal_mode` seam;
-   - class-level and per-test cleanup.
-   Refactor the four `test_board.py` classes onto it as the first
-   consumers (behaviour must not change).
-2. **Apply it to the modules listed above**, biggest first. For the
-   `paths`-based API modules, add the smallest seam that lets a
-   pre-migrated template be placed before first store access; do not
-   restructure `paths`.
-3. **Measure before and after per module** (pattern:
-   `investigations/time_ralphman_modules.py`; extend or add a
-   variant for the `tools` suite) and record the numbers in
-   PROGRESS.md. Profile the `tools` board-tool suite first — it has
-   never been measured.
+1. **SIGTERM handler in `server.py`**: register a handler that triggers
+   the same clean shutdown as Ctrl+C (stop `serve_forever`, then run
+   `processes.shutdown_all()`). Keep it simple and robust; the handler
+   must not raise.
+
+2. **Idempotent `shutdown_all()`**: make `processes.shutdown_all()`
+   safe to call more than once (guard with a module-level flag/lock),
+   because it can now be reached from both the signal path and the
+   `finally` block.
+
+3. **`atexit` backstop**: register `processes.shutdown_all` (or a thin
+   wrapper) with `atexit` so any normal interpreter exit — including
+   `sys.exit()` from a signal handler — still runs the shutdown work
+   exactly once.
+
+4. **Platform note**: on Windows, console-close and `taskkill /F`
+   cannot be caught by a signal handler; document in the module
+   docstring that the clean path covers Ctrl+C, SIGTERM (POSIX), and
+   normal exits, and that a forced kill still loses the in-flight turn
+   tail (accepted limitation — the per-message commit in
+   `chats.py::add_message` keeps everything already persisted).
 
 ## Constraints
 
-- **The `journal_mode="OFF"` seam stays test-only.** Production paths
-  must keep WAL + synchronous=NORMAL exactly as today; the harness
-  defaults to the seam but production code never sees it.
-- **No shared mutable state across tests.** The harness must not hold
-  state that leaks between tests within a module, and must not depend
-  on test execution order. The parallel runner (goal 01) shards by
-  module across processes, so a shared helper module is fine — each
-  worker process imports it independently — but in-process isolation
-  rules still apply.
-- **`tools/` import discipline**: the board-tool tests import
-  `ralphman.board` defensively (`tools/board_support.get_board_store`
-  degrades to an error string when the import fails). A harness living
-  in `tools/` must not hard-depend on `ralphman` at import time.
-- **No assertion changes** in any touched test module; isolation of
-  board/chat data between tests must be preserved.
-- Do not template the goal databases unless goal 02's PROGRESS.md
-  notes show `create_card`'s eager goal-DB migration is still a
-  measurable cost and a clean seam exists; that is a deeper `board.py`
-  change and out of scope by default.
+- Do not change the shutdown *order* in `shutdown_all()`; only make it
+  reachable more reliably and idempotent.
+- Stdlib only (`signal`, `atexit`).
+- Keep the existing `KeyboardInterrupt` behaviour and log line.
 
 ## Tests
 
-- The harness itself needs unit tests: template built once per class,
-  each test gets an isolated copy, cleanup removes everything, and the
-  seam never reaches production defaults.
-- All tests in every touched module must pass unchanged.
+- A test that calls `shutdown_all()` twice in a row is safe (no
+  double-stop errors, no exceptions).
+- A test that the SIGTERM handler is registered by `main` (or by a
+  small extracted helper that `main` calls) — e.g. via a helper
+  function that installs the handlers, unit-tested directly.
+- The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- The duplicated template blocks in `test_board.py` are replaced by
-  the shared harness.
-- The harness is applied to the `tools` board-tool suite and at least
-  the scheduler/coordinator/log-exporter modules; the `paths`-based
-  API modules are converted or explicitly deferred with a reason in
-  PROGRESS.md.
-- PROGRESS.md records before/after per-module timings, including the
-  first-ever profile of the `tools` board-tool suite.
-- All touched suites pass; production behaviour is unchanged.
+- [ ] SIGTERM (POSIX) triggers the full clean shutdown path.
+- [ ] `shutdown_all()` is idempotent and safe to call from multiple
+      paths.
+- [ ] An `atexit` backstop guarantees the shutdown work runs on any
+      normal exit.
+- [ ] Tests pass; the full suite passes.

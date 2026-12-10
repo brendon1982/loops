@@ -15,13 +15,23 @@ only the routing, the static file serving, the settings helpers and
 ``main()``.
 
 Run with:  python server.py [--port 8000]
+
+Shutdown reliability (goal 06): the clean shutdown path (stop the
+server, then ``processes.shutdown_all()``) runs on Ctrl+C, on SIGTERM
+(POSIX) and on any normal interpreter exit (an ``atexit`` backstop).
+On Windows, closing the console window or ``taskkill /F`` cannot be
+catched by a signal handler; a forced kill still loses the in-flight
+turn tail — an accepted limitation, since the per-message commit in
+``chats.py::add_message`` keeps everything already persisted.
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
+import signal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -274,6 +284,41 @@ def _guess_type(path: str) -> str:
 # Entry point
 # --------------------------------------------------------------------------
 
+def install_shutdown_handlers(server=None):
+    """Register the shutdown backstops; returns the HTTP server if given.
+
+    * SIGTERM (POSIX) triggers the same clean shutdown as Ctrl+C: stop
+      ``serve_forever`` (via SystemExit) so the ``finally`` block in
+      ``main()`` runs ``processes.shutdown_all()``. The handler never
+      raises anything other than that SystemExit.
+    * An ``atexit`` backstop runs ``processes.shutdown_all`` on any
+      normal interpreter exit — including ``sys.exit()`` from the signal
+      handler — exactly once (shutdown_all is idempotent).
+
+    On Windows, console-close and ``taskkill /F`` cannot be caught here;
+    see the module docstring.
+    """
+    def _handle_sigterm(signum, frame):
+        # Never raise anything but SystemExit: stop serve_forever so the
+        # finally block in main() performs the clean shutdown.
+        raise SystemExit(0)
+
+    try:
+        signal.signal(signal.SIGTERM, _handle_sigterm)
+    except (ValueError, OSError, AttributeError):
+        # Not the main thread, or the platform has no SIGTERM.
+        pass
+
+    atexit.register(processes.shutdown_all)
+
+    if server is not None:
+        # A server without shutdown() (e.g. a test double) is fine.
+        stop = getattr(server, "shutdown", None)
+        if callable(stop):
+            stop()
+    return server
+
+
 def main():
     parser = argparse.ArgumentParser(description="RalphMan web UI")
     parser.add_argument("--host", default="127.0.0.1")
@@ -306,10 +351,11 @@ def main():
     scheduler_service.get_log_exporter().start()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
+    install_shutdown_handlers(server)
     print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         print("RalphMan shutting down.", flush=True)
     finally:
         processes.shutdown_all()
