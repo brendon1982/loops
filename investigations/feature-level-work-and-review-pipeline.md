@@ -74,6 +74,8 @@ scheduler → coordinator (goal completion rollup).
 | 15 | Feature stop / wip moves | A feature with a running goal loop shows a **Stop button**; drag out of `wip` is blocked while a loop is in flight, allowed after the stop lands. |
 | 16 | Crash recovery (pipeline) | A feature left in `reviewing` at startup: mark the in-flight run `failed`, flag the feature `attention` — **no auto re-run**; the user decides. |
 | 17 | Rollup hook | **Hook the scheduler's `_apply_result`** (immediate rollup, no polling). |
+| 18 | System control | **One system start/stop switch** in the UI governing scheduler + coordinator together; individual endpoints remain underneath. Queue work via the chat bot, start the system when ready. |
+| 19 | Feature ordering | **Feature-level FIFO by position** (oldest feature's goals first); no cross-feature goal dependencies. |
 | 12 | UI layout | **Board is the centerpiece**: full-width board; details open via dialogs (click/drag/buttons), not a side pane. |
 | 13 | Manual creation | **Removed from the UI.** Chat bot creates features and goals; user edits via dialogs afterwards. |
 

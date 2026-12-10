@@ -67,11 +67,28 @@ Depends on: goals 10, 12, 13.
    - Goal eligibility: a goal card is eligible when its feature is
      `running` (features without `feature_id` remain eligible as
      today — plain cards keep working).
+   - **Feature ordering (settled): FIFO by feature position.** The
+     scheduler picks the lowest-position eligible goal, but goals of
+     older features (lower feature position) are preferred over
+     goals of newer features — i.e. a feature's goals are worked
+     through before the next feature's goals start. No cross-feature
+     `depends_on` links are needed; ordering is a scheduler
+     eligibility rule, not a link. (Exact rule: among eligible
+     goals, prefer the goal whose feature has the lowest position;
+     within a feature, prefer the lowest-position goal.)
    - The coordinator does not run goal loops; it only creates cards
      and changes feature state.
 
 3. **Server wiring**: start/stop the coordinator with the server
-   (like the scheduler); crash recovery: a feature left in
+   (like the scheduler), **plus user-facing control**:
+   - `POST /api/coordinator/start` and `DELETE /api/coordinator/stop`
+     endpoints, and the coordinator's running state in
+     `/api/scheduler/status` (or a sibling status endpoint).
+   - Stopped coordinator: goal loops still run (the scheduler is
+     independent), but no rollup detection, no pipeline triggering,
+     no materialization. Started: the coordinator resumes watching
+     feature state.
+   - Crash recovery: a feature left in
    `reviewing` at startup (its pipeline run died with the process) →
    **settled: mark the in-flight run `failed` and flag the feature
    `attention` with an explanatory note — the user decides whether to
@@ -90,6 +107,8 @@ Depends on: goals 10, 12, 13.
    - Crash recovery: a feature left in `reviewing` at startup gets
      its run marked failed and the feature flagged `attention`
      (no auto re-run).
+   - Coordinator start/stop endpoints: stopped coordinator does not
+     trigger pipelines or materialize; started coordinator resumes.
 
 ## Acceptance criteria
 
