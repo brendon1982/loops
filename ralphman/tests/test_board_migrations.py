@@ -62,13 +62,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 10)
+        self.assertEqual(board.latest_version, 11)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 5)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 10)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 11)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 5)
@@ -91,14 +91,15 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
                 ["card_comments", "card_history", "card_links",
                  "card_search", "card_tags", "cards", "features",
-                 "loop_config", "tags"])
+                 "goal_proposals", "loop_config", "pipeline_events",
+                 "pipeline_runs", "pipeline_steps", "tags"])
             self.assertEqual(_columns(conn, "loop_config"),
                              ["id", "prompt", "updated"])
             self.assertEqual(_columns(conn, "features"), [
@@ -124,6 +125,24 @@ class BoardSchemaTests(unittest.TestCase):
             ])
             self.assertIn("idx_card_history_card_id", _indexes(conn))
             self.assertIn("idx_cards_feature_id", _indexes(conn))
+            self.assertEqual(_columns(conn, "pipeline_runs"), [
+                "id", "feature_id", "round", "status", "started",
+                "finished", "outcome"])
+            self.assertEqual(_columns(conn, "pipeline_steps"), [
+                "id", "run_id", "name", "system_prompt", "status",
+                "started", "finished", "tokens", "steps", "error"])
+            self.assertEqual(_columns(conn, "pipeline_events"), [
+                "seq", "run_id", "step_id", "iteration", "kind", "step",
+                "payload", "created"])
+            self.assertEqual(_columns(conn, "goal_proposals"), [
+                "id", "feature_id", "run_id", "title", "body",
+                "rationale", "status", "created", "materialized_card_id"])
+            for index in ("idx_pipeline_runs_feature_id",
+                          "idx_pipeline_steps_run_id",
+                          "idx_pipeline_events_run_id",
+                          "idx_goal_proposals_feature_id",
+                          "idx_goal_proposals_run_id"):
+                self.assertIn(index, _indexes(conn))
         finally:
             conn.close()
 
@@ -140,7 +159,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -158,7 +177,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -185,7 +204,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -215,7 +234,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the link migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("card_links", _tables(conn))
             self.assertEqual(_columns(conn, "card_links"), [
                 "id", "from_id", "to_id", "kind", "created"])
@@ -255,7 +274,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the comment migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("card_comments", _tables(conn))
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created"])
@@ -285,7 +304,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the loop_config migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("loop_config", _tables(conn))
             self.assertEqual(_columns(conn, "loop_config"),
                              ["id", "prompt", "updated"])
@@ -320,7 +339,7 @@ class BoardSchemaTests(unittest.TestCase):
 
             # Step up with the full schema: the feature migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("features", _tables(conn))
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
@@ -344,6 +363,86 @@ class BoardSchemaTests(unittest.TestCase):
                     "INSERT INTO features (id, title, description, status, "
                     "position, needs_attention, created, updated) "
                     "VALUES ('f2', 'Bad', '', 'nope', 1.0, 0, 1.0, 1.0)")
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_10(self):
+        """A database at v10 (pre-pipeline) steps up and gains the
+        pipeline tables — with existing card data untouched."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-10.
+            partial = migrations.Schema("board", schema.migrations[:10])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 10)
+            self.assertNotIn("pipeline_runs", _tables(conn))
+            self.assertNotIn("pipeline_steps", _tables(conn))
+            self.assertNotIn("pipeline_events", _tables(conn))
+            self.assertNotIn("goal_proposals", _tables(conn))
+            # Existing data survives the step-up untouched.
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, created, updated) "
+                "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
+
+            # Step up with the full schema: the pipeline migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 11)
+            self.assertIn("pipeline_runs", _tables(conn))
+            self.assertIn("pipeline_steps", _tables(conn))
+            self.assertIn("pipeline_events", _tables(conn))
+            self.assertIn("goal_proposals", _tables(conn))
+            self.assertEqual(_columns(conn, "pipeline_runs"), [
+                "id", "feature_id", "round", "status", "started",
+                "finished", "outcome"])
+            self.assertEqual(_columns(conn, "pipeline_steps"), [
+                "id", "run_id", "name", "system_prompt", "status",
+                "started", "finished", "tokens", "steps", "error"])
+            self.assertEqual(_columns(conn, "pipeline_events"), [
+                "seq", "run_id", "step_id", "iteration", "kind", "step",
+                "payload", "created"])
+            self.assertEqual(_columns(conn, "goal_proposals"), [
+                "id", "feature_id", "run_id", "title", "body",
+                "rationale", "status", "created", "materialized_card_id"])
+            for index in ("idx_pipeline_runs_feature_id",
+                          "idx_pipeline_steps_run_id",
+                          "idx_pipeline_events_run_id",
+                          "idx_goal_proposals_feature_id",
+                          "idx_goal_proposals_run_id"):
+                self.assertIn(index, _indexes(conn))
+            # The pre-existing card is untouched.
+            row = conn.execute(
+                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("c1", "Old card"))
+            # The tables are usable: a run, a step, an event, and a
+            # proposal round-trip; the proposal status CHECK rejects
+            # unknown statuses.
+            conn.execute(
+                "INSERT INTO pipeline_runs (feature_id, round, status, "
+                "started) VALUES ('f1', 1, 'running', 1.0)")
+            run_id = conn.execute(
+                "SELECT id FROM pipeline_runs WHERE feature_id = 'f1'").\
+                fetchone()[0]
+            conn.execute(
+                "INSERT INTO pipeline_steps (run_id, name, system_prompt) "
+                "VALUES (?, 'architecture', 'review it')", (run_id,))
+            step_id = conn.execute(
+                "SELECT id FROM pipeline_steps WHERE run_id = ?",
+                (run_id,)).fetchone()[0]
+            conn.execute(
+                "INSERT INTO pipeline_events (run_id, step_id, iteration, "
+                "kind, step, payload, created) "
+                "VALUES (?, ?, 1, 'model_message', 1, '{}', 1.0)",
+                (run_id, step_id))
+            conn.execute(
+                "INSERT INTO goal_proposals (feature_id, run_id, title, "
+                "created) VALUES ('f1', ?, 'New goal', 1.0)", (run_id,))
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO goal_proposals (feature_id, run_id, "
+                    "title, status, created) "
+                    "VALUES ('f1', ?, 'Bad', 'nope', 1.0)", (run_id,))
         finally:
             conn.close()
 

@@ -1,0 +1,282 @@
+"""Agent runner tests: completion, caps, cancellation, events, errors.
+
+Mirrors the loop engine's test style (``ralphman/loop/tests/test_engine``)
+with the fake chat client from ``ralphman/loop/tests/fakes.py``.
+
+Run with:  python -m unittest ralphman.agent.tests.test_runner -v
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import threading
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", ".."))
+
+from ralphman.agent.runner import AgentResult, run_agent  # noqa: E402
+from ralphman.loop.settings import Settings  # noqa: E402
+from ralphman.loop.sinks import MemorySink  # noqa: E402
+
+from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
+
+GOAL = "Review the change and report problems."
+INSTRUCTIONS = "You are a code reviewer. Report concrete problems."
+
+
+class RunnerTestBase(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-agent-runner-test-")
+        self.workspace = Path(self.tmpdir)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def settings(self, **overrides) -> Settings:
+        base = dict(
+            max_iterations=3,
+            max_steps=6,
+            interval=0.0,
+        )
+        base.update(overrides)
+        return Settings(**base)
+
+    def run_agent(self, chat, sink=None, **kwargs):
+        return run_agent(
+            GOAL, INSTRUCTIONS, sink if sink is not None else MemorySink(),
+            self.settings(), workspace=self.workspace, chat=chat,
+            shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
+            **kwargs,
+        )
+
+
+class TestCompletion(RunnerTestBase):
+    def test_completes_on_text_reply_without_tool_calls(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
+            {"content": "No problems found.", "tool_calls": []},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertIsInstance(result, AgentResult)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.iterations, 1)
+        self.assertEqual(result.final, "No problems found.")
+        self.assertEqual(sink.iterations[0]["status"], "complete")
+
+    def test_system_prompt_contains_instructions_and_goal(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        self.run_agent(chat, sink)
+
+        prompt_event = sink.find("system_prompt")
+        self.assertIsNotNone(prompt_event)
+        self.assertIn(INSTRUCTIONS, prompt_event["payload"]["content"])
+        self.assertIn(GOAL, prompt_event["payload"]["content"])
+
+    def test_tool_result_is_fed_back_to_the_model(self):
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "missing.txt"})]},
+            {"content": "done", "tool_calls": []},
+        ])
+        self.run_agent(chat)
+
+        second_call = chat.calls[1]
+        tool_messages = [m for m in second_call if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("error", tool_messages[0]["content"])
+
+
+class TestEventSequence(RunnerTestBase):
+    def test_complete_run_emits_expected_sequence(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "missing.txt"})]},
+            {"content": "done", "tool_calls": []},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(
+            sink.kinds(1),
+            [
+                "iteration_start",
+                "system_prompt",
+                "model_message",
+                "tool_call",
+                "tool_result",
+                "model_message",
+                "complete",
+            ],
+        )
+
+    def test_iteration_lifecycle_is_tracked(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        self.run_agent(chat, sink)
+
+        self.assertEqual(len(sink.iterations), 1)
+        self.assertEqual(sink.iterations[0]["number"], 1)
+        self.assertEqual(sink.iterations[0]["status"], "complete")
+
+
+class TestCaps(RunnerTestBase):
+    def test_step_cap_exhaustion_fails(self):
+        sink = MemorySink()
+        # Every turn calls a tool, so the step cap is the only exit.
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "missing.txt"})]},
+        ])
+        result = self.run_agent(chat, sink, max_steps=2)
+
+        self.assertEqual(result.status, "failed")
+        self.assertIn("step_limit", sink.kinds(1))
+        self.assertIn("max iterations", result.error)
+
+    def test_iteration_cap_exhaustion_fails(self):
+        sink = MemorySink()
+        # Each iteration ends with a tool call, so the iteration cap
+        # bounds the run.
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "missing.txt"})]},
+        ])
+        result = self.run_agent(chat, sink, max_iterations=2, max_steps=3)
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.iterations, 2)
+        self.assertIn("max_iterations", sink.kinds(0))
+
+    def test_caps_fall_back_to_settings(self):
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "missing.txt"})]},
+        ])
+        result = self.run_agent(chat, max_iterations=1, max_steps=1)
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.iterations, 1)
+
+
+class TestCancellation(RunnerTestBase):
+    def test_cancel_before_start_stops(self):
+        sink = MemorySink()
+        cancel = threading.Event()
+        cancel.set()
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        result = run_agent(
+            GOAL, INSTRUCTIONS, sink, self.settings(),
+            cancel_event=cancel, workspace=self.workspace, chat=chat,
+            shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
+        )
+
+        self.assertEqual(result.status, "stopped")
+        self.assertIn("stopped", sink.kinds(1))
+
+    def test_cancel_during_tool_execution_stops(self):
+        sink = MemorySink()
+        cancel = threading.Event()
+        # The tool call cancels the event via a cancel_check side effect:
+        # run_command polls cancel_check, so a command that takes a
+        # moment plus a pre-set event stops the run. Simplest reliable
+        # path: cancel from a fake chat on the second turn.
+        class CancelOnSecondTurn:
+            def __init__(self):
+                self.index = 0
+
+            def __call__(self, messages):
+                self.index += 1
+                if self.index == 1:
+                    cancel.set()
+                    return {"content": "", "tool_calls": [
+                        tool_call("c1", "read_file",
+                                  {"path": "missing.txt"})]}
+                return {"content": "done", "tool_calls": []}
+
+        result = run_agent(
+            GOAL, INSTRUCTIONS, sink, self.settings(),
+            cancel_event=cancel, workspace=self.workspace,
+            chat=CancelOnSecondTurn(),
+            shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
+        )
+
+        self.assertEqual(result.status, "stopped")
+        self.assertEqual(sink.iterations[0]["status"], "stopped")
+
+
+class TestErrorPaths(RunnerTestBase):
+    def test_chat_exception_fails_with_error_event(self):
+        sink = MemorySink()
+
+        def broken_chat(messages):
+            raise RuntimeError("boom")
+
+        result = self.run_agent(broken_chat, sink)
+
+        self.assertEqual(result.status, "failed")
+        self.assertIn("RuntimeError: boom", result.error)
+        error_event = sink.find("error")
+        self.assertIsNotNone(error_event)
+        self.assertIn("RuntimeError: boom",
+                      error_event["payload"]["error"])
+
+    def test_empty_response_fails(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": "", "tool_calls": []}])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "failed")
+        self.assertIn("empty", result.error)
+        self.assertIsNotNone(sink.find("empty_response"))
+
+    def test_invalid_tool_arguments_are_reported_not_raised(self):
+        # Mirrors the loop engine: a parse error becomes an error tool
+        # message fed back to the model (no tool_call/tool_result event).
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": "{not json"}}]},
+            {"content": "done", "tool_calls": []},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        second_call = chat.calls[1]
+        tool_messages = [m for m in second_call if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("not valid JSON", tool_messages[0]["content"])
+
+    def test_unknown_tool_is_reported_not_raised(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "board_list", {})]},
+            {"content": "done", "tool_calls": []},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        tool_result = sink.find("tool_result")
+        self.assertIn("error", tool_result["payload"]["result"])
+
+    def test_missing_workspace_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            run_agent(GOAL, INSTRUCTIONS, MemorySink(), self.settings(),
+                      workspace=Path(self.tmpdir) / "nope",
+                      chat=FakeChat([{"content": "x", "tool_calls": []}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

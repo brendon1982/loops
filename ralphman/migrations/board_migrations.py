@@ -10,9 +10,11 @@ the :mod:`migrations` registry:
   movement log (also carrying feature status rows), the ``card_search``
   FTS5 index over card text, goal text, and feature text, the
   ``tags`` / ``card_tags`` card-tagging tables, the ``card_links``
-  relations table, the ``card_comments`` annotation table, and the
+  relations table, the ``card_comments`` annotation table, the
   single-row ``loop_config`` table (the loop's instruction text, seeded
-  from the global ``loopPrompt`` setting);
+  from the global ``loopPrompt`` setting), and the review pipeline
+  tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
+  ``goal_proposals`` — goal 13);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -311,6 +313,81 @@ def _add_cards_feature_id(conn):
                             "cards", "feature_id")
 
 
+@migrations.migration(11, "create pipeline tables")
+def _create_pipeline_tables(conn):
+    # The review pipeline storage (goal 13). ``pipeline_runs`` is one
+    # row per pipeline run over a feature (a run executes the whole
+    # review pipeline); ``pipeline_steps`` is one row per step within a
+    # run, carrying a snapshot of the step config (name + system prompt)
+    # as it was at run time; ``pipeline_events`` is the event stream,
+    # same shape as the goal database's ``events`` table plus ``run_id``
+    # and ``step_id``; ``goal_proposals`` holds the consolidation
+    # proposals the pipeline may produce (status
+    # ``proposed|materialized|rejected``).
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS pipeline_runs (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               feature_id TEXT NOT NULL,
+               round INTEGER NOT NULL,
+               status TEXT,
+               started REAL,
+               finished REAL,
+               outcome TEXT
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS pipeline_steps (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               run_id INTEGER NOT NULL,
+               name TEXT NOT NULL,
+               system_prompt TEXT NOT NULL,
+               status TEXT,
+               started REAL,
+               finished REAL,
+               tokens INTEGER,
+               steps INTEGER,
+               error TEXT
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS pipeline_events (
+               seq INTEGER PRIMARY KEY AUTOINCREMENT,
+               run_id INTEGER NOT NULL,
+               step_id INTEGER,
+               iteration INTEGER,
+               kind TEXT,
+               step INTEGER,
+               payload TEXT,
+               created REAL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS goal_proposals (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               feature_id TEXT NOT NULL,
+               run_id INTEGER NOT NULL,
+               title TEXT NOT NULL,
+               body TEXT NOT NULL DEFAULT '',
+               rationale TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT 'proposed'
+                   CHECK (status IN ('proposed', 'materialized',
+                                     'rejected')),
+               created REAL,
+               materialized_card_id TEXT
+           )"""
+    )
+    migrations.create_index(conn, "idx_pipeline_runs_feature_id",
+                            "pipeline_runs", "feature_id")
+    migrations.create_index(conn, "idx_pipeline_steps_run_id",
+                            "pipeline_steps", "run_id")
+    migrations.create_index(conn, "idx_pipeline_events_run_id",
+                            "pipeline_events", "run_id")
+    migrations.create_index(conn, "idx_goal_proposals_feature_id",
+                            "goal_proposals", "feature_id")
+    migrations.create_index(conn, "idx_goal_proposals_run_id",
+                            "goal_proposals", "run_id")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _create_cards_table,
@@ -323,6 +400,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_loop_config_table,
     _create_features_table,
     _add_cards_feature_id,
+    _create_pipeline_tables,
 ])
 
 

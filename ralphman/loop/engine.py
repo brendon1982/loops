@@ -124,6 +124,22 @@ def _default_chat(messages: list[dict], settings: Settings) -> dict:
                 messages, max_tokens=settings.max_tokens)
 
 
+def resolve_shell(shell: list[str] | None,
+                  shell_kind: str | None,
+                  shell_label: str | None) -> tuple[list[str], str, str]:
+    """Resolve the shell triple, defaulting to host shell detection.
+
+    Shared by the loop engine and the agent runner (goal 13): when the
+    caller passes no shell, :func:`tools.run_command.detect_shell` picks
+    the host shell; explicit values are normalised to non-empty strings.
+    """
+    if shell is None:
+        from tools.run_command import detect_shell
+
+        shell, shell_kind, shell_label = detect_shell()
+    return list(shell), shell_kind or "posix", shell_label or " ".join(shell)
+
+
 #: A model turn that opens an XML-style tool call but never closes it is
 #: almost always a response truncated by the token cap (the model fell
 #: back to text-format tool calls and ran out of tokens mid-tag).
@@ -198,12 +214,8 @@ def run_loop(
         cancel_event = threading.Event()
     if chat is None:
         chat = _default_chat
-    if shell is None:
-        from tools.run_command import detect_shell
-
-        shell, shell_kind, shell_label = detect_shell()
-    shell_kind = shell_kind or "posix"
-    shell_label = shell_label or " ".join(shell)
+    shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
+                                                   shell_label)
 
     state = _RunState(
         sink=sink,

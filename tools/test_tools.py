@@ -13,6 +13,8 @@ from tools.read_file import read_file
 from tools.chat_registry import TOOLS, execute_tool, tool_metadata
 from tools.loop_registry import TOOLS as LOOP_TOOLS
 from tools.loop_registry import execute_tool as loop_execute_tool
+from tools.review_registry import TOOLS as REVIEW_TOOLS
+from tools.review_registry import execute_tool as review_execute_tool
 from tools.run_command import run_command, shell_argv
 from tools.write_file import write_file
 
@@ -498,6 +500,34 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertEqual(
             names, ["run_command", "read_file", "write_file", "edit_file"]
         )
+
+    def test_review_registry_exposes_exactly_the_four_core_tools(self):
+        """The review registry (goal 13) is core tools only: no board
+        tools, no progress_update."""
+        names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
+        self.assertEqual(
+            names, ["run_command", "read_file", "write_file", "edit_file"]
+        )
+
+    def test_review_registry_does_not_share_the_tools_list_object(self):
+        self.assertIsNot(TOOLS, REVIEW_TOOLS)
+        self.assertIsNot(LOOP_TOOLS, REVIEW_TOOLS)
+
+    def test_board_and_progress_tools_not_visible_in_review_registry(self):
+        """Board tools and progress_update are unknown in the review
+        registry even though the dispatch branches exist."""
+        from tools.core import BOARD_TOOLS
+
+        for name in sorted(BOARD_TOOLS | {"progress_update"}):
+            outcome = self._dispatch(review_execute_tool, name, {})
+            self.assertIn("error: unknown tool", outcome.result)
+            self.assertEqual(outcome.metadata["tool"], name)
+
+    def test_core_tools_dispatch_in_review_registry(self):
+        outcome = self._dispatch(
+            review_execute_tool, "run_command", {"command": "echo hi"})
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
 
     def test_registries_do_not_share_the_tools_list_object(self):
         self.assertIsNot(TOOLS, LOOP_TOOLS)
