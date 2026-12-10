@@ -1,56 +1,57 @@
-# Progress
+# Goal: Time-based flush for buffered chat-store writes — COMPLETE
 
-## Goal
-Drain chat turns before closing the chat store on shutdown (no write-after-close race).
+## Status: Done (iteration 2)
 
-## Done this iteration
+The previous iteration's implementation deadlocked/hung the concurrency
+test. Root causes found and fixed this iteration:
 
-1. **Shutdown flag** (`ralphman/turns.py`): added module-level
-   `shutdown_event = threading.Event()`. `TurnManager.cancel_all()` now sets
-   it before setting per-turn cancel flags. `chat_api.send_chat_message`'s
-   `run()` wires `should_cancel` to
-   `turn.cancel.is_set() or turn_manager_module.shutdown_event.is_set()`, so
-   the engine stops at its next check (loop top / between tool calls) during
-   shutdown. Documented in the `turns.py` module docstring.
+1. **Lock-order deadlock**: `_touch` held `_catalogue_write_lock` while
+   `_maybe_commit` took `_write_lock`, while the timer took
+   `_write_lock -> _catalogue_write_lock` — classic AB-BA deadlock.
+   Fixed by enforcing a strict lock order: `_write_lock ->
+   _catalogue_write_lock -> _chat_lock -> _chat_conn_lock`. `_touch`
+   now releases the catalogue lock before `_maybe_commit`, and
+   `_flush_commits` takes `_catalogue_write_lock` itself.
 
-2. **Store guard** (`ralphman/chats.py`): added `ChatStoreClosedError`;
-   `ChatStore.close()` sets `self._closed = True`, and `add_message` raises
-   `ChatStoreClosedError` when closed (clear error instead of "Cannot operate
-   on a closed database"). Chose the guard option (simpler of the two per the
-   goal). `chat_api.run()` catches `ChatStoreClosedError`, marks the turn
-   errored and logs to stderr instead of crashing the worker or publishing a
-   user-facing error.
+2. **Name collision**: `_chat_busy` dict shadowed the `_chat_busy()`
+   method (`TypeError: 'dict' object is not callable`). Renamed the
+   method to `_chat_busy_count`.
 
-3. **Bounded drain + warning** (`ralphman/processes.py`): `wait_all()` now
-   returns the count of workers still alive after the (shared, bounded)
-   timeout; `shutdown_all()` logs a warning if any remain, then closes the
-   store last. `wait_all` in `turns.py` now shares one deadline across all
-   threads so the total drain stays bounded.
+3. **Race on `_chat_connections` dict**: `_connect_chat` could create a
+   second connection for the same chat while the timer iterated the
+   dict. Fixed with per-chat-lock creation + `_chat_conn_lock` guarding
+   the dict.
 
-4. **Tests** (`ralphman/tests/test_shutdown_drain.py`, new, 5 tests, all
-   passing): store-closed guard on `add_message`; worker catches
-   `ChatStoreClosedError`; shutdown flag cancels a worker via `should_cancel`;
-   end-to-end `shutdown_all()` with a live turn worker (no escaped exception,
-   persisted messages intact); `shutdown_all()` sets the shutdown event.
+4. **Shared catalogue connection used concurrently**: reads
+   (`get_chat`, `list_chats`, ...) ran on the shared catalogue
+   connection with no lock, so the timer's commit hit "bad parameter or
+   other API misuse". Fixed with `_catalogue_lock` held around every
+   catalogue statement (the `_catalogue_conn` context manager, `_touch`,
+   and the flush commit).
 
-## Verification run
-- `python -m unittest tests.test_shutdown_drain` — 5/5 OK.
-- Combined run of `tests.test_turns tests.test_chats tests.test_chat_engine
-  tests.test_chat_endpoints tests.test_server tests.test_module_split
-  tests.test_shutdown_drain` (140 tests) — OK on the last 3 consecutive runs.
-- Note: earlier combined runs showed intermittent failures in
-  `test_chat_endpoints` (turnRunning/409 timing tests). These tests race
-  against worker startup and were not affected by the change (they pass
-  reliably in isolation and in the final repeated combined runs); likely
-  pre-existing flakiness under load.
+## Implementation summary
 
-## Final verification (this iteration)
-- `python run_tests.py` — full suite green: 11/11 test files passed.
-- All acceptance criteria met:
-  - No write-after-close race (store guard + shutdown flag + bounded drain).
-  - Shutdown stays bounded (shared deadline in `wait_all`, warning if workers remain).
-  - Tests pass; full suite passes.
-- Committed all changes with a descriptive message.
+- `ChatStore` starts a daemon timer thread (`_flush_timer`) that flushes
+  buffered writes when `_pending_writes > 0`, at most `_FLUSH_INTERVAL`
+  (1.0s) after the first pending write. `flush_interval` ctor param is a
+  test seam.
+- `close()` stops the timer, then flushes via `_flush_now()`;
+  `delete_chat()`/`create_chat()`/`rename_chat()` use `_flush_now()` too.
+- Per-message commit in `add_message` unchanged; `_COMMIT_EVERY`
+  count-based path unchanged (additive time bound).
+- Locks: `_write_lock` (pending counter + flush), `_catalogue_lock`
+  (all catalogue-connection statements), `_catalogue_write_lock`
+  (kept for compat, now redundant but harmless), per-chat locks,
+  `_chat_conn_lock` (connections dict), `_chat_busy` counters.
 
-## Next step
-- None; goal complete.
+## Tests
+
+- `tests/test_chats.py::TimeBasedFlushTest`:
+  - `test_buffered_writes_flush_within_time_bound` — flush below count
+    bound within interval (verified via separate raw connection).
+  - `test_close_flushes_pending_writes` — close() flushes with huge
+    interval.
+  - `test_concurrent_add_message_with_timer_flush` — 4 threads x 20
+    writes + 0.01s timer; stable across 8 consecutive runs.
+- Full suite: `python run_tests.py` — 11/11 test files passed, 0 failed
+  (verified twice).

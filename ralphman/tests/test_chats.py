@@ -9,6 +9,8 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -424,6 +426,105 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             # And the migrated database still accepts writes.
             store.add_message(chat_id, "user", "new message")
             self.assertEqual(len(store.list_messages(chat_id)), 2)
+        finally:
+            store.close()
+
+
+class TimeBasedFlushTest(unittest.TestCase):
+    """Buffered catalogue writes are flushed within a time bound.
+
+    The count-based path (_COMMIT_EVERY) is unchanged; these tests cover
+    the additive timer-thread flush: with fewer than _COMMIT_EVERY
+    writes pending, the store must still commit within ~_FLUSH_INTERVAL
+    seconds of the first pending write.
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-chats-flush-test-")
+        self.catalogue = os.path.join(self.tmpdir, "chats.db")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _updated_in_raw_db(self, chat_id):
+        """Read the catalogue's updated timestamp from a separate connection.
+
+        A separate connection only sees committed data, so this proves
+        the buffered write actually reached disk rather than sitting in
+        the store's open transaction.
+        """
+        conn = sqlite3.connect(self.catalogue)
+        try:
+            row = conn.execute(
+                "SELECT updated FROM chats WHERE id = ?", (chat_id,)
+            ).fetchone()
+            return row[0] if row else None
+        finally:
+            conn.close()
+
+    def test_buffered_writes_flush_within_time_bound(self):
+        """Fewer than _COMMIT_EVERY writes still flush within the interval."""
+        store = ChatStore(self.catalogue, journal_mode="OFF",
+                          flush_interval=0.05)
+        try:
+            chat = store.create_chat("A")
+            before = store.get_chat(chat["id"])["updated"]
+            # One write: well below _COMMIT_EVERY, so only the timer can
+            # flush it.
+            store.add_message(chat["id"], "user", "hello")
+            self.assertLess(store._pending_writes, ChatStore._COMMIT_EVERY)
+            deadline = time.time() + 2.0
+            while self._updated_in_raw_db(chat["id"]) == before:
+                if time.time() > deadline:
+                    self.fail("buffered write was not flushed within 2s")
+                time.sleep(0.01)
+        finally:
+            store.close()
+
+    def test_close_flushes_pending_writes(self):
+        """close() still flushes everything, even below the count bound."""
+        store = ChatStore(self.catalogue, journal_mode="OFF",
+                          flush_interval=3600.0)
+        chat = store.create_chat("A")
+        before = store.get_chat(chat["id"])["updated"]
+        store.add_message(chat["id"], "user", "hello")
+        self.assertLess(store._pending_writes, ChatStore._COMMIT_EVERY)
+        store.close()
+        # The timer interval is huge, so only close() could have flushed.
+        self.assertNotEqual(self._updated_in_raw_db(chat["id"]), before)
+
+    def test_concurrent_add_message_with_timer_flush(self):
+        """Parallel add_message calls plus the timer flush stay consistent."""
+        store = ChatStore(self.catalogue, journal_mode="OFF",
+                          flush_interval=0.01)
+        errors = []
+
+        def worker(n):
+            try:
+                for i in range(20):
+                    store.add_message("c1", "user", "w%d-%d" % (n, i))
+            except Exception as exc:  # pragma: no cover - failure path
+                errors.append(exc)
+
+        try:
+            with store._catalogue() as conn:
+                conn.execute(
+                    "INSERT INTO chats (id, title, created, updated) "
+                    "VALUES ('c1', 'Concurrent', 1.0, 1.0)")
+            threads = [threading.Thread(target=worker, args=(n,))
+                       for n in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(errors, [])
+            messages = store.list_messages("c1")
+            self.assertEqual(len(messages), 80)
+            # Every message is durable (per-message commit) and the
+            # catalogue timestamp reflects the writes.
+            self.assertEqual(
+                len({m["content"] for m in messages}), 80)
+            self.assertGreater(store.get_chat("c1")["updated"], 1.0)
         finally:
             store.close()
 

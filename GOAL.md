@@ -1,76 +1,62 @@
-# Goal: Drain chat turns before closing the chat store on shutdown
+# Goal: Time-based flush for buffered chat-store writes
 
-Close the race where a chat turn worker is still alive when
-`shutdown_all()` closes the chat store, losing its final messages.
+Bound the unflushed-write window in `ChatStore` with a time component,
+so buffered catalogue writes never sit in memory indefinitely.
 
 ## Context — the problem
 
-`ralphman/processes.py::shutdown_all()` does:
-
-```python
-turn_manager_module.manager.cancel_all()
-sse.sse_shutdown.set()
-turn_manager_module.manager.wait_all(timeout=5.0)
-if paths.chat_store is not None:
-    paths.chat_store.close()
-```
-
-`wait_all(timeout=5.0)` is bounded. A turn stuck in a long tool call
-that does not check its cancel flag (or a turn mid-API-call) can still
-be running when `chat_store.close()` runs. The worker's next
-`store.add_message()` then hits a closed database: those messages are
-lost and the turn errors out.
+`ralphman/chats.py::ChatStore` batches catalogue writes:
+`_maybe_commit()` flushes only after `_COMMIT_EVERY = 10` writes, with
+no time component. Between flushes the cached connections sit in an
+open transaction. The buffered data is only the catalogue `updated`
+timestamp (message content is committed per `add_message`), so the
+impact is cosmetic — but it is exactly the "stuff sitting in memory"
+that should be bounded, and a hard kill leaves the catalogue
+transaction open.
 
 ## What to build
 
-1. **A shutdown flag the engine respects**: add a way for
-   `shutdown_all()` to mark "shutting down" (e.g. a module-level
-   `threading.Event` in `ralphman/turns.py` or a new small module) and
-   have the turn worker treat it like cancellation — the engine
-   (`ralphman/chat_engine.py`) already checks `should_cancel()` at the
-   loop top and between tool calls, so wiring the flag into
-   `should_cancel` (or the `run()` wrapper in `ralphman/chat_api.py`)
-   is the natural hook.
+1. **Time-based flush**: add a bounded flush trigger so that when
+   `_pending_writes > 0`, buffered writes are committed after at most
+   ~1–2 seconds. Options, pick the simplest that fits the codebase:
+   - a small daemon timer thread started with the store (stopped in
+     `close()`), or
+   - a timestamp check inside `_maybe_commit()` / `_touch()` (flush if
+     the oldest pending write is older than the interval) combined
+     with a flush on read paths that could otherwise wait forever.
 
-2. **Persist-then-exit for cancelled turns**: ensure a turn that is
-   cancelled during shutdown persists whatever it has (the engine
-   already persists each message as it goes; the gap is only the
-   in-flight generation). At minimum, guarantee that no worker writes
-   to the store *after* `close()`: either
-   - extend the wait so `wait_all` gets a longer, still-bounded
-     timeout and log a warning if workers remain, or
-   - make `ChatStore.close()` set a "closed" state after which
-     `add_message` raises a clear error instead of corrupting state,
-     and have the worker catch it and log.
+   The timer-thread approach is preferred if it stays simple; the
+   timestamp approach is acceptable if the timer feels heavy.
 
-   Pick the simpler of the two and document the choice in the module
-   docstring.
+2. **Flush on close stays**: `close()` and `delete_chat()` must keep
+   calling `_flush_commits()` (they already do).
 
-3. **Ordering**: keep `chat_store.close()` last in `shutdown_all()`,
-   but only after the turn drain completes (or the bounded wait
-   expires with the guard from step 2 in place).
+3. **Thread safety**: the store's connections are shared across
+   threads (`check_same_thread=False`); the flush path must not
+   introduce races with `add_message` / `_touch` (a lock around the
+   pending-write counter and flush is fine).
 
 ## Constraints
 
-- Do not make shutdown unbounded: the whole drain must stay bounded
-  (a few seconds), matching the existing `wait_all` style.
-- Do not change the chat message persistence model (per-message
-  commit in `add_message` stays as is).
-- Stdlib only.
+- Do not change the per-message commit in `add_message` (that
+  durability contract stays).
+- Do not change `_COMMIT_EVERY` semantics for the count-based path;
+  the time-based flush is additive.
+- Stdlib only (`threading`, `time`).
 
 ## Tests
 
-- A test where a turn worker is still running when `shutdown_all()`
-  is invoked: after shutdown completes, no worker writes to the store
-  (no exceptions escaping the worker, no "closed database" errors
-  surfacing to the user as a crash).
-- A test that a cancelled turn's already-persisted messages are
-  intact after shutdown.
+- A test that buffered writes are flushed within the time bound even
+  when fewer than `_COMMIT_EVERY` writes have occurred (use a short
+  interval in the test).
+- A test that `close()` still flushes everything.
+- A concurrency smoke test: parallel `add_message` calls plus the
+  timer flush produce no exceptions and a consistent catalogue.
 - The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] No chat message can be lost to a write-after-close race during
-      shutdown.
-- [ ] Shutdown stays bounded (no unbounded waits).
+- [ ] Buffered catalogue writes are committed within ~1–2 seconds of
+      the first pending write, regardless of write count.
+- [ ] No new races; `close()`/`delete_chat()` behaviour unchanged.
 - [ ] Tests pass; the full suite passes.
