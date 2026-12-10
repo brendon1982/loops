@@ -40,9 +40,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
 try:
     from tools import sqlite_conn
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The repo root is two levels up from this file (agent/sinks.py).
-    sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools import sqlite_conn
 
 

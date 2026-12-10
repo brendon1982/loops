@@ -19,11 +19,6 @@ import turns as turn_manager_module
 _feeder_lock = threading.Lock()
 _feeder_process = None                       # subprocess.Popen or None
 
-# Guards shutdown_all() so it runs its work exactly once, no matter how
-# many paths reach it (signal handler, finally block, atexit backstop).
-_shutdown_lock = threading.Lock()
-_shutdown_done = False
-
 
 def feeder_running() -> bool:
     """True if the feeder process is alive (tracked in-process or via pid file)."""
@@ -230,10 +225,6 @@ def stop_feeder_and_loop() -> tuple[bool, str]:
 def shutdown_all() -> None:
     """Stop the feeder and any running loop. Used when RalphMan exits.
 
-    Idempotent: safe to call more than once (the signal path, the
-    ``finally`` block in ``server.main`` and the ``atexit`` backstop can
-    all reach it); only the first call does any work.
-
     Also stops the in-server scheduler (cancelling any running loop and
     waiting for it, so no tool subprocess is orphaned), cancels every
     running chat turn, tells the SSE handlers to drain and exit, waits
@@ -242,16 +233,6 @@ def shutdown_all() -> None:
     being finalized by garbage collection (which would emit
     ``ResourceWarning: unclosed database``).
     """
-    global _shutdown_done
-    with _shutdown_lock:
-        if _shutdown_done:
-            return
-        _shutdown_done = True
-    _shutdown_all_once()
-
-
-def _shutdown_all_once() -> None:
-    """The actual shutdown work; called at most once by shutdown_all()."""
     # Imported here: scheduler_service and sse import this module, so a
     # top-level import would be circular.
     import board_api
