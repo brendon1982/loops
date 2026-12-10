@@ -1,51 +1,83 @@
-# Goal 03: Use injected limits to make the board limit tests fast
+# Progress
 
-## Status: COMPLETE
+## Goal 10: Features schema and store — IMPLEMENTED, full suite passing
 
-## Changes (tests only — no production behaviour changes)
+### What was built (this iteration)
 
-### tools/test_board_query.py
-- `BoardQueryLimitTests.test_default_limit_truncates_with_marker`: no
-  longer seeds `MAX_QUERY_LIMIT + 10` (510) cards. Now seeds 6 cards and
-  dispatches through `execute_tool` with `query_limit=5`, asserting the
-  truncation marker, the exact row count (5 rows + header + marker = 7
-  lines), and a cheap change-detector `assertEqual(DEFAULT_QUERY_LIMIT,
-  100)` (imported from `tools.board_query`).
-- `test_explicit_limit_truncates_with_marker`,
-  `test_limit_is_capped_at_maximum`,
-  `test_no_truncation_marker_when_under_limit`: unchanged (already seed
-  only 3–5 cards and call `board_query` directly — fast).
-- `BoardQueryInjectedLimitTests.test_injected_default_above_maximum_is_clamped`:
-  was also seeding 510 cards (same ~20s cost). Now seeds 6 cards with
-  `query_limit=99999` and asserts the header shows the clamped
-  `limit=500` with no truncation — the clamp is fully observable in the
-  effective-limit header without seeding 500+ cards.
+1. **Migrations** (`ralphman/migrations/board_migrations.py`), board schema
+   bumped 8 → 10:
+   - Migration 9: `features` table (`id, title, description, status
+     CHECK(draft|running|reviewing|complete|attention), position REAL,
+     needs_attention INTEGER DEFAULT 0, worktree_path TEXT nullable,
+     created, updated`).
+   - Migration 10: `cards.feature_id TEXT` via `migrations.add_column`
+     (nullable; existing cards unaffected) + `idx_cards_feature_id`.
+     Deliberately NOT a SQLite FK (store enforces in code, matching the
+     schema's no-FK-on-catalogue-ids convention).
 
-### tools/test_board_search.py
-- `BoardSearchLimitTests` already seeded only 3–5 cards, so its three
-  tests were left alone. Added a cheap change-detector
-  `test_default_limit_constant_is_pinned` asserting
-  `DEFAULT_SEARCH_LIMIT == 20`.
-- `BoardSearchInjectedLimitTests.test_injected_default_above_maximum_is_clamped`:
-  was seeding `MAX_SEARCH_LIMIT + 10` (110) cards; now seeds 6 cards
-  with `search_limit=99999` and asserts the clamped `limit=100` header.
+2. **BoardStore feature methods** (`ralphman/board.py`):
+   - `create_feature` (uuid4 hex id, `_next_feature_position` midpoint
+     scheme, history row reason `create`, FTS index row),
+     `get_feature`, `update_feature` (status change appends history
+     reason `status`; text edit refreshes FTS), `delete_feature`,
+     `list_features` (position order), `features_by_status`,
+     `set_card_feature`, `cards_for_feature`, `feature_rollup`
+     (per-column counts + `total` + `needs_attention`),
+     `feature_history`. New `FeatureNotFoundError`; `FEATURE_STATUSES`,
+     `FEATURE_REASONS` constants; `_CARD_FIELDS` gained `feature_id`;
+     `create_card` accepts optional `feature_id` (existence-checked).
+   - **Deletion policy (decision 14)**: cascade for non-done child cards
+     (goal DBs removed via `delete_card`); done cards kept with their
+     `feature_id` cleared; feature's FTS rows removed; feature history
+     rows survive (card_history is append-only).
+   - **Stop-then-delete mechanism (documented)**: `BoardStore` takes an
+     optional `stop_hook` callable. `delete_feature` (and `delete_card`
+     for a wip card) calls it before removing a running card's rows.
+     `paths.get_board_store()` wires it to `scheduler_service.
+     _stop_current_loop()` → `Scheduler.stop_current()` (sets the
+     per-run cancel event so the loop observes cancellation).
+     `paths.configure()` clears the hook on the old store.
 
-## Timings (Windows, `python -m unittest`, before → after)
+3. **History**: feature status changes reuse `card_history` with the
+   feature id as `card_id` (`from_column`/`to_column` hold the status,
+   reason `create`/`status`) — the recommended option; documented in
+   module docstrings.
 
-- `tools.test_board_query.BoardQueryLimitTests`: **21.5s → ~0.3s**
-  (baseline measured twice: 21.56s / 21.47s).
-- All four limit-related classes (query + search, limit + injected):
-  18 tests in **4.1s** after the change (the remaining time is the
-  unavoidable per-card goal-db creation in the other small tests).
-- Full `tools.test_board_query tools.test_board_search`: 60 tests in
-  **7.0s**, all passing.
+4. **Search index**: feature title+description indexed into `card_search`
+   with source `feature` (feature id in `card_id`); hooks
+   `_index_feature`/`_unindex_feature`/`refresh_feature_search`;
+   included in `rebuild_search_index` and the bootstrap rebuild.
+   `tools/board_search.py` updated: LEFT JOIN so feature rows survive
+   without a cards row; column filter exempts features; feature titles
+   resolved via `get_feature`. Output line format unchanged
+   ("N card(s)") so existing tool tests pass.
 
-## Acceptance criteria
+5. **Tests**: `test_board_migrations.py` — version assertions bumped to
+   10, fresh-DB table/column/index checks, new `test_step_up_from_version_8`
+   (features table, feature_id column+index, existing data untouched,
+   status CHECK enforced). `test_board.py` — new `FeatureStoreTest`
+   (~35 tests): CRUD, ordering, status transitions/history, scoping,
+   rollup, deletion policy (cascade non-done, keep done, stop-hook fires
+   for wip only), FTS (create/update/delete/rebuild/bootstrap/match).
 
-- [x] No limit test seeds more than ~10 cards (max is now 6);
-      truncation/clamping fully asserted via injected limits.
-- [x] `DEFAULT_QUERY_LIMIT == 100` and `DEFAULT_SEARCH_LIMIT == 20`
-      pinned by cheap change-detector assertions.
-- [x] `python -m unittest tools.test_board_query tools.test_board_search`
-      passes; the previously slow class runs in well under 5 seconds.
-- [x] No production behaviour changes (only test files touched).
+### Verification (actually run)
+
+- `python -m unittest ralphman.tests.test_board ralphman.tests.test_board_migrations` — 157 tests OK.
+- `python run_tests.py` — full suite PASS (tests, feeder, tools, ralphman, loop, js).
+- Manual smoke: feature found by `board_search` MATCH; stop_hook wiring
+  via `paths.configure` + `get_board_store` verified.
+
+### Notes / caveats
+
+- `goal_proposals` table does not exist yet (later goal in the series);
+  the "plus their goal proposals" part of the deletion policy is a
+  no-op until that table lands — revisit in the proposals goal.
+- `worktree_path` is written by nothing yet (reserved, per decision 5).
+- No API/UI/scheduler behaviour changes beyond the stop_hook wiring.
+
+### Next step
+
+Goal 10 acceptance criteria are all met and the full suite passes:
+commit the work with a descriptive message, then move to the next goal
+in the feature-level series (pipeline runs / proposals schema, per
+`investigations/feature-level-work-and-review-pipeline.md`).

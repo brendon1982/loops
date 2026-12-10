@@ -42,14 +42,33 @@ Design notes
   individual comments. ``card_id`` is deliberately NOT a foreign key;
   deleting a card removes its comment rows explicitly.
 * The ``card_search`` FTS5 index (board database) covers card
-  ``title``/``description`` and the goal ``title``/``body`` of each
-  card's goal database. FTS5 triggers cannot reach across databases,
-  so the index is maintained by explicit calls: :meth:`
-  BoardStore.rebuild_search_index` for a full rebuild, and the
-  per-card hooks (:meth:`_index_card`, :meth:`_unindex_card`,
-  :meth:`refresh_card_search`) invoked from create/update/delete and
+  ``title``/``description``, the goal ``title``/``body`` of each
+  card's goal database, and feature ``title``/``description``. FTS5
+  triggers cannot reach across databases, so the index is maintained
+  by explicit calls: :meth:`BoardStore.rebuild_search_index` for a
+  full rebuild, and the per-card / per-feature hooks
+  (:meth:`_index_card`, :meth:`_unindex_card`,
+  :meth:`refresh_card_search`, :meth:`_index_feature`,
+  :meth:`_unindex_feature`) invoked from create/update/delete and
   goal-text writes. A one-time bootstrap rebuilds the index on first
   store construction when it is empty but cards exist.
+* Features (goal 10) are the feature-level work entities: a
+  ``features`` table in the board database plus a nullable
+  ``cards.feature_id`` scoping column. Feature status changes are
+  recorded in ``card_history`` with the feature id as ``card_id``
+  (``from_column``/``to_column`` hold the feature status; ``reason``
+  is ``create`` or ``status``) — the table is append-only and
+  survives deletion by design, so feature history outlives the
+  feature row just like card history outlives cards.
+* Feature deletion policy (settled decision 14): cascade for
+  non-done child cards. Deleting a feature deletes its goal cards
+  that are not in ``done`` (and their goal database files), keeps
+  done cards (their history/events survive), and removes the
+  feature's ``card_search`` index rows. When a child card is
+  currently running (in ``wip``), the deletion path first signals the
+  in-server scheduler's cancel event via the optional ``stop_hook``
+  (wired to the scheduler's ``stop_current`` by ``paths``) so the
+  loop observes the cancellation before its rows are removed.
 """
 
 from __future__ import annotations
@@ -90,9 +109,17 @@ REASONS = ("create", "user", "scheduler", "recovery", "stop")
 #: The allowed card-link kinds recorded in card_links.
 LINK_KINDS = ("depends_on", "related_to", "blocks")
 
+#: The allowed feature statuses recorded in features.status.
+FEATURE_STATUSES = ("draft", "running", "reviewing", "complete",
+                    "attention")
+
+#: The allowed feature history reasons recorded in card_history for
+#: feature rows (the feature id in ``card_id``).
+FEATURE_REASONS = ("create", "status")
+
 _CARD_FIELDS = (
     "id", "title", "description", "column", "position",
-    "workspace", "instance", "goal_db",
+    "workspace", "instance", "goal_db", "feature_id",
     "created", "updated", "started_at", "finished_at",
     "exit_status", "error",
 )
@@ -100,6 +127,11 @@ _CARD_FIELDS = (
 _HISTORY_FIELDS = (
     "id", "card_id", "from_column", "to_column",
     "reason", "exit_status", "error", "created",
+)
+
+_FEATURE_FIELDS = (
+    "id", "title", "description", "status", "position",
+    "needs_attention", "worktree_path", "created", "updated",
 )
 
 
@@ -152,6 +184,10 @@ class CardNotFoundError(Exception):
     """Raised when a card id does not exist in the catalogue."""
 
 
+class FeatureNotFoundError(Exception):
+    """Raised when a feature id does not exist in the catalogue."""
+
+
 class BoardStore:
     """Abstraction over Kanban board persistence.
 
@@ -161,10 +197,18 @@ class BoardStore:
     """
 
     def __init__(self, board_path: str = None, directory: str = None,
-                 loop_prompt: str = None):
+                 loop_prompt: str = None, stop_hook=None):
         self.board_path = board_path or BOARD_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.board_path), "goals")
+        # Optional callable invoked before a feature deletion removes a
+        # currently-running (wip) child card: it must signal the
+        # scheduler's cancel event (``Scheduler.stop_current``) so the
+        # loop observes the cancellation before its rows are removed.
+        # ``paths`` wires it to the in-server scheduler; tests may pass
+        # a fake. None means no scheduler is reachable (deletion still
+        # proceeds — the wip card is simply removed).
+        self.stop_hook = stop_hook
         os.makedirs(os.path.dirname(self.board_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
         self._migrate_board()
@@ -243,18 +287,23 @@ class BoardStore:
 
     def create_card(self, title: str, description: str = "",
                     column: str = "backlog", position: float = None,
-                    workspace: str = None, instance: str = None) -> dict:
+                    workspace: str = None, instance: str = None,
+                    feature_id: str = None) -> dict:
         """Create a new card, its per-goal database, and a history row.
 
         When ``position`` is None the card is appended to the end of the
         target column; otherwise it is inserted at the given position
         (midpoint between neighbours). The card's goal database is
-        created eagerly and its path recorded in ``goal_db``.
+        created eagerly and its path recorded in ``goal_db``. When
+        ``feature_id`` is given the card is scoped to that feature (the
+        feature must exist).
         """
         column = self._validate_column(column)
         title = (title or "").strip()
         if not title:
             raise ValueError("Card title must not be empty.")
+        if feature_id is not None:
+            self.get_feature(feature_id)  # existence check
         card_id = uuid.uuid4().hex
         now = time.time()
         if position is None:
@@ -265,10 +314,10 @@ class BoardStore:
         with self._board() as conn:
             conn.execute(
                 "INSERT INTO cards (id, title, description, column, position, "
-                "workspace, instance, goal_db, created, updated) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "workspace, instance, goal_db, feature_id, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (card_id, title, description or "", column, position,
-                 workspace, instance, goal_db, now, now),
+                 workspace, instance, goal_db, feature_id, now, now),
             )
             self._record_history(conn, card_id, None, column, "create",
                                  exit_status=None, error=None, when=now)
@@ -339,6 +388,220 @@ class BoardStore:
             self._unindex_card(conn, card_id)
         path = card.get("goal_db") or goal_db_path(card_id, self.directory)
         self._remove_file(path)
+
+    # -- features -------------------------------------------------------------
+
+    def create_feature(self, title: str, description: str = "",
+                       status: str = "draft", position: float = None) -> dict:
+        """Create a new feature and a history row (reason ``create``).
+
+        The id is generated like card ids (``uuid4().hex``); when
+        ``position`` is None the feature is appended after the last
+        feature (same midpoint scheme as cards). ``status`` must be one
+        of :data:`FEATURE_STATUSES`.
+        """
+        status = self._validate_feature_status(status)
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Feature title must not be empty.")
+        feature_id = uuid.uuid4().hex
+        now = time.time()
+        if position is None:
+            position = self._next_feature_position()
+        else:
+            position = float(position)
+        with self._board() as conn:
+            conn.execute(
+                "INSERT INTO features (id, title, description, status, "
+                "position, needs_attention, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+                (feature_id, title, description or "", status, position,
+                 now, now),
+            )
+            self._record_feature_history(conn, feature_id, None, status,
+                                         "create", when=now)
+            self._index_feature(conn, {"id": feature_id, "title": title,
+                                       "description": description or ""})
+        return self.get_feature(feature_id)
+
+    def get_feature(self, feature_id: str) -> dict:
+        """Return the feature record or raise FeatureNotFoundError."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT %s FROM features WHERE id = ?"
+                % ", ".join(_FEATURE_FIELDS),
+                (feature_id,),
+            ).fetchone()
+        if row is None:
+            raise FeatureNotFoundError("Feature not found: %s" % feature_id)
+        return dict(row)
+
+    def update_feature(self, feature_id: str, title: str = None,
+                       description: str = None, status: str = None,
+                       needs_attention: int = None) -> dict:
+        """Update a feature's editable fields. Returns the updated record.
+
+        A ``status`` change appends a ``card_history`` row (the feature
+        id as ``card_id``, ``reason`` ``status``); text edits refresh
+        the feature's ``card_search`` index rows.
+        """
+        self.get_feature(feature_id)  # existence check
+        sets = []
+        params = []
+        text_changed = False
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ValueError("Feature title must not be empty.")
+            sets.append("title = ?")
+            params.append(title)
+            text_changed = True
+        if description is not None:
+            sets.append("description = ?")
+            params.append(description)
+            text_changed = True
+        if status is not None:
+            status = self._validate_feature_status(status)
+            sets.append("status = ?")
+            params.append(status)
+        if needs_attention is not None:
+            sets.append("needs_attention = ?")
+            params.append(1 if int(needs_attention) else 0)
+        if sets:
+            sets.append("updated = ?")
+            params.append(time.time())
+            params.append(feature_id)
+            with self._board() as conn:
+                conn.execute("UPDATE features SET %s WHERE id = ?"
+                             % ", ".join(sets), params)
+                if status is not None:
+                    before = self._feature_status(feature_id)
+                    self._record_feature_history(
+                        conn, feature_id, before, status, "status")
+            if text_changed:
+                self.refresh_feature_search(feature_id)
+        return self.get_feature(feature_id)
+
+    def delete_feature(self, feature_id: str) -> None:
+        """Delete a feature; cascade for non-done child cards (decision 14).
+
+        The feature's goal cards that are NOT in ``done`` are deleted
+        (their goal database files, tags, links, comments, and index
+        rows go with them via :meth:`delete_card`); done cards are kept
+        (their history/events survive — ``card_history`` is append-only
+        and survives card deletion by design) with their ``feature_id``
+        cleared (the feature row is gone; the relation is enforced in
+        code). The feature's own ``card_search`` index rows are removed
+        with it; its ``card_history`` rows (feature status log) survive.
+
+        Stop-then-delete: when a child card is currently running (in
+        ``wip``), the deletion path first signals the scheduler's
+        cancel event through the store's ``stop_hook`` (wired to
+        ``Scheduler.stop_current`` by ``paths``) so the loop observes
+        the cancellation before its rows are removed.
+        """
+        self.get_feature(feature_id)  # existence check
+        children = self.cards_for_feature(feature_id)
+        for card in children:
+            if card["column"] == "wip" and self.stop_hook is not None:
+                # Signal the scheduler's cancel event before removing
+                # the running card's rows (see delete_card).
+                self.stop_hook()
+        for card in children:
+            if card["column"] != "done":
+                self.delete_card(card["id"])
+        with self._board() as conn:
+            # Kept (done) cards lose their scoping: the feature row is
+            # about to be gone, and the relation is enforced in code.
+            conn.execute("UPDATE cards SET feature_id = NULL, updated = ? "
+                         "WHERE feature_id = ?", (time.time(), feature_id))
+            conn.execute("DELETE FROM features WHERE id = ?", (feature_id,))
+            self._unindex_feature(conn, feature_id)
+
+    def list_features(self) -> list[dict]:
+        """Return all features, ordered by position then id."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM features" % ", ".join(_FEATURE_FIELDS)
+            ).fetchall()
+        features = [dict(row) for row in rows]
+        features.sort(key=lambda f: (f["position"], f["id"]))
+        return features
+
+    def features_by_status(self) -> dict:
+        """Return features grouped by status, each list ordered by position.
+
+        Every allowed status is present (possibly empty), in
+        :data:`FEATURE_STATUSES` order.
+        """
+        grouped = {name: [] for name in FEATURE_STATUSES}
+        for feature in self.list_features():
+            grouped[feature["status"]].append(feature)
+        return grouped
+
+    def set_card_feature(self, card_id: str, feature_id: str = None) -> dict:
+        """Scope a card to a feature (or unscope it with ``None``).
+
+        ``feature_id`` must name an existing feature (or be None to
+        clear the scoping). Returns the updated card record.
+        """
+        self.get_card(card_id)  # existence check
+        if feature_id is not None:
+            self.get_feature(feature_id)  # existence check
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE cards SET feature_id = ?, updated = ? WHERE id = ?",
+                (feature_id, time.time(), card_id))
+        return self.get_card(card_id)
+
+    def cards_for_feature(self, feature_id: str) -> list[dict]:
+        """Return the feature's cards, in board order (column, position)."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM cards WHERE feature_id = ?"
+                % ", ".join(_CARD_FIELDS),
+                (feature_id,),
+            ).fetchall()
+        cards = [dict(row) for row in rows]
+        order = {name: i for i, name in enumerate(COLUMNS)}
+        cards.sort(key=lambda c: (order[c["column"]], c["position"], c["id"]))
+        return cards
+
+    def feature_rollup(self, feature_id: str) -> dict:
+        """Return the feature's card counts per column (rollup helper).
+
+        The result maps every allowed column to its card count (zero
+        when empty) and adds ``total`` (all cards) and ``needs_attention``
+        (the feature's flag). Raises FeatureNotFoundError for an unknown
+        feature id. Used later by the feature coordinator; tested now.
+        """
+        self.get_feature(feature_id)  # existence check
+        counts = {name: 0 for name in COLUMNS}
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT column, COUNT(*) FROM cards WHERE feature_id = ? "
+                "GROUP BY column", (feature_id,),
+            ).fetchall()
+        for column, count in rows:
+            counts[column] = int(count)
+        counts["total"] = sum(counts[name] for name in COLUMNS)
+        counts["needs_attention"] = int(
+            self.get_feature(feature_id)["needs_attention"])
+        return counts
+
+    def feature_history(self, feature_id: str) -> list[dict]:
+        """Return the feature's status history, oldest first.
+
+        Feature status changes are recorded in ``card_history`` with
+        the feature id as ``card_id`` (see the module docstring).
+        """
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM card_history WHERE card_id = ? "
+                "ORDER BY id ASC" % ", ".join(_HISTORY_FIELDS),
+                (feature_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     # -- movement and ordering ----------------------------------------------
 
@@ -727,15 +990,19 @@ class BoardStore:
 
         Every card contributes one ``card`` row (title + description)
         and, when its goal database exists and holds a goal row, one
-        ``goal`` row (goal title + body). The rebuild is a single
+        ``goal`` row (goal title + body); every feature contributes one
+        ``feature`` row (title + description). The rebuild is a single
         transaction: delete all index rows, then re-insert from the
-        catalogue and the per-card goal databases.
+        catalogue, the features table, and the per-card goal databases.
         """
         cards = self.list_cards()
+        features = self.list_features()
         with self._board() as conn:
             conn.execute("DELETE FROM card_search")
             for card in cards:
                 self._index_card(conn, card)
+            for feature in features:
+                self._index_feature(conn, feature)
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_search").fetchone()[0]
         return int(count)
@@ -755,6 +1022,21 @@ class BoardStore:
             self._unindex_card(conn, card_id)
             self._index_card(conn, card)
 
+    def refresh_feature_search(self, feature_id: str) -> None:
+        """Re-index one feature (call after its text was edited).
+
+        Deletes the feature's existing index rows and re-inserts them
+        from the current feature record. A no-op for an unknown feature
+        id (the feature may have just been deleted).
+        """
+        try:
+            feature = self.get_feature(feature_id)
+        except FeatureNotFoundError:
+            return
+        with self._board() as conn:
+            self._unindex_feature(conn, feature_id)
+            self._index_feature(conn, feature)
+
     def _bootstrap_search_index(self) -> None:
         """One-time bootstrap: rebuild the index if it is empty but cards exist.
 
@@ -768,9 +1050,11 @@ class BoardStore:
                     "SELECT COUNT(*) FROM card_search").fetchone()[0]
                 cards = conn.execute(
                     "SELECT COUNT(*) FROM cards").fetchone()[0]
+                features = conn.execute(
+                    "SELECT COUNT(*) FROM features").fetchone()[0]
         except sqlite3.Error:
             return  # never let the bootstrap break store construction
-        if not indexed and cards:
+        if not indexed and (cards or features):
             self.rebuild_search_index()
 
     @staticmethod
@@ -805,6 +1089,29 @@ class BoardStore:
         """Delete one card's index rows inside the caller's transaction."""
         conn.execute("DELETE FROM card_search WHERE card_id = ?", (card_id,))
 
+    @staticmethod
+    def _index_feature(conn: sqlite3.Connection, feature: dict) -> None:
+        """Insert one feature's index row inside the caller's transaction.
+
+        The row carries the feature id in ``card_id`` and source
+        ``feature``; empty text is skipped so the index stays small.
+        """
+        text = " ".join(
+            part for part in (feature.get("title"), feature.get("description"))
+            if part and part.strip())
+        if text:
+            conn.execute(
+                "INSERT INTO card_search (card_id, source, text) "
+                "VALUES (?, 'feature', ?)",
+                (feature["id"], text))
+
+    @staticmethod
+    def _unindex_feature(conn: sqlite3.Connection, feature_id: str) -> None:
+        """Delete one feature's index rows inside the caller's transaction."""
+        conn.execute(
+            "DELETE FROM card_search WHERE card_id = ? AND source = 'feature'",
+            (feature_id,))
+
     # -- internals ----------------------------------------------------------
 
     @staticmethod
@@ -814,6 +1121,45 @@ class BoardStore:
                 "Invalid column: %r (allowed: %s)"
                 % (column, ", ".join(COLUMNS)))
         return column
+
+    @staticmethod
+    def _validate_feature_status(status: str) -> str:
+        if status not in FEATURE_STATUSES:
+            raise ValueError(
+                "Invalid feature status: %r (allowed: %s)"
+                % (status, ", ".join(FEATURE_STATUSES)))
+        return status
+
+    def _next_feature_position(self) -> float:
+        """Return a position after the last feature (midpoint scheme)."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT MAX(position) FROM features").fetchone()
+        return (row[0] or 0.0) + 1.0
+
+    def _feature_status(self, feature_id: str):
+        """Return the feature's current status (None when it is gone)."""
+        with self._board() as conn:
+            row = conn.execute("SELECT status FROM features WHERE id = ?",
+                               (feature_id,)).fetchone()
+        return row[0] if row is not None else None
+
+    def _record_feature_history(self, conn: sqlite3.Connection,
+                                feature_id: str, from_status, to_status: str,
+                                reason: str, when: float = None):
+        """Append one feature status row to card_history.
+
+        Feature rows reuse the card-keyed ``card_history`` table with
+        the feature id as ``card_id``: ``from_column``/``to_column``
+        hold the feature status, ``reason`` is ``create`` or ``status``.
+        The table is append-only and survives deletion by design.
+        """
+        conn.execute(
+            "INSERT INTO card_history (card_id, from_column, to_column, "
+            "reason, exit_status, error, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (feature_id, from_status, to_status, reason, None, None,
+             when if when is not None else time.time()),
+        )
 
     def _next_position(self, column: str) -> float:
         """Return a position after the last card in ``column``."""

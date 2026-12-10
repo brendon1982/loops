@@ -5,13 +5,14 @@ All DDL for the board databases lives here, as migrations registered in
 the :mod:`migrations` registry:
 
 * ``"board"`` — the board catalogue database (``data/board.db``): the
-  ``cards`` table (the Kanban catalogue), the append-only
-  ``card_history`` movement log, the ``card_search`` FTS5 index
-  over card text and goal text, the ``tags`` / ``card_tags``
-  card-tagging tables, the ``card_links`` relations table, the
-  ``card_comments`` annotation table, and the single-row
-  ``loop_config`` table (the loop's instruction text, seeded from the
-  global ``loopPrompt`` setting);
+  ``cards`` table (the Kanban catalogue), the ``features`` table (the
+  feature-level work entities), the append-only ``card_history``
+  movement log (also carrying feature status rows), the ``card_search``
+  FTS5 index over card text, goal text, and feature text, the
+  ``tags`` / ``card_tags`` card-tagging tables, the ``card_links``
+  relations table, the ``card_comments`` annotation table, and the
+  single-row ``loop_config`` table (the loop's instruction text, seeded
+  from the global ``loopPrompt`` setting);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -58,14 +59,31 @@ Design notes
   :class:`ralphman.board.BoardStore` (``delete_card``) — comments
   travel with the card and do not outlive it.
 * ``card_search`` is an FTS5 virtual table indexing card ``title`` /
-  ``description`` and the goal ``title`` / ``body`` of each card's goal
-  database. FTS5 lives in one database while goal text lives in
-  per-card databases, so the index is a single FTS table in the board
-  database with columns ``(card_id, source, text)`` where ``source`` is
-  ``card`` or ``goal``. Triggers cannot reach across databases, so the
-  table is kept in sync by explicit rebuild/refresh calls from
+  ``description``, the goal ``title`` / ``body`` of each card's goal
+  database, and feature ``title`` / ``description``. FTS5 lives in one
+  database while goal text lives in per-card databases, so the index is
+  a single FTS table in the board database with columns
+  ``(card_id, source, text)`` where ``source`` is ``card``, ``goal``,
+  or ``feature`` (feature rows carry the feature id in ``card_id``).
+  Triggers cannot reach across databases, so the table is kept in sync
+  by explicit rebuild/refresh calls from
   :class:`ralphman.board.BoardStore` (``rebuild_search_index`` and the
-  per-card index hooks), not by DDL here.
+  per-card / per-feature index hooks), not by DDL here.
+* ``features`` holds the feature-level work entities (goal 10). Its
+  ``status`` is one of ``draft|running|reviewing|complete|attention``;
+  ``needs_attention`` is the human-in-the-loop flag (decision 6: the
+  feature stays ``wip``/``running`` while flagged). ``worktree_path``
+  is nullable and reserved for the future worktree-per-feature era
+  (decision 5); nothing writes it yet. ``cards.feature_id`` is the
+  hard feature↔goal relation (decision 2): nullable, so existing cards
+  are unaffected; it is deliberately NOT a SQLite foreign key (the
+  store enforces referential integrity in code, matching the schema's
+  no-FK-on-catalogue-ids convention).
+* Feature status changes are recorded in ``card_history`` with the
+  feature id as ``card_id`` (``from_column``/``to_column`` hold the
+  feature status, ``reason`` is ``create`` or ``status``). The table
+  is append-only and survives deletion by design, so feature history
+  outlives the feature row just like card history outlives cards.
 """
 
 from __future__ import annotations
@@ -259,6 +277,40 @@ def _create_exported_table(conn):
     )
 
 
+@migrations.migration(9, "create features table")
+def _create_features_table(conn):
+    # The feature-level work entities (goal 10). ``status`` is one of
+    # draft|running|reviewing|complete|attention; ``needs_attention``
+    # is the human-in-the-loop flag; ``worktree_path`` is nullable and
+    # reserved for the future worktree-per-feature era.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS features (
+               id TEXT PRIMARY KEY,
+               title TEXT NOT NULL,
+               description TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT 'draft'
+                   CHECK (status IN ('draft', 'running', 'reviewing',
+                                     'complete', 'attention')),
+               position REAL NOT NULL,
+               needs_attention INTEGER NOT NULL DEFAULT 0,
+               worktree_path TEXT,
+               created REAL NOT NULL,
+               updated REAL NOT NULL
+           )"""
+    )
+
+
+@migrations.migration(10, "add cards.feature_id and index it")
+def _add_cards_feature_id(conn):
+    # The hard feature↔goal relation (decision 2): nullable, so cards
+    # created before this migration are unaffected. Deliberately NOT a
+    # SQLite foreign key (the store enforces referential integrity in
+    # code, matching the schema's no-FK-on-catalogue-ids convention).
+    migrations.add_column(conn, "cards", "feature_id", "TEXT")
+    migrations.create_index(conn, "idx_cards_feature_id",
+                            "cards", "feature_id")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _create_cards_table,
@@ -269,7 +321,10 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_card_links_table,
     _create_card_comments_table,
     _create_loop_config_table,
+    _create_features_table,
+    _add_cards_feature_id,
 ])
+
 
 @migrations.migration(5, "create progress table")
 def _create_progress_table(conn):

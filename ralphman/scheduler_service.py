@@ -148,9 +148,26 @@ def get_scheduler() -> scheduler_module.Scheduler:
     runner. Tests may replace ``paths.scheduler`` directly.
     """
     if paths.scheduler is None:
-        paths.scheduler = scheduler_module.Scheduler(paths.get_board_store(),
-                                                     _run_card_loop)
+        store = paths.get_board_store()
+        # Wire the store's feature-deletion stop hook to the scheduler's
+        # cancel mechanism: deleting a feature with a running (wip) child
+        # card signals the loop's cancel event before its rows are removed
+        # (see BoardStore.delete_feature).
+        store.stop_hook = _stop_current_loop
+        paths.scheduler = scheduler_module.Scheduler(store, _run_card_loop)
     return paths.scheduler
+
+
+def _stop_current_loop() -> bool:
+    """Signal the in-server scheduler's running loop to cancel.
+
+    Used as the board store's ``stop_hook``: returns True when a loop
+    was running. Safe when no scheduler exists yet (nothing to cancel).
+    """
+    scheduler = paths.scheduler
+    if scheduler is None:
+        return False
+    return scheduler.stop_current()
 
 
 def get_log_exporter() -> log_exporter_module.LogExporter:

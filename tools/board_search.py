@@ -60,13 +60,15 @@ TOOL_SPEC_SEARCH = {
     "function": {
         "name": "board_search",
         "description": (
-            "Full-text search over board card titles, descriptions, and "
-            "goal text (FTS5). The query is an FTS5 MATCH expression "
-            "(supports phrases, AND/OR/NOT, and prefix terms like "
-            "'sched*'). Optionally filter by board column. Returns "
-            "matching cards ordered by relevance, each with its id, "
-            "title, column, matched source (card or goal), and a "
-            "snippet of the matched text."
+            "Full-text search over board card titles, descriptions, "
+            "goal text, and feature titles/descriptions (FTS5). The "
+            "query is an FTS5 MATCH expression (supports phrases, "
+            "AND/OR/NOT, and prefix terms like 'sched*'). Optionally "
+            "filter by board column (feature results are exempt). "
+            "Returns matching cards and features ordered by relevance, "
+            "each with its id, title, column (cards only), matched "
+            "source (card, goal, or feature), and a snippet of the "
+            "matched text."
         ),
         "parameters": {
             "type": "object",
@@ -142,22 +144,27 @@ def _run_match(conn: sqlite3.Connection, query: str, column: str,
     # rejects it there); cards are merged by rank in Python.
     # Note: this SQLite build only accepts the 6-argument snippet()
     # form (no column-name argument).
+    # Cards and features are matched in one pass: card/goal rows join
+    # the cards table (the column filter applies to cards only); feature
+    # rows (source 'feature', feature id in card_id) stand alone and are
+    # exempt from the column filter.
     sql = (
         "SELECT s.card_id AS card_id, s.source AS source, rank, "
         "snippet(card_search, 2, '[', ']', '...', ?) AS snippet, "
         "cards.column AS column "
-        "FROM card_search AS s JOIN cards ON cards.id = s.card_id "
-        "WHERE card_search MATCH ?"
+        "FROM card_search AS s LEFT JOIN cards ON cards.id = s.card_id "
+        "WHERE card_search MATCH ? AND (s.source = 'feature' "
+        "OR cards.id IS NOT NULL)"
     )
     # Bind parameters in order of appearance in the SQL: the snippet
     # token count comes first, then the MATCH query, then the optional
     # column filter, then the row limit.
     params = [SNIPPET_TOKENS, query]
     if column:
-        sql += " AND cards.column = ?"
+        sql += " AND (s.source = 'feature' OR cards.column = ?)"
         params.append(column)
     sql += " ORDER BY rank LIMIT ?"
-    params.append((limit + 1) * 2)  # rows, not cards: a card may match twice
+    params.append((limit + 1) * 2)  # rows, not entities: one may match twice
     try:
         rows = conn.execute(sql, params).fetchall()
     except sqlite3.OperationalError as exc:
@@ -227,10 +234,11 @@ def board_search(store, query: str, column: str = None,
         lines.append("  (no matches)")
         return "\n".join(lines)
     for row in rows:
+        is_feature = "feature" in row["sources"]
         lines.append(
-            "  - id=%s title=%r column=%s source=%s\n    %s" % (
-                row["card_id"], _title_of(store, row["card_id"]),
-                row["column"],
+            "  - id=%s title=%r %s source=%s\n    %s" % (
+                row["card_id"], _title_of(store, row["card_id"], is_feature),
+                "" if is_feature else "column=%s " % row["column"],
                 "+".join(row["sources"]) or "-",
                 (row["snippet"] or "").replace("\n", " "),
             ))
@@ -239,9 +247,11 @@ def board_search(store, query: str, column: str = None,
     return "\n".join(lines)
 
 
-def _title_of(store, card_id: str) -> str:
-    """Best-effort card title for the result line ('?' when unavailable)."""
+def _title_of(store, entity_id: str, is_feature: bool = False) -> str:
+    """Best-effort title for the result line ('?' when unavailable)."""
     try:
-        return store.get_card(card_id)["title"]
+        if is_feature:
+            return store.get_feature(entity_id)["title"]
+        return store.get_card(entity_id)["title"]
     except Exception:  # noqa: BLE001 — the index row is the source of truth
         return "?"

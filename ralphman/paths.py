@@ -102,7 +102,27 @@ def get_board_store() -> board_module.BoardStore:
             loop_prompt = None
         board_store = board_module.BoardStore(BOARD_DB_FILE,
                                               loop_prompt=loop_prompt)
+        # Feature deletion must stop a running loop first (decision 14):
+        # wire the store's stop hook to the in-server scheduler's cancel
+        # mechanism. The scheduler is built lazily (get_scheduler), so
+        # the hook resolves it through the scheduler service on demand.
+        board_store.stop_hook = _feature_stop_hook
     return board_store
+
+
+def _feature_stop_hook() -> bool:
+    """Board-store stop hook: cancel the scheduler's running loop.
+
+    Resolves the in-server scheduler through the scheduler service
+    (built lazily) and signals its cancel event; returns False when no
+    scheduler exists (nothing running to cancel). Never raises: the
+    deletion path must not be blocked by a missing scheduler.
+    """
+    try:
+        import scheduler_service
+        return scheduler_service._stop_current_loop()
+    except Exception:  # noqa: BLE001 - deletion must never be blocked
+        return False
 
 
 def get_settings_store() -> loop_settings.SettingsStore:
@@ -164,6 +184,10 @@ def configure(root=None, instance=None, data_dir=None):
     if scheduler is not None:
         scheduler.stop()
     scheduler = None
+    # Drop the old store's stop hook: it resolves the scheduler through
+    # this module, and the hook must not outlive the store it guards.
+    if board_store is not None:
+        board_store.stop_hook = None
     # Stop the exporter before repointing the board store: it reads the
     # store to enumerate goal databases, and its final flush should land
     # against the old target root.
