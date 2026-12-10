@@ -320,13 +320,42 @@ def _feature_cards_payload(store, feature_id: str) -> list[dict]:
     ]
 
 
+def _feature_pipeline_payload(store, feature_id: str) -> dict:
+    """The feature's pipeline runs and proposals (board view, goal 15).
+
+    Read-only summary data for the feature dialog: runs (round, status,
+    timestamps, outcome) and proposals (title, status, materialized card
+    id). Rich per-step rendering is goal 16.
+    """
+    runs = [
+        {"id": run["id"], "round": run["round"], "status": run["status"],
+         "started": run["started"], "finished": run["finished"],
+         "outcome": run["outcome"]}
+        for run in store.list_pipeline_runs(feature_id)
+    ]
+    proposals = [
+        {"id": proposal["id"], "run_id": proposal["run_id"],
+         "title": proposal["title"], "status": proposal["status"],
+         "materialized_card_id": proposal["materialized_card_id"]}
+        for proposal in store.list_proposals(feature_id)
+    ]
+    return {"runs": runs, "proposals": proposals}
+
+
 def list_features() -> list[dict]:
-    """All features with status, position, needs_attention, and their cards."""
+    """All features with status, position, needs_attention, and their cards.
+
+    Each entry also carries a ``pipeline`` summary (runs + proposals) so
+    the features-first board can render the goal-count summary, the
+    round counter, and the feature dialog's pipeline section without a
+    second round trip.
+    """
     store = paths.get_board_store()
     features = []
     for feature in store.list_features():
         entry = dict(feature)
         entry["cards"] = _feature_cards_payload(store, feature["id"])
+        entry["pipeline"] = _feature_pipeline_payload(store, feature["id"])
         features.append(entry)
     return features
 
@@ -348,11 +377,12 @@ def create_feature(title: str, description: str = "",
 
 
 def get_feature(feature_id: str) -> dict:
-    """The feature record plus its cards (ids, titles, columns)."""
+    """The feature record plus its cards and pipeline summary."""
     validate_feature_id(feature_id)
     store = paths.get_board_store()
     feature = store.get_feature(feature_id)  # FeatureNotFoundError -> 404
     feature["cards"] = _feature_cards_payload(store, feature_id)
+    feature["pipeline"] = _feature_pipeline_payload(store, feature_id)
     return feature
 
 

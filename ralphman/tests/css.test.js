@@ -123,7 +123,9 @@ describe("button cluster styling", () => {
   it("applies btn-cluster to the goals editor, board, feeder and settings clusters", () => {
     const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
     const matches = html.match(clusterRe) || [];
-    expect(matches.length).toBe(5);
+    // The board view contributes three clusters (header system controls,
+    // feature dialog footer, goal dialog footer).
+    expect(matches.length).toBe(6);
     expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
     expect(html.includes('<div id="feeder-controls" class="btn-cluster">')).toBeTruthy();
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();

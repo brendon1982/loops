@@ -1,69 +1,98 @@
-<!-- view-board.html — the Board (Kanban) view section -->
-      <section id="board-view" class="view board-view" hidden>
+<!-- view-board.html — the Board view: a full-width features-first Kanban.
+     Columns hold feature cards; goals nest inside the feature cards; all
+     detail/edit actions happen in the feature/goal dialogs. Manual
+     creation is gone from the UI (the chat bot is the only creator). -->
+      <section id="board-view" class="view view-single board-view" hidden>
         <div class="panel board-panel">
           <div class="panel-header">
             <h2>Board</h2>
             <div class="btn-cluster">
-              <button id="btn-scheduler-start">Start Scheduler</button>
-              <button id="btn-scheduler-stop" class="danger">Stop Scheduler</button>
+              <button id="btn-system-start">Start work</button>
+              <button id="btn-system-stop" class="danger">Stop work</button>
             </div>
           </div>
-          <p id="scheduler-status" class="scheduler-status">Scheduler stopped</p>
-          <div class="board-new">
-            <input id="board-new-title" type="text" placeholder="New card title">
-            <input id="board-new-description" type="text" placeholder="Description (optional)">
-            <textarea id="board-new-goal" rows="2" placeholder="Goal text (optional)"></textarea>
-            <button id="btn-new-card">New Card</button>
-          </div>
+          <p id="system-status" class="scheduler-status">System stopped</p>
           <div class="board-columns">
-            <div class="board-column" data-column="backlog">
-              <h3>Backlog</h3>
-              <div id="board-col-backlog" class="board-column-list"></div>
+            <div class="board-column" data-column="draft">
+              <h3>Draft</h3>
+              <div id="board-col-draft" class="board-column-list"></div>
             </div>
-            <div class="board-column" data-column="todo">
-              <h3>To-do</h3>
-              <div id="board-col-todo" class="board-column-list"></div>
+            <div class="board-column" data-column="running">
+              <h3>Running</h3>
+              <div id="board-col-running" class="board-column-list"></div>
             </div>
-            <div class="board-column" data-column="wip">
-              <h3>Wip</h3>
-              <div id="board-col-wip" class="board-column-list"></div>
+            <div class="board-column" data-column="reviewing">
+              <h3>Reviewing</h3>
+              <div id="board-col-reviewing" class="board-column-list"></div>
             </div>
-            <div class="board-column" data-column="done">
-              <h3>Done</h3>
-              <div id="board-col-done" class="board-column-list"></div>
+            <div class="board-column" data-column="complete">
+              <h3>Complete</h3>
+              <div id="board-col-complete" class="board-column-list"></div>
             </div>
-            <div class="board-column" data-column="failed">
-              <h3>Failed</h3>
-              <div id="board-col-failed" class="board-column-list"></div>
+            <div class="board-column" data-column="attention">
+              <h3>Attention</h3>
+              <div id="board-col-attention" class="board-column-list"></div>
             </div>
           </div>
           <p id="board-message" class="board-message-line"></p>
         </div>
-        <div class="panel board-detail-panel">
-          <div id="board-detail-empty" class="chat-empty">
-            <p class="chat-empty-text">Select a card</p>
-          </div>
-          <div id="board-detail" class="board-detail" hidden>
+
+        <!-- Feature dialog: edit title/description, the feature's goal
+             list with per-goal actions, pipeline runs and proposals
+             (read-only; rich rendering is goal 16), and history. -->
+        <div id="feature-dialog" class="board-dialog-overlay" hidden>
+          <div class="board-dialog" role="dialog" aria-modal="true"
+               aria-labelledby="feature-dialog-title">
             <div class="panel-header">
-              <h2 id="board-title">Card</h2>
+              <h2 id="feature-dialog-title">Feature</h2>
               <div class="btn-cluster">
-                <button id="btn-edit-card">Edit</button>
-                <button id="btn-delete-card" class="danger" disabled>Delete</button>
+                <button id="btn-feature-edit">Edit</button>
+                <button id="btn-feature-stop" class="danger" hidden>Stop</button>
+                <button id="btn-feature-close" class="danger">Close</button>
               </div>
             </div>
-            <div id="board-edit-form" class="board-edit-form" hidden>
-              <input id="board-edit-title" type="text" placeholder="Title">
-              <input id="board-edit-description" type="text" placeholder="Description">
-              <textarea id="board-edit-goal" rows="4" placeholder="Goal text"></textarea>
-              <button id="btn-save-card">Save</button>
+            <div id="feature-edit-form" class="board-edit-form" hidden>
+              <input id="feature-edit-title" type="text" placeholder="Title">
+              <input id="feature-edit-description" type="text" placeholder="Description">
+              <button id="btn-feature-save">Save</button>
             </div>
             <div class="board-tabs">
-              <button id="board-tab-events" class="board-tab active">Events</button>
-              <button id="board-tab-history" class="board-tab">History</button>
+              <button id="feature-tab-goals" class="board-tab active">Goals</button>
+              <button id="feature-tab-pipeline" class="board-tab">Pipeline</button>
+              <button id="feature-tab-history" class="board-tab">History</button>
             </div>
-            <div id="board-events" class="board-events"></div>
-            <div id="board-history" class="board-history" hidden></div>
-            <p id="board-thinking" class="board-thinking" hidden>Thinking...</p>
+            <div id="feature-goals" class="board-dialog-section"></div>
+            <div id="feature-pipeline" class="board-dialog-section" hidden></div>
+            <div id="feature-history" class="board-dialog-section" hidden></div>
+          </div>
+        </div>
+
+        <!-- Goal dialog: the card detail (events, history) that used to
+             live in the side pane, plus editing where allowed. -->
+        <div id="goal-dialog" class="board-dialog-overlay" hidden>
+          <div class="board-dialog" role="dialog" aria-modal="true"
+               aria-labelledby="goal-dialog-title">
+            <div class="panel-header">
+              <h2 id="goal-dialog-title">Goal</h2>
+              <div class="btn-cluster">
+                <button id="btn-goal-edit">Edit</button>
+                <button id="btn-goal-stop" class="danger" hidden>Stop</button>
+                <button id="btn-goal-close" class="danger">Close</button>
+              </div>
+            </div>
+            <div id="goal-edit-form" class="board-edit-form" hidden>
+              <input id="goal-edit-title" type="text" placeholder="Title">
+              <input id="goal-edit-description" type="text" placeholder="Description">
+              <textarea id="goal-edit-goal" rows="4" placeholder="Goal text"></textarea>
+              <button id="btn-goal-save">Save</button>
+            </div>
+            <div class="board-tabs">
+              <button id="goal-tab-events" class="board-tab active">Events</button>
+              <button id="goal-tab-history" class="board-tab">History</button>
+            </div>
+            <div id="goal-events" class="board-events"></div>
+            <div id="goal-history" class="board-history" hidden></div>
+            <p id="goal-thinking" class="board-thinking" hidden>Thinking...</p>
           </div>
         </div>
       </section>

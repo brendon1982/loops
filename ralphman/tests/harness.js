@@ -40,7 +40,7 @@ function after(fn) { currentSuite.after.push(fn); }
 // ----------------------------------------------------------------- expect
 
 function expect(actual) {
-  return {
+  const api = {
     toBe(expected) {
       assert.strictEqual(actual, expected);
     },
@@ -56,6 +56,10 @@ function expect(actual) {
     toBeUndefined() {
       assert.strictEqual(actual, undefined,
         "expected value to be undefined, got " + String(actual));
+    },
+    toBeNull() {
+      assert.strictEqual(actual, null,
+        "expected value to be null, got " + String(actual));
     },
     toContain(item) {
       if (typeof actual === "string") {
@@ -101,6 +105,21 @@ function expect(actual) {
       }
     },
   };
+  // `not` inverts the positive matchers (toThrow/toRejectWith stay as-is).
+  api.not = {};
+  for (const key of ["toBe", "toEqual", "toBeTruthy", "toBeFalsy",
+                     "toBeUndefined", "toBeNull", "toContain", "toHaveLength"]) {
+    api.not[key] = function (expected) {
+      try {
+        api[key](expected);
+      } catch (_) {
+        return; // the positive assertion failed, so the negation holds
+      }
+      assert.fail("expected NOT to pass: " + key + "(" +
+        (typeof expected === "string" ? JSON.stringify(expected) : String(expected)) + ")");
+    };
+  }
+  return api;
 }
 
 // -------------------------------------------------------------- fake DOM

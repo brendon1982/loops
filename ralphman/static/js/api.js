@@ -39,6 +39,25 @@ const api = {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },
   listBoard() { return api.request("GET", "/api/board"); },
+  listFeatures() { return api.request("GET", "/api/board/features"); },
+  getFeature(id) {
+    return api.request("GET", "/api/board/features/" + encodeURIComponent(id));
+  },
+  updateFeature(id, payload) {
+    return api.request("PUT", "/api/board/features/" + encodeURIComponent(id), payload);
+  },
+  moveFeature(id, status, position) {
+    const body = {};
+    if (status !== undefined && status !== null) body.status = status;
+    if (position !== undefined && position !== null) body.position = position;
+    return api.request("POST", "/api/board/features/" + encodeURIComponent(id) + "/move", body);
+  },
+  stopFeature(id) {
+    return api.request("POST", "/api/board/features/" + encodeURIComponent(id) + "/stop", {});
+  },
+  featureHistory(id) {
+    return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/history");
+  },
   getCard(id) { return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)); },
   createCard(title, description, goal) {
     return api.request("POST", "/api/board/cards",
@@ -72,6 +91,11 @@ const api = {
   schedulerStatus() { return api.request("GET", "/api/scheduler/status"); },
   startScheduler() { return api.request("POST", "/api/scheduler/start"); },
   stopScheduler() { return api.request("DELETE", "/api/scheduler/stop"); },
+  // The single system-level switch the board header drives: starts or
+  // stops the goal scheduler and the feature coordinator together. The
+  // UI never reasons about which component is running.
+  systemStart() { return api.request("POST", "/api/system/start", {}); },
+  systemStop() { return api.request("DELETE", "/api/system/stop", {}); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

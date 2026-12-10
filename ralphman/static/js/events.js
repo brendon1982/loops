@@ -23,6 +23,8 @@ const KNOWN_EVENTS = [
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
+  "feature_created", "feature_updated", "feature_moved",
+  "feature_deleted", "feature_stop_requested",
 ];
 
 function createEventStream(deps) {

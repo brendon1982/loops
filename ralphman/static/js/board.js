@@ -1,48 +1,75 @@
 "use strict";
 
-// Board view: a five-column Kanban (backlog, to-do, wip, done, failed)
-// plus a chat-style card detail panel.
+// Board view: a full-width, features-first Kanban. The five columns
+// (draft, running, reviewing, complete, attention) hold FEATURE cards;
+// each feature's goals render nested inside its card as a compact list.
+// All detail/edit actions happen in dialogs: the feature dialog (edit,
+// goal list, pipeline runs + proposals read-only, history) and the goal
+// dialog (the old side-pane card detail: events, history, editing).
 //
 // The server is the source of truth: every mutation goes through the
 // board API and the UI reconciles from `board`-channel SSE events
-// (card_created / card_updated / card_moved / card_deleted /
-// scheduler_status). The card detail replays events from the goal DB
-// (GET /api/board/cards/<id>/events) and appends live rows from the
-// `card-<id>` SSE channel, deduped by seq — the same replay/dedupe
-// pattern chat.js uses.
+// (feature_created / feature_updated / feature_moved / feature_deleted /
+// feature_stop_requested / card_* / scheduler_status). The goal dialog
+// replays events from the goal DB (GET /api/board/cards/<id>/events) and
+// appends live rows from the `card-<id>` SSE channel, deduped by seq —
+// the same replay/dedupe pattern chat.js uses.
+//
+// Manual creation is gone from the UI: the chat bot is the only creator
+// (the API endpoints remain for the chat tools).
 
 function createBoardModule(deps) {
   const { api, el, confirm: confirmFn, stream } = deps;
 
-  const COLUMNS = ["backlog", "todo", "wip", "done", "failed"];
+  // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
+  const COLUMNS = ["draft", "running", "reviewing", "complete", "attention"];
   const COLUMN_LABELS = {
-    backlog: "Backlog", todo: "To-do", wip: "Wip",
-    done: "Done", failed: "Failed",
+    draft: "Draft", running: "Running", reviewing: "Reviewing",
+    complete: "Complete", attention: "Attention",
+  };
+  // Goal columns, in board order (mirrors board.COLUMNS).
+  const GOAL_COLUMNS = ["backlog", "todo", "wip", "done", "failed"];
+  const GOAL_COLUMN_LABELS = {
+    backlog: "backlog", todo: "todo", wip: "wip",
+    done: "done", failed: "failed",
   };
   const REASON_LABELS = {
     create: "created", user: "moved by user", scheduler: "scheduler",
-    recovery: "recovery", stop: "stopped",
+    recovery: "recovery", stop: "stopped", status: "status change",
   };
   const DESC_MAX = 160;
 
   const state = {
-    columns: { backlog: [], todo: [], wip: [], done: [], failed: [] },
-    selected: null,        // id of the card whose detail panel is open
-    scheduler: { running: false, currentCardId: null },
-    seenSeqs: new Set(),   // event seqs already rendered (dedupe on replay)
-    expandedSeqs: new Set(), // per-event expansion state for tool bubbles
-    lastSeq: 0,            // high-water mark of rendered events
-    editing: false,        // the detail panel is in edit mode
-    tab: "events",         // "events" | "history"
+    // status -> [feature] (server order within each status).
+    columns: { draft: [], running: [], reviewing: [], complete: [], attention: [] },
+    // The feature whose dialog is open (id), or null.
+    selectedFeature: null,
+    // The goal (card) whose dialog is open (id), or null.
+    selectedGoal: null,
+    // System status: the combined scheduler + coordinator state.
+    system: {
+      running: false,
+      currentCardId: null,
+      currentFeatureId: null,
+      coordinatorRunning: false,
+    },
+    // Goal-dialog event state (replay/dedupe, per the old side pane).
+    seenSeqs: new Set(),
+    expandedSeqs: new Set(),
+    lastSeq: 0,
+    editingGoal: false,
+    goalTab: "events",
+    editingFeature: false,
+    featureTab: "goals",
     dragging: null,        // { id, from } while a drag is in flight
   };
 
   // -- helpers -------------------------------------------------------------
 
-  function findCard(id) {
+  function findFeature(id) {
     for (const column of COLUMNS) {
-      const card = state.columns[column].find((c) => c.id === id);
-      if (card) return card;
+      const feature = state.columns[column].find((f) => f.id === id);
+      if (feature) return feature;
     }
     return null;
   }
@@ -73,72 +100,142 @@ function createBoardModule(deps) {
       const list = el.boardColumns[column];
       if (!list) continue;
       list.innerHTML = "";
-      for (const card of state.columns[column]) {
-        list.appendChild(buildCard(card, column));
+      for (const feature of state.columns[column]) {
+        list.appendChild(buildFeatureCard(feature, column));
       }
     }
-    renderScheduler();
+    renderSystem();
   }
 
-  function buildCard(card, column) {
+  // One feature card: title, description snippet, needs-attention
+  // indicator, goal count + per-column summary, round counter, the
+  // nested goal list, and the Stop button while a loop is in flight.
+  function buildFeatureCard(feature, column) {
     const div = document.createElement("div");
-    div.className = "board-card board-card-" + column;
-    div.dataset.cardId = card.id;
+    div.className = "board-card board-feature board-feature-" + column;
+    div.dataset.featureId = feature.id;
     div.dataset.column = column;
-    // Backlog and to-do cards can be dragged; wip/done/failed are read-only.
-    const draggable = column === "backlog" || column === "todo";
-    if (draggable) {
-      div.draggable = true;
-      div.addEventListener("dragstart", (event) => onDragStart(event, card, column));
-      div.addEventListener("dragend", onDragEnd);
-    }
+    // Every feature card is draggable; the server refuses a move out of
+    // `running` while a goal loop is in flight (goal 11 policy).
+    div.draggable = true;
+    div.addEventListener("dragstart", (event) => onDragStart(event, feature, column));
+    div.addEventListener("dragend", onDragEnd);
     const title = document.createElement("div");
     title.className = "board-card-title";
-    title.textContent = card.title || "(untitled)";
+    title.textContent = feature.title || "(untitled)";
     div.appendChild(title);
-    if (card.description) {
+    if (feature.needs_attention) {
+      const attention = document.createElement("div");
+      attention.className = "board-feature-attention";
+      attention.textContent = "\u26a0 needs attention";
+      div.appendChild(attention);
+    }
+    if (feature.description) {
       const desc = document.createElement("div");
       desc.className = "board-card-desc";
-      desc.textContent = truncate(card.description, DESC_MAX);
+      desc.textContent = truncate(feature.description, DESC_MAX);
       div.appendChild(desc);
     }
-    if (column === "wip") {
-      // The Stop button appears only while this card's loop is running.
+    const summary = document.createElement("div");
+    summary.className = "board-feature-summary";
+    summary.textContent = goalSummary(feature);
+    div.appendChild(summary);
+    const rounds = roundCount(feature);
+    if (rounds > 0) {
+      const roundLine = document.createElement("div");
+      roundLine.className = "board-feature-rounds";
+      roundLine.textContent = rounds === 1
+        ? "1 pipeline round" : rounds + " pipeline rounds";
+      div.appendChild(roundLine);
+    }
+    // The nested goal list: a compact row per goal (title, column
+    // state, failed indicator). Clicking a goal opens the goal dialog.
+    const goals = document.createElement("div");
+    goals.className = "board-feature-goals";
+    for (const goal of feature.cards || []) {
+      goals.appendChild(buildGoalRow(goal));
+    }
+    div.appendChild(goals);
+    if (column === "running") {
+      // The Stop button appears only while this feature's loop runs.
       const stop = document.createElement("button");
       stop.type = "button";
       stop.className = "danger board-card-stop";
       stop.textContent = "Stop";
       stop.addEventListener("click", (event) => {
         event.stopPropagation();
-        stopCard(card.id);
+        stopFeature(feature.id);
       });
       div.appendChild(stop);
     }
-    if (column === "backlog") {
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "danger board-card-delete";
-      del.textContent = "Delete";
-      del.addEventListener("click", (event) => {
-        event.stopPropagation();
-        remove(card.id);
-      });
-      div.appendChild(del);
-    }
-    // Clicking a card opens its detail panel (backlog cards open in edit
-    // mode; every other column is read-only).
-    div.addEventListener("click", () => open(card.id));
+    // Clicking the card opens the feature dialog.
+    div.addEventListener("click", () => openFeature(feature.id));
     return div;
+  }
+
+  // "3 goals: 1 done, 2 todo" — the per-column goal summary. Empty
+  // features read "No goals".
+  function goalSummary(feature) {
+    const cards = feature.cards || [];
+    if (cards.length === 0) return "No goals";
+    const counts = {};
+    for (const card of cards) counts[card.column] = (counts[card.column] || 0) + 1;
+    const parts = [];
+    for (const column of GOAL_COLUMNS) {
+      if (counts[column]) {
+        parts.push(counts[column] + " " + GOAL_COLUMN_LABELS[column]);
+      }
+    }
+    return cards.length + (cards.length === 1 ? " goal: " : " goals: ")
+      + parts.join(", ");
+  }
+
+  // The feature's pipeline round counter: the highest round number seen
+  // across its pipeline runs (0 when no pipeline has run).
+  function roundCount(feature) {
+    let max = 0;
+    for (const run of (feature.pipeline && feature.pipeline.runs) || []) {
+      if ((run.round || 0) > max) max = run.round;
+    }
+    return max;
+  }
+
+  // One nested goal row: title, column state, failed indicator.
+  function buildGoalRow(goal) {
+    const row = document.createElement("div");
+    row.className = "board-goal-row board-goal-" + (goal.column || "?");
+    row.dataset.goalId = goal.id;
+    const title = document.createElement("span");
+    title.className = "board-goal-title";
+    title.textContent = goal.title || "(untitled)";
+    row.appendChild(title);
+    const column = document.createElement("span");
+    column.className = "board-goal-column";
+    column.textContent = GOAL_COLUMN_LABELS[goal.column] || goal.column || "?";
+    row.appendChild(column);
+    if (goal.column === "failed") {
+      const failed = document.createElement("span");
+      failed.className = "board-goal-failed";
+      failed.textContent = "\u2716 failed";
+      row.appendChild(failed);
+    }
+    // Clicking the goal opens the goal dialog (the feature card's own
+    // click handler must not fire).
+    row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openGoal(goal.id);
+    });
+    return row;
   }
 
   // -- drag and drop --------------------------------------------------------
 
-  function onDragStart(event, card, column) {
-    state.dragging = { id: card.id, from: column };
+  function onDragStart(event, feature, column) {
+    state.dragging = { id: feature.id, from: column };
     if (event.dataTransfer) {
       try {
         event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", card.id);
+        event.dataTransfer.setData("text/plain", feature.id);
       } catch (err) { /* older test doubles may lack setData */ }
     }
   }
@@ -160,109 +257,347 @@ function createBoardModule(deps) {
     if (event.preventDefault) event.preventDefault();
     const drag = state.dragging;
     state.dragging = null;
-    const card = findCard(drag.id);
-    // Dropping a card back where it started is a no-op (no move call).
-    // A card that moved columns mid-drag (e.g. the scheduler picked it
-    // up) is still sent: the server is authoritative and refuses it.
-    if (card && card.column === column && drag.from === column) return;
-    move(drag.id, column);
+    const feature = findFeature(drag.id);
+    // Dropping a feature back where it started is a no-op (no move call).
+    // A feature that moved columns mid-drag is still sent: the server is
+    // authoritative and refuses it (e.g. out of running while in flight).
+    if (feature && feature.status === column && drag.from === column) return;
+    moveFeature(drag.id, column);
   }
 
   // -- moves -----------------------------------------------------------------
 
-  // Position for a card dropped at the end of `column`: past the last
-  // card currently there. The server inserts at the midpoint between
-  // neighbours (or appends when the slot is past the end), so sending
-  // last.position + 1 keeps the drop order deterministic.
+  // Position for a feature dropped at the end of `column`: past the last
+  // feature currently there. The server inserts at the midpoint between
+  // neighbours (or appends when the slot is past the end).
   function endPosition(column) {
-    const cards = state.columns[column] || [];
-    const last = cards[cards.length - 1];
+    const features = state.columns[column] || [];
+    const last = features[features.length - 1];
     return last ? last.position + 1 : 1;
   }
 
-  // Move a card to a column (appended at the end). The server is
-  // authoritative: on success the SSE `card_moved` event re-renders the
-  // board; on failure the error is shown and the next refresh reconciles.
-  async function move(cardId, column, position) {
-    if (position === undefined) position = endPosition(column);
+  // Move a feature to a status (appended at the end). The server is
+  // authoritative: on success the SSE `feature_moved` event re-renders
+  // the board; on failure the error is shown and the next refresh
+  // reconciles.
+  async function moveFeature(featureId, status, position) {
+    if (position === undefined) position = endPosition(status);
     try {
-      await api.moveCard(cardId, column, position);
+      await api.moveFeature(featureId, status, position);
       setMessage("");
     } catch (err) {
-      // Refresh first, then report: syncPanels() clears the message line
-      // when nothing is selected, which would swallow the error.
       await refresh();
       setMessage(err.message, "error");
     }
   }
 
-  // -- scheduler controls ----------------------------------------------------
+  // -- system controls ---------------------------------------------------------
 
-  function renderScheduler() {
-    const running = Boolean(state.scheduler.running);
-    if (el.btnSchedulerStart) el.btnSchedulerStart.disabled = running;
-    if (el.btnSchedulerStop) el.btnSchedulerStop.disabled = !running;
-    if (el.schedulerStatus) {
-      const current = state.scheduler.currentCardId;
-      const card = current ? findCard(current) : null;
-      el.schedulerStatus.textContent = running
-        ? "Scheduler running" + (card ? ": " + card.title : "")
-        : "Scheduler stopped";
-      el.schedulerStatus.classList.toggle("running", running);
+  // The single Start work / Stop work switch. What it starts/stops under
+  // the hood (scheduler + coordinator) is transparent to the UI: the
+  // button drives the system-level endpoints only.
+  function renderSystem() {
+    const running = Boolean(state.system.running);
+    if (el.btnSystemStart) el.btnSystemStart.disabled = running;
+    if (el.btnSystemStop) el.btnSystemStop.disabled = !running;
+    if (el.systemStatus) {
+      const current = state.system.currentCardId;
+      const card = current ? findGoalCard(current) : null;
+      el.systemStatus.textContent = running
+        ? "Working" + (card ? ": " + card.title : "")
+        : "Stopped";
+      el.systemStatus.classList.toggle("running", running);
     }
   }
 
-  // Fetch the scheduler status and re-render the controls. Exposed so
-  // main.js can poll it while the board view is active.
-  async function refreshScheduler() {
+  // Find a goal (card) across every feature's nested list.
+  function findGoalCard(cardId) {
+    for (const column of COLUMNS) {
+      for (const feature of state.columns[column]) {
+        const card = (feature.cards || []).find((c) => c.id === cardId);
+        if (card) return card;
+      }
+    }
+    return null;
+  }
+
+  // Fetch the system status (scheduler + coordinator) and re-render the
+  // controls. Exposed so main.js can poll it while the board view is
+  // active.
+  async function refreshSystem() {
     try {
-      state.scheduler = await api.schedulerStatus();
+      const data = await api.schedulerStatus();
+      state.system = {
+        running: Boolean(data.running),
+        currentCardId: data.currentCardId || null,
+        currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
+        coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
+      };
     } catch (err) {
       // Keep the last known status; the board refresh will retry.
       return;
     }
-    renderScheduler();
+    renderSystem();
   }
 
   // The server publishes a `scheduler_status` board event on start/stop,
   // which reconciles the controls via refresh(); the local status update
   // here is only a fallback for when the SSE channel is not attached.
-  async function startScheduler() {
+  async function startSystem() {
     try {
-      await api.startScheduler();
+      await api.systemStart();
       setMessage("");
-      state.scheduler.running = true;
-      renderScheduler();
+      state.system.running = true;
+      renderSystem();
     } catch (err) {
       setMessage(err.message, "error");
     }
-    await refreshScheduler();
+    await refreshSystem();
   }
 
-  async function stopScheduler() {
+  async function stopSystem() {
     try {
-      await api.stopScheduler();
+      await api.systemStop();
       setMessage("");
-      state.scheduler.running = false;
-      renderScheduler();
+      state.system.running = false;
+      renderSystem();
     } catch (err) {
       setMessage(err.message, "error");
     }
-    await refreshScheduler();
+    await refreshSystem();
   }
 
-  async function stopCard(cardId) {
+  // Per-feature stop: stops the feature's running goal loop. After the
+  // stop lands the feature becomes movable again (goal 11 policy).
+  async function stopFeature(featureId) {
     try {
-      await api.stopCard(cardId);
-      setMessage("Loop stop requested.");
+      const result = await api.stopFeature(featureId);
+      setMessage((result && result.message) || "Loop stop requested.");
     } catch (err) {
       setMessage(err.message, "error");
     }
   }
 
-  // -- card detail: events ---------------------------------------------------
+  // -- feature dialog ---------------------------------------------------------
 
-  // Append one goal event to the detail thread, skipping seqs already
+  async function openFeature(featureId) {
+    try {
+      const feature = await api.getFeature(featureId);
+      state.selectedFeature = featureId;
+      state.editingFeature = false;
+      renderFeatureDialog(feature);
+      setFeatureTab("goals");
+      setMessage("");
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  function closeFeature() {
+    state.selectedFeature = null;
+    state.editingFeature = false;
+    if (el.featureDialog) el.featureDialog.toggleAttribute("hidden", true);
+  }
+
+  function renderFeatureDialog(feature) {
+    if (!el.featureDialog) return;
+    el.featureDialog.toggleAttribute("hidden", false);
+    el.featureDialogTitle.textContent = feature.title || "Feature";
+    // The Stop button shows while the feature's loop is in flight.
+    const inFlight = feature.status === "running"
+      && state.system.running
+      && state.system.currentFeatureId === feature.id;
+    el.btnFeatureStop.toggleAttribute("hidden", !inFlight);
+    renderFeatureEditForm(feature);
+    renderFeatureGoals(feature);
+    renderFeaturePipeline(feature);
+    loadFeatureHistory(feature.id);
+  }
+
+  function renderFeatureEditForm(feature) {
+    el.featureEditForm.toggleAttribute("hidden", !state.editingFeature);
+    el.featureEditTitle.value = feature.title || "";
+    el.featureEditDescription.value = feature.description || "";
+  }
+
+  function toggleFeatureEdit() {
+    if (!state.selectedFeature) return;
+    state.editingFeature = !state.editingFeature;
+    const feature = findFeature(state.selectedFeature);
+    if (feature) renderFeatureEditForm(feature);
+  }
+
+  async function saveFeatureEdit() {
+    if (!state.selectedFeature) return;
+    const title = el.featureEditTitle.value.trim();
+    if (!title) {
+      setMessage("Feature title must not be empty.", "error");
+      return;
+    }
+    try {
+      await api.updateFeature(state.selectedFeature, {
+        title,
+        description: el.featureEditDescription.value,
+      });
+      state.editingFeature = false;
+      el.featureDialogTitle.textContent = title;
+      setMessage("");
+      await refresh();
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  // The goal list inside the feature dialog: one row per goal with
+  // per-goal actions (open the goal dialog, move).
+  function renderFeatureGoals(feature) {
+    el.featureGoals.innerHTML = "";
+    const cards = feature.cards || [];
+    if (cards.length === 0) {
+      el.featureGoals.appendChild(textNode("board-history-empty",
+        "No goals yet. Ask the chat bot to create some."));
+      return;
+    }
+    for (const goal of cards) {
+      const row = document.createElement("div");
+      row.className = "board-goal-row board-goal-" + (goal.column || "?");
+      row.dataset.goalId = goal.id;
+      const title = document.createElement("span");
+      title.className = "board-goal-title";
+      title.textContent = goal.title || "(untitled)";
+      row.appendChild(title);
+      const column = document.createElement("span");
+      column.className = "board-goal-column";
+      column.textContent = GOAL_COLUMN_LABELS[goal.column] || goal.column || "?";
+      row.appendChild(column);
+      if (goal.column === "failed") {
+        const failed = document.createElement("span");
+        failed.className = "board-goal-failed";
+        failed.textContent = "\u2716 failed";
+        row.appendChild(failed);
+      }
+      // Open the goal dialog.
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "board-goal-open";
+      openButton.textContent = "Open";
+      openButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openGoal(goal.id);
+      });
+      row.appendChild(openButton);
+      // Move: backlog-equivalent states only (backlog/todo); the server
+      // is authoritative for the rest.
+      if (goal.column === "backlog" || goal.column === "todo") {
+        const moveButton = document.createElement("button");
+        moveButton.type = "button";
+        moveButton.className = "board-goal-move";
+        moveButton.textContent = "Move";
+        moveButton.addEventListener("click", (event) => {
+          event.stopPropagation();
+          moveGoal(goal.id, "todo");
+        });
+        row.appendChild(moveButton);
+      }
+      el.featureGoals.appendChild(row);
+    }
+  }
+
+  // Move a goal (card) to a column via the card move endpoint.
+  async function moveGoal(cardId, column) {
+    try {
+      await api.moveCard(cardId, column);
+      setMessage("");
+      await refresh();
+      if (state.selectedFeature) {
+        const feature = await api.getFeature(state.selectedFeature);
+        renderFeatureGoals(feature);
+      }
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  // Pipeline runs and proposals (read-only here; rich rendering of the
+  // pipeline is goal 16).
+  function renderFeaturePipeline(feature) {
+    el.featurePipeline.innerHTML = "";
+    const pipeline = feature.pipeline || {};
+    const runs = pipeline.runs || [];
+    if (runs.length === 0) {
+      el.featurePipeline.appendChild(textNode("board-history-empty",
+        "No pipeline runs yet."));
+      return;
+    }
+    for (const run of runs) {
+      const div = document.createElement("div");
+      div.className = "board-pipeline-run";
+      const line = document.createElement("div");
+      line.className = "board-pipeline-run-line";
+      line.textContent = "Round " + (run.round || 0) + " \u2014 "
+        + (run.status || "?")
+        + (run.outcome ? " \u00b7 " + run.outcome : "");
+      div.appendChild(line);
+      el.featurePipeline.appendChild(div);
+    }
+    const proposals = pipeline.proposals || [];
+    for (const proposal of proposals) {
+      const div = document.createElement("div");
+      div.className = "board-pipeline-proposal";
+      const line = document.createElement("div");
+      line.className = "board-pipeline-proposal-line";
+      line.textContent = "Proposal: " + (proposal.title || "(untitled)")
+        + " (" + (proposal.status || "proposed") + ")";
+      div.appendChild(line);
+      el.featurePipeline.appendChild(div);
+    }
+  }
+
+  async function loadFeatureHistory(featureId) {
+    try {
+      const data = await api.featureHistory(featureId);
+      renderFeatureHistory(data.history || []);
+    } catch (err) {
+      el.featureHistory.innerHTML = "";
+      el.featureHistory.appendChild(textNode("board-history-empty",
+        err.message));
+    }
+  }
+
+  function renderFeatureHistory(rows) {
+    el.featureHistory.innerHTML = "";
+    if (!rows || rows.length === 0) {
+      el.featureHistory.appendChild(textNode("board-history-empty",
+        "No history yet."));
+      return;
+    }
+    for (const row of rows) {
+      const div = document.createElement("div");
+      div.className = "board-history-row";
+      const from = row.from_column ? COLUMN_LABELS[row.from_column] || row.from_column : "\u2014";
+      const to = COLUMN_LABELS[row.to_column] || row.to_column;
+      const reason = REASON_LABELS[row.reason] || row.reason || "?";
+      const text = formatDate(row.created) + " \u2014 " + from + " \u2192 " + to
+        + " (" + reason + ")";
+      div.appendChild(textNode("board-history-text", text));
+      el.featureHistory.appendChild(div);
+    }
+  }
+
+  function setFeatureTab(tab) {
+    state.featureTab = tab === "pipeline" ? "pipeline"
+      : tab === "history" ? "history" : "goals";
+    el.featureTabGoals.classList.toggle("active", state.featureTab === "goals");
+    el.featureTabPipeline.classList.toggle("active", state.featureTab === "pipeline");
+    el.featureTabHistory.classList.toggle("active", state.featureTab === "history");
+    el.featureGoals.toggleAttribute("hidden", state.featureTab !== "goals");
+    el.featurePipeline.toggleAttribute("hidden", state.featureTab !== "pipeline");
+    el.featureHistory.toggleAttribute("hidden", state.featureTab !== "history");
+  }
+
+  // -- goal dialog: events ---------------------------------------------------
+
+  // Append one goal event to the dialog thread, skipping seqs already
   // rendered (the SSE channel and the paged replay can overlap).
   function appendEvent(event) {
     if (event.seq !== undefined) {
@@ -272,9 +607,9 @@ function createBoardModule(deps) {
     }
     const div = buildEventNode(event);
     if (!div) return;
-    const stick = isAtBottom(el.boardEvents);
-    el.boardEvents.appendChild(div);
-    if (stick) scrollBottom(el.boardEvents);
+    const stick = isAtBottom(el.goalEvents);
+    el.goalEvents.appendChild(div);
+    if (stick) scrollBottom(el.goalEvents);
   }
 
   function isAtBottom(node) {
@@ -285,8 +620,6 @@ function createBoardModule(deps) {
     node.scrollTop = node.scrollHeight;
   }
 
-  // Build one event bubble. Returns null for kinds with nothing to show
-  // (e.g. the system prompt is available in the goal text, not the thread).
   // Build one event bubble. Returns null for kinds with nothing to show
   // (e.g. the system prompt is available in the goal text, not the thread).
   // Tool-call bubbles are returned bare (they carry their own wrapper);
@@ -503,36 +836,36 @@ function createBoardModule(deps) {
     return div;
   }
 
-  // Full re-render of the events thread (open card, reconnect refetch).
+  // Full re-render of the events thread (open goal, reconnect refetch).
   function renderEvents(events) {
-    el.boardEvents.innerHTML = "";
+    el.goalEvents.innerHTML = "";
     state.seenSeqs.clear();
     state.lastSeq = 0;
     for (const event of events) appendEvent(event);
-    scrollBottom(el.boardEvents);
+    scrollBottom(el.goalEvents);
   }
 
-  // -- card detail: history --------------------------------------------------
+  // -- goal dialog: history --------------------------------------------------
 
   function renderHistory(rows) {
-    el.boardHistory.innerHTML = "";
+    el.goalHistory.innerHTML = "";
     if (!rows || rows.length === 0) {
-      el.boardHistory.appendChild(textNode("board-history-empty",
+      el.goalHistory.appendChild(textNode("board-history-empty",
         "No history yet."));
       return;
     }
     for (const row of rows) {
       const div = document.createElement("div");
       div.className = "board-history-row";
-      const from = row.from_column ? COLUMN_LABELS[row.from_column] || row.from_column : "\u2014";
-      const to = COLUMN_LABELS[row.to_column] || row.to_column;
+      const from = row.from_column ? GOAL_COLUMN_LABELS[row.from_column] || row.from_column : "\u2014";
+      const to = GOAL_COLUMN_LABELS[row.to_column] || row.to_column;
       const reason = REASON_LABELS[row.reason] || row.reason || "?";
       let text = formatDate(row.created) + " \u2014 " + from + " \u2192 " + to
         + " (" + reason + ")";
       if (row.exit_status) text += " \u00b7 " + row.exit_status;
       if (row.error) text += " \u00b7 " + row.error;
       div.appendChild(textNode("board-history-text", text));
-      el.boardHistory.appendChild(div);
+      el.goalHistory.appendChild(div);
     }
   }
 
@@ -541,107 +874,98 @@ function createBoardModule(deps) {
       const data = await api.cardHistory(cardId);
       renderHistory(data.history || []);
     } catch (err) {
-      el.boardHistory.innerHTML = "";
-      el.boardHistory.appendChild(textNode("board-history-empty",
+      el.goalHistory.innerHTML = "";
+      el.goalHistory.appendChild(textNode("board-history-empty",
         err.message));
     }
   }
 
-  // -- tabs -------------------------------------------------------------------
-
-  function setTab(tab) {
-    state.tab = tab === "history" ? "history" : "events";
-    el.boardTabEvents.classList.toggle("active", state.tab === "events");
-    el.boardTabHistory.classList.toggle("active", state.tab === "history");
-    el.boardEvents.toggleAttribute("hidden", state.tab !== "events");
-    el.boardHistory.toggleAttribute("hidden", state.tab !== "history");
-    if (state.tab === "history" && state.selected) {
-      loadHistory(state.selected);
+  function setGoalTab(tab) {
+    state.goalTab = tab === "history" ? "history" : "events";
+    el.goalTabEvents.classList.toggle("active", state.goalTab === "events");
+    el.goalTabHistory.classList.toggle("active", state.goalTab === "history");
+    el.goalEvents.toggleAttribute("hidden", state.goalTab !== "events");
+    el.goalHistory.toggleAttribute("hidden", state.goalTab !== "history");
+    if (state.goalTab === "history" && state.selectedGoal) {
+      loadHistory(state.selectedGoal);
     }
   }
 
-  // -- card detail: open/close ------------------------------------------------
+  // -- goal dialog: open/close ------------------------------------------------
 
-  function setDetailVisible(visible) {
-    el.boardDetailEmpty.toggleAttribute("hidden", visible);
-    el.boardDetail.toggleAttribute("hidden", !visible);
-  }
-
-  function syncPanels() {
-    if (el.btnDeleteCard) el.btnDeleteCard.disabled = !state.selected;
-    if (!state.selected) {
-      setDetailVisible(false);
+  function syncGoalDialog() {
+    if (!el.goalDialog) return;
+    el.goalDialog.toggleAttribute("hidden", !state.selectedGoal);
+    if (!state.selectedGoal) {
       state.seenSeqs.clear();
       state.expandedSeqs.clear();
       state.lastSeq = 0;
-      state.editing = false;
-      el.boardTitle.textContent = "Card";
-      el.boardEvents.innerHTML = "";
-      el.boardHistory.innerHTML = "";
-      setMessage("");
-      return;
+      state.editingGoal = false;
+      el.goalDialogTitle.textContent = "Goal";
+      el.goalEvents.innerHTML = "";
+      el.goalHistory.innerHTML = "";
+      setRunning(false);
     }
-    setDetailVisible(true);
   }
 
-  // Open a card's detail panel: fetch the card (goal text included),
-  // replay its events, and attach the `card-<id>` SSE channel. Backlog
-  // cards open in edit mode; every other column is read-only.
-  async function open(cardId) {
+  // Open a goal's dialog: fetch the card (goal text included), replay
+  // its events, and attach the `card-<id>` SSE channel. Backlog cards
+  // open in edit mode; every other column is read-only.
+  async function openGoal(cardId) {
     try {
       const card = await api.getCard(cardId);
-      state.selected = cardId;
-      state.editing = card.column === "backlog";
+      state.selectedGoal = cardId;
+      state.editingGoal = card.column === "backlog";
       state.expandedSeqs.clear();
-      el.boardTitle.textContent = card.title || "Card";
-      renderEditForm(card);
+      el.goalDialogTitle.textContent = card.title || "Goal";
+      renderGoalEditForm(card);
       const data = await api.cardEvents(cardId, 0);
       renderEvents(data.events || []);
-      setTab("events");
+      setGoalTab("events");
       attachStreams();
-      syncPanels();
+      syncGoalDialog();
       setMessage("");
     } catch (err) {
       setMessage(err.message, "error");
     }
   }
 
-  function close() {
-    state.selected = null;
+  function closeGoal() {
+    state.selectedGoal = null;
     attachStreams();
-    syncPanels();
+    syncGoalDialog();
   }
 
-  // -- backlog editing ---------------------------------------------------------
+  // -- goal editing ---------------------------------------------------------
 
-  function renderEditForm(card) {
+  function renderGoalEditForm(card) {
     const editable = card.column === "backlog";
-    el.boardEditForm.toggleAttribute("hidden", !state.editing || !editable);
-    el.boardEditTitle.value = card.title || "";
-    el.boardEditDescription.value = card.description || "";
+    el.goalEditForm.toggleAttribute("hidden", !state.editingGoal || !editable);
+    el.goalEditTitle.value = card.title || "";
+    el.goalEditDescription.value = card.description || "";
     // The goal textarea holds the raw goal text (title line + body),
     // exactly as the server stores it; saving sends it back verbatim.
     const goal = card.goal || {};
     const body = goal.body || "";
-    el.boardEditGoal.value = body ? (goal.title || card.title || "") + "\n" + body
+    el.goalEditGoal.value = body ? (goal.title || card.title || "") + "\n" + body
       : (goal.title || card.title || "");
   }
 
-  async function saveEdit() {
-    if (!state.selected) return;
-    const title = el.boardEditTitle.value.trim();
+  async function saveGoalEdit() {
+    if (!state.selectedGoal) return;
+    const title = el.goalEditTitle.value.trim();
     if (!title) {
-      setMessage("Card title must not be empty.", "error");
+      setMessage("Goal title must not be empty.", "error");
       return;
     }
     try {
-      await api.updateCard(state.selected, {
+      await api.updateCard(state.selectedGoal, {
         title,
-        description: el.boardEditDescription.value,
-        goal: el.boardEditGoal.value,
+        description: el.goalEditDescription.value,
+        goal: el.goalEditGoal.value,
       });
-      state.editing = false;
-      el.boardTitle.textContent = title;
+      state.editingGoal = false;
+      el.goalDialogTitle.textContent = title;
       setMessage("");
       await refresh();
     } catch (err) {
@@ -649,92 +973,62 @@ function createBoardModule(deps) {
     }
   }
 
-  function toggleEdit() {
-    if (!state.selected) return;
-    const card = findCard(state.selected);
+  function toggleGoalEdit() {
+    if (!state.selectedGoal) return;
+    const card = findGoalCard(state.selectedGoal);
     if (!card || card.column !== "backlog") return;
-    state.editing = !state.editing;
-    renderEditForm(card);
-  }
-
-  // -- create / delete ----------------------------------------------------------
-
-  async function create() {
-    const title = el.boardNewTitle.value.trim();
-    if (!title) {
-      setMessage("Card title must not be empty.", "error");
-      return;
-    }
-    try {
-      const card = await api.createCard(title, el.boardNewDescription.value,
-        el.boardNewGoal.value);
-      el.boardNewTitle.value = "";
-      el.boardNewDescription.value = "";
-      el.boardNewGoal.value = "";
-      setMessage("");
-      await refresh();
-      await open(card.id);
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
-  async function remove(cardId) {
-    const card = findCard(cardId);
-    const ok = await confirmFn("Delete this card?\n\""
-      + ((card && card.title) || cardId) + "\" will be removed permanently.");
-    if (!ok) return;
-    try {
-      await api.deleteCard(cardId);
-      if (state.selected === cardId) close();
-      await refresh();
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
+    state.editingGoal = !state.editingGoal;
+    renderGoalEditForm(card);
   }
 
   // -- SSE wiring ----------------------------------------------------------------
 
   function wireStream() {
     if (!stream) return;
-    // Board channel: card lifecycle and scheduler status. The server is
-    // authoritative — every event triggers a refresh so the board always
-    // reflects the database, not the local mutation.
+    // Board channel: feature/card lifecycle and system status. The server
+    // is authoritative — every event triggers a refresh so the board
+    // always reflects the database, not the local mutation.
     stream.subscribe("board", (payload) => {
       const type = payload && payload.type;
       const data = payload && payload.data;
-      if (type === "card_deleted" && data && data.cardId === state.selected) {
-        close();
+      if (type === "feature_deleted" && data
+          && data.featureId === state.selectedFeature) {
+        closeFeature();
+      }
+      if (type === "card_deleted" && data && data.cardId === state.selectedGoal) {
+        closeGoal();
       }
       if (type === "scheduler_status" && data) {
-        state.scheduler = {
+        state.system = {
           running: Boolean(data.running),
           currentCardId: data.currentCardId || null,
+          currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
+          coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
         };
-        renderScheduler();
+        renderSystem();
       }
       refresh();
     });
-    // Card channel: new goal-DB event rows for the selected card. The
-    // channel is per-card, so every event belongs to the selected card;
+    // Card channel: new goal-DB event rows for the selected goal. The
+    // channel is per-card, so every event belongs to the selected goal;
     // dedupe by seq handles overlap with the paged replay.
     stream.subscribe("card_event", (event) => {
-      if (!state.selected || !event) return;
+      if (!state.selectedGoal || !event) return;
       appendEvent(event);
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
     });
   }
 
-  // Attach the stream's board channel for the selected card. The board
-  // channel (card lifecycle + scheduler status) is attached once at wire
-  // time; the per-card channel follows the selection. Only one channel
-  // can be open at a time, so the per-card channel takes precedence
-  // while a card is selected; board-level events are reconciled by the
-  // periodic refresh instead.
+  // Attach the stream's board channel for the selected goal. The board
+  // channel (feature/card lifecycle + system status) is attached once at
+  // wire time; the per-card channel follows the goal dialog. Only one
+  // channel can be open at a time, so the per-card channel takes
+  // precedence while a goal dialog is open; board-level events are
+  // reconciled by the periodic refresh instead.
   function attachStreams() {
     if (!stream) return;
-    stream.attachChannel(state.selected ? "card-" + state.selected : "board");
+    stream.attachChannel(state.selectedGoal ? "card-" + state.selectedGoal : "board");
   }
 
   const RUNNING_KINDS = new Set([
@@ -750,36 +1044,44 @@ function createBoardModule(deps) {
     return RUNNING_KINDS.has(kind);
   }
 
-  // The thinking indicator: shown while the selected card's loop is
+  // The thinking indicator: shown while the selected goal's loop is
   // running (wip column with a live scheduler), cleared on terminal kinds.
   function setRunning(running) {
-    el.boardThinking.toggleAttribute("hidden", !running);
+    el.goalThinking.toggleAttribute("hidden", !running);
   }
 
   // -- refresh --------------------------------------------------------------------
 
   async function refresh() {
     try {
-      const data = await api.listBoard();
-      state.columns = data.columns || state.columns;
+      const data = await api.listFeatures();
+      const grouped = { draft: [], running: [], reviewing: [], complete: [], attention: [] };
+      for (const feature of data.features || []) {
+        const column = grouped[feature.status] ? feature.status : "draft";
+        grouped[column].push(feature);
+      }
+      state.columns = grouped;
     } catch (err) {
       setMessage(err.message, "error");
       return;
     }
-    // The selected card may have been deleted elsewhere; drop the selection.
-    if (state.selected && !findCard(state.selected)) {
-      state.selected = null;
+    // The selected feature may have been deleted elsewhere; drop it.
+    if (state.selectedFeature && !findFeature(state.selectedFeature)) {
+      closeFeature();
+    }
+    // The selected goal may have left the board (deleted); drop it.
+    if (state.selectedGoal && !findGoalCard(state.selectedGoal)) {
+      closeGoal();
     }
     renderBoard();
-    syncPanels();
-    // Keep the wip card's thinking indicator in sync with the server:
-    // a wip card with a running scheduler is running; anything else is not.
-    // (A selected card that is no longer on the board was deleted —
-    // refresh() already dropped the selection above.)
-    if (state.selected) {
-      const card = findCard(state.selected);
+    syncGoalDialog();
+    // Keep the running feature's thinking indicator in sync with the
+    // server: a wip goal with a running scheduler is running; anything
+    // else is not.
+    if (state.selectedGoal) {
+      const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"
-        && state.scheduler.running));
+        && state.system.running));
     }
   }
 
@@ -792,25 +1094,44 @@ function createBoardModule(deps) {
       list.addEventListener("dragover", (event) => onDragOver(event, column));
       list.addEventListener("drop", (event) => onDrop(event, column));
     }
-    el.btnNewCard.addEventListener("click", create);
-    el.btnSchedulerStart.addEventListener("click", startScheduler);
-    el.btnSchedulerStop.addEventListener("click", stopScheduler);
-    el.btnEditCard.addEventListener("click", toggleEdit);
-    el.btnSaveCard.addEventListener("click", saveEdit);
-    if (el.btnDeleteCard) {
-      el.btnDeleteCard.addEventListener("click", () => {
-        if (state.selected) remove(state.selected);
-      });
-    }
-    el.boardTabEvents.addEventListener("click", () => setTab("events"));
-    el.boardTabHistory.addEventListener("click", () => setTab("history"));
+    el.btnSystemStart.addEventListener("click", startSystem);
+    el.btnSystemStop.addEventListener("click", stopSystem);
+    // Feature dialog.
+    el.btnFeatureClose.addEventListener("click", closeFeature);
+    el.btnFeatureEdit.addEventListener("click", toggleFeatureEdit);
+    el.btnSaveFeature.addEventListener("click", saveFeatureEdit);
+    el.btnFeatureStop.addEventListener("click", () => {
+      if (state.selectedFeature) stopFeature(state.selectedFeature);
+    });
+    el.featureTabGoals.addEventListener("click", () => setFeatureTab("goals"));
+    el.featureTabPipeline.addEventListener("click", () => setFeatureTab("pipeline"));
+    el.featureTabHistory.addEventListener("click", () => setFeatureTab("history"));
+    // Goal dialog.
+    el.btnGoalClose.addEventListener("click", closeGoal);
+    el.btnGoalEdit.addEventListener("click", toggleGoalEdit);
+    el.btnSaveGoal.addEventListener("click", saveGoalEdit);
+    el.btnGoalStop.addEventListener("click", () => {
+      if (state.selectedGoal) stopGoal(state.selectedGoal);
+    });
+    el.goalTabEvents.addEventListener("click", () => setGoalTab("events"));
+    el.goalTabHistory.addEventListener("click", () => setGoalTab("history"));
     wireStream();
     attachStreams();
   }
 
+  // Stop the selected goal's loop (per-card stop endpoint).
+  async function stopGoal(cardId) {
+    try {
+      await api.stopCard(cardId);
+      setMessage("Loop stop requested.");
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
   return {
-    refresh, renderBoard, open, close, create, remove, move,
-    startScheduler, stopScheduler, stopCard, setTab, state, wire,
-    refreshScheduler,
+    refresh, renderBoard, openFeature, closeFeature, openGoal, closeGoal,
+    moveFeature, moveGoal, startSystem, stopSystem, stopFeature, stopGoal,
+    setFeatureTab, setGoalTab, state, wire, refreshSystem,
   };
 }

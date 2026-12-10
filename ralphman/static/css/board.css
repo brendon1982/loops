@@ -1,4 +1,5 @@
-/* board.css — Kanban board columns, cards, and the card detail panel */
+/* board.css — features-first Kanban columns, feature cards, nested goal
+   rows, and the feature/goal dialogs */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
@@ -75,25 +76,82 @@
   padding: 2px 6px;
 }
 
-/* New-card form and scheduler status line. */
-.board-new {
+/* Feature cards: the nested goal list and the summary lines. */
+.board-feature {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 0.5rem;
+  gap: 3px;
 }
 
-.board-new input,
-.board-new textarea {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-  font-family: inherit;
-  font-size: 0.8rem;
+.board-feature-attention {
+  font-size: 0.72rem;
+  color: var(--warn);
 }
 
+.board-feature-summary,
+.board-feature-rounds {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.board-feature-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 3px;
+}
+
+/* Nested goal rows: compact, clickable, distinct per goal column. */
+.board-goal-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  border-left: 2px solid var(--border);
+  padding: 2px 4px;
+  border-radius: 0 4px 4px 0;
+  cursor: pointer;
+}
+
+.board-goal-row:hover { background: var(--hover-bg); }
+
+.board-goal-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-goal-column {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.board-goal-failed { color: var(--danger); }
+
+.board-goal-wip { border-left-color: var(--accent); }
+.board-goal-done { border-left-color: var(--ok); }
+.board-goal-failed { border-left-color: var(--danger); }
+
+.board-goal-open,
+.board-goal-move {
+  font-size: 0.68rem;
+  padding: 1px 5px;
+}
+
+/* Pipeline runs and proposals in the feature dialog (read-only; the
+   rich rendering is goal 16). */
+.board-pipeline-run,
+.board-pipeline-proposal {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  font-size: 0.78rem;
+}
+
+.board-pipeline-proposal { border-left-color: var(--accent); }
+
+/* System status line (the single Start work / Stop work switch). */
 .scheduler-status {
   margin: 0 0 0.5rem;
   font-size: 0.8rem;
@@ -112,16 +170,47 @@
 .board-message-line.error { color: var(--danger); }
 .board-message-line.warning { color: var(--warn); }
 
-/* -- card detail panel ------------------------------------------------------ */
+/* -- dialogs ------------------------------------------------------------------ */
+/* The feature and goal dialogs are fixed overlays (the same visual
+   convention as the confirm modal): a dimmed backdrop with a centred
+   panel. The native hidden attribute must win over the overlay's
+   explicit display declaration. */
 
-.board-detail-panel { padding: 0; overflow: hidden; }
+.board-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 90;
+}
 
-.board-detail {
-  flex: 1;
-  min-height: 0;
+.board-dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem;
+  width: min(720px, 92vw);
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
-  padding: 0.75rem;
+  min-height: 0;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+/* A dialog section (goal list, pipeline, history): scrollable. */
+.board-dialog-section {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
 .board-edit-form {

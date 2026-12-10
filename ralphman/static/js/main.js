@@ -23,37 +23,52 @@
     btnSendChat: document.getElementById("btn-send-chat"),
     btnDeleteChat: document.getElementById("btn-delete-chat"),
     btnStopChat: document.getElementById("btn-stop-chat"),
-    // board
+    // board (features-first: columns hold feature cards; detail lives
+    // in the feature/goal dialogs)
     boardColumns: {
-      backlog: document.getElementById("board-col-backlog"),
-      todo: document.getElementById("board-col-todo"),
-      wip: document.getElementById("board-col-wip"),
-      done: document.getElementById("board-col-done"),
-      failed: document.getElementById("board-col-failed"),
+      draft: document.getElementById("board-col-draft"),
+      running: document.getElementById("board-col-running"),
+      reviewing: document.getElementById("board-col-reviewing"),
+      complete: document.getElementById("board-col-complete"),
+      attention: document.getElementById("board-col-attention"),
     },
     boardMessage: document.getElementById("board-message"),
-    boardDetail: document.getElementById("board-detail"),
-    boardDetailEmpty: document.getElementById("board-detail-empty"),
-    boardTitle: document.getElementById("board-title"),
-    boardEditForm: document.getElementById("board-edit-form"),
-    boardEditTitle: document.getElementById("board-edit-title"),
-    boardEditDescription: document.getElementById("board-edit-description"),
-    boardEditGoal: document.getElementById("board-edit-goal"),
-    boardEvents: document.getElementById("board-events"),
-    boardHistory: document.getElementById("board-history"),
-    boardThinking: document.getElementById("board-thinking"),
-    boardTabEvents: document.getElementById("board-tab-events"),
-    boardTabHistory: document.getElementById("board-tab-history"),
-    boardNewTitle: document.getElementById("board-new-title"),
-    boardNewDescription: document.getElementById("board-new-description"),
-    boardNewGoal: document.getElementById("board-new-goal"),
-    btnNewCard: document.getElementById("btn-new-card"),
-    btnEditCard: document.getElementById("btn-edit-card"),
-    btnDeleteCard: document.getElementById("btn-delete-card"),
-    btnSaveCard: document.getElementById("btn-save-card"),
-    btnSchedulerStart: document.getElementById("btn-scheduler-start"),
-    btnSchedulerStop: document.getElementById("btn-scheduler-stop"),
-    schedulerStatus: document.getElementById("scheduler-status"),
+    // Feature dialog.
+    featureDialog: document.getElementById("feature-dialog"),
+    featureDialogTitle: document.getElementById("feature-dialog-title"),
+    featureEditForm: document.getElementById("feature-edit-form"),
+    featureEditTitle: document.getElementById("feature-edit-title"),
+    featureEditDescription: document.getElementById("feature-edit-description"),
+    featureGoals: document.getElementById("feature-goals"),
+    featurePipeline: document.getElementById("feature-pipeline"),
+    featureHistory: document.getElementById("feature-history"),
+    featureTabGoals: document.getElementById("feature-tab-goals"),
+    featureTabPipeline: document.getElementById("feature-tab-pipeline"),
+    featureTabHistory: document.getElementById("feature-tab-history"),
+    btnFeatureEdit: document.getElementById("btn-feature-edit"),
+    btnSaveFeature: document.getElementById("btn-feature-save"),
+    btnFeatureStop: document.getElementById("btn-feature-stop"),
+    btnFeatureClose: document.getElementById("btn-feature-close"),
+    // Goal dialog.
+    goalDialog: document.getElementById("goal-dialog"),
+    goalDialogTitle: document.getElementById("goal-dialog-title"),
+    goalEditForm: document.getElementById("goal-edit-form"),
+    goalEditTitle: document.getElementById("goal-edit-title"),
+    goalEditDescription: document.getElementById("goal-edit-description"),
+    goalEditGoal: document.getElementById("goal-edit-goal"),
+    goalEvents: document.getElementById("goal-events"),
+    goalHistory: document.getElementById("goal-history"),
+    goalThinking: document.getElementById("goal-thinking"),
+    goalTabEvents: document.getElementById("goal-tab-events"),
+    goalTabHistory: document.getElementById("goal-tab-history"),
+    btnGoalEdit: document.getElementById("btn-goal-edit"),
+    btnSaveGoal: document.getElementById("btn-goal-save"),
+    btnGoalStop: document.getElementById("btn-goal-stop"),
+    btnGoalClose: document.getElementById("btn-goal-close"),
+    // The single system-level Start work / Stop work switch.
+    btnSystemStart: document.getElementById("btn-system-start"),
+    btnSystemStop: document.getElementById("btn-system-stop"),
+    systemStatus: document.getElementById("system-status"),
     // feeder
     feederStatus: document.getElementById("feeder-status"),
     logOutput: document.getElementById("log-output"),
@@ -138,7 +153,7 @@
       if (view === "chat") chat.refresh();
       if (view === "board") {
         board.refresh();
-        board.refreshScheduler();
+        board.refreshSystem();
       }
     },
   });
@@ -157,7 +172,7 @@
   goals.refresh();
   chat.refresh();
   board.refresh();
-  board.refreshScheduler();
+  board.refreshSystem();
   feeder.refreshStatus();
   feeder.pollLog();
   runs.refresh();
@@ -169,9 +184,9 @@
   setInterval(() => {
     if (nav.active() === "logs") runs.refresh();
   }, 10000);
-  // The board view keeps its scheduler status fresh while it is shown.
+  // The board view keeps its system status fresh while it is shown.
   setInterval(() => {
-    if (nav.active() === "board") board.refreshScheduler();
+    if (nav.active() === "board") board.refreshSystem();
   }, 5000);
 
   // Close the event stream when the page is hidden so the server's SSE
