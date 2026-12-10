@@ -74,6 +74,12 @@ from tools.board_tag import BOARD_TAG_TOOL_SPECS
 from tools.board_tag import board_tag
 from tools.board_watch import BOARD_WATCH_TOOL_SPECS
 from tools.board_watch import board_watch
+from tools.feature_tools import FEATURE_TOOL_SPECS
+from tools.feature_tools import feature_create
+from tools.feature_tools import feature_delete
+from tools.feature_tools import feature_list
+from tools.feature_tools import feature_read
+from tools.feature_tools import feature_update
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -139,6 +145,25 @@ BOARD_CARD_TOOLS = frozenset({
     "board_watch",
 })
 
+#: The feature tool names (goal 11). Registered in the chat registry
+#: only, like the board tools; dispatch and labelling live below.
+FEATURE_TOOLS = frozenset({
+    "feature_create",
+    "feature_list",
+    "feature_read",
+    "feature_update",
+    "feature_delete",
+})
+
+#: Feature tools whose intent signature is per-feature
+#: (`feature:<feature_id>`); the rest are listing operations
+#: (`feature:list:<status-or-filter>`).
+FEATURE_CARD_TOOLS = frozenset({
+    "feature_read",
+    "feature_update",
+    "feature_delete",
+})
+
 
 def _board_label(name: str, arguments: dict) -> str:
     """Human-readable label for a board tool call.
@@ -165,6 +190,25 @@ def _board_label(name: str, arguments: dict) -> str:
     return name
 
 
+def _feature_label(name: str, arguments: dict) -> str:
+    """Human-readable label for a feature tool call.
+
+    The label names the real target of the call: the feature id for
+    per-feature tools, the title for ``feature_create``, the status
+    filter for ``feature_list``.
+    """
+    feature_id = str(arguments.get("feature_id", "")).strip()
+    if name == "feature_create":
+        title = str(arguments.get("title", "")).strip()
+        return f'{name} "{title}"' if title else name
+    if name == "feature_list":
+        status = str(arguments.get("status", "")).strip()
+        return f"{name} {status}" if status else name
+    if feature_id:
+        return f"{name} {feature_id}"
+    return name
+
+
 #: Dispatch table for the implemented board tools: name -> a callable
 #: ``(store, arguments) -> result string``. Tools not listed here fall
 #: through to the "not implemented yet" branch.
@@ -180,7 +224,7 @@ _BOARD_CORE_DISPATCH = {
         goal_title=a.get("goal_title"), body=a.get("body"),
         prompt=a.get("prompt"), column=a.get("column"),
         workspace=a.get("workspace"), instance=a.get("instance"),
-        position=a.get("position")),
+        position=a.get("position"), feature_id=a.get("feature_id")),
     "board_update": lambda store, a: board_update(
         store, card_id=a.get("card_id", ""), title=a.get("title"),
         description=a.get("description"), goal_title=a.get("goal_title"),
@@ -214,6 +258,24 @@ _BOARD_CORE_DISPATCH = {
     "board_comment": lambda store, a: board_comment(
         store, card_id=a.get("card_id", ""), add=a.get("add"),
         author=a.get("author")),
+}
+
+#: Dispatch table for the feature tools: name -> a callable
+#: ``(store, arguments) -> result string``.
+_FEATURE_DISPATCH = {
+    "feature_create": lambda store, a: feature_create(
+        store, title=a.get("title", ""),
+        description=a.get("description"), status=a.get("status")),
+    "feature_list": lambda store, a: feature_list(
+        store, status=a.get("status"), limit=a.get("limit")),
+    "feature_read": lambda store, a: feature_read(
+        store, feature_id=a.get("feature_id", ""),
+        history_limit=a.get("history_limit")),
+    "feature_update": lambda store, a: feature_update(
+        store, feature_id=a.get("feature_id", ""), title=a.get("title"),
+        description=a.get("description"), status=a.get("status")),
+    "feature_delete": lambda store, a: feature_delete(
+        store, feature_id=a.get("feature_id", "")),
 }
 
 
@@ -268,10 +330,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     ``board_tools`` (chat registry only) makes the board tool names
     routable even before their specs are appended to ``TOOLS`` (the specs
     land with the tools themselves); the loop registry passes ``False``
-    so board names are always unknown there.
+    so board names are always unknown there. Feature tools (goal 11)
+    follow the same chat-only contract.
     """
     registered = {spec["function"]["name"] for spec in tools}
-    routable = registered | (BOARD_TOOLS if board_tools else frozenset())
+    routable = registered | (
+        (BOARD_TOOLS | FEATURE_TOOLS) if board_tools else frozenset())
 
     def execute_tool(
         name: str,
@@ -455,7 +519,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 metadata={"tool": name, "board_path": resolved_board_path},
             )
 
-        if name in _BOARD_CORE_DISPATCH:
+        if name in _BOARD_CORE_DISPATCH or name in _FEATURE_DISPATCH:
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
             if isinstance(store, str):
@@ -469,9 +533,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                               "board_path": resolved_board_path},
                 )
             try:
-                dispatch = _board_dispatch_with_limits(
-                    name, query_limit, search_limit)
-                result = dispatch(store, arguments)
+                if name in _FEATURE_DISPATCH:
+                    result = _FEATURE_DISPATCH[name](store, arguments)
+                else:
+                    dispatch = _board_dispatch_with_limits(
+                        name, query_limit, search_limit)
+                    result = dispatch(store, arguments)
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
             return ToolOutcome(
@@ -519,7 +586,7 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
     """
     registered = {spec["function"]["name"] for spec in tools}
     if board_tools:
-        registered = registered | BOARD_TOOLS
+        registered = registered | BOARD_TOOLS | FEATURE_TOOLS
 
     def tool_metadata(name: str, arguments: dict, *,
                       board_path: str | None = None) -> dict:
@@ -563,6 +630,9 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             mode = str(arguments.get("mode") or "append")
             metadata["mode"] = mode
             metadata["label"] = f"progress_update (mode={mode})"
+        elif name in FEATURE_TOOLS and name in registered:
+            metadata["board_path"] = board_path
+            metadata["label"] = _feature_label(name, arguments)
         elif name in BOARD_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _board_label(name, arguments)

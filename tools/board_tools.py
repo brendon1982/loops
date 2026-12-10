@@ -63,7 +63,8 @@ TOOL_SPEC_LIST = {
             "List Kanban board cards, grouped by column in board order. "
             "Optionally filter by column, a case-insensitive title "
             "substring, and/or a tag, and cap the number of cards "
-            "returned."
+            "returned. Feature titles/descriptions are searchable via "
+            "board_search (FTS5)."
         ),
         "parameters": {
             "type": "object",
@@ -101,7 +102,8 @@ TOOL_SPEC_READ = {
         "description": (
             "Read one board card in full: its catalogue record, its goal "
             "text (title/body/prompt), and its most recent history rows. "
-            "Identify the card by card_id, or by a unique title."
+            "Identify the card by card_id, or by a unique title. Feature "
+            "titles/descriptions are searchable via board_search (FTS5)."
         ),
         "parameters": {
             "type": "object",
@@ -175,6 +177,14 @@ TOOL_SPEC_CREATE = {
                 "position": {
                     "type": "number",
                     "description": "Insert slot within the column.",
+                },
+                "feature_id": {
+                    "type": "string",
+                    "description": (
+                        "Scope the new card to this feature (the feature "
+                        "must exist). Use it to decompose a feature into "
+                        "goal cards in the same call."
+                    ),
                 },
             },
             "required": ["title"],
@@ -579,8 +589,12 @@ def board_create(store, title: str, description: str = None,
                  goal_title: str = None, body: str = None,
                  prompt: str = None, column: str = None,
                  workspace: str = None, instance: str = None,
-                 position=None) -> str:
-    """Create a card (and its goal database), then write the goal text."""
+                 position=None, feature_id: str = None) -> str:
+    """Create a card (and its goal database), then write the goal text.
+
+    When ``feature_id`` is given the card is scoped to that feature (the
+    feature must exist; the store raises for an unknown id).
+    """
     title = str(title or "").strip()
     if not title:
         return "error: title must not be empty"
@@ -593,6 +607,7 @@ def board_create(store, title: str, description: str = None,
             position = float(position)
         except (TypeError, ValueError):
             return "error: position must be a number"
+    feature_id = str(feature_id).strip() if feature_id else None
 
     try:
         card = store.create_card(
@@ -602,6 +617,7 @@ def board_create(store, title: str, description: str = None,
             position=position,
             workspace=workspace,
             instance=instance,
+            feature_id=feature_id,
         )
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)

@@ -77,7 +77,9 @@ TOOL_SPEC_QUERY = {
             "returned as JSON lines (one compact JSON object per row, "
             "keys are column names), capped at limit rows (default 100, "
             "max 500) with an explicit truncation marker when the cap "
-            "is hit. The connection is read-only; writes are impossible."
+            "is hit. The connection is read-only; writes are impossible. "
+            "The board database also holds the features table (feature "
+            "titles/descriptions are searchable via board_search)."
         ),
         "parameters": {
             "type": "object",

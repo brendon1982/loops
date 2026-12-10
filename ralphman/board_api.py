@@ -14,6 +14,7 @@ import queue
 import re
 import sqlite3
 import threading
+import time
 from urllib.parse import unquote
 
 import events as event_bus_module
@@ -47,6 +48,9 @@ if board_module is not globals().get("board"):
 #: Card ids are uuid4 hex (see board.create_card); anything else is a 404.
 _CARD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
+#: Feature ids are uuid4 hex too (see board.create_feature).
+_FEATURE_ID_RE = _CARD_ID_RE
+
 #: SSE channel names: the board channel plus per-card channels.
 BOARD_CHANNEL = "board"
 CARD_CHANNEL_PREFIX = "card-"
@@ -61,6 +65,14 @@ def validate_card_id(card_id: str) -> str:
     if not _CARD_ID_RE.match(card_id):
         raise ValueError("Card not found: %s" % card_id)
     return card_id
+
+
+def validate_feature_id(feature_id: str) -> str:
+    """Validate a feature id; raises ValueError (mapped to 404) if invalid."""
+    feature_id = (feature_id or "").strip()
+    if not _FEATURE_ID_RE.match(feature_id):
+        raise ValueError("Feature not found: %s" % feature_id)
+    return feature_id
 
 
 def _publish_board(event_type: str, payload: dict) -> None:
@@ -165,17 +177,20 @@ def board_snapshot() -> dict:
 
 
 def create_board_card(title: str, description: str = "",
-                      goal_text: str = "") -> dict:
+                      goal_text: str = "", feature_id: str = None) -> dict:
     """Create a backlog card, its goal DB, and its goal text row.
 
     The goal text is split into the goal table's title/body/prompt
-    columns: the first line becomes ``title``, the rest ``body``.
+    columns: the first line becomes ``title``, the rest ``body``. When
+    ``feature_id`` is given the card is scoped to that feature (the
+    feature must exist; the store raises FeatureNotFoundError -> 404).
     """
     title = (title or "").strip()
     if not title:
         raise ValueError("Card title must not be empty.")
     store = paths.get_board_store()
-    card = store.create_card(title, description=description or "")
+    card = store.create_card(title, description=description or "",
+                             feature_id=feature_id)
     _write_goal_text(card["goal_db"], title, goal_text or "",
                      card_id=card["id"])
     _publish_board("card_created", {"card": card})
@@ -290,6 +305,175 @@ def card_history(card_id: str) -> list[dict]:
     return paths.get_board_store().card_history(card_id)
 
 
+# -- feature endpoints (goal 11) ----------------------------------------------
+#
+# Features mirror the card endpoints: CRUD + move + stop + history, with
+# SSE publishes on the shared ``board`` channel (``feature_created``,
+# ``feature_updated``, ``feature_moved``, ``feature_deleted``,
+# ``feature_stop_requested``) so the board view re-renders live.
+
+def _feature_cards_payload(store, feature_id: str) -> list[dict]:
+    """The feature's cards as {id, title, column} dicts, board order."""
+    return [
+        {"id": card["id"], "title": card["title"], "column": card["column"]}
+        for card in store.cards_for_feature(feature_id)
+    ]
+
+
+def list_features() -> list[dict]:
+    """All features with status, position, needs_attention, and their cards."""
+    store = paths.get_board_store()
+    features = []
+    for feature in store.list_features():
+        entry = dict(feature)
+        entry["cards"] = _feature_cards_payload(store, feature["id"])
+        features.append(entry)
+    return features
+
+
+def create_feature(title: str, description: str = "",
+                   status: str = None) -> dict:
+    """Create a feature (default status ``draft``) and publish the event."""
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Feature title must not be empty.")
+    store = paths.get_board_store()
+    kwargs = {}
+    if status is not None:
+        kwargs["status"] = status
+    feature = store.create_feature(title, description=description or "",
+                                   **kwargs)
+    _publish_board("feature_created", {"feature": feature})
+    return feature
+
+
+def get_feature(feature_id: str) -> dict:
+    """The feature record plus its cards (ids, titles, columns)."""
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    feature = store.get_feature(feature_id)  # FeatureNotFoundError -> 404
+    feature["cards"] = _feature_cards_payload(store, feature_id)
+    return feature
+
+
+def update_feature(feature_id: str, title: str = None,
+                   description: str = None, status: str = None) -> dict:
+    """Edit a feature's title/description/status and publish the event.
+
+    A status change is a movement: it publishes ``feature_moved`` (the
+    board view re-renders the feature in its new column); text-only
+    edits publish ``feature_updated``.
+    """
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    feature = store.update_feature(feature_id, title=title,
+                                   description=description, status=status)
+    if status is not None:
+        _publish_board("feature_moved", {"feature": feature})
+    else:
+        _publish_board("feature_updated", {"feature": feature})
+    return feature
+
+
+def delete_feature(feature_id: str) -> None:
+    """Delete a feature (cascade policy lives in the store) + publish."""
+    validate_feature_id(feature_id)
+    paths.get_board_store().delete_feature(feature_id)
+    _publish_board("feature_deleted", {"featureId": feature_id})
+
+
+def _feature_in_flight(store, feature_id: str) -> bool:
+    """True when one of the feature's goal loops is in flight.
+
+    A loop is in flight when the in-server scheduler is running and its
+    current card belongs to the feature (the scheduler's current card is
+    the feature's wip card while its loop runs).
+    """
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False
+    current = sched.current_card_id
+    if not current:
+        return False
+    try:
+        card = store.get_card(current)
+    except board_module.CardNotFoundError:
+        return False
+    return card.get("feature_id") == feature_id
+
+
+def move_feature(feature_id: str, status: str = None,
+                 position: float = None) -> dict:
+    """Move a feature to another status and/or position (user-driven).
+
+    Settled policy: a feature may be moved between any statuses except
+    out of ``running`` while one of its goal loops is in flight; the
+    user stops the feature first (``stop_feature``), then may move it.
+    """
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    feature = store.get_feature(feature_id)
+    if status is None:
+        status = feature["status"]
+    if feature["status"] == "running" and status != "running" \
+            and _feature_in_flight(store, feature_id):
+        raise ValueError(
+            "Cannot move a feature out of running while one of its goal "
+            "loops is in flight; stop the feature first.")
+    if status != feature["status"]:
+        feature = store.update_feature(feature_id, status=status)
+    if position is not None:
+        _set_feature_position(store, feature_id, float(position))
+        feature = store.get_feature(feature_id)
+    _publish_board("feature_moved", {"feature": feature})
+    return feature
+
+
+def _set_feature_position(store, feature_id: str, position: float) -> None:
+    """Set a feature's position directly (the store has no reorder API).
+
+    Positions are REAL midpoint slots (see ``board.BoardStore``); a pure
+    reposition is not a status change, so no history row is written —
+    the same convention as card reordering within a column.
+    """
+    with store._board() as conn:
+        conn.execute("UPDATE features SET position = ?, updated = ? "
+                     "WHERE id = ?", (position, time.time(), feature_id))
+
+
+def stop_feature(feature_id: str) -> tuple[bool, str]:
+    """Stop the feature's currently running goal loop.
+
+    Same mechanism as the per-card stop (the scheduler's cancel event),
+    scoped to the feature's wip card: the request is refused unless the
+    scheduler is running a loop for one of the feature's cards. After
+    the stop lands (the goal card leaves ``wip``), the feature becomes
+    movable again.
+    """
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    store.get_feature(feature_id)  # existence check -> 404
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    if not _feature_in_flight(store, feature_id):
+        return False, "No loop is running for this feature."
+    if not sched.stop_current():
+        return False, "No loop is running."
+    _publish_board("feature_stop_requested", {"featureId": feature_id})
+    return True, "Loop stop requested."
+
+
+def feature_history(feature_id: str) -> list[dict]:
+    """The feature's status history, oldest first.
+
+    Feature history rows live in ``card_history`` (the feature id as
+    ``card_id``) and survive feature deletion by design.
+    """
+    validate_feature_id(feature_id)
+    return paths.get_board_store().feature_history(feature_id)
+
+
 def board_history(limit: int = 50, offset: int = 0) -> list[dict]:
     """Board-wide movement history, newest first, for paging."""
     return paths.get_board_store().board_history(limit=limit, offset=offset)
@@ -402,6 +586,10 @@ def handle_board_get(handler, path: str, parsed) -> None:
     """Serve GET /api/board, /api/board/history, /api/board/cards/... ."""
     if path == "/api/board":
         return handler._send_json({"columns": board_snapshot()})
+    if path == "/api/board/features":
+        return handler._send_json({"features": list_features()})
+    if path.startswith("/api/board/features/"):
+        return handle_feature_get(handler, path, parsed)
     if path == "/api/board/history":
         params = _query_params(parsed.query)
         try:
@@ -449,22 +637,109 @@ def handle_board_get(handler, path: str, parsed) -> None:
             return handler._send_error_json(message, 400)
 
 
+def handle_feature_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/board/features/<id> and .../history."""
+    parts = [p for p in unquote(
+        path[len("/api/board/features/"):]).split("/") if p]
+    try:
+        feature_id = validate_feature_id(parts[0])
+        if len(parts) == 1:
+            return handler._send_json(get_feature(feature_id))
+        if len(parts) == 2 and parts[1] == "history":
+            return handler._send_json(
+                {"history": feature_history(feature_id)})
+        raise ValueError("Not found.")
+    except board_module.FeatureNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        message = str(exc)
+        if message == "Not found.":
+            return handler._send_error_json(message, 404)
+        if message.startswith("Feature not found"):
+            return handler._send_error_json(message, 404)
+        return handler._send_error_json(message, 400)
+
+
 def handle_board_post(handler, path: str, parsed) -> None:
     """Serve POST /api/board/cards, .../move and .../stop."""
+    if path == "/api/board/features":
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            title = body.get("title", "")
+            description = body.get("description", "")
+            status = body.get("status")
+            for name, value in (("title", title),
+                                ("description", description),
+                                ("status", status)):
+                if value is not None and not isinstance(value, str):
+                    raise ValueError("%s must be a string." % name)
+            return handler._send_json(
+                create_feature(title, description=description,
+                               status=status), 201)
+        except ValueError as exc:
+            message = str(exc)
+            if "Invalid feature status" in message:
+                return handler._send_error_json(message, 400)
+            return handler._send_error_json(message, 400)
+    if path.startswith("/api/board/features/") \
+            and path.endswith("/move"):
+        feature_id = unquote(
+            path[len("/api/board/features/"):-len("/move")])
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            status = body.get("status")
+            position = body.get("position")
+            if status is not None and not isinstance(status, str):
+                raise ValueError("status must be a string.")
+            if position is not None:
+                position = float(position)
+            feature = move_feature(feature_id, status=status,
+                                   position=position)
+            return handler._send_json(feature)
+        except board_module.FeatureNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Feature not found"):
+                return handler._send_error_json(message, 404)
+            if message.startswith("Cannot move"):
+                return handler._send_error_json(message, 409)
+            return handler._send_error_json(message, 400)
+    if path.startswith("/api/board/features/") \
+            and path.endswith("/stop"):
+        feature_id = unquote(
+            path[len("/api/board/features/"):-len("/stop")])
+        try:
+            ok, message = stop_feature(feature_id)
+        except board_module.FeatureNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Feature not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 409)
+        return handler._send_json({"ok": ok, "message": message},
+                                  200 if ok else 409)
     if path == "/api/board/cards":
         try:
             body = json.loads(handler._read_body() or b"{}")
             title = body.get("title", "")
             description = body.get("description", "")
             goal_text = body.get("goal", "")
+            feature_id = body.get("feature_id")
             for name, value in (("title", title),
                                 ("description", description),
                                 ("goal", goal_text)):
                 if not isinstance(value, str):
                     raise ValueError("%s must be a string." % name)
+            if feature_id is not None and not isinstance(feature_id, str):
+                raise ValueError("feature_id must be a string.")
             return handler._send_json(
                 create_board_card(title, description=description,
-                                  goal_text=goal_text), 201)
+                                  goal_text=goal_text,
+                                  feature_id=feature_id), 201)
+        except board_module.FeatureNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
     if path.startswith("/api/board/cards/") \
@@ -504,6 +779,48 @@ def handle_board_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(message, 409)
         return handler._send_json({"ok": ok, "message": message},
                                   200 if ok else 409)
+
+
+def handle_feature_put(handler, path: str, parsed) -> None:
+    """Serve PUT /api/board/features/<id> ."""
+    feature_id = unquote(path[len("/api/board/features/"):])
+    try:
+        body = json.loads(handler._read_body() or b"{}")
+        title = body.get("title")
+        description = body.get("description")
+        status = body.get("status")
+        for name, value in (("title", title),
+                            ("description", description),
+                            ("status", status)):
+            if value is not None and not isinstance(value, str):
+                raise ValueError("%s must be a string." % name)
+        feature = update_feature(feature_id, title=title,
+                                 description=description, status=status)
+        return handler._send_json(feature)
+    except board_module.FeatureNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("Feature not found"):
+            return handler._send_error_json(message, 404)
+        return handler._send_error_json(message, 400)
+
+
+def handle_feature_delete(handler, path: str, parsed) -> None:
+    """Serve DELETE /api/board/features/<id> ."""
+    feature_id = unquote(path[len("/api/board/features/"):])
+    try:
+        delete_feature(feature_id)
+        return handler._send_json({"ok": True})
+    except board_module.FeatureNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("Feature not found"):
+            return handler._send_error_json(message, 404)
+        return handler._send_error_json(message, 400)
+    except OSError as exc:
+        return handler._send_error_json(str(exc), 500)
 
 
 def handle_board_put(handler, path: str, parsed) -> None:

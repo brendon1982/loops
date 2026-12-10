@@ -117,7 +117,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if path == "/api/events":
             return self._serve_sse()
         if path == "/api/board" or path == "/api/board/history" \
-                or path.startswith("/api/board/cards/"):
+                or path.startswith("/api/board/cards/") \
+                or path == "/api/board/features" \
+                or path.startswith("/api/board/features/"):
             return board_api.handle_board_get(self, path, parsed)
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
@@ -193,7 +195,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send_error_json(str(exc), 400)
         if parsed.path == "/api/board/cards" \
-                or parsed.path.startswith("/api/board/cards/"):
+                or parsed.path.startswith("/api/board/cards/") \
+                or parsed.path == "/api/board/features" \
+                or parsed.path.startswith("/api/board/features/"):
             return board_api.handle_board_post(self, parsed.path, parsed)
         if parsed.path == "/api/scheduler/start":
             ok, message = scheduler_service.scheduler_start()
@@ -206,6 +210,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/board/features/"):
+            return board_api.handle_feature_put(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_put(self, parsed.path, parsed)
         if parsed.path.startswith("/api/goals/"):
@@ -220,6 +226,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
             ok, message = scheduler_service.scheduler_stop()
             return self._send_json({"ok": ok, "message": message},
                                    200 if ok else 409)
+        if parsed.path.startswith("/api/board/features/"):
+            return board_api.handle_feature_delete(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_delete(self, parsed.path, parsed)
         if parsed.path == "/api/feeder/stop":

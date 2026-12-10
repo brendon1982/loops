@@ -219,6 +219,36 @@ class BoardSSEChannelTest(unittest.TestCase):
         self.assertEqual(
             event_bus_module.bus.subscriber_count("board"), 0)
 
+    def test_board_channel_receives_feature_lifecycle_publishes(self):
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=board", wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed("board"))
+            feature = board_api.create_feature("Live Feature",
+                                               description="d")
+            board_api.update_feature(feature["id"], title="Renamed")
+            board_api.move_feature(feature["id"], status="running")
+            board_api.delete_feature(feature["id"])
+            self.assertTrue(self._wait_for(
+                lambda: all(tag in wfile.getvalue() for tag in (
+                    b"event: feature_created",
+                    b"event: feature_updated",
+                    b"event: feature_moved",
+                    b"event: feature_deleted"))))
+        finally:
+            sse.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        self.assertIn(b"event: feature_created", data)
+        self.assertIn(b"event: feature_updated", data)
+        self.assertIn(b"event: feature_moved", data)
+        self.assertIn(b"event: feature_deleted", data)
+        self.assertIn(b"Renamed", data)
+        self.assertIn(b'"status": "running"', data)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+
     def test_board_channel_receives_scheduler_status_publishes(self):
         wfile = FakeWFile()
         handler = FakeHandler("/api/events?channel=board", wfile)
