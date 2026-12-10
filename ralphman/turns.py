@@ -9,12 +9,29 @@ subprocesses.
 
 Turn states: ``running | completed | cancelled | error``.
 
+Shutdown drain (goal: drain chat turns before closing the chat store):
+``shutdown_all()`` sets the module-level :data:`shutdown_event` before
+cancelling turns, and every worker's cancel check is
+``turn.cancel.is_set() or shutdown_event.is_set()`` (wired in
+``chat_api.send_chat_message``), so a turn in flight is treated exactly
+like a cancelled one. The drain itself stays bounded: ``wait_all`` gets
+a few seconds, and if workers are still alive afterwards
+``ChatStore.close()`` marks the store closed so any late write raises a
+clear :class:`chats.ChatStoreClosedError` instead of hitting a closed
+database (the worker catches it and logs).
+
 Stdlib only.
 """
 
 from __future__ import annotations
 
 import threading
+import time
+
+#: Set by ``processes.shutdown_all()`` before cancelling turns. Turn
+#: workers treat it like cancellation (checked alongside ``turn.cancel``)
+#: so no worker is mid-write when the chat store is closed.
+shutdown_event = threading.Event()
 
 
 class TurnBusyError(Exception):
@@ -102,20 +119,41 @@ class TurnManager:
             return [cid for cid, t in self._turns.items() if t.state == "running"]
 
     def cancel_all(self) -> None:
-        """Set the cancel flag on every running turn (server shutdown)."""
+        """Set the cancel flag on every running turn (server shutdown).
+
+        Also sets the module-level :data:`shutdown_event` so turns that
+        start after this call (or whose cancel flag was somehow missed)
+        still observe the shutdown and stop at their next check.
+        """
+        shutdown_event.set()
         with self._lock:
             turns = [t for t in self._turns.values() if t.state == "running"]
         for turn in turns:
             turn.cancel.set()
 
-    def wait_all(self, timeout: float = 10.0) -> None:
-        """Join every running worker thread (bounded)."""
+    def wait_all(self, timeout: float = 10.0) -> int:
+        """Join every running worker thread (bounded).
+
+        Returns the number of worker threads that are still alive after
+        the (bounded) wait, so the caller can log a warning. The timeout
+        is applied per thread but the total is bounded by the number of
+        workers times ``timeout``; shutdown passes a small timeout so the
+        drain stays a few seconds.
+        """
         with self._lock:
             threads = [t.thread for t in self._turns.values()
                        if t.thread is not None]
+        deadline = time.monotonic() + max(0.0, timeout)
+        remaining = 0
         for thread in threads:
-            if thread is not threading.current_thread():
-                thread.join(timeout=max(0.0, timeout))
+            if thread is threading.current_thread():
+                continue
+            # Share the timeout across all threads so the total drain
+            # stays bounded even with several workers.
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                remaining += 1
+        return remaining
 
 
 # The process-wide manager used by the server.

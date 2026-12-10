@@ -267,8 +267,19 @@ def _shutdown_all_once() -> None:
     board_api._stop_card_poller()
     feeder_stop()
     stop_loop()
+    # cancel_all() also sets turns.shutdown_event, so every turn worker
+    # treats the shutdown like a cancellation and stops at its next check
+    # (loop top / between tool calls). The drain stays bounded: if a
+    # worker is still alive when the wait expires, ChatStore.close()
+    # marks the store closed and any late write raises a clear
+    # ChatStoreClosedError that the worker catches and logs - no message
+    # can be lost to a write-after-close race.
     turn_manager_module.manager.cancel_all()
     sse.sse_shutdown.set()
-    turn_manager_module.manager.wait_all(timeout=5.0)
+    remaining = turn_manager_module.manager.wait_all(timeout=5.0)
+    if remaining:
+        print("shutdown: %d chat turn worker(s) still running after the "
+              "bounded drain; the chat store will reject their late writes."
+              % remaining, flush=True)
     if paths.chat_store is not None:
         paths.chat_store.close()

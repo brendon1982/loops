@@ -58,6 +58,17 @@ class ChatNotFoundError(Exception):
     """Raised when a chat id does not exist in the catalogue."""
 
 
+class ChatStoreClosedError(Exception):
+    """Raised when the store is used after :meth:`ChatStore.close`.
+
+    Shutdown drains the chat turn workers with a bounded wait; if a
+    worker is still alive when ``close()`` runs, its next write must fail
+    with this clear error instead of hitting a closed SQLite database
+    ("Cannot operate on a closed database") or corrupting state. The
+    turn worker catches it and logs.
+    """
+
+
 class ChatStore:
     """Abstraction over chat persistence.
 
@@ -97,6 +108,9 @@ class ChatStore:
         # so committing per message dominated add_message; batching keeps
         # the write path fast while bounding the unflushed window.
         self._pending_writes = 0
+        # Set by close(): after that, every public method raises
+        # ChatStoreClosedError instead of touching closed connections.
+        self._closed = False
         self._migrate_catalogue()
 
     # -- catalogue ---------------------------------------------------------
@@ -326,9 +340,20 @@ class ChatStore:
             self._chat_connections[chat_id] = conn
         return conn
 
+    def _ensure_open(self) -> None:
+        """Raise :class:`ChatStoreClosedError` if the store has been closed."""
+        if self._closed:
+            raise ChatStoreClosedError(
+                "Chat store is closed; refusing to write after shutdown.")
+
     def add_message(self, chat_id: str, role: str, content: str = "",
                     tool_calls=None, tool_call_id: str = None) -> dict:
-        """Append one message to a chat. Returns the stored message."""
+        """Append one message to a chat. Returns the stored message.
+
+        Raises :class:`ChatStoreClosedError` if the store was already
+        closed (shutdown drain expired with a worker still running).
+        """
+        self._ensure_open()
         if role not in ("system", "user", "assistant", "tool"):
             raise ValueError("Invalid message role: %r" % role)
         now = time.time()
@@ -418,7 +443,13 @@ class ChatStore:
         ``ResourceWarning: unclosed database`` when the store is discarded
         (e.g. at the end of a test). Call this when the store is no longer
         needed.
+
+        After this call the store is marked closed: any later use raises
+        :class:`ChatStoreClosedError` instead of touching closed
+        connections, so a straggling turn worker fails loudly (and is
+        caught and logged by the worker) rather than corrupting state.
         """
+        self._closed = True
         self._flush_commits()
         for chat_id in list(self._chat_connections):
             self._close_chat_connections(chat_id)

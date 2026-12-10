@@ -1,90 +1,76 @@
-# Goal: Re-land goal 06 (reliable shutdown) with the startup bug fixed
+# Goal: Drain chat turns before closing the chat store on shutdown
 
-The goal-06 implementation was committed (`d46be2e`) and then fully
-reverted (`c837088`) because it broke server startup. The implementation
-was correct except for one bug. This goal: re-land it with the bug
-fixed, and commit.
+Close the race where a chat turn worker is still alive when
+`shutdown_all()` closes the chat store, losing its final messages.
 
-## What happened (context)
+## Context — the problem
 
-Commit `d46be2e` ("Goal 06: reliable shutdown — SIGTERM handler,
-idempotent shutdown_all, atexit backstop") added:
+`ralphman/processes.py::shutdown_all()` does:
 
-- `ralphman/processes.py`: idempotent `shutdown_all()` guarded by
-  `_shutdown_lock` / `_shutdown_done`, with the real work moved into
-  `_shutdown_all_once()`.
-- `ralphman/server.py`: `install_shutdown_handlers(server)` registering
-  a SIGTERM handler (raises `SystemExit(0)` so the `finally` block in
-  `main()` runs the clean shutdown) plus an `atexit` backstop;
-  `main()` catches `(KeyboardInterrupt, SystemExit)`.
-- Tests: idempotency (`test_shutdown_all_twice_is_safe`), handler
-  registration (`ShutdownHandlersTest`), and a `test_module_split.py`
-  name-list update.
-- A drive-by fix in `ralphman/agent/sinks.py` (corrected `sys.path`
-  insert depth).
+```python
+turn_manager_module.manager.cancel_all()
+sse.sse_shutdown.set()
+turn_manager_module.manager.wait_all(timeout=5.0)
+if paths.chat_store is not None:
+    paths.chat_store.close()
+```
 
-**The bug**: `install_shutdown_handlers()` accepted a `server`
-argument and, when given one, called `server.shutdown()` immediately.
-`main()` passed the freshly constructed `ThreadingHTTPServer` to it
-*before* `serve_forever()`. `BaseServer.shutdown()` stops
-`serve_forever()`, so the server shut itself down the instant it
-started: it printed the serving line and exited within milliseconds.
-The tests missed it because they tested the helper in isolation and
-stubbed `ThreadingHTTPServer` in `MainArgsTest`.
+`wait_all(timeout=5.0)` is bounded. A turn stuck in a long tool call
+that does not check its cancel flag (or a turn mid-API-call) can still
+be running when `chat_store.close()` runs. The worker's next
+`store.add_message()` then hits a closed database: those messages are
+lost and the turn errors out.
 
-## What to do
+## What to build
 
-1. **Revert the revert**: `git revert --no-edit c837088` (the revert
-   of "Goal 06 ..."). This re-applies the goal-06 changes. Resolve any
-   conflicts trivially (the tree should be at the same state as
-   `d46be2e` for the affected files).
+1. **A shutdown flag the engine respects**: add a way for
+   `shutdown_all()` to mark "shutting down" (e.g. a module-level
+   `threading.Event` in `ralphman/turns.py` or a new small module) and
+   have the turn worker treat it like cancellation — the engine
+   (`ralphman/chat_engine.py`) already checks `should_cancel()` at the
+   loop top and between tool calls, so wiring the flag into
+   `should_cancel` (or the `run()` wrapper in `ralphman/chat_api.py`)
+   is the natural hook.
 
-2. **Apply the one-line fix**: remove the eager `server.shutdown()`
-   call from `install_shutdown_handlers()`. The cleanest form: drop
-   the `server` parameter entirely — the function's job is only to
-   register the SIGTERM handler and the atexit backstop. The SIGTERM
-   handler raising `SystemExit` is sufficient to unwind
-   `serve_forever()` and reach the `finally` block in `main()`; no
-   explicit `server.shutdown()` call is needed anywhere. Update
-   `main()` to call `install_shutdown_handlers()` with no argument,
-   and update the docstrings accordingly.
+2. **Persist-then-exit for cancelled turns**: ensure a turn that is
+   cancelled during shutdown persists whatever it has (the engine
+   already persists each message as it goes; the gap is only the
+   in-flight generation). At minimum, guarantee that no worker writes
+   to the store *after* `close()`: either
+   - extend the wait so `wait_all` gets a longer, still-bounded
+     timeout and log a warning if workers remain, or
+   - make `ChatStore.close()` set a "closed" state after which
+     `add_message` raises a clear error instead of corrupting state,
+     and have the worker catch it and log.
 
-3. **Add a regression test** that would have caught the bug: construct
-   a real `ThreadingHTTPServer` (on an ephemeral port), call
-   `install_shutdown_handlers()`, and assert that `serve_forever()`
-   actually blocks (e.g. run it on a thread, assert it is still alive
-   after a short sleep, then stop it via `server.shutdown()` from the
-   test and join). Keep it fast and deterministic.
+   Pick the simpler of the two and document the choice in the module
+   docstring.
 
-4. **Run the full test suite** (`run_tests.py`) and make sure it
-   passes.
-
-5. **Commit** with a message like:
-   `Goal 06 (re-land): reliable shutdown — SIGTERM handler, idempotent shutdown_all, atexit backstop; fix startup bug (no eager server.shutdown())`
+3. **Ordering**: keep `chat_store.close()` last in `shutdown_all()`,
+   but only after the turn drain completes (or the bounded wait
+   expires with the guard from step 2 in place).
 
 ## Constraints
 
-- **Do NOT launch the web server** (`python server.py` / `ralphman.sh`)
-  at any point. Verification is exclusively via the test suite: the
-  regression test proves `serve_forever()` blocks after handler
-  installation, which is the startup guarantee. If you are tempted to
-  start the server to "check it works", don't — the tests cover it.
-- Do not change the shutdown *order* in `shutdown_all()`; the
-  idempotency guard and `_shutdown_all_once()` split from `d46be2e`
-  stay as they are.
-- Do not change the SIGTERM handler's `SystemExit(0)` mechanism or the
-  `atexit` backstop.
-- Keep the `sinks.py` path fix from `d46be2e`.
-- Stdlib only (`signal`, `atexit`).
+- Do not make shutdown unbounded: the whole drain must stay bounded
+  (a few seconds), matching the existing `wait_all` style.
+- Do not change the chat message persistence model (per-message
+  commit in `add_message` stays as is).
+- Stdlib only.
+
+## Tests
+
+- A test where a turn worker is still running when `shutdown_all()`
+  is invoked: after shutdown completes, no worker writes to the store
+  (no exceptions escaping the worker, no "closed database" errors
+  surfacing to the user as a crash).
+- A test that a cancelled turn's already-persisted messages are
+  intact after shutdown.
+- The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] The revert of `c837088` is applied (goal-06 changes are back).
-- [ ] `install_shutdown_handlers()` no longer stops the server; the
-      regression test proves `serve_forever()` blocks after handler
-      installation (verified via tests only — the web server was never
-      launched).
-- [ ] A regression test proves `serve_forever()` blocks after handler
-      installation.
-- [ ] Full test suite passes.
-- [ ] A single commit lands the re-land plus the fix.
+- [ ] No chat message can be lost to a write-after-close race during
+      shutdown.
+- [ ] Shutdown stays bounded (no unbounded waits).
+- [ ] Tests pass; the full suite passes.

@@ -8,9 +8,11 @@ through ``paths``; turns run on the shared turn manager.
 from __future__ import annotations
 
 import json
+import sys
 from urllib.parse import unquote
 
 import chat_engine
+import chats
 from chats import ChatNotFoundError
 import events as event_bus_module
 import paths
@@ -95,12 +97,27 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                 duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),
-                should_cancel=turn.cancel.is_set,
+                # Treat a server shutdown like a cancellation: the engine
+                # checks this at the loop top and between tool calls, so a
+                # turn in flight stops before the chat store is closed.
+                should_cancel=lambda: (turn.cancel.is_set()
+                                       or turn_manager_module.shutdown_event.is_set()),
             )
             turn.state = "completed"
         except chat_engine.TurnCancelled:
             # The engine already published turn_cancelled on its exit path.
             turn.state = "cancelled"
+        except chats.ChatStoreClosedError as exc:
+            # The bounded shutdown drain expired with this worker still
+            # running and the store was closed underneath it. The
+            # already-persisted messages are intact (add_message commits
+            # per message); only the in-flight generation is lost. Log
+            # instead of crashing the worker or surfacing a "closed
+            # database" error to the user.
+            turn.error = str(exc) or exc.__class__.__name__
+            turn.state = "error"
+            print("chat turn %s stopped during shutdown: %s" % (chat_id, exc),
+                  file=sys.stderr, flush=True)
         except Exception as exc:  # noqa: BLE001 - reported via turn state
             turn.error = str(exc) or exc.__class__.__name__
             turn.state = "error"
