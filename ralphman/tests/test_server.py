@@ -11,7 +11,6 @@ import atexit
 import os
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -28,6 +27,10 @@ import index_render  # noqa: E402
 import paths  # noqa: E402
 import processes  # noqa: E402
 import server  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import journal_mode_of  # noqa: E402
 
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
@@ -148,12 +151,8 @@ class ConfigureTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"))
         for db_path in (paths.CHAT_DB_FILE, paths.BOARD_DB_FILE):
-            conn = sqlite3.connect(db_path)
-            try:
-                mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
-                self.assertEqual(mode.lower(), "wal", db_path)
-            finally:
-                conn.close()
+            mode = journal_mode_of(db_path)
+            self.assertEqual(mode.lower(), "wal", db_path)
 
     def test_journal_mode_seam_off_is_forwarded_to_both_stores(self):
         # Test-only seam: an explicit journal mode replaces the WAL
@@ -163,12 +162,8 @@ class ConfigureTest(unittest.TestCase):
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
         for db_path in (paths.CHAT_DB_FILE, paths.BOARD_DB_FILE):
-            conn = sqlite3.connect(db_path)
-            try:
-                mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
-                self.assertNotEqual(mode.lower(), "wal", db_path)
-            finally:
-                conn.close()
+            mode = journal_mode_of(db_path)
+            self.assertNotEqual(mode.lower(), "wal", db_path)
             self.assertFalse(os.path.exists(db_path + "-wal"))
             self.assertFalse(os.path.exists(db_path + "-shm"))
 

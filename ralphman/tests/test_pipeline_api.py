@@ -17,7 +17,6 @@ import io
 import json
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import threading
@@ -40,6 +39,10 @@ import sse  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import inspect_connect  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
@@ -180,7 +183,7 @@ class PipelineApiTest(PathsTemplateMixin, unittest.TestCase):
     def _write_event(self, run_id, step_id, kind="step", payload=None,
                      iteration=1, step=0):
         """Insert one ``pipeline_events`` row directly with sqlite."""
-        conn = sqlite3.connect(paths.BOARD_DB_FILE)
+        conn = inspect_connect(paths.BOARD_DB_FILE)
         try:
             conn.execute(
                 "INSERT INTO pipeline_events (run_id, step_id, iteration, "

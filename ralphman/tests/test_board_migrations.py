@@ -468,7 +468,9 @@ class BoardSchemaTests(unittest.TestCase):
         try:
             schema.migrate(fresh)
             stepped_path = os.path.join(self.tmpdir, "stepped.db")
-            stepped = sqlite3.connect(stepped_path, isolation_level=None)
+            # Migration-style connection (autocommit); the journal-mode
+            # seam keeps the throwaway database off WAL.
+            stepped = migrations.connect(stepped_path, journal_mode="OFF")
             try:
                 for m in schema.migrations:
                     partial = migrations.Schema("board", [m])

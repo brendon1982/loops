@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -32,6 +31,10 @@ import scheduler_service  # noqa: E402
 
 from shared.prompts import DEFAULT_PROMPT  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import inspect_connect  # noqa: E402
+
 
 class ResolveLoopInstructionsTest(unittest.TestCase):
     def setUp(self):
@@ -43,7 +46,7 @@ class ResolveLoopInstructionsTest(unittest.TestCase):
 
     def _make_board(self, prompt: str = None) -> None:
         """Create a migrated board DB, optionally writing the prompt row."""
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             board_migrations.BOARD_SCHEMA.migrate(conn)
             if prompt is not None:
@@ -70,7 +73,7 @@ class ResolveLoopInstructionsTest(unittest.TestCase):
     def test_missing_table_falls_through_to_settings(self):
         # A database without the loop_config table (e.g. an old board
         # file) must not fail the loop; it falls through.
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             conn.execute("CREATE TABLE unrelated (x INTEGER)")
             conn.commit()

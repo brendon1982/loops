@@ -8,7 +8,6 @@ registry).
 """
 
 import os
-import sqlite3
 import sys
 import unittest
 from pathlib import Path
@@ -24,6 +23,7 @@ from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
+from tools.test_db import inspect_connect  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
@@ -49,7 +49,7 @@ class SearchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.T
 
     def write_goal(self, card, title, body):
         """Write the goal row the way board_api._write_goal_text does."""
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         try:
             conn.execute(
                 "INSERT OR REPLACE INTO goal (id, title, body, prompt) "

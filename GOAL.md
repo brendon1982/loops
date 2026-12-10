@@ -1,120 +1,125 @@
-# Goal 20: Harden SQLite journal-mode pragmas against lock contention (test flake + production robustness)
+# Goal 21: Root out raw `sqlite3.connect` calls in tests behind a shared test helper
 
 ## Background
 
-`ralphman/tests/test_coordinator_api.py::test_stopped_coordinator_does_not_trigger_pipelines`
-flakes intermittently with:
+Production DB connections are already disciplined: every runtime call
+site goes through `tools/sqlite_conn.py` (writer/reader/readonly,
+WAL, busy timeout, row factory), with the single documented exclusion
+of `ralphman/migrations/registry.py::connect()` for migration
+connections (autocommit, own timeout semantics).
 
-```
-sqlite3.OperationalError: database is locked
-```
+Tests are not. A sweep found ~48 raw `sqlite3.connect()` calls
+scattered directly in test files, bypassing both the production
+factories and the two shared template harnesses
+(`ralphman/tests/db_template.py`, `tools/db_template.py`):
 
-raised from `tools/sqlite_conn.py` (`connect()`, the
-`PRAGMA journal_mode=...` line) via `board.py::get_feature`.
+| File | Raw connects |
+|---|---|
+| `ralphman/tests/test_board.py` | 20 |
+| `ralphman/tests/test_chats.py` | 9 |
+| `tools/test_board_insight.py` | 5 |
+| `tools/test_board_query.py` | 3 |
+| `ralphman/tests/test_scheduler_service.py` | 2 |
+| `ralphman/tests/test_server.py` | 2 |
+| `ralphman/tests/test_agent_sinks.py`, `test_board_api.py`, `test_board_migrations.py`, `test_board_sse.py`, `test_db_template.py`, `test_migrations.py`, `test_pipeline_api.py`, `tools/test_board_search.py` | 1 each |
 
-Root cause (investigated and confirmed):
-
-1. The test POSTs `/api/coordinator/start`, which starts the
-   coordinator's housekeeping thread (`Coordinator._run` →
-   `refresh_attention()` every `REFRESH_INTERVAL` = 2s), which reads
-   and writes the test's temp `board.db`.
-2. The test then calls `coordinator.run_pipeline(feature_id)`
-   **inline on the main thread** while that housekeeping thread is
-   concurrently touching the same database.
-3. Every board connection re-executes `PRAGMA journal_mode=...`. A
-   journal-mode *change* pragma needs an exclusive lock and can fail
-   with `SQLITE_BUSY` immediately (it does not wait out the busy
-   timeout the way ordinary statements do). The two threads race and
-   the main thread's connection dies.
-
-The parallel test sharding (`run_tests_parallel.py`) is NOT the
-cause: each module gets its own temp dir via `paths.configure()`, so
-no two sharded modules share a DB file. The 32-worker run only
-widens the timing window (CPU contention → more thread
-interleaving), which is why the flake surfaced after the parallel
-refactor.
+Most of these are direct inspection/assertion queries against
+throwaway test databases (checking rows, schema, goal DBs). They work,
+but each one re-decides journal mode, timeout, and row factory ad hoc,
+and they drift from the discipline the harnesses and factories
+establish.
 
 ## What to do
 
-### Fix A (test hygiene — zero production impact)
+### 1. Add a small test-only connection helper
 
-In `ralphman/tests/test_coordinator_api.py`,
-`test_stopped_coordinator_does_not_trigger_pipelines`: ensure the
-coordinator's housekeeping thread is not concurrently touching the
-board DB while the test drives `run_pipeline()` inline. Options, in
-preference order:
+Create **`tools/test_db.py`** — the appropriate home for it: it sits
+next to `tools/sqlite_conn.py` (the production factory it mirrors) and
+next to `tools/db_template.py` (the existing board-tool test harness),
+and it is importable from both test trees (`ralphman/tests/` and
+`tools/`) with just the repo root on `sys.path`, matching the import
+discipline of `tools/db_template.py`.
 
-1. Stop the coordinator (or otherwise prevent the housekeeping
-   thread from starting) before the inline `run_pipeline` call, and
-   restart it for the part of the test that asserts the pending round
-   runs after `/api/coordinator/start`.
-2. Or make the test wait for / join any in-flight housekeeping pass
-   before the inline call.
+The helper should be deliberately tiny — a thin, opinionated wrapper,
+not a framework. Suggested surface (adjust names/shape as fits the
+repo's style, but keep it minimal):
 
-Keep the test's assertions unchanged: the rollup transition happens
-while stopped, no pipeline run is triggered while stopped, and
-starting the coordinator resumes the pending round to a `clean`
-outcome with the feature `complete`.
+- `inspect_connect(path, *, row_factory=True, timeout=...)` — open a
+  throwaway test database for inspection/assertion queries. Defaults
+  chosen for test ergonomics: `journal_mode="OFF"` (throwaway DBs skip
+  the WAL close-time checkpoint — the established test seam),
+  `sqlite3.Row` row factory, short busy timeout.
+- A context-manager variant (mirroring `sqlite_conn.connection`) for
+  the many call sites that want commit/rollback/close discipline.
+- Module docstring stating the rule: **tests open throwaway databases
+  only through this helper or the template harnesses; raw
+  `sqlite3.connect` in test files is not allowed** (enforced by the
+  sweep in step 3). Production code never imports this module.
 
-### Fix B (production hardening — `tools/sqlite_conn.py`)
+Do NOT route the helper through `tools/sqlite_conn.connect` in a way
+that changes production behaviour; it may call it with the test seam
+(`journal_mode="OFF"`) or use `sqlite3.connect` directly — whichever
+keeps the production factory untouched and the helper honest about
+being test-only.
 
-Make the `PRAGMA journal_mode=...` line in `connect()` best-effort,
-mirroring the pattern that already exists in
-`ralphman/migrations/registry.py::connect()` (which wraps the same
-pragma in `try/except sqlite3.OperationalError` with a comment
-explaining it is not fatal):
+### 2. Migrate every raw call site
 
-- Catch `sqlite3.OperationalError` around the journal-mode pragma
-  only. If it fails, skip it and let the connection proceed.
-- Do NOT guard `PRAGMA synchronous=NORMAL` — it is a per-connection
-  setting that takes no locks and cannot fail with `SQLITE_BUSY`.
-- Update the module docstring and the inline comment to document the
-  new behaviour and the reasoning:
-  - Journal mode is a durable property of the database file, not of
-    the connection: once any writer switches the file to WAL, every
-    later connection inherits it whether or not it re-issues the
-    pragma. A failed pragma almost always means another connection
-    holds the lock because it is writing — i.e. the file is already
-    WAL.
-  - Worst case (a legacy rollback-journal DB whose first writer hits
-    a lock during the pragma): that connection continues in the old
-    mode — writes still work, just with the slower per-commit fsync
-    cost; the next uncontended connection flips the file to WAL.
-    Transient perf blip, never a correctness issue.
-  - The migration registry already treats this pragma as best-effort,
-    so the "WAL enforced on every connection" guarantee was never
-    actually held; this makes the two connection paths consistent.
-- The success path must remain byte-for-byte identical: when the
-  pragma succeeds, behaviour is unchanged.
-- The `journal_mode` test-only seam (explicit value like `"OFF"`)
-  keeps working exactly as before; the guard applies to it too.
+Replace all ~48 raw `sqlite3.connect()` calls listed above with the
+helper. Rules:
 
-### Explicitly out of scope
+- Preserve each test's semantics exactly: same queries, same
+  assertions, same expected rows. This is a plumbing change, not a
+  behaviour change.
+- Where a test intentionally exercises a specific journal mode or
+  concurrency behaviour (e.g. tests that must keep WAL — the
+  `db_template.py` docstring notes modules exercising concurrent
+  access must keep `journal_mode=None`), pass the appropriate keyword
+  explicitly rather than forcing the default.
+- Where a call site is genuinely testing the connection factory
+  itself (e.g. `tools/test_sqlite_conn.py`), leave it alone — testing
+  the factory with the factory would be circular.
 
-- Do NOT change the sharding in `run_tests_parallel.py` — the
-  per-module temp-dir isolation is correct.
-- Do NOT change `PipelineEventSink`'s `journal_mode` forwarding or
-  any other coordinator behaviour (a follow-up may forward the test
-  seam into the sink; keep this goal focused).
-- Do NOT change busy timeouts, WAL settings, or synchronous levels.
+### 3. Add a guard so it stays rooted out
+
+Add a lightweight test (in `tools/` or `ralphman/tests/`, following
+the repo's existing test conventions) that scans the test tree for
+raw `sqlite3.connect(` occurrences and fails if any are found, with
+an explicit allowlist for:
+
+- `tools/test_sqlite_conn.py` (factory self-tests)
+- `tools/test_db.py` itself (the helper's implementation)
+- any other call site justified in a comment in the allowlist
+
+Keep the scan simple (text scan over `*.py` under the test trees,
+excluding `__pycache__`); no AST parsing needed.
+
+## Explicitly out of scope
+
+- No changes to `tools/sqlite_conn.py` or `ralphman/migrations/registry.py`
+  (Goal 20 owns the best-effort pragma hardening there).
+- No changes to the production call sites — they are already routed
+  through the two production touch points.
+- No restructuring of the template harnesses (`db_template.py`); they
+  stay as they are. The helper complements them for inspection
+  queries.
+- No changes to `run_tests_parallel.py` sharding.
 
 ## Verification
 
-1. `python run_tests.py` — full suite green (53 Python modules +
-   JS).
-2. Repeat the previously flaky module several times to confirm the
-   flake is gone, e.g.:
-   `python -m unittest discover -s ralphman/tests -t ralphman/tests -p test_coordinator_api.py`
-   run ~10 times, all passing.
-3. `python run_tests_parallel.py` — full parallel run green.
-4. Confirm the production success path is untouched: a quick manual
-   check that the server still starts and the board DB is still in
-   WAL mode after a normal run (`PRAGMA journal_mode;` on
-   `ralphman/data/board.db` returns `wal`).
+1. `python run_tests.py` — full suite green (53 Python modules + JS).
+2. `python run_tests_parallel.py` — full parallel run green.
+3. The new guard test passes, and deliberately adding a raw
+   `sqlite3.connect` to a scratch test file makes it fail (sanity
+   check, then remove the scratch file).
+4. `grep -rn "sqlite3.connect" --include="*.py"` over the test trees
+   shows only the allowlisted files.
 
 ## Notes
 
-- Keep the diff small: Fix A is test-only; Fix B is a ~5-line
-  change plus docstring/comment updates in `tools/sqlite_conn.py`.
-- Follow the repo's existing comment style (the migration registry's
-  best-effort comment is the model to mirror).
+- Keep the helper small and boring; its value is that there is exactly
+  one place in tests that decides how a throwaway DB is opened.
+- Follow the repo's existing docstring/comment style (see
+  `tools/sqlite_conn.py` and `tools/db_template.py` for the model).
+- If during migration a call site turns out to need something the
+  helper doesn't offer, extend the helper rather than special-casing
+  the test.

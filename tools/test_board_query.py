@@ -27,6 +27,7 @@ from tools.db_template import (  # noqa: E402
 )
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.test_db import inspect_connect  # noqa: E402
 
 
 class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
@@ -80,7 +81,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
         card = self.store.create_card("Alpha")
         # Seed the goal row the way goal_create does (a fresh goal's
         # goal table is empty until the goal text is written).
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         conn.execute("INSERT OR REPLACE INTO goal (id, title, body, prompt) "
                      "VALUES (1, 'Alpha', '', '')")
         conn.commit()

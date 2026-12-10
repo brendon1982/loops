@@ -11,7 +11,6 @@ Run with:  python -m unittest ralphman.tests.test_board_api -v
 import json
 import os
 import shutil
-import sqlite3
 import tempfile
 import threading
 import time
@@ -32,6 +31,10 @@ import scheduler as scheduler_module  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import inspect_connect  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
@@ -140,7 +143,7 @@ class BoardApiTest(PathsTemplateMixin, unittest.TestCase):
 
         ``rows`` is a list of (iteration, kind, step, payload_dict).
         """
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         try:
             for iteration, kind, step, payload in rows:
                 conn.execute(

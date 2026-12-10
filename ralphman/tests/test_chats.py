@@ -13,6 +13,10 @@ import threading
 import time
 import unittest
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+from tools.test_db import inspect_connect, journal_mode_of  # noqa: E402
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
@@ -325,14 +329,14 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         """A fresh ChatStore produces databases at the latest schema version."""
         chats_schema = get_schema("chats")
         messages_schema = get_schema("chat-messages")
-        conn = sqlite3.connect(self.catalogue)
+        conn = inspect_connect(self.catalogue)
         try:
             self.assertEqual(chats_schema.current_version(conn),
                              chats_schema.latest_version)
         finally:
             conn.close()
         chat = self.store.create_chat("A")
-        conn = sqlite3.connect(chat_db_path(chat["id"], self.store.directory))
+        conn = inspect_connect(chat_db_path(chat["id"], self.store.directory))
         try:
             self.assertEqual(messages_schema.current_version(conn),
                              messages_schema.latest_version)
@@ -343,7 +347,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         """The catalogue database exists and is migrated at store init."""
         self.assertTrue(os.path.isfile(self.catalogue))
         schema = get_schema("chats")
-        conn = sqlite3.connect(self.catalogue)
+        conn = inspect_connect(self.catalogue)
         try:
             self.assertEqual(schema.current_version(conn), schema.latest_version)
             self.assertIsNotNone(_table_ddl(conn, "chats"))
@@ -357,7 +361,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         # CREATE TABLE IF NOT EXISTS, no user_version stamp. (The setUp
         # store already migrated this file, so start from a fresh one.)
         self._remove_db_files(self.catalogue)
-        conn = sqlite3.connect(self.catalogue)
+        conn = inspect_connect(self.catalogue)
         try:
             conn.execute(OLD_CATALOGUE_DDL)
             conn.execute("INSERT INTO chats (id, title, created, updated) "
@@ -370,7 +374,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         store = ChatStore(self.catalogue)
         try:
             schema = get_schema("chats")
-            conn = sqlite3.connect(self.catalogue)
+            conn = inspect_connect(self.catalogue)
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
@@ -396,7 +400,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
                          "VALUES (?, 'Legacy', 1.0, 2.0)", (chat_id,))
         path = chat_db_path(chat_id, self.store.directory)
         self._remove_db_files(path)
-        conn = sqlite3.connect(path)
+        conn = inspect_connect(path)
         try:
             conn.execute(OLD_MESSAGES_DDL)
             conn.execute(
@@ -414,7 +418,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             # inspecting it.
             messages = store.list_messages(chat_id)
             schema = get_schema("chat-messages")
-            conn = sqlite3.connect(path)
+            conn = inspect_connect(path)
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
@@ -453,7 +457,7 @@ class TimeBasedFlushTest(unittest.TestCase):
         the buffered write actually reached disk rather than sitting in
         the store's open transaction.
         """
-        conn = sqlite3.connect(self.catalogue)
+        conn = inspect_connect(self.catalogue)
         try:
             row = conn.execute(
                 "SELECT updated FROM chats WHERE id = ?", (chat_id,)
@@ -545,11 +549,8 @@ class JournalModeSeamTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _journal_mode(self, db_path):
-        conn = sqlite3.connect(db_path)
-        try:
-            return conn.execute("PRAGMA journal_mode").fetchone()[0]
-        finally:
-            conn.close()
+        # Reader-mode inspection: must not touch the file's mode.
+        return journal_mode_of(db_path)
 
     def test_default_is_wal(self):
         # Production default: no journal_mode argument at all. The

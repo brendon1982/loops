@@ -23,6 +23,7 @@ from ralphman.agent.sinks import PipelineEventSink  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 
 from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
+from tools.test_db import inspect_connect  # noqa: E402
 
 
 class PipelineEventSinkTest(unittest.TestCase):
@@ -35,8 +36,7 @@ class PipelineEventSinkTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _insert_run(self):
-        import sqlite3
-        conn = sqlite3.connect(self.db_path)
+        conn = inspect_connect(self.db_path)
         try:
             conn.execute(
                 "INSERT INTO pipeline_runs (feature_id, round, status, "
@@ -46,8 +46,7 @@ class PipelineEventSinkTest(unittest.TestCase):
             conn.close()
 
     def test_construction_migrates_board_schema(self):
-        import sqlite3
-        conn = sqlite3.connect(self.db_path)
+        conn = inspect_connect(self.db_path)
         try:
             tables = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -112,10 +111,8 @@ class AgentRunEndToEndTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_agent_run_logs_events_to_board_db(self):
-        import sqlite3
-
         sink = PipelineEventSink(self.db_path, run_id=1)
-        conn = sqlite3.connect(self.db_path)
+        conn = inspect_connect(self.db_path)
         try:
             conn.execute(
                 "INSERT INTO pipeline_runs (id, feature_id, round, status, "
@@ -154,7 +151,7 @@ class AgentRunEndToEndTest(unittest.TestCase):
             self.assertEqual(event["step_id"], 1)
 
         # The events also landed in the board database itself.
-        conn = sqlite3.connect(self.db_path)
+        conn = inspect_connect(self.db_path)
         try:
             rows = conn.execute(
                 "SELECT COUNT(*) FROM pipeline_events WHERE run_id = 1"

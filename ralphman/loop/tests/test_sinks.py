@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", ".."))
 
 from ralphman.loop.sinks import MemorySink, SqliteEventSink  # noqa: E402
+from tools.test_db import inspect_connect  # noqa: E402
 
 
 class SqliteEventSinkTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class SqliteEventSinkTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_construction_migrates_goal_schema(self):
-        conn = sqlite3.connect(self.db_path)
+        conn = inspect_connect(self.db_path)
         try:
             tables = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}

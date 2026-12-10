@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -27,14 +26,9 @@ from db_template import (  # noqa: E402
     configure_paths_with_template,
 )
 
-
-def _journal_mode(path):
-    """Return the database's current journal mode."""
-    conn = sqlite3.connect(path)
-    try:
-        return conn.execute("PRAGMA journal_mode").fetchone()[0]
-    finally:
-        conn.close()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import journal_mode_of as _journal_mode  # noqa: E402
 
 
 class _BoardTemplateConsumer(BoardTemplateMixin, unittest.TestCase):

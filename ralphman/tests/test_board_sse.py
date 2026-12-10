@@ -39,6 +39,10 @@ import sse  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", ".."))
+from tools.test_db import inspect_connect  # noqa: E402
+
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
                "INSTANCE",
@@ -159,8 +163,7 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         return board_api.create_board_card(title)
 
     def _write_goal_event(self, card, kind="step", payload=None):
-        import sqlite3
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         try:
             conn.execute(
                 "INSERT INTO events (iteration, kind, step, payload, "

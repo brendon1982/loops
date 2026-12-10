@@ -8,7 +8,6 @@ enforcement (no writes occur).
 
 import json
 import os
-import sqlite3
 import sys
 import time
 import unittest
@@ -27,11 +26,12 @@ from tools.db_template import (  # noqa: E402
 )
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.test_db import inspect_connect  # noqa: E402
 
 
 def insert_event(goal_db, iteration, kind, step, payload, created):
     """Seed one row into a goal database's events table."""
-    conn = sqlite3.connect(goal_db)
+    conn = inspect_connect(goal_db)
     try:
         conn.execute(
             "INSERT INTO events (iteration, kind, step, payload, created) "
@@ -44,7 +44,7 @@ def insert_event(goal_db, iteration, kind, step, payload, created):
 
 def insert_iteration(goal_db, number, status="done"):
     """Seed one row into a goal database's iterations table."""
-    conn = sqlite3.connect(goal_db)
+    conn = inspect_connect(goal_db)
     try:
         conn.execute(
             "INSERT OR REPLACE INTO iterations (number, status) "
@@ -241,7 +241,7 @@ class BoardStatsTests(InsightToolTestCase):
         now = time.time()
         # backlog: one old goal.
         old = self.store.create_card("Old backlog")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET created = ? WHERE id = ?",
                      (now - 10 * 86400.0, old["id"]))
         conn.commit()
@@ -259,7 +259,7 @@ class BoardStatsTests(InsightToolTestCase):
         failed = self.store.create_card("Failed one", column="failed")
         # wip: one started goal.
         wip = self.store.create_card("Wip one", column="wip")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",
                      (now - 3600.0, wip["id"]))
         conn.execute("UPDATE cards SET finished_at = ? WHERE id = ?",
@@ -289,7 +289,7 @@ class BoardStatsTests(InsightToolTestCase):
         now = time.time()
         wip = self.store.create_card("Wip one", column="wip")
         failed = self.store.create_card("Failed one", column="failed")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",
                      (now - 3600.0, wip["id"]))  # 1 hour ago: in window.
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",

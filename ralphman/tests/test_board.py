@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+from tools.test_db import inspect_connect, journal_mode_of  # noqa: E402
 
 # Import the migrations package the same way board.py does, so both refer
 # to the same module object (and the same schema registry). Importing the
@@ -125,7 +126,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_goal_database_is_migrated(self):
         card = self.store.create_card("A")
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         try:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             self.assertEqual(version, board_migrations.GOAL_SCHEMA.latest_version)
@@ -359,7 +360,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
 
     def _index_rows(self, card_id=None):
         """Return the card_search rows, optionally for one card."""
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             if card_id is None:
                 rows = conn.execute(
@@ -376,7 +377,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
 
     def _write_goal_row(self, card, title, body):
         """Write the goal row the way board_api._write_goal_text does."""
-        conn = sqlite3.connect(card["goal_db"])
+        conn = inspect_connect(card["goal_db"])
         try:
             conn.execute(
                 "INSERT OR REPLACE INTO goal (id, title, body, prompt) "
@@ -460,14 +461,14 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         # Wipe the index to simulate a database created before the
         # FTS5 migration, then construct a fresh store over the same
         # directory: the bootstrap must rebuild the index.
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             conn.execute("DELETE FROM card_search")
             conn.commit()
         finally:
             conn.close()
         BoardStore(self.board_path, journal_mode="OFF")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_search").fetchone()[0]
@@ -486,7 +487,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         card = self.store.create_card("Alpha")
         tags = self.store.add_tags(card["id"], ["urgent", "bug"])
         self.assertEqual(tags, ["bug", "urgent"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             names = sorted(r[0] for r in conn.execute("SELECT name FROM tags"))
             links = conn.execute(
@@ -501,7 +502,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         tags = self.store.add_tags(card["id"], ["  URGENT ", "Bug"])
         self.assertEqual(tags, ["bug", "urgent"])
         # Normalisation dedupes: one tag row per normalised name.
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             count = conn.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
         finally:
@@ -518,7 +519,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_tags(card["id"], ["urgent"])
         tags = self.store.add_tags(card["id"], ["urgent"])
         self.assertEqual(tags, ["urgent"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             links = conn.execute(
                 "SELECT COUNT(*) FROM card_tags").fetchone()[0]
@@ -540,7 +541,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_tags(card["id"], ["urgent", "bug"])
         remaining = self.store.remove_tags(card["id"], ["urgent"])
         self.assertEqual(remaining, ["bug"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             names = sorted(r[0] for r in conn.execute("SELECT name FROM tags"))
         finally:
@@ -582,7 +583,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         card = self.store.create_card("Alpha")
         self.store.add_tags(card["id"], ["urgent"])
         self.store.delete_card(card["id"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             links = conn.execute(
                 "SELECT COUNT(*) FROM card_tags").fetchone()[0]
@@ -773,7 +774,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], a["id"], "related_to")
         self.store.delete_card(a["id"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_links").fetchone()[0]
@@ -849,7 +850,7 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         card = self.store.create_card("Alpha")
         self.store.add_comment(card["id"], "user", "note")
         self.store.delete_card(card["id"])
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_comments").fetchone()[0]
@@ -866,7 +867,7 @@ class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
         return None
 
     def _prompt_row(self):
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             return conn.execute(
                 "SELECT id, prompt FROM loop_config WHERE id = 1"
@@ -882,7 +883,7 @@ class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
         pre-migrated template copy already has the default row, so the
         tests that exercise seeding start from a deleted row.
         """
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             conn.execute("DELETE FROM loop_config WHERE id = 1")
             conn.commit()
@@ -920,7 +921,7 @@ class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(row[1], "First.")
 
     def _set_prompt_row(self, prompt: str) -> None:
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             conn.execute(
                 "UPDATE loop_config SET prompt = ? WHERE id = 1", (prompt,))
@@ -1026,7 +1027,7 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
 
     def _index_rows(self, feature_id=None):
         """Return the card_search rows, optionally for one feature."""
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             if feature_id is None:
                 rows = conn.execute(
@@ -1043,7 +1044,8 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
 
     def _match(self, query):
         """Return the card_search rows matching an FTS5 query."""
-        conn = sqlite3.connect(self.board_path)
+        # row_factory=False: the caller compares plain tuples.
+        conn = inspect_connect(self.board_path, row_factory=False)
         try:
             return conn.execute(
                 "SELECT card_id, source FROM card_search "
@@ -1325,14 +1327,14 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
     def test_bootstrap_rebuilds_empty_index_with_existing_features(self):
         """A store built over a pre-existing (unindexed) board rebuilds."""
         self.store.create_feature("Alpha", description="bootstrapped")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             conn.execute("DELETE FROM card_search")
             conn.commit()
         finally:
             conn.close()
         BoardStore(self.board_path, journal_mode="OFF")
-        conn = sqlite3.connect(self.board_path)
+        conn = inspect_connect(self.board_path)
         try:
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_search").fetchone()[0]
@@ -1356,11 +1358,9 @@ class JournalModeSeamTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _journal_mode(self, board_path):
-        conn = sqlite3.connect(board_path)
-        try:
-            return conn.execute("PRAGMA journal_mode").fetchone()[0]
-        finally:
-            conn.close()
+        # Reader-mode inspection: the connection must not touch the
+        # file's journal mode (the test asserts on the store's).
+        return journal_mode_of(board_path)
 
     def test_default_is_wal(self):
         # Production default: no journal_mode argument at all.

@@ -202,7 +202,9 @@ class MigrateTests(unittest.TestCase):
 
             # Step-up: migrate one version at a time on a separate database.
             stepped_path = os.path.join(self.tmpdir, "stepped.db")
-            stepped = sqlite3.connect(stepped_path, isolation_level=None)
+            # Migration-style connection (autocommit); the journal-mode
+            # seam keeps the throwaway database off WAL.
+            stepped = migrations.connect(stepped_path, journal_mode="OFF")
             try:
                 # Step up one version at a time: apply each migration
                 # individually via single-migration schemas.

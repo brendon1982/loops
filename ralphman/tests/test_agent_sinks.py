@@ -6,13 +6,15 @@ Run with:  python -m unittest ralphman.tests.test_agent_sinks -v
 
 import os
 import shutil
-import sqlite3
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+from tools.test_db import journal_mode_of  # noqa: E402
 
 # Import the migrations package the same way sinks.py does, so both refer
 # to the same module object (and the same schema registry). Importing the
@@ -43,11 +45,8 @@ class JournalModeSeamTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _journal_mode(self, db_path):
-        conn = sqlite3.connect(db_path)
-        try:
-            return conn.execute("PRAGMA journal_mode").fetchone()[0]
-        finally:
-            conn.close()
+        # Reader-mode inspection: must not touch the file's mode.
+        return journal_mode_of(db_path)
 
     def _make_run(self, store):
         feature = store.create_feature("Feature")
