@@ -51,9 +51,11 @@ _CARD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 #: Feature ids are uuid4 hex too (see board.create_feature).
 _FEATURE_ID_RE = _CARD_ID_RE
 
-#: SSE channel names: the board channel plus per-card channels.
+#: SSE channel names: the board channel, per-card channels, and the
+#: per-feature pipeline channel (goal 16).
 BOARD_CHANNEL = "board"
 CARD_CHANNEL_PREFIX = "card-"
+FEATURE_CHANNEL_PREFIX = "feature-"
 
 #: How often the card-event poller checks watched goal databases.
 CARD_POLL_INTERVAL = 0.5
@@ -298,6 +300,57 @@ def card_events(card_id: str, after_seq: int = 0, limit: int = 200) -> dict:
             "lastSeq": last_seq, "events": events}
 
 
+def pipeline_step_events(run_id: int, step_id: int, after_seq: int = 0,
+                         limit: int = 200) -> dict:
+    """One pipeline step's event transcript, paged (same shape as goal events).
+
+    The rows live in board.db's ``pipeline_events`` table (goal 13);
+    ``seq`` is the table's global autoincrement key, so paging by
+    ``after_seq`` works exactly like the goal-DB event endpoint. A
+    missing run or step is a 404 (ValueError -> 404 in the router).
+    """
+    store = paths.get_board_store()
+    run = store.get_pipeline_run(int(run_id))
+    if run is None:
+        raise ValueError("Pipeline run not found: %s" % run_id)
+    steps = store.list_pipeline_steps(int(run_id))
+    if not any(step["id"] == int(step_id) for step in steps):
+        raise ValueError("Pipeline step not found: %s" % step_id)
+    conn = sqlite_conn.connect(paths.BOARD_DB_FILE, mode="reader")
+    try:
+        if limit is None:
+            rows = conn.execute(
+                "SELECT seq, iteration, kind, step, payload, created "
+                "FROM pipeline_events WHERE step_id = ? AND seq > ? "
+                "ORDER BY seq",
+                (int(step_id), after_seq)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT seq, iteration, kind, step, payload, created "
+                "FROM pipeline_events WHERE step_id = ? AND seq > ? "
+                "ORDER BY seq LIMIT ?",
+                (int(step_id), after_seq, limit)).fetchall()
+    finally:
+        conn.close()
+    events = []
+    for row in rows:
+        try:
+            payload = json.loads(row["payload"]) if row["payload"] else {}
+        except ValueError:
+            payload = {"raw": row["payload"]}
+        events.append({
+            "seq": row["seq"],
+            "iteration": row["iteration"],
+            "kind": row["kind"],
+            "step": row["step"],
+            "payload": payload,
+            "created": row["created"],
+        })
+    last_seq = events[-1]["seq"] if events else after_seq
+    return {"runId": int(run_id), "stepId": int(step_id),
+            "afterSeq": after_seq, "lastSeq": last_seq, "events": events}
+
+
 def card_history(card_id: str) -> list[dict]:
     """Full movement history for one card, oldest first."""
     validate_card_id(card_id)
@@ -325,7 +378,9 @@ def _feature_pipeline_payload(store, feature_id: str) -> dict:
 
     Read-only summary data for the feature dialog: runs (round, status,
     timestamps, outcome) and proposals (title, status, materialized card
-    id). Rich per-step rendering is goal 16.
+    id). The rich per-step rendering (goal 16) reads the dedicated
+    ``/pipeline`` endpoint; this summary stays cheap so the board list
+    does not pay for step data.
     """
     runs = [
         {"id": run["id"], "round": run["round"], "status": run["status"],
@@ -340,6 +395,88 @@ def _feature_pipeline_payload(store, feature_id: str) -> dict:
         for proposal in store.list_proposals(feature_id)
     ]
     return {"runs": runs, "proposals": proposals}
+
+
+# -- pipeline endpoints (goal 16) ----------------------------------------------
+#
+# Read-only views over the pipeline storage (goal 13): the feature's
+# runs with their steps and proposals, and one step's event transcript.
+# Live updates ride the ``feature-<id>`` SSE channel (see
+# ``_publish_pipeline`` and the coordinator's publish hooks).
+
+
+def _feature_channel(feature_id: str) -> str:
+    return FEATURE_CHANNEL_PREFIX + feature_id
+
+
+def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
+    """Publish one pipeline event on the feature's SSE channel.
+
+    The board channel also gets the event (wrapped as ``{type, data}``,
+    the ``scheduler_status`` convention) so the board view reconciles
+    without a second subscription.
+    """
+    event_bus_module.bus.publish(_feature_channel(feature_id),
+                                 event_type, payload)
+    _publish_board(event_type, {"type": event_type, "data": payload})
+
+
+def _pipeline_step_payload(store, step: dict) -> dict:
+    """One ``pipeline_steps`` row as the API's step shape."""
+    return {
+        "id": step["id"],
+        "name": step["name"],
+        "status": step["status"],
+        "started": step["started"],
+        "finished": step["finished"],
+        "tokens": step["tokens"],
+        "steps": step["steps"],
+        "error": step["error"],
+    }
+
+
+def _pipeline_proposal_payload(proposal: dict) -> dict:
+    """One ``goal_proposals`` row as the API's proposal shape."""
+    return {
+        "id": proposal["id"],
+        "run_id": proposal["run_id"],
+        "title": proposal["title"],
+        "body": proposal["body"],
+        "rationale": proposal["rationale"],
+        "status": proposal["status"],
+        "created": proposal["created"],
+        "materialized_card_id": proposal["materialized_card_id"],
+    }
+
+
+def feature_pipeline(feature_id: str) -> dict:
+    """The feature's pipeline: runs (newest first) with steps + proposals.
+
+    Each run carries its steps in execution order (name, status,
+    timestamps, tokens, steps, error) and the proposals recorded for
+    that run (title, body, rationale, status, materialized card id).
+    """
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    store.get_feature(feature_id)  # FeatureNotFoundError -> 404
+    proposals = store.list_proposals(feature_id=feature_id)
+    runs = []
+    for run in reversed(store.list_pipeline_runs(feature_id)):
+        entry = {
+            "id": run["id"],
+            "round": run["round"],
+            "status": run["status"],
+            "started": run["started"],
+            "finished": run["finished"],
+            "outcome": run["outcome"],
+            "steps": [_pipeline_step_payload(store, step)
+                      for step in store.list_pipeline_steps(run["id"])],
+            "proposals": [_pipeline_proposal_payload(proposal)
+                          for proposal in proposals
+                          if proposal["run_id"] == run["id"]],
+        }
+        runs.append(entry)
+    return {"featureId": feature_id, "runs": runs}
 
 
 def list_features() -> list[dict]:
@@ -668,7 +805,7 @@ def handle_board_get(handler, path: str, parsed) -> None:
 
 
 def handle_feature_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/board/features/<id> and .../history."""
+    """Serve GET /api/board/features/<id>, .../history and .../pipeline."""
     parts = [p for p in unquote(
         path[len("/api/board/features/"):]).split("/") if p]
     try:
@@ -678,6 +815,31 @@ def handle_feature_get(handler, path: str, parsed) -> None:
         if len(parts) == 2 and parts[1] == "history":
             return handler._send_json(
                 {"history": feature_history(feature_id)})
+        if len(parts) == 2 and parts[1] == "pipeline":
+            return handler._send_json(feature_pipeline(feature_id))
+        if len(parts) == 7 and parts[1] == "pipeline" \
+                and parts[2] == "runs" and parts[4] == "steps" \
+                and parts[6] == "events":
+            try:
+                run_id = int(parts[3])
+                step_id = int(parts[5])
+            except ValueError:
+                raise ValueError("Pipeline run not found: %s" % parts[3])
+            after_seq = 0
+            limit = 200
+            params = _query_params(parsed.query)
+            try:
+                if "after_seq" in params:
+                    after_seq = int(params["after_seq"])
+                if "limit" in params:
+                    limit = int(params["limit"])
+            except ValueError:
+                raise ValueError("after_seq and limit must be integers.")
+            if after_seq < 0 or limit < 0:
+                raise ValueError("after_seq and limit must be >= 0.")
+            return handler._send_json(
+                pipeline_step_events(run_id, step_id,
+                                     after_seq=after_seq, limit=limit))
         raise ValueError("Not found.")
     except board_module.FeatureNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)
@@ -686,6 +848,9 @@ def handle_feature_get(handler, path: str, parsed) -> None:
         if message == "Not found.":
             return handler._send_error_json(message, 404)
         if message.startswith("Feature not found"):
+            return handler._send_error_json(message, 404)
+        if message.startswith("Pipeline run not found") \
+                or message.startswith("Pipeline step not found"):
             return handler._send_error_json(message, 404)
         return handler._send_error_json(message, 400)
 

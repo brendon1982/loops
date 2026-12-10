@@ -56,10 +56,15 @@ class PipelineEventSink:
     """
 
     def __init__(self, db_path: str, run_id: int,
-                 step_id: int | None = None) -> None:
+                 step_id: int | None = None,
+                 on_event=None) -> None:
         self.db_path = db_path
         self.run_id = run_id
         self.step_id = step_id
+        # Optional callback invoked after each successful event write
+        # with the row dict (goal 16: the coordinator publishes the row
+        # on the feature's SSE channel for live transcript updates).
+        self.on_event = on_event
         conn = _migrations.connect(db_path)
         try:
             board_migrations.BOARD_SCHEMA.migrate(conn)
@@ -70,17 +75,25 @@ class PipelineEventSink:
         """Tag subsequent events with pipeline step ``step_id``."""
         self.step_id = step_id
 
-    def _write(self, statements: list[tuple[str, tuple]]) -> None:
-        """Run one or more statements in a single transaction."""
+    def _write(self, statements: list[tuple[str, tuple]]) -> int | None:
+        """Run one or more statements in a single transaction.
+
+        Returns the ``lastrowid`` of the final statement (used by
+        :meth:`emit` to report the new event's ``seq``), or ``None``
+        when no row id is available.
+        """
         # WAL + synchronous=NORMAL (set by the factory): same reasoning
         # as SqliteEventSink — the runner emits an event per step, so
         # this is the hottest write path during a pipeline run.
         conn = sqlite_conn.connect(self.db_path)
         try:
+            lastrowid = None
             conn.execute("BEGIN IMMEDIATE")
             for sql, params in statements:
-                conn.execute(sql, params)
+                cursor = conn.execute(sql, params)
+                lastrowid = cursor.lastrowid
             conn.execute("COMMIT")
+            return lastrowid
         except BaseException:
             try:
                 conn.execute("ROLLBACK")
@@ -94,13 +107,29 @@ class PipelineEventSink:
 
     def emit(self, iteration: int, kind: str, step: int | None,
              payload: dict, created: float) -> None:
-        self._write([(
+        seq = self._write([(
             "INSERT INTO pipeline_events "
             "(run_id, step_id, iteration, kind, step, payload, created) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (self.run_id, self.step_id, iteration, kind, step,
              json.dumps(payload, ensure_ascii=False), created),
         )])
+        if self.on_event is None:
+            return
+        row = {
+            "seq": seq,
+            "run_id": self.run_id,
+            "step_id": self.step_id,
+            "iteration": iteration,
+            "kind": kind,
+            "step": step,
+            "payload": payload,
+            "created": created,
+        }
+        try:
+            self.on_event(row)
+        except Exception:  # best-effort: a failed publish must not break
+            pass  # the run; the transcript is still in board.db.
 
     def iteration_start(self, number: int, created: float) -> None:
         # The pipeline has no per-iteration lifecycle table (the run and

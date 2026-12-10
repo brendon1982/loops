@@ -471,8 +471,22 @@ class FakeElement {
     const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
     const matches = (node) => parts.some((part) => {
       if (part.startsWith("[")) {
-        const name = /^\[([a-zA-Z0-9-]+)\]$/.exec(part);
-        return name ? node.getAttribute(name[1]) !== null : false;
+        // ``[attr]`` and ``[attr="value"]`` (the value may be quoted).
+        const name = /^\[([a-zA-Z0-9-]+)(?:="([^']*)")?\]$/.exec(part);
+        if (!name) return false;
+        const attr = name[1];
+        const value = name[2];
+        if (value === undefined) return node.getAttribute(attr) !== null;
+        if (node.getAttribute(attr) === value) return true;
+        // ``dataset.x = v`` sets a plain property, not an attribute; also
+        // consult the dataset (kebab attr name -> camelCase property) so
+        // ``[data-run-id="2"]`` matches ``dataset.runId === "2"``.
+        if (attr.startsWith("data-")) {
+          const prop = attr.slice(5)
+            .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+          if (node.dataset && node.dataset[prop] === value) return true;
+        }
+        return false;
       }
       const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
       if (!m) throw new Error("FakeElement.querySelectorAll does not support: " + part);

@@ -140,8 +140,7 @@
   padding: 1px 5px;
 }
 
-/* Pipeline runs and proposals in the feature dialog (read-only; the
-   rich rendering is goal 16). */
+/* Pipeline runs and proposals in the feature dialog. */
 .board-pipeline-run,
 .board-pipeline-proposal {
   border-left: 2px solid var(--border);
@@ -150,6 +149,91 @@
 }
 
 .board-pipeline-proposal { border-left-color: var(--accent); }
+
+/* Round and step header lines are full-width toggle buttons. */
+.board-pipeline-run-line,
+.board-pipeline-step-line {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.board-pipeline-run-line:hover,
+.board-pipeline-step-line:hover { color: var(--accent); }
+
+.board-pipeline-run-body {
+  padding-left: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-pipeline-step {
+  padding-left: 6px;
+  border-left: 2px solid var(--border);
+}
+
+.board-pipeline-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 6px;
+  padding-left: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* Attention block: why the feature needs attention + Resolve. */
+.board-pipeline-attention {
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: var(--hover-bg);
+  padding: 6px 9px;
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-pipeline-attention-why { color: var(--warn); }
+
+.board-pipeline-resolve {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+/* Proposal rows. */
+.board-pipeline-proposal-title { font-weight: 600; }
+
+.board-pipeline-proposal-rationale {
+  margin: 2px 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-pipeline-proposal-status {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board-pipeline-proposal-open {
+  font-size: 0.68rem;
+  padding: 1px 5px;
+  cursor: pointer;
+}
 
 /* System status line (the single Start work / Stop work switch). */
 .scheduler-status {

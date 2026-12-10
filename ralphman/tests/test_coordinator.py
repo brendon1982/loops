@@ -476,5 +476,131 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         self.assertEqual(runs[0]["outcome"], "clean")
 
 
+class PipelineEventPublishTest(CoordinatorTestBase):
+    """The sink's on_event hook publishes raw rows on the feature channel.
+
+    Goal 16: the board UI appends live transcript events from the
+    ``feature-<id>`` SSE channel, so every ``pipeline_events`` row the
+    sink writes must also be published as a ``pipeline_event`` (and
+    mirrored on the board channel wrapped as ``{type, data}``).
+    """
+
+    def _drain(self, q):
+        events = []
+        while True:
+            try:
+                events.append(q.get_nowait())
+            except Exception:
+                return events
+
+    def test_sink_events_publish_on_feature_and_board_channels(self):
+        import events as event_bus_module
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        feature_channel = "feature-" + feature["id"]
+        feature_q = event_bus_module.bus.subscribe(feature_channel)
+        board_q = event_bus_module.bus.subscribe("board")
+
+        def responder(index, call):
+            call["sink"].emit(1, "model_message", 0,
+                              {"text": "hello from step %d" % index},
+                              time.time())
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+
+        feature_events = self._drain(feature_q)
+        board_events = self._drain(board_q)
+        try:
+            event_bus_module.bus.unsubscribe(feature_channel, feature_q)
+            event_bus_module.bus.unsubscribe("board", board_q)
+        except Exception:
+            pass
+
+        rows = [e for e in feature_events if e["type"] == "pipeline_event"]
+        self.assertTrue(rows, "no pipeline_event publishes on the feature "
+                              "channel: %r" % (feature_events,))
+        # One row per emitted event: the lint step, the docs step, and
+        # the consolidation step each emit exactly one.
+        self.assertEqual(len(rows), 3)
+        payloads = [e["payload"] for e in rows]
+        self.assertEqual([p["kind"] for p in payloads],
+                         ["model_message"] * 3)
+        self.assertEqual([p["iteration"] for p in payloads], [1, 1, 1])
+        self.assertEqual([p["payload"]["text"] for p in payloads],
+                         ["hello from step 0", "hello from step 1",
+                          "hello from step 2"])
+        # The seq values are the real pipeline_events row ids, in order.
+        seqs = [p["seq"] for p in payloads]
+        self.assertEqual(seqs, sorted(seqs))
+        self.assertEqual(len(set(seqs)), 3)
+        # The camelCase shape the board UI reads.
+        for p in payloads:
+            self.assertEqual(p["featureId"], feature["id"])
+            self.assertIn("runId", p)
+            self.assertIn("stepId", p)
+            self.assertIn("created", p)
+        # The rows match what the sink actually wrote to board.db.
+        run_id = self.store.list_pipeline_runs(feature["id"])[0]["id"]
+        stored = self.coordinator._agent_runner.calls[0]["sink"].events()
+        self.assertEqual([p["seq"] for p in payloads],
+                         [row["seq"] for row in stored])
+        # The board channel mirrors each row wrapped as {type, data}.
+        mirrors = [e["payload"] for e in board_events
+                   if e["type"] == "pipeline_event"]
+        self.assertEqual(len(mirrors), 3)
+        for mirror in mirrors:
+            self.assertEqual(mirror["type"], "pipeline_event")
+            self.assertEqual(mirror["data"]["featureId"], feature["id"])
+
+    def test_publish_failure_does_not_break_the_run(self):
+        import events as event_bus_module
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        feature_channel = "feature-" + feature["id"]
+
+        def responder(index, call):
+            call["sink"].emit(1, "model_message", 0, {"text": "x"},
+                              time.time())
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        # Break the publish path: the sink's callback must swallow the
+        # failure so the pipeline run completes anyway.
+        original = self.coordinator._publish_event_row
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("bus is down")
+
+        self.coordinator._publish_event_row = boom
+        try:
+            self.coordinator.on_card_done(
+                self.store.move_card(card["id"], "done",
+                                     reason="scheduler"))
+        finally:
+            self.coordinator._publish_event_row = original
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "complete")
+        # The events still landed in board.db.
+        run_id = self.store.list_pipeline_runs(feature["id"])[0]["id"]
+        steps = self.store.list_pipeline_steps(run_id)
+        self.assertTrue(steps)
+        # Every step's sink wrote its event to board.db. (All sinks
+        # share one run, so ``events()`` returns every row of the run;
+        # one row per step, all model_message.)
+        for call in self.coordinator._agent_runner.calls:
+            rows = call["sink"].events()
+            self.assertEqual(len(rows), len(self.coordinator._agent_runner.calls))
+            self.assertTrue(all(row["kind"] == "model_message"
+                                for row in rows))
+
+
 if __name__ == "__main__":
     unittest.main()

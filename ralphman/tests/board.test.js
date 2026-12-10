@@ -593,6 +593,276 @@ describe("Board view", () => {
     expect(text).toContain("running");
   });
 
+  // -- feature dialog: pipeline section (goal 16) ---------------------------
+
+  // A rich /pipeline payload for f3: two rounds (newest first), each
+  // with steps; round 2 carries a materialized proposal.
+  const PIPELINE_F3 = {
+    featureId: "f3",
+    runs: [
+      { id: 2, round: 2, status: "complete", started: 200, finished: 260,
+        outcome: "findings",
+        steps: [
+          { id: 11, name: "review", status: "complete", started: 200,
+            finished: 230, tokens: 1200, steps: 4, error: null },
+          { id: 12, name: "consolidate", status: "complete", started: 230,
+            finished: 260, tokens: 800, steps: 2, error: null },
+        ],
+        proposals: [
+          { id: 21, run_id: 2, title: "Fix the flake", body: "",
+            rationale: "The test is flaky.", status: "materialized",
+            created: 260, materialized_card_id: "g9" },
+        ] },
+      { id: 1, round: 1, status: "complete", started: 100, finished: 160,
+        outcome: "clean", steps: [], proposals: [] },
+    ],
+  };
+
+  // One step's transcript (the goal-events shape).
+  const STEP_EVENTS = {
+    stepId: 11, afterSeq: 0, lastSeq: 2,
+    events: [
+      { seq: 1, iteration: 1, kind: "model_message", step: 1,
+        payload: { content: "Reviewing the diff.", tool_calls: [] },
+        created: 200 },
+      { seq: 2, iteration: 1, kind: "tool_call", step: 2,
+        payload: { name: "run_command", arguments: { command: "ls" } },
+        created: 201 },
+    ],
+  };
+
+  function pipelineRoutes() {
+    return [
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f3",
+        body: FEATURES.features[2] },
+      { method: "GET", url: "/api/board/features/f3/history",
+        body: { history: [] } },
+      { method: "GET", url: /\/api\/board\/features\/f\d+\/pipeline$/,
+        body: PIPELINE_F3 },
+      { method: "GET",
+        url: /\/api\/board\/features\/f\d+\/pipeline\/runs\/\d+\/steps\/\d+\/events/,
+        body: STEP_EVENTS },
+      { method: "GET", url: "/api/board/cards/g9",
+        body: Object.assign({}, goal("g9", "Fix the flake", "todo"), {
+          description: "", goal_db: "goal-g9.db",
+          goal: { title: "Fix the flake", body: "Do the thing.", prompt: "" },
+        }) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+        body: EVENTS },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ];
+  }
+
+  function pipelineSection() {
+    return dom.getElementById("feature-pipeline");
+  }
+
+  function runDiv(runId) {
+    return pipelineSection().children
+      .find((c) => c.dataset.runId === String(runId));
+  }
+
+  function stepDiv(stepId) {
+    return pipelineSection().querySelector('[data-step-id="' + stepId + '"]');
+  }
+
+  function stepLine(stepId) {
+    return stepDiv(stepId).children
+      .find((c) => c.hasClass("board-pipeline-step-line"));
+  }
+
+  function stepTranscript(stepId) {
+    return stepDiv(stepId).children
+      .find((c) => c.hasClass("board-pipeline-transcript"));
+  }
+
+  it("the pipeline section attaches the per-feature SSE channel", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    expect(streamStub.channels).toContain("feature-f3");
+  });
+
+  it("the pipeline section lists rounds newest-first with outcome summaries", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    const runs = pipelineSection().children
+      .filter((c) => c.hasClass("board-pipeline-run"));
+    expect(runs).toHaveLength(2);
+    expect(runs[0].dataset.runId).toBe("2");
+    expect(runs[0].children[0].textContent)
+      .toContain("Round 2 \u2014 complete \u00b7 1 finding \u2192 1 goal");
+    expect(runs[1].children[0].textContent)
+      .toContain("Round 1 \u2014 complete \u00b7 clean");
+  });
+
+  it("expanding a run line reveals its steps and proposals", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    const run = runDiv(2);
+    const body = run.children.find((c) => c.hasClass("board-pipeline-run-body"));
+    expect(body.hidden).toBeTruthy();
+    run.children[0].click();
+    expect(body.hidden).toBeFalsy();
+    const steps = body.children.filter((c) => c.hasClass("board-pipeline-step"));
+    expect(steps).toHaveLength(2);
+    expect(steps[0].children[0].textContent)
+      .toContain("review \u00b7 complete \u00b7 30s \u00b7 1200 tokens \u00b7 4 steps");
+    const proposal = body.children
+      .find((c) => c.hasClass("board-pipeline-proposal"));
+    expect(proposal).toBeTruthy();
+    expect(proposal.textContent).toContain("Fix the flake");
+    expect(proposal.textContent).toContain("materialized");
+  });
+
+  it("expanding a step line loads the transcript once", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    runDiv(2).children[0].click();
+    const transcript = stepTranscript(11);
+    expect(transcript.hidden).toBeTruthy();
+    stepLine(11).click();
+    expect(transcript.hidden).toBeFalsy();
+    await flush();
+    expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(1);
+    const bubbles = transcript.children
+      .filter((c) => c.hasClass("board-event"));
+    expect(bubbles).toHaveLength(2);
+    expect(transcript.textContent).toContain("Reviewing the diff.");
+    // A second expand/collapse does not refetch (loaded once).
+    stepLine(11).click();
+    stepLine(11).click();
+    await flush();
+    expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(1);
+  });
+
+  it("a live pipeline_event appends to an expanded transcript, deduped by seq", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    runDiv(2).children[0].click();
+    stepLine(11).click();
+    await flush();
+    const transcript = stepTranscript(11);
+    expect(transcript.children.filter((c) => c.hasClass("board-event")))
+      .toHaveLength(2);
+    streamStub.emit("pipeline_event", {
+      featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
+      kind: "model_message", step: 3,
+      payload: { content: "Live update.", tool_calls: [] }, created: 300,
+    });
+    expect(transcript.textContent).toContain("Live update.");
+    // The same seq again is skipped (dedupe).
+    streamStub.emit("pipeline_event", {
+      featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
+      kind: "model_message", step: 3,
+      payload: { content: "Live update.", tool_calls: [] }, created: 300,
+    });
+    expect(transcript.children.filter((c) => c.hasClass("board-event")))
+      .toHaveLength(3);
+  });
+
+  it("pipeline lifecycle events update the rendered rows in place", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    runDiv(2).children[0].click();
+    streamStub.emit("pipeline_run_finished", {
+      featureId: "f3", runId: 2, status: "complete", outcome: "findings",
+    });
+    expect(runDiv(2).children[0].textContent)
+      .toContain("Round 2 \u2014 complete \u00b7 1 finding \u2192 1 goal");
+    streamStub.emit("pipeline_step_finished", {
+      featureId: "f3", runId: 2, stepId: 11, name: "review",
+      status: "failed", error: "boom",
+    });
+    expect(stepLine(11).textContent)
+      .toContain("review \u00b7 failed \u00b7 \u2716 boom");
+    streamStub.emit("proposal_materialized", {
+      featureId: "f3", runId: 2, proposalId: 21, cardId: "g9",
+    });
+    const proposal = runDiv(2).children[1].children
+      .find((c) => c.hasClass("board-pipeline-proposal"));
+    expect(proposal.children.find(
+      (c) => c.hasClass("board-pipeline-proposal-status")).textContent)
+      .toBe("materialized");
+    expect(proposal.children.find(
+      (c) => c.hasClass("board-pipeline-proposal-open"))).toBeTruthy();
+  });
+
+  it("pipeline_run_started refetches the pipeline payload on the pipeline tab", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    dom.getElementById("feature-tab-pipeline").click();
+    const before = calls("GET", "/api/board/features/f3/pipeline").length;
+    streamStub.emit("pipeline_run_started", { featureId: "f3", runId: 3 });
+    await flush();
+    expect(calls("GET", "/api/board/features/f3/pipeline").length)
+      .toBe(before + 1);
+  });
+
+  it("a materialized proposal's Open goal button opens the goal dialog", async () => {
+    setup(pipelineRoutes());
+    await board.refresh();
+    await board.openFeature("f3");
+    runDiv(2).children[0].click();
+    const proposal = runDiv(2).children[1].children
+      .find((c) => c.hasClass("board-pipeline-proposal"));
+    proposal.children.find(
+      (c) => c.hasClass("board-pipeline-proposal-open")).click();
+    await flush();
+    expect(board.state.selectedGoal).toBe("g9");
+    expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
+    expect(dom.getElementById("goal-dialog-title").textContent)
+      .toContain("Fix the flake");
+  });
+
+  it("the attention block explains why and Resolve moves the feature back", async () => {
+    const attentionFeature = feature("f6", "attention", "Attention feature", 6, {
+      needs_attention: 1,
+      description: "[attention] The review round failed twice.",
+      cards: [goal("g7", "Failed goal", "failed")],
+    });
+    const runningFeature = feature("f6", "running", "Attention feature", 6, {
+      cards: [goal("g7", "Failed goal", "failed")],
+    });
+    let listBody = { features: [attentionFeature] };
+    setup([
+      { method: "GET", url: "/api/board/features",
+        body: () => listBody },
+      { method: "GET", url: "/api/board/features/f6",
+        body: () => listBody.features[0] },
+      { method: "GET", url: "/api/board/features/f6/history",
+        body: { history: [] } },
+      { method: "POST", url: /\/api\/board\/features\/f6\/move/,
+        body: { id: "f6", status: "running", position: 1 } },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    await board.openFeature("f6");
+    const attention = pipelineSection().children
+      .find((c) => c.hasClass("board-pipeline-attention"));
+    expect(attention).toBeTruthy();
+    expect(attention.textContent).toContain("The review round failed twice.");
+    const resolve = attention.children
+      .find((c) => c.hasClass("board-pipeline-resolve"));
+    expect(resolve).toBeTruthy();
+    // The server moved the feature: the board re-rendered it as running.
+    // Flip the list body before the click so the refresh inside
+    // resolveAttention's await chain sees the new state.
+    listBody = { features: [runningFeature] };
+    resolve.click();
+    await flush();
+    expect(calls("POST", "/api/board/features/f6/move")).toHaveLength(1);
+    expect(featureDiv("running", "f6")).toBeTruthy();
+    expect(featureDiv("attention", "f6")).toBeFalsy();
+  });
+
   it("the feature dialog's history tab renders status transitions", async () => {
     setup();
     await board.refresh();

@@ -30,9 +30,11 @@ def serve_sse(handler) -> None:
     ``GET /api/events?chatId=<id>`` subscribes to a single chat.
     ``GET /api/events?channel=<name>`` subscribes to a board-scoped
     channel: ``board`` (card create/move/delete and scheduler status
-    changes) or ``card-<id>`` (new event rows for that card's goal
+    changes), ``card-<id>`` (new event rows for that card's goal
     DB, published by the server-side poll-and-publish thread - see
-    :func:`board_api._ensure_card_poller`). Either way the handler writes
+    :func:`board_api._ensure_card_poller`), or ``feature-<id>`` (the
+    feature's pipeline run/step/proposal events, goal 16). Either way
+    the handler writes
     ``event:``/``data:`` frames until the client disconnects (write
     failure), the shutdown flag is set, or the subscriber's queue is
     dropped (client too slow). A ``: ping`` comment is sent every
@@ -77,6 +79,8 @@ def serve_sse(handler) -> None:
             q = board_api._subscribe_card_channel(
                 channel[len(board_api.CARD_CHANNEL_PREFIX):])
         else:
+            # ``board``, ``card-<id>`` (handled above) and ``feature-<id>``
+            # (goal 16) are all plain bus channels.
             q = bus.subscribe(channel)
     else:
         q = bus.subscribe(chat_id)
@@ -109,7 +113,8 @@ def validate_sse_channel(handler, channel: str) -> bool:
     """Validate a board-scoped SSE channel name; 400/404 on failure.
 
     Returns True when the channel is valid. ``board`` is always
-    valid; ``card-<id>`` requires the card to exist (404 otherwise).
+    valid; ``card-<id>`` requires the card to exist and ``feature-<id>``
+    the feature to exist (404 otherwise).
     """
     if channel == board_api.BOARD_CHANNEL:
         return True
@@ -124,6 +129,18 @@ def validate_sse_channel(handler, channel: str) -> bool:
         except board_api.board_module.CardNotFoundError:
             handler._send_error_json("Card not found: %s" % card_id, 404)
         return False
+    if channel.startswith(board_api.FEATURE_CHANNEL_PREFIX):
+        feature_id = channel[len(board_api.FEATURE_CHANNEL_PREFIX):]
+        try:
+            board_api.validate_feature_id(feature_id)
+            paths.get_board_store().get_feature(feature_id)
+            return True
+        except ValueError:
+            handler._send_error_json("Feature not found: %s" % feature_id, 404)
+        except board_api.board_module.FeatureNotFoundError:
+            handler._send_error_json("Feature not found: %s" % feature_id, 404)
+        return False
     handler._send_error_json(
-        "Invalid channel: %r (allowed: board, card-<id>)" % channel, 400)
+        "Invalid channel: %r (allowed: board, card-<id>, feature-<id>)"
+        % channel, 400)
     return False

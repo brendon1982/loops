@@ -82,6 +82,11 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     from agent.runner import run_agent
     from agent.sinks import PipelineEventSink
 
+try:
+    from ralphman import board_api as board_api_module
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import board_api as board_api_module
+
 #: How long the coordinator's housekeeping thread sleeps between
 #: attention-flag refreshes.
 REFRESH_INTERVAL = 2.0
@@ -370,6 +375,9 @@ class Coordinator:
             self._current_feature_id = feature_id
             self._current_run_id = run_id
             self._current_round = round_number
+        self._publish_pipeline("pipeline_run_started", feature_id, {
+            "featureId": feature_id, "runId": run_id,
+            "round": round_number, "status": "running"})
         try:
             outcome = self._execute_round(feature_id, run_id, pipeline,
                                           settings)
@@ -381,6 +389,10 @@ class Coordinator:
             self._proposal_context = None
         run = self.store.get_pipeline_run(run_id)
         run["outcome"] = outcome
+        self._publish_pipeline("pipeline_run_finished", feature_id, {
+            "featureId": feature_id, "runId": run_id,
+            "round": round_number, "status": run["status"],
+            "outcome": run["outcome"]})
         return run
 
     def _execute_round(self, feature_id: str, run_id: int,
@@ -450,7 +462,10 @@ class Coordinator:
         """Run one review step; returns the agent result status."""
         step_id = self.store.create_pipeline_step(
             run_id, step.get("name", "review"), step.get("systemPrompt", ""))
-        sink = PipelineEventSink(self._board_db_path(), run_id, step_id)
+        sink = PipelineEventSink(
+            self._board_db_path(), run_id, step_id,
+            on_event=lambda row: self._publish_event_row(
+                feature_id, run_id, row))
         goal_text = self._review_goal_text(feature_id, run_id, step)
         result = self._invoke_agent(
             goal_text=goal_text,
@@ -468,6 +483,10 @@ class Coordinator:
             tokens=getattr(result, "iterations", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
+        self._publish_pipeline("pipeline_step_finished", feature_id, {
+            "featureId": feature_id, "runId": run_id, "stepId": step_id,
+            "name": step.get("name", "review"), "status": result.status,
+            "error": result.error or None})
         return result.status
 
     def _run_consolidation(self, feature_id: str, run_id: int,
@@ -475,7 +494,10 @@ class Coordinator:
         """Run the consolidation agent; returns the agent result status."""
         step_id = self.store.create_pipeline_step(
             run_id, "consolidation", _CONSOLIDATION_PROMPT)
-        sink = PipelineEventSink(self._board_db_path(), run_id, step_id)
+        sink = PipelineEventSink(
+            self._board_db_path(), run_id, step_id,
+            on_event=lambda row: self._publish_event_row(
+                feature_id, run_id, row))
         # Bind the propose_goal context for the duration of the run.
         self._proposal_context = (feature_id, run_id)
         try:
@@ -497,6 +519,10 @@ class Coordinator:
             tokens=getattr(result, "iterations", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
+        self._publish_pipeline("pipeline_step_finished", feature_id, {
+            "featureId": feature_id, "runId": run_id, "stepId": step_id,
+            "name": "consolidation", "status": result.status,
+            "error": result.error or None})
         return result.status
 
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
@@ -531,6 +557,9 @@ class Coordinator:
                 feature_id=feature_id)
             self.store.mark_proposal_materialized(proposal["id"],
                                                   card["id"])
+            self._publish_pipeline("proposal_materialized", feature_id, {
+                "featureId": feature_id, "proposalId": proposal["id"],
+                "cardId": card["id"], "title": proposal["title"]})
 
     # -- helpers ----------------------------------------------------------------
 
@@ -587,6 +616,40 @@ class Coordinator:
             return self._settings_provider() or {}
         except Exception:  # noqa: BLE001 - defaults keep the run alive
             return {}
+
+    def _publish_pipeline(self, event_type: str, feature_id: str,
+                          payload: dict) -> None:
+        """Publish one pipeline event on the feature's SSE channel.
+
+        Best-effort: a pipeline run must never die because the event
+        bus hiccuped (the UI reconciles from the paged endpoints and
+        the board refresh regardless).
+        """
+        try:
+            board_api_module._publish_pipeline(feature_id, event_type,
+                                               payload)
+        except Exception:  # noqa: BLE001 - publishing is best-effort
+            pass
+
+    def _publish_event_row(self, feature_id: str, run_id: int,
+                           row: dict) -> None:
+        """Publish one raw ``pipeline_events`` row for live transcripts.
+
+        The row dict comes from the sink's ``on_event`` callback; the
+        payload carries the camelCase shape the board UI reads
+        (``stepId``, ``seq``, ``kind``, ``payload``, ``iteration``).
+        """
+        self._publish_pipeline("pipeline_event", feature_id, {
+            "featureId": feature_id,
+            "runId": run_id,
+            "stepId": row.get("step_id"),
+            "seq": row.get("seq"),
+            "iteration": row.get("iteration"),
+            "kind": row.get("kind"),
+            "step": row.get("step"),
+            "payload": row.get("payload"),
+            "created": row.get("created"),
+        })
 
     def _note_attention(self, feature_id: str, note: str) -> None:
         """Append an explanatory note to the feature's description.
