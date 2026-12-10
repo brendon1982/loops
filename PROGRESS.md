@@ -1,62 +1,71 @@
-# PROGRESS
+# Goal: Cut SQLite connection churn in ralphman board tests
 
-## Goal: parallel test runner (shard Python suites across processes)
+## Status: COMPLETE — all acceptance criteria met and verified
 
-### Done
+## What was done (across both iterations)
 
-- **`run_tests_parallel.py`** (new, additive — `run_tests.py` untouched):
-  - Discovers all 50 Python test modules across `tests/`, `tools/`,
-    `shared/tests/`, `ralphman/tests/`, `ralphman/loop/tests/`, and
-    `test_ralph_feeder.py` (`--list` to see them).
-  - Sorts modules deterministically, shards round-robin across
-    `N = os.cpu_count()` workers (`-j N` to override), runs each module
-    in a fresh subprocess via `multiprocessing` **spawn** context.
-  - Captures per-module stdout/stderr (no interleaving); prints failing
-    module output, then a summary table (module, status, seconds) plus
-    wall time vs sequential sum. Exits non-zero on any failure.
-  - `-k <substr>` filter (repeatable); `--js` optionally runs the JS
-    suite via node afterwards (skipped if node absent).
-- **`test_run_tests_parallel.py`** (new, 15 tests, all pass): discovery
-  completeness/uniqueness/sortedness, sharding (exactly-once,
-  deterministic, balanced, edge cases), summary formatting, `_run_one`
-  pass/fail/unstartable-command, and end-to-end `main()` exit-code
-  propagation with a real failing dummy module.
+1. **Journal-mode test seam** (default `None` = production WAL, unchanged):
+   - `tools/sqlite_conn.py`: `connect()`/`connection()` gained a
+     keyword-only `journal_mode=None` param; writer mode executes
+     `PRAGMA journal_mode=<journal_mode or "WAL">`. Documented in the
+     module docstring as a test-only seam.
+   - `ralphman/migrations/registry.py::connect()`: same `journal_mode=None`
+     param, same best-effort pragma pattern.
+   - `ralphman/board.py::BoardStore.__init__`: new keyword-only
+     `journal_mode=None` stored on the instance; `_board()`,
+     `_migrate_board()`, and `_migrate_goal_db()` pass it through.
+     Production call sites never pass it → WAL everywhere, unchanged.
+2. **Pre-migrated template board DB in `test_board.py`**: each of the four
+   test classes builds one migrated template (`template.db`, built with
+   `journal_mode="OFF"`) in `setUpClass`; each test's `setUp` copies the
+   template into its fresh subdir and constructs
+   `BoardStore(..., journal_mode="OFF")`. The `setUpClass` temp-dir
+   structure from the previous change is kept.
+3. **LoopConfigSeedTest fix**: the template carries a seeded
+   `loop_config` row, so the seeding tests (which need a board with no
+   row, or a specific row) now call a new `_delete_prompt_row()` helper
+   first. Assertions untouched — only the pre-condition setup changed.
+   Lazy goal-DB creation (GOAL.md option 3) was deliberately skipped:
+   several tests assert the goal file exists right after `create_card`.
+4. **Unit tests for the new seams** (added this iteration):
+   - `tools/test_sqlite_conn.py` → `JournalModeSeamTest`:
+     `journal_mode="OFF"` yields `off` and no `-wal`/`-shm` sidecars;
+     default (no argument) still yields `wal`; `connection()` context
+     manager forwards `journal_mode`.
+   - `ralphman/tests/test_migrations.py` → two new tests in
+     `MigrateTests`: `registry.connect(path)` defaults to `wal`;
+     `registry.connect(path, journal_mode="OFF")` yields `off` with no
+     sidecar files.
+   - `ralphman/tests/test_board.py` → `JournalModeSeamTest`:
+     `BoardStore(path)` (no flag) produces a WAL board DB;
+     `BoardStore(path, journal_mode="OFF")` produces a non-WAL one
+     (after close, a non-WAL file reports `delete`, so the assertion is
+     "not wal" + no `-wal`/`-shm` sidecars).
 
-### Key finding
+## Measurements (actually run)
 
-`test_migrations` and `test_board_migrations` do
-`from ralphman import migrations`, which needs the repo root on
-`sys.path`. `run_tests.py`'s ralphman suite command
-(`cwd=ralphman/`, `-s tests -t tests`) happens to work in full-suite
-discovery on this machine (verified: full discovery exits 0), but the
-parallel runner uses the more robust `cwd=ROOT`,
-`-s ralphman/tests -t ralphman/tests -p <file>` per module, which works
-for every module in isolation. The sequential `run_tests.py` path was
-left exactly as-is per the goal's constraint.
+- Baseline before changes: `python -m unittest ralphman.tests.test_board`
+  → **142 tests, 15.8s, OK**.
+- After the optimisation: `python -m unittest ralphman.tests.test_board`
+  → **142 tests, 2.9s, OK** (target was <8s).
+- After adding the seam tests: `python -m unittest tools.test_sqlite_conn
+  ralphman.tests.test_migrations ralphman.tests.test_board`
+  → **193 tests, 3.9s, OK** (test_board now 144 tests).
+- Full ralphman suite via `python investigations/time_ralphman_modules.py`
+  → **all 21 modules OK, TOTAL 42.57s** (test_board 3.01s / 144 tests).
+- Board-adjacent suites that construct `BoardStore` with production
+  defaults, confirming no behaviour change:
+  - `ralphman.tests.test_board_api` + `test_board_sse` +
+    `test_board_migrations`: 65 tests, OK.
+  - `tools.test_board_tools`: 40 tests, OK.
 
-### Verified
+## Acceptance criteria check
 
-- `python run_tests_parallel.py -j 8`: 50/50 PASS, wall 30.5s vs
-  sequential sum 171s (~5.6x).
-- `python run_tests_parallel.py -j 16`: 50/50 PASS, wall 26.5s.
-- `python run_tests.py --python-only`: still works, all suites PASS
-  (88.5s), unchanged.
-- `python -m unittest test_run_tests_parallel`: 15/15 OK.
-
-### Current state
-
-All acceptance criteria are met and verified (see Verified above).
-Changes are uncommitted in the working tree: new files
-`run_tests_parallel.py`, `test_run_tests_parallel.py`, updated
-`PROGRESS.md` (plus pre-existing uncommitted edits from earlier goals:
-`GOAL.md`, `ralphman/tests/test_board.py`, `goals/`,
-`investigations/`).
-
-### Final state
-
-- Re-verified this iteration: `test_run_tests_parallel` 15/15 OK;
-  `run_tests_parallel.py -j 8` 50/50 PASS, wall 31.5s vs sequential
-  sum 176.5s (~5.6x).
-- Committed as `afd8d46` ("Add parallel test runner: shard Python test
-  modules across processes"). No push.
-- Goal fully achieved.
+- ✅ `test_board.py` wall time: 15.8s → ~3.0s (target <8s), all tests pass.
+- ✅ Full ralphman suite: all modules OK (42.57s total, parallel).
+- ✅ No production code path changes behaviour: the `journal_mode`
+  parameter defaults to `None` (= WAL) everywhere and no production call
+  site passes it; the seam is documented as test-only in
+  `tools/sqlite_conn.py`, `registry.py`, and `board.py`.
+- ✅ New seams have their own unit tests proving production defaults are
+  unaffected (see item 4 above).

@@ -42,6 +42,15 @@ class BoardStoreTest(unittest.TestCase):
         # is mkdtemp/rmtree on Windows, not the per-test board.db inside
         # it. Each test still gets a fresh, isolated store.
         cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        # Pre-migrated template board database: one full migration run
+        # per class instead of per test. Each test copies the template
+        # into its own subdirectory, so BoardStore.__init__ on the copy
+        # is cheap (migrate is a no-op on an already-current database;
+        # the FTS bootstrap and loop-config seed are idempotent checks).
+        # The template is built with journal_mode="OFF" (test-only seam)
+        # so building it does not pay the WAL checkpoint tax either.
+        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
+        BoardStore(cls._template_path, journal_mode="OFF")
 
     @classmethod
     def tearDownClass(cls):
@@ -51,7 +60,8 @@ class BoardStoreTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="test-",
                                        dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
-        self.store = BoardStore(self.board_path)
+        shutil.copyfile(self._template_path, self.board_path)
+        self.store = BoardStore(self.board_path, journal_mode="OFF")
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -480,7 +490,7 @@ class BoardStoreTest(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
-        BoardStore(self.board_path)
+        BoardStore(self.board_path, journal_mode="OFF")
         conn = sqlite3.connect(self.board_path)
         try:
             count = conn.execute(
@@ -491,7 +501,7 @@ class BoardStoreTest(unittest.TestCase):
 
     def test_bootstrap_does_not_rebuild_empty_board(self):
         """No cards -> no rebuild, and construction stays cheap/safe."""
-        store2 = BoardStore(self.board_path)  # must not raise
+        store2 = BoardStore(self.board_path, journal_mode="OFF")  # must not raise
         self.assertEqual(store2.list_cards(), [])
 
     # -- tags ----------------------------------------------------------------
@@ -878,6 +888,9 @@ class LoopConfigSeedTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
+        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
+        BoardStore(cls._template_path, journal_mode="OFF")
 
     @classmethod
     def tearDownClass(cls):
@@ -887,6 +900,7 @@ class LoopConfigSeedTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="test-",
                                        dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
+        shutil.copyfile(self._template_path, self.board_path)
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -900,8 +914,28 @@ class LoopConfigSeedTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def _delete_prompt_row(self):
+        """Remove the seeded loop_config row (the template carries one).
+
+        The seeding tests need a board whose row is absent (or holds a
+        specific value) before the store under test runs its seed; the
+        pre-migrated template copy already has the default row, so the
+        tests that exercise seeding start from a deleted row.
+        """
+        conn = sqlite3.connect(self.board_path)
+        try:
+            conn.execute("DELETE FROM loop_config WHERE id = 1")
+            conn.commit()
+        finally:
+            conn.close()
+
     def test_new_store_seeds_the_prompt_row(self):
-        BoardStore(self.board_path, loop_prompt="Workspace instructions.")
+        # A store over a board with no loop_config row seeds it. The
+        # template copy already carries a seeded row, so start from a
+        # bare migrated database (the template minus its seed row).
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt="Workspace instructions.",
+                   journal_mode="OFF")
         row = self._prompt_row()
         self.assertIsNotNone(row)
         self.assertEqual(row[0], 1)
@@ -910,14 +944,18 @@ class LoopConfigSeedTest(unittest.TestCase):
     def test_seed_defaults_to_the_module_default_when_blank(self):
         # No loop_prompt argument and no settings store reachable: the
         # seed falls back to the loop's default prompt text, never empty.
-        BoardStore(self.board_path)
+        self._delete_prompt_row()
+        BoardStore(self.board_path, journal_mode="OFF")
         row = self._prompt_row()
         self.assertIsNotNone(row)
         self.assertTrue(str(row[1]).strip())
 
     def test_existing_row_is_never_overwritten(self):
-        BoardStore(self.board_path, loop_prompt="First.")
-        BoardStore(self.board_path, loop_prompt="Second.")
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt="First.",
+                   journal_mode="OFF")
+        BoardStore(self.board_path, loop_prompt="Second.",
+                   journal_mode="OFF")
         row = self._prompt_row()
         self.assertEqual(row[1], "First.")
 
@@ -939,9 +977,11 @@ class LoopConfigSeedTest(unittest.TestCase):
         except ImportError:
             import ralphman.settings as loop_settings
         legacy = loop_settings.LEGACY_LOOP_PROMPT.strip()
-        BoardStore(self.board_path, loop_prompt=legacy)
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt=legacy,
+                   journal_mode="OFF")
         self.assertEqual(self._prompt_row()[1], legacy)
-        BoardStore(self.board_path)
+        BoardStore(self.board_path, journal_mode="OFF")
         row = self._prompt_row()
         self.assertNotEqual(row[1], loop_settings.LEGACY_LOOP_PROMPT)
         self.assertIn("Keep the progress record under the prompt limit",
@@ -950,9 +990,11 @@ class LoopConfigSeedTest(unittest.TestCase):
     def test_customised_row_is_never_replaced(self):
         # A row that differs from the legacy default is user-owned and
         # must survive a reopen untouched.
-        BoardStore(self.board_path, loop_prompt="My own prompt.")
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt="My own prompt.",
+                   journal_mode="OFF")
         self._set_prompt_row("My own prompt.")
-        BoardStore(self.board_path)
+        BoardStore(self.board_path, journal_mode="OFF")
         self.assertEqual(self._prompt_row()[1], "My own prompt.")
 
 
@@ -962,6 +1004,9 @@ class BlockedCardsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
+        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
+        BoardStore(cls._template_path, journal_mode="OFF")
 
     @classmethod
     def tearDownClass(cls):
@@ -971,7 +1016,8 @@ class BlockedCardsTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="test-",
                                        dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
-        self.store = BoardStore(self.board_path)
+        shutil.copyfile(self._template_path, self.board_path)
+        self.store = BoardStore(self.board_path, journal_mode="OFF")
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -1042,6 +1088,9 @@ class FeatureStoreTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
+        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
+        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
+        BoardStore(cls._template_path, journal_mode="OFF")
 
     @classmethod
     def tearDownClass(cls):
@@ -1051,7 +1100,8 @@ class FeatureStoreTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="test-",
                                        dir=self._class_tmpdir)
         self.board_path = os.path.join(self.tmpdir, "board.db")
-        self.store = BoardStore(self.board_path)
+        shutil.copyfile(self._template_path, self.board_path)
+        self.store = BoardStore(self.board_path, journal_mode="OFF")
 
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -1279,7 +1329,8 @@ class FeatureStoreTest(unittest.TestCase):
     def test_delete_feature_stops_running_card_first(self):
         """A wip child card triggers the stop hook before deletion."""
         calls = []
-        store = BoardStore(self.board_path, stop_hook=lambda: calls.append(1))
+        store = BoardStore(self.board_path, stop_hook=lambda: calls.append(1),
+                              journal_mode="OFF")
         feature = store.create_feature("Flow")
         running = store.create_card("Running", column="wip",
                                     feature_id=feature["id"])
@@ -1293,7 +1344,8 @@ class FeatureStoreTest(unittest.TestCase):
 
     def test_delete_feature_without_running_card_does_not_stop(self):
         calls = []
-        store = BoardStore(self.board_path, stop_hook=lambda: calls.append(1))
+        store = BoardStore(self.board_path, stop_hook=lambda: calls.append(1),
+                              journal_mode="OFF")
         feature = store.create_feature("Flow")
         store.create_card("Card", column="todo", feature_id=feature["id"])
         store.delete_feature(feature["id"])
@@ -1361,7 +1413,7 @@ class FeatureStoreTest(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
-        BoardStore(self.board_path)
+        BoardStore(self.board_path, journal_mode="OFF")
         conn = sqlite3.connect(self.board_path)
         try:
             count = conn.execute(
@@ -1369,6 +1421,44 @@ class FeatureStoreTest(unittest.TestCase):
         finally:
             conn.close()
         self.assertEqual(count, 1)
+
+
+class JournalModeSeamTest(unittest.TestCase):
+    """The ``journal_mode`` seam on ``BoardStore`` is test-only.
+
+    The production default (no argument) must keep WAL everywhere;
+    an explicit value (e.g. ``"OFF"``) is the throwaway-database seam
+    used by the other test classes in this file.
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-board-seam-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _journal_mode(self, board_path):
+        conn = sqlite3.connect(board_path)
+        try:
+            return conn.execute("PRAGMA journal_mode").fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_default_is_wal(self):
+        # Production default: no journal_mode argument at all.
+        board_path = os.path.join(self.tmpdir, "board.db")
+        BoardStore(board_path)
+        self.assertEqual(self._journal_mode(board_path).lower(), "wal")
+
+    def test_explicit_off_is_not_wal(self):
+        board_path = os.path.join(self.tmpdir, "board.db")
+        BoardStore(board_path, journal_mode="OFF")
+        # journal_mode is a durable property of the file: once the last
+        # connection closes, a non-WAL database reverts to "delete".
+        # What matters is that it is not WAL (no -wal/-shm sidecars).
+        self.assertNotEqual(self._journal_mode(board_path).lower(), "wal")
+        self.assertFalse(os.path.exists(board_path + "-wal"))
+        self.assertFalse(os.path.exists(board_path + "-shm"))
 
 
 if __name__ == "__main__":

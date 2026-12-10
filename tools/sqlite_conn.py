@@ -30,6 +30,19 @@ The only deliberate exclusion is ``ralphman/migrations/registry.py``'s
 (``isolation_level=None``) and their own timeout semantics, with
 transaction control owned by ``Schema.migrate``.
 
+Test-only seam: ``journal_mode``
+--------------------------------
+
+``connect()``/``connection()`` accept an optional ``journal_mode``
+keyword (default ``None``). ``None`` — the production default — keeps
+the behaviour above exactly: writer mode sets WAL +
+synchronous=NORMAL. Passing an explicit mode (e.g. ``"OFF"``) makes a
+*writer* connection set that journal mode instead of WAL, for
+disposable test databases where the WAL close-time checkpoint (and the
+``-wal``/``-shm`` file churn) is pure overhead. Production call sites
+never pass the keyword, so production behaviour is unchanged; the
+reader/readonly modes ignore it (they set no journal-mode pragma).
+
 Import surface
 --------------
 
@@ -61,13 +74,20 @@ def _readonly_uri(path: str) -> str:
 
 
 def connect(path: str, mode: str = "writer", timeout: float = 30,
-            row_factory: bool = True, **kwargs) -> sqlite3.Connection:
+            row_factory: bool = True, journal_mode: str = None,
+            **kwargs) -> sqlite3.Connection:
     """Open ``path`` as a configured ``sqlite3.Connection``.
 
     ``mode`` selects the connection kind (see the module docstring):
     ``"writer"`` (default), ``"reader"``, or ``"readonly"``. ``timeout``
     is the busy timeout in seconds. ``row_factory`` (default True) sets
     ``sqlite3.Row`` so rows can be accessed by column name.
+
+    ``journal_mode`` (default ``None``) is a test-only seam: ``None``
+    keeps the production behaviour (writer mode sets WAL);
+    an explicit value (e.g. ``"OFF"``) replaces the WAL pragma for
+    writer connections so throwaway test databases skip the WAL
+    close-time checkpoint. It is ignored by reader/readonly modes.
 
     ``kwargs`` are passed straight to ``sqlite3.connect`` for the few
     call sites that genuinely need them (e.g. ``check_same_thread`` for
@@ -92,14 +112,19 @@ def connect(path: str, mode: str = "writer", timeout: float = 30,
         # inside a transaction. Durability is unchanged across process
         # crashes; only a power loss can lose the last transactions
         # (the standard WAL tradeoff).
-        conn.execute("PRAGMA journal_mode=WAL")
+        # ``journal_mode`` is the test-only override (see module
+        # docstring); production never passes it, so the default path
+        # below is byte-for-byte the previous behaviour.
+        conn.execute("PRAGMA journal_mode=%s"
+                     % (journal_mode or "WAL"))
         conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
 
 @contextlib.contextmanager
 def connection(path: str, mode: str = "writer", timeout: float = 30,
-               row_factory: bool = True, **kwargs):
+               row_factory: bool = True, journal_mode: str = None,
+               **kwargs):
     """Context manager yielding a connection with the established discipline.
 
     ``with conn:`` on a sqlite3 connection only commits/rolls back a
@@ -110,7 +135,8 @@ def connection(path: str, mode: str = "writer", timeout: float = 30,
     success, rolls back on exception, and always closes.
     """
     conn = connect(path, mode=mode, timeout=timeout,
-                   row_factory=row_factory, **kwargs)
+                   row_factory=row_factory, journal_mode=journal_mode,
+                   **kwargs)
     try:
         yield conn
         conn.commit()

@@ -509,7 +509,8 @@ def create_index(conn: sqlite3.Connection, name: str, table: str,
                     _quote(table), col_list))
 
 
-def connect(path: str, timeout: float = DEFAULT_TIMEOUT) -> sqlite3.Connection:
+def connect(path: str, timeout: float = DEFAULT_TIMEOUT,
+            journal_mode: str = None) -> sqlite3.Connection:
     """Open a SQLite database ready for migration.
 
     Returns a connection in autocommit mode (``isolation_level=None``) so
@@ -522,6 +523,12 @@ def connect(path: str, timeout: float = DEFAULT_TIMEOUT) -> sqlite3.Connection:
     production readers/writers of these databases already open them via
     ``tools.sqlite_conn`` (WAL), so this only moves the switch earlier.
 
+    ``journal_mode`` (default ``None``) is a test-only seam mirroring
+    :func:`tools.sqlite_conn.connect`: ``None`` keeps the production
+    behaviour (best-effort WAL); an explicit value (e.g. ``"OFF"``)
+    replaces the WAL pragma so throwaway test databases skip the WAL
+    close-time checkpoint. Production call sites never pass it.
+
     Deliberately NOT routed through ``tools.sqlite_conn``: migration
     connections need autocommit (``isolation_level=None``), their own
     timeout semantics, and transaction control owned by
@@ -533,7 +540,7 @@ def connect(path: str, timeout: float = DEFAULT_TIMEOUT) -> sqlite3.Connection:
     # file. That is not fatal — the file keeps its current journal mode
     # and the migration proceeds; the pragmas are simply skipped.
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA journal_mode=%s" % (journal_mode or "WAL"))
         conn.execute("PRAGMA synchronous=NORMAL")
     except sqlite3.OperationalError:
         pass

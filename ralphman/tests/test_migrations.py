@@ -245,6 +245,27 @@ class MigrateTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_connect_defaults_to_wal(self):
+        # Production default: no journal_mode argument at all.
+        conn = migrations.connect(self.db_path)
+        try:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            self.assertEqual(mode.lower(), "wal")
+        finally:
+            conn.close()
+
+    def test_connect_journal_mode_seam(self):
+        # Test-only seam: an explicit journal mode replaces the WAL
+        # pragma so throwaway databases skip the close-time checkpoint.
+        conn = migrations.connect(self.db_path, journal_mode="OFF")
+        try:
+            mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+            self.assertEqual(mode.lower(), "off")
+        finally:
+            conn.close()
+        self.assertFalse(os.path.exists(self.db_path + "-wal"))
+        self.assertFalse(os.path.exists(self.db_path + "-shm"))
+
 
 class SchemaChangeHelperTests(unittest.TestCase):
     """Tests for the schema-change helpers (add/drop/rename/index/rebuild)."""

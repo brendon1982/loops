@@ -82,6 +82,53 @@ class WriterModeTest(unittest.TestCase):
             sqlite_conn.connect(self.db_path, mode="nonsense")
 
 
+class JournalModeSeamTest(unittest.TestCase):
+    """The ``journal_mode`` test-only seam overrides WAL when requested.
+
+    The default (``None``) must keep the production behaviour (WAL);
+    an explicit value replaces the WAL pragma so throwaway test
+    databases skip the WAL close-time checkpoint.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp.name, "seam.db")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _journal_mode(self, conn):
+        return conn.execute("PRAGMA journal_mode").fetchone()[0]
+
+    def test_explicit_off_skips_wal(self):
+        conn = sqlite_conn.connect(self.db_path, mode="writer",
+                                   journal_mode="OFF")
+        try:
+            self.assertEqual(self._journal_mode(conn).lower(), "off")
+        finally:
+            conn.close()
+        # No WAL sidecar files: closing the last connection to a WAL
+        # database is what triggers the checkpoint + file deletion tax.
+        self.assertFalse(os.path.exists(self.db_path + "-wal"))
+        self.assertFalse(os.path.exists(self.db_path + "-shm"))
+
+    def test_default_is_none_and_still_wal(self):
+        # Production default: no journal_mode argument at all.
+        conn = sqlite_conn.connect(self.db_path, mode="writer")
+        try:
+            self.assertEqual(self._journal_mode(conn).lower(), "wal")
+        finally:
+            conn.close()
+
+    def test_connection_context_manager_forwards_journal_mode(self):
+        with sqlite_conn.connection(self.db_path,
+                                    journal_mode="OFF") as conn:
+            self.assertEqual(self._journal_mode(conn).lower(), "off")
+            conn.execute("CREATE TABLE t (x INTEGER)")
+        self.assertFalse(os.path.exists(self.db_path + "-wal"))
+        self.assertFalse(os.path.exists(self.db_path + "-shm"))
+
+
 class BoardDatabaseTest(unittest.TestCase):
     """The board database opened through the factory is in WAL mode."""
 

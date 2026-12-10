@@ -197,10 +197,16 @@ class BoardStore:
     """
 
     def __init__(self, board_path: str = None, directory: str = None,
-                 loop_prompt: str = None, stop_hook=None):
+                 loop_prompt: str = None, stop_hook=None,
+                 journal_mode: str = None):
         self.board_path = board_path or BOARD_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.board_path), "goals")
+        # Test-only seam (see tools/sqlite_conn.py): ``None`` — the
+        # production default — keeps WAL everywhere. Tests may pass an
+        # explicit journal mode (e.g. "OFF") so throwaway databases skip
+        # the WAL close-time checkpoint. Production never passes it.
+        self.journal_mode = journal_mode
         # Optional callable invoked before a feature deletion removes a
         # currently-running (wip) child card: it must signal the
         # scheduler's cancel event (``Scheduler.stop_current``) so the
@@ -226,12 +232,17 @@ class BoardStore:
         paths benefit), commit on success, rollback on exception, always
         close (otherwise the handle stays open until garbage collection
         and triggers ``ResourceWarning: unclosed database``).
+
+        ``self.journal_mode`` is the test-only override (default None =
+        WAL, unchanged); see :meth:`__init__`.
         """
-        return sqlite_conn.connection(self.board_path)
+        return sqlite_conn.connection(self.board_path,
+                                      journal_mode=self.journal_mode)
 
     def _migrate_board(self) -> None:
         """Bring the board database up to date via migrations."""
-        conn = board_migrations.migrations.connect(self.board_path)
+        conn = board_migrations.migrations.connect(
+            self.board_path, journal_mode=self.journal_mode)
         try:
             board_migrations.BOARD_SCHEMA.migrate(conn)
         finally:
@@ -1407,7 +1418,8 @@ class BoardStore:
 
     def _migrate_goal_db(self, path: str) -> None:
         """Bring a goal database up to date via migrations."""
-        conn = board_migrations.migrations.connect(path)
+        conn = board_migrations.migrations.connect(
+            path, journal_mode=self.journal_mode)
         try:
             board_migrations.GOAL_SCHEMA.migrate(conn)
         finally:
