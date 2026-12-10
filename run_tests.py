@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Run the repository's Python and JavaScript test suites.
 
+By default this delegates to ``run_tests_parallel.py``, which shards
+every Python test module across worker processes (one per CPU core).
+Pass ``--sequential`` to run the suites one at a time in this process
+instead (useful when debugging a single failing suite).
+
 Usage:
-    python run_tests.py                 # everything (python + js)
+    python run_tests.py                 # everything, in parallel
+    python run_tests.py --sequential    # everything, suite by suite
     python run_tests.py --python-only   # skip the JS client suite
     python run_tests.py --js-only       # only the JS client suite
     python run_tests.py ralphman        # only suites whose name matches
@@ -36,6 +42,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+#: The parallel runner this script delegates to by default.
+PARALLEL_RUNNER = os.path.join(ROOT, "run_tests_parallel.py")
 
 #: (name, kind, cwd, argv) -- ``kind`` is "unittest" or "node".
 SUITES = [
@@ -80,9 +89,23 @@ def run_suite(name, kind, cwd, argv, verbose):
     return (name, ok, time.monotonic() - start, False)
 
 
+def delegate_to_parallel(argv):
+    """Hand the given arguments to ``run_tests_parallel.py``.
+
+    Returns the parallel runner's exit code.
+    """
+    cmd = [sys.executable, PARALLEL_RUNNER] + argv
+    try:
+        proc = subprocess.run(cmd, cwd=ROOT)
+    except OSError as exc:
+        print("could not start the parallel runner: %s" % exc)
+        return 1
+    return proc.returncode
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Run the repository test suites.")
+        description="Run the repository test suites (parallel by default).")
     parser.add_argument(
         "filters", nargs="*",
         help="only run suites whose name contains one of these strings")
@@ -94,7 +117,31 @@ def main():
                         help="run only the JavaScript client suite")
     parser.add_argument("--list", action="store_true",
                         help="list the suite names and exit")
+    parser.add_argument("--sequential", action="store_true",
+                        help="run the suites one at a time in this process "
+                             "instead of delegating to the parallel runner")
+    parser.add_argument("-j", "--jobs", type=int, default=None,
+                        help="number of parallel workers (passed through "
+                             "to the parallel runner; default: one per core)")
     args = parser.parse_args()
+
+    if not args.sequential and not args.js_only:
+        # Default path: delegate to the parallel runner. Translate the
+        # flags this script accepts onto the runner's interface. The
+        # parallel runner only runs the JS suite when asked, so the
+        # default (everything) passes --js unless --python-only is set.
+        # ``--js-only`` has no parallel equivalent and falls through to
+        # the sequential path below.
+        forwarded = []
+        if args.list:
+            forwarded += ["--list"]
+        if args.jobs is not None:
+            forwarded += ["-j", str(args.jobs)]
+        if not args.python_only:
+            forwarded += ["--js"]
+        for f in args.filters:
+            forwarded += ["-k", f]
+        return delegate_to_parallel(forwarded)
 
     if args.list:
         for name, kind, _cwd, _argv in SUITES:
