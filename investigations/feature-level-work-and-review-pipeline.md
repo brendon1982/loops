@@ -77,6 +77,7 @@ scheduler → coordinator (goal completion rollup).
 | 18 | System control | **One "Start work / Stop work" switch** in the UI; what it starts/stops under the hood (scheduler + coordinator) is transparent to the UI via a system-level endpoint. Individual endpoints remain underneath but are not separate UI switches. Queue work via the chat bot, start work when ready. |
 | 19 | Feature ordering | **Feature-level FIFO by position** (oldest feature's goals first); no cross-feature goal dependencies. |
 | 20 | Failure blocking | **Halt the whole queue on attention**: a feature needing attention blocks all other features' goals (single shared repo/branch today — a failed goal leaves the tree in an unknown state). Revisit in the worktree era (per-feature blocking). |
+| 21 | Review barrier | **A feature in `reviewing` blocks the queue**: its pipeline runs immediately (owns the worker) and no other feature's goals start until materialization/complete. Strict per-feature sequencing + review agents must not mutate the repo concurrently with a goal loop. |
 | 12 | UI layout | **Board is the centerpiece**: full-width board; details open via dialogs (click/drag/buttons), not a side pane. |
 | 13 | Manual creation | **Removed from the UI.** Chat bot creates features and goals; user edits via dialogs afterwards. |
 

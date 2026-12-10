@@ -86,6 +86,20 @@ Depends on: goals 10, 12, 13.
      card and the flag clears, the queue resumes. (Worktree era:
      revisit — with per-feature isolation, blocking can become
      per-feature instead of queue-wide.)
+   - **Queue barrier during review (settled): a feature in
+     `reviewing` blocks the queue too.** When feature A's last goal
+     completes, feature A enters `reviewing` and its pipeline runs
+     immediately (the worker is free — the pipeline owns it until
+     materialization). While feature A is `reviewing`, no other
+     feature's goals are eligible: the scheduler stays idle rather
+     than jumping ahead to feature B. Rationale: (1) strict per-feature
+     sequencing — review findings must land before the next feature
+     starts on the same branch; (2) safety — review agents carry the
+     loop's full tool set (write/edit/run_command) and must not mutate
+     the repo while a goal loop runs on it. When the pipeline
+     finishes: findings materialize → feature A returns to `running`
+     (its new goals run first, per FIFO); clean round → `complete`
+     and the queue advances to the next feature.
    - The coordinator does not run goal loops; it only creates cards
      and changes feature state.
 
