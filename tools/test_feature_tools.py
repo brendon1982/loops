@@ -2,7 +2,7 @@
 
 Covers each tool's happy path, validation errors (empty title, invalid
 status, missing ids, bad limits), unknown-feature errors, and the
-registry dispatch — including ``board_create`` with ``feature_id`` and
+registry dispatch — including ``goal_create`` with ``feature_id`` and
 the loop registry's blindness to feature tools.
 
 Run with:  python -m unittest tools.test_feature_tools -v
@@ -119,22 +119,22 @@ class FeatureListTests(FeatureToolTestCase):
 
 
 class FeatureReadTests(FeatureToolTestCase):
-    def test_happy_path_includes_cards_and_history(self):
+    def test_happy_path_includes_goals_and_history(self):
         feature = self._create("Alpha")
         self.store.create_card("Goal One", feature_id=feature["id"])
         self.store.update_feature(feature["id"], status="running")
         result = feature_read(self.store, feature["id"])
         self.assertIn("feature:", result)
         self.assertIn("Alpha", result)
-        self.assertIn("goal cards:", result)
+        self.assertIn("goals:", result)
         self.assertIn("Goal One", result)
         self.assertIn("history", result)
         self.assertIn("draft -> running", result)
 
-    def test_no_cards_marker(self):
+    def test_no_goals_marker(self):
         feature = self._create("Empty")
         result = feature_read(self.store, feature["id"])
-        self.assertIn("(no goal cards)", result)
+        self.assertIn("(no goals)", result)
 
     def test_missing_feature_id_is_error(self):
         self.assertTrue(feature_read(self.store, "").startswith("error:"))
@@ -212,20 +212,20 @@ class FeatureDeleteTests(FeatureToolTestCase):
         self.assertTrue(feature_delete(self.store, "").startswith("error:"))
 
 
-class BoardCreateFeatureTests(FeatureToolTestCase):
-    """board_create gained an optional feature_id parameter."""
+class GoalCreateFeatureTests(FeatureToolTestCase):
+    """goal_create gained an optional feature_id parameter."""
 
-    def test_card_scoped_to_feature(self):
+    def test_goal_scoped_to_feature(self):
         feature = self._create("Alpha")
-        outcome = self.dispatch("board_create", {
+        outcome = self.dispatch("goal_create", {
             "title": "Goal One", "feature_id": feature["id"]})
-        self.assertIn("created card:", outcome.result)
-        cards = self.store.cards_for_feature(feature["id"])
-        self.assertEqual(len(cards), 1)
-        self.assertEqual(cards[0]["title"], "Goal One")
+        self.assertIn("created goal:", outcome.result)
+        goals = self.store.cards_for_feature(feature["id"])
+        self.assertEqual(len(goals), 1)
+        self.assertEqual(goals[0]["title"], "Goal One")
 
     def test_unknown_feature_id_is_error(self):
-        outcome = self.dispatch("board_create", {
+        outcome = self.dispatch("goal_create", {
             "title": "Goal One", "feature_id": "0" * 32})
         self.assertTrue(outcome.result.startswith("error:"))
 

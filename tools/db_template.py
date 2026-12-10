@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Shared DB-template test harness for the board-tool test modules.
 
-The board-tool suites (``tools/test_board_*.py``,
-``tools/test_feature_tools.py``) each build a full ``BoardStore`` per
+The board-tool suites (``tools/test_goal_*.py``,
+``tools/test_board_*.py``, ``tools/test_feature_tools.py``) each build a
+full ``BoardStore`` per
 test — migrations, FTS bootstrap, and seed — inside a fresh
 ``TemporaryDirectory``. This module extracts the pre-migrated-template
 pattern (goal 05): one template database per test class, one copy per

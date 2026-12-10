@@ -78,7 +78,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
 
     def test_select_on_goal_db(self):
         card = self.store.create_card("Alpha")
-        # Seed the goal row the way board_create does (a fresh card's
+        # Seed the goal row the way goal_create does (a fresh goal's
         # goal table is empty until the goal text is written).
         conn = sqlite3.connect(card["goal_db"])
         conn.execute("INSERT OR REPLACE INTO goal (id, title, body, prompt) "
@@ -167,11 +167,11 @@ class BoardQueryRejectionTests(QueryToolTestCase):
         self.assertIn("1 row(s)", result)
         self.assertIn("a;b", result)
 
-    def test_nonexistent_goal_card_is_error(self):
+    def test_nonexistent_goal_is_error(self):
         result = board_query(self.store, db="goal:deadbeef",
                              sql="SELECT 1")
         self.assertTrue(result.startswith("error:"))
-        self.assertIn("no card", result)
+        self.assertIn("no goal", result)
 
     def test_missing_goal_db_is_error(self):
         card = self.store.create_card("Alpha")

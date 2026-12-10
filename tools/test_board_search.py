@@ -64,28 +64,28 @@ class BoardSearchMatchTests(SearchToolTestCase):
     def test_matches_card_title(self):
         card = self.store.create_card("Alpha scheduler")
         result = board_search(self.store, "scheduler")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn(card["id"], result)
         self.assertIn("source=card", result)
 
     def test_matches_card_description(self):
         card = self.store.create_card("Alpha", description="wibbly wobble")
         result = board_search(self.store, "wibbly")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn(card["id"], result)
 
     def test_matches_goal_text(self):
         card = self.store.create_card("Alpha")
         self.write_goal(card, "Alpha goal", "the deployment pipeline")
         result = board_search(self.store, "deployment")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn("source=goal", result)
 
     def test_card_and_goal_match_lists_both_sources(self):
         card = self.store.create_card("Alpha")
         self.write_goal(card, "Alpha", "alpha again")
         result = board_search(self.store, "alpha")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn("source=card+goal", result)
 
     def test_snippet_shows_match_context(self):
@@ -98,13 +98,13 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.store.create_card("Alpha", description="the quick brown fox")
         self.store.create_card("Beta", description="the quick brown dog")
         result = board_search(self.store, '"quick brown fox"')
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn("Alpha", result)
 
     def test_prefix_query(self):
         self.store.create_card("Alpha", description="scheduler internals")
         result = board_search(self.store, "sched*")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
 
     def test_ranking_orders_best_match_first(self):
         # Beta mentions the term once; Alpha mentions it three times.
@@ -122,16 +122,16 @@ class BoardSearchMatchTests(SearchToolTestCase):
         a = self.store.create_card("Alpha", column="backlog")
         b = self.store.create_card("Beta", column="todo")
         result = board_search(self.store, "Alpha OR Beta")
-        self.assertIn("2 card(s)", result)
+        self.assertIn("2 goal(s)", result)
         result = board_search(self.store, "Alpha OR Beta", column="todo")
-        self.assertIn("1 card(s)", result)
+        self.assertIn("1 goal(s)", result)
         self.assertIn(b["id"], result)
         self.assertNotIn(a["id"], result)
 
     def test_empty_result(self):
         self.store.create_card("Alpha")
         result = board_search(self.store, "nonexistentterm")
-        self.assertIn("0 card(s)", result)
+        self.assertIn("0 goal(s)", result)
         self.assertIn("(no matches)", result)
 
     def test_empty_query_is_error(self):
@@ -170,19 +170,19 @@ class BoardSearchLimitTests(SearchToolTestCase):
     def test_explicit_limit_truncates_with_marker(self):
         self._seed_cards(5)
         result = board_search(self.store, "widget", limit=2)
-        self.assertIn("2 card(s), truncated", result)
+        self.assertIn("2 goal(s), truncated", result)
         self.assertIn("... truncated: more matches exist (limit=2)", result)
 
     def test_limit_is_capped_at_maximum(self):
         self._seed_cards(5)
         result = board_search(self.store, "widget", limit=99999)
-        self.assertIn("5 card(s)", result)
+        self.assertIn("5 goal(s)", result)
         self.assertNotIn("truncated", result)
 
     def test_no_truncation_marker_when_under_limit(self):
         self._seed_cards(3)
         result = board_search(self.store, "widget")
-        self.assertIn("3 card(s)", result)
+        self.assertIn("3 goal(s)", result)
         self.assertNotIn("truncated", result)
 
 
@@ -199,7 +199,7 @@ class BoardSearchDispatchTests(SearchToolTestCase):
         outcome = self.dispatch("board_search",
                                 {"query": "alpha", "column": "todo"})
         self.assertFalse(outcome.result.startswith("error:"))
-        self.assertIn("1 card(s)", outcome.result)
+        self.assertIn("1 goal(s)", outcome.result)
 
     def test_dispatch_invalid_query_degrades_to_error(self):
         outcome = self.dispatch("board_search", {"query": "alpha AND"})
@@ -238,7 +238,7 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=self.board_path, search_limit=2,
         )
-        self.assertIn("2 card(s), truncated", outcome.result)
+        self.assertIn("2 goal(s), truncated", outcome.result)
         self.assertIn("... truncated: more matches exist (limit=2)",
                       outcome.result)
 
@@ -250,7 +250,7 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=self.board_path,
         )
-        self.assertIn("5 card(s)", outcome.result)
+        self.assertIn("5 goal(s)", outcome.result)
         self.assertNotIn("truncated", outcome.result)
 
     def test_injected_default_above_maximum_is_clamped(self):
@@ -264,7 +264,7 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=self.board_path, search_limit=99999,
         )
-        self.assertIn("6 card(s)", outcome.result)
+        self.assertIn("6 goal(s)", outcome.result)
         self.assertIn("limit=%d)" % MAX_SEARCH_LIMIT, outcome.result)
         self.assertNotIn("truncated", outcome.result)
 
@@ -276,12 +276,12 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=self.board_path, search_limit=2,
         )
-        self.assertIn("3 card(s), truncated", outcome.result)
+        self.assertIn("3 goal(s), truncated", outcome.result)
 
     def test_default_limit_keyword_on_the_tool_function(self):
         self._seed_cards(5)
         result = board_search(self.store, "widget", default_limit=2)
-        self.assertIn("2 card(s), truncated", result)
+        self.assertIn("2 goal(s), truncated", result)
         self.assertIn("... truncated: more matches exist (limit=2)",
                       result)
 

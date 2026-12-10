@@ -1,4 +1,4 @@
-"""The three read-only insight board tools: history, events, stats.
+"""The read-only insight board tools: history, events, stats.
 
 Each tool is a pure function taking a ``BoardStore`` (obtained via
 :func:`tools.board_support.get_board_store`) plus its arguments, and
@@ -6,14 +6,14 @@ returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
 * ``board_history`` — the append-only ``card_history`` movement log
-  (per card oldest-first, or board-wide newest-first with paging).
-  Card ids are resolved to titles so the log stays readable even after
-  a card is deleted.
-* ``board_events`` — a card's loop event stream, read straight from the
-  ``events`` table of the card's goal database (SQLite is the source of
+  (per goal oldest-first, or board-wide newest-first with paging).
+  Goal ids are resolved to titles so the log stays readable even after
+  a goal is deleted.
+* ``goal_events`` — a goal's loop event stream, read straight from the
+  ``events`` table of the goal's goal database (SQLite is the source of
   truth; the filesystem archive is derived and never read here).
 * ``board_stats`` — canned aggregates over the board: per-column counts,
-  completion vs failure rate, iteration-count statistics for done cards,
+  completion vs failure rate, iteration-count statistics for done goals,
   oldest backlog age, and started/finished counts in a window.
 
 Read-only contract
@@ -42,7 +42,7 @@ import sqlite3
 import time
 
 from tools import sqlite_conn
-from tools.board_tools import COLUMNS, _fmt_time
+from tools.goal_tools import COLUMNS, _fmt_time
 
 #: Default and maximum number of history rows returned per call.
 DEFAULT_HISTORY_LIMIT = 50
@@ -64,19 +64,19 @@ TOOL_SPEC_HISTORY = {
     "function": {
         "name": "board_history",
         "description": (
-            "Read the card movement history (card_history log). With "
-            "card_id, return that card's full history oldest first; "
-            "without card_id, return board-wide history newest first "
-            "with limit/offset paging. Card ids are resolved to titles "
-            "so the log stays readable even for deleted cards."
+            "Read the goal movement history (card_history log). With "
+            "goal_id, return that goal's full history oldest first; "
+            "without goal_id, return board-wide history newest first "
+            "with limit/offset paging. Goal ids are resolved to titles "
+            "so the log stays readable even for deleted goals."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "card_id": {
+                "goal_id": {
                     "type": "string",
                     "description": (
-                        "Return only this card's history (oldest first). "
+                        "Return only this goal's history (oldest first). "
                         "Omit for board-wide history (newest first)."
                     ),
                 },
@@ -100,10 +100,9 @@ TOOL_SPEC_HISTORY = {
 TOOL_SPEC_EVENTS = {
     "type": "function",
     "function": {
-        "name": "board_events",
+        "name": "goal_events",
         "description": (
-            "Read a card's loop event stream from its goal database "
-            "(SQLite is the source of truth). Events are returned in seq "
+            "Read a goal's loop event stream. Events are returned in seq "
             "order with seq, iteration, kind, step, payload (parsed JSON "
             "when valid, raw text otherwise), and created timestamp. "
             "Optionally filter by iteration, kind, and/or a seq "
@@ -112,9 +111,9 @@ TOOL_SPEC_EVENTS = {
         "parameters": {
             "type": "object",
             "properties": {
-                "card_id": {
+                "goal_id": {
                     "type": "string",
-                    "description": "The card whose events to read.",
+                    "description": "The goal whose events to read.",
                 },
                 "iteration": {
                     "type": "integer",
@@ -138,7 +137,7 @@ TOOL_SPEC_EVENTS = {
                     ),
                 },
             },
-            "required": ["card_id"],
+            "required": ["goal_id"],
             "additionalProperties": False,
         },
     },
@@ -149,10 +148,10 @@ TOOL_SPEC_STATS = {
     "function": {
         "name": "board_stats",
         "description": (
-            "Canned aggregates over the board: card counts per column, "
-            "completion vs failure rate over finished cards, median and "
-            "mean iteration count per done card, oldest backlog item "
-            "age in days, and cards started/finished in the window. "
+            "Canned aggregates over the board: goal counts per column, "
+            "completion vs failure rate over finished goals, median and "
+            "mean iteration count per done goal, oldest backlog item "
+            "age in days, and goals started/finished in the window. "
             "Optionally restrict the started/finished counts to a "
             "since_days window."
         ),
@@ -162,7 +161,7 @@ TOOL_SPEC_STATS = {
                 "since_days": {
                     "type": "number",
                     "description": (
-                        "Restrict the started/finished counts to cards "
+                        "Restrict the started/finished counts to goals "
                         "started/finished within the last N days."
                     ),
                 },
@@ -172,7 +171,7 @@ TOOL_SPEC_STATS = {
     },
 }
 
-#: The three insight board tool specs, in the order the goal lists them.
+#: The three insight board tool specs, in the order the registry lists them.
 BOARD_INSIGHT_TOOL_SPECS = [
     TOOL_SPEC_HISTORY,
     TOOL_SPEC_EVENTS,
@@ -224,7 +223,7 @@ def _bounded_int(value, name: str, default: int, maximum: int):
 # -- board_history --------------------------------------------------------------
 
 def _card_titles(store) -> dict:
-    """Map card id -> title for every live card (empty on failure)."""
+    """Map goal id -> title for every live goal (empty on failure)."""
     try:
         return {c["id"]: c["title"] for c in store.list_cards()}
     except Exception:  # noqa: BLE001 — titles are best-effort decoration
@@ -232,13 +231,13 @@ def _card_titles(store) -> dict:
 
 
 def _fmt_history_row(row: dict, titles: dict) -> str:
-    card_id = row.get("card_id") or ""
-    title = titles.get(card_id)
+    goal_id = row.get("card_id") or ""
+    title = titles.get(goal_id)
     title_part = " title=%r" % title if title is not None \
-        else " (card deleted)"
+        else " (goal deleted)"
     return (
         "  - %s%s %s -> %s reason=%s exit_status=%s error=%s at=%s" % (
-            card_id,
+            goal_id,
             title_part,
             row.get("from_column") or "(new)",
             row.get("to_column"),
@@ -249,10 +248,10 @@ def _fmt_history_row(row: dict, titles: dict) -> str:
         ))
 
 
-def board_history(store, card_id: str = None, limit: int = None,
+def board_history(store, goal_id: str = None, limit: int = None,
                   offset: int = None) -> str:
-    """Card movement history: per card oldest-first, board-wide newest-first."""
-    card_id = str(card_id).strip() if card_id else ""
+    """Goal movement history: per goal oldest-first, board-wide newest-first."""
+    goal_id = str(goal_id).strip() if goal_id else ""
     limit, error = _bounded_int(limit, "limit", DEFAULT_HISTORY_LIMIT,
                                 MAX_HISTORY_LIMIT)
     if error:
@@ -270,16 +269,16 @@ def board_history(store, card_id: str = None, limit: int = None,
         return "error: %s: %s" % (type(exc).__name__, exc)
 
     try:
-        if card_id:
+        if goal_id:
             rows = conn.execute(
                 "SELECT card_id, from_column, to_column, reason, "
                 "exit_status, error, created FROM card_history "
-                "WHERE card_id = ? ORDER BY id ASC", (card_id,)).fetchall()
+                "WHERE card_id = ? ORDER BY id ASC", (goal_id,)).fetchall()
             rows = [dict(row) for row in rows]
             total = len(rows)
             shown = rows[offset:offset + limit]
-            header = ("history for card %s (%d row(s), oldest first):"
-                      % (card_id, total))
+            header = ("history for goal %s (%d row(s), oldest first):"
+                      % (goal_id, total))
             lines = [header]
             lines.extend(_fmt_history_row(row, titles) for row in shown)
             if total > offset + len(shown):
@@ -313,7 +312,7 @@ def board_history(store, card_id: str = None, limit: int = None,
         conn.close()
 
 
-# -- board_events -----------------------------------------------------------------
+# -- goal_events -----------------------------------------------------------------
 
 def _fmt_payload(payload) -> str:
     """Render an event payload: parsed JSON compactly, else raw text."""
@@ -335,13 +334,13 @@ def _fmt_payload(payload) -> str:
     return rendered
 
 
-def board_events(store, card_id: str, iteration: int = None,
-                 kind: str = None, after: int = None,
-                 limit: int = None) -> str:
-    """A card's loop event stream, read from its goal database."""
-    card_id = str(card_id or "").strip()
-    if not card_id:
-        return "error: card_id is required"
+def goal_events(store, goal_id: str, iteration: int = None,
+                kind: str = None, after: int = None,
+                limit: int = None) -> str:
+    """A goal's loop event stream, read from its goal database."""
+    goal_id = str(goal_id or "").strip()
+    if not goal_id:
+        return "error: goal_id is required"
     iteration, error = _non_negative_int(iteration, "iteration")
     if error:
         return error
@@ -355,14 +354,14 @@ def board_events(store, card_id: str, iteration: int = None,
         return error
 
     try:
-        card = store.get_card(card_id)
+        goal = store.get_card(goal_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 
-    goal_db = card.get("goal_db")
+    goal_db = goal.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
-        return "error: no goal database for card %s (%s)" % (
-            card_id, goal_db or "(missing goal_db)")
+        return "error: no goal database for goal %s (%s)" % (
+            goal_id, goal_db or "(missing goal_db)")
 
     where = []
     params: list = []
@@ -401,8 +400,8 @@ def board_events(store, card_id: str, iteration: int = None,
     if after is not None:
         filters.append("after=%s" % after)
     filter_text = (" [%s]" % ", ".join(filters)) if filters else ""
-    lines = ["events for card %s (%r)%s: %d matching, showing %d "
-             "(seq order)" % (card_id, card["title"], filter_text,
+    lines = ["events for goal %s (%r)%s: %d matching, showing %d "
+             "(seq order)" % (goal_id, goal["title"], filter_text,
                               total, len(rows))]
     if not rows:
         lines.append("  (no events)")
@@ -434,7 +433,7 @@ def _median(values: list) -> float:
 
 
 def _iteration_count(goal_db: str) -> int:
-    """Number of rows in the card's ``iterations`` table (0 when absent)."""
+    """Number of rows in the goal's ``iterations`` table (0 when absent)."""
     if not goal_db or not os.path.isfile(goal_db):
         return 0
     try:
@@ -470,34 +469,34 @@ def board_stats(store, since_days=None) -> str:
     for card in cards:
         grouped.setdefault(card["column"], []).append(card)
 
-    lines = ["board stats (%d card(s)):" % len(cards)]
-    lines.append("cards per column:")
+    lines = ["board stats (%d goal(s)):" % len(cards)]
+    lines.append("goals per column:")
     for name in COLUMNS:
         lines.append("  %s: %d" % (name, len(grouped.get(name, []))))
 
-    # Completion vs failure rate over finished cards (done + failed).
+    # Completion vs failure rate over finished goals (done + failed).
     done = len(grouped.get("done", []))
     failed = len(grouped.get("failed", []))
     finished = done + failed
     if finished:
-        lines.append("finished cards: %d (done=%d, failed=%d)"
+        lines.append("finished goals: %d (done=%d, failed=%d)"
                      % (finished, done, failed))
         lines.append("completion rate: %.1f%% (done / finished)"
                      % (100.0 * done / finished))
         lines.append("failure rate: %.1f%% (failed / finished)"
                      % (100.0 * failed / finished))
     else:
-        lines.append("finished cards: 0 (no completion/failure rate)")
+        lines.append("finished goals: 0 (no completion/failure rate)")
 
-    # Median and mean iteration count per done card.
+    # Median and mean iteration count per done goal.
     counts = [_iteration_count(card.get("goal_db"))
               for card in grouped.get("done", [])]
     if counts:
         mean = sum(counts) / len(counts)
-        lines.append("iterations per done card: median=%.1f mean=%.1f "
+        lines.append("iterations per done goal: median=%.1f mean=%.1f "
                      "(n=%d)" % (_median(counts), mean, len(counts)))
     else:
-        lines.append("iterations per done card: n/a (no done cards)")
+        lines.append("iterations per done goal: n/a (no done goals)")
 
     # Oldest backlog item age in days.
     backlog = grouped.get("backlog", [])
@@ -509,21 +508,21 @@ def board_stats(store, since_days=None) -> str:
     else:
         lines.append("oldest backlog item: n/a (backlog empty)")
 
-    # Cards started/finished, optionally restricted to a window.
+    # Goals started/finished, optionally restricted to a window.
     if since_days is not None:
         cutoff = now - since_days * DAY_SECONDS
         started = sum(1 for c in cards
                       if c.get("started_at") and c["started_at"] >= cutoff)
         finished_in = sum(1 for c in cards
                           if c.get("finished_at") and c["finished_at"] >= cutoff)
-        lines.append("cards started in last %g day(s): %d"
+        lines.append("goals started in last %g day(s): %d"
                      % (since_days, started))
-        lines.append("cards finished in last %g day(s): %d"
+        lines.append("goals finished in last %g day(s): %d"
                      % (since_days, finished_in))
     else:
         started = sum(1 for c in cards if c.get("started_at"))
         finished_in = sum(1 for c in cards if c.get("finished_at"))
-        lines.append("cards started (all time): %d" % started)
-        lines.append("cards finished (all time): %d" % finished_in)
+        lines.append("goals started (all time): %d" % started)
+        lines.append("goals finished (all time): %d" % finished_in)
 
     return "\n".join(lines)

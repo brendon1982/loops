@@ -300,7 +300,7 @@ class ChatEngineTest(unittest.TestCase):
         tool_messages = [m for m in self.store.list_messages(self.chat["id"])
                          if m["role"] == "tool"]
         self.assertEqual(len(tool_messages), 1)
-        self.assertIn("search ok (2 card(s), truncated, limit=2)",
+        self.assertIn("search ok (2 goal(s), truncated, limit=2)",
                       tool_messages[0]["content"])
         self.assertIn("... truncated: more matches exist (limit=2)",
                       tool_messages[0]["content"])
@@ -541,19 +541,19 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(seen[0], TOOLS)
         self.assertEqual(len(TOOLS), 24)
         names = [tool["function"]["name"] for tool in TOOLS]
-        self.assertIn("board_list", names)
-        self.assertIn("board_create", names)
+        self.assertIn("goal_list", names)
+        self.assertIn("goal_create", names)
         self.assertIn("feature_create", names)
         self.assertIn("run_command", names)
 
     def test_default_system_prompt_mentions_board_tools(self):
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
         for name in ("run_command", "read_file", "write_file", "edit_file",
-                     "board_list", "board_read", "board_create",
-                     "board_update", "board_delete", "board_move",
-                     "board_history", "board_events", "board_stats",
-                     "board_query", "board_search", "board_tag",
-                     "board_link", "board_comment", "board_watch"):
+                     "goal_list", "goal_read", "goal_create",
+                     "goal_update", "goal_delete", "goal_move",
+                     "board_history", "goal_events", "board_stats",
+                     "board_query", "board_search", "goal_tag",
+                     "goal_link", "goal_comment", "goal_watch"):
             self.assertIn(name, prompt)
 
     def test_api_key_defaults_to_environment(self):

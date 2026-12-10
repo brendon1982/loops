@@ -184,33 +184,33 @@ class ShellIntentTests(unittest.TestCase):
 
 
 class BoardIntentTests(unittest.TestCase):
-    """Board tool signatures: per-card and listing operations."""
+    """Board tool signatures: per-goal and listing operations."""
 
-    def test_per_card_tools_collapse_to_card_id(self):
-        for name in ("board_read", "board_update", "board_delete",
-                     "board_move", "board_history", "board_tag",
-                     "board_link", "board_comment", "board_watch"):
+    def test_per_goal_tools_collapse_to_goal_id(self):
+        for name in ("goal_read", "goal_update", "goal_delete",
+                     "goal_move", "board_history", "goal_tag",
+                     "goal_link", "goal_comment", "goal_watch"):
             with self.subTest(tool=name):
                 self.assertEqual(
-                    intent_signature(name, {"card_id": "abc123"}),
-                    "board:abc123",
+                    intent_signature(name, {"goal_id": "abc123"}),
+                    "goal:abc123",
                 )
 
-    def test_per_card_tools_ignore_other_arguments(self):
-        first = intent_signature("board_update",
-                                 {"card_id": "abc", "title": "x"})
-        second = intent_signature("board_update",
-                                  {"card_id": "abc", "column": "done"})
+    def test_per_goal_tools_ignore_other_arguments(self):
+        first = intent_signature("goal_update",
+                                 {"goal_id": "abc", "title": "x"})
+        second = intent_signature("goal_update",
+                                  {"goal_id": "abc", "column": "done"})
         self.assertEqual(first, second)
-        self.assertEqual(first, "board:abc")
+        self.assertEqual(first, "goal:abc")
 
-    def test_per_card_missing_card_id(self):
-        self.assertEqual(intent_signature("board_read", {}),
-                         "board:unknown")
+    def test_per_goal_missing_goal_id(self):
+        self.assertEqual(intent_signature("goal_read", {}),
+                         "goal:unknown")
 
     def test_listing_tools_use_column(self):
         self.assertEqual(
-            intent_signature("board_list", {"column": "wip"}),
+            intent_signature("goal_list", {"column": "wip"}),
             "board:list:wip",
         )
 
@@ -229,30 +229,30 @@ class BoardIntentTests(unittest.TestCase):
         )
 
     def test_listing_without_filter_is_all(self):
-        self.assertEqual(intent_signature("board_list", {}),
+        self.assertEqual(intent_signature("goal_list", {}),
                          "board:list:all")
         self.assertEqual(intent_signature("board_stats", {}),
                          "board:list:all")
-        self.assertEqual(intent_signature("board_events", {}),
+        self.assertEqual(intent_signature("goal_events", {}),
                          "board:list:all")
 
-    def test_board_create_is_listing(self):
-        """board_create has no card_id yet: it is a listing-style intent."""
-        self.assertEqual(intent_signature("board_create",
+    def test_goal_create_is_listing(self):
+        """goal_create has no goal_id yet: it is a listing-style intent."""
+        self.assertEqual(intent_signature("goal_create",
                                           {"column": "todo"}),
                          "board:list:todo")
 
     def test_operation_key_uses_board_signature(self):
-        args = {"card_id": "abc123", "title": "x"}
-        self.assertEqual(operation_key("board_update", args),
-                         "board:abc123")
-        other = {"card_id": "abc123", "column": "done"}
-        self.assertEqual(operation_key("board_update", args),
-                         operation_key("board_update", other))
+        args = {"goal_id": "abc123", "title": "x"}
+        self.assertEqual(operation_key("goal_update", args),
+                         "goal:abc123")
+        other = {"goal_id": "abc123", "column": "done"}
+        self.assertEqual(operation_key("goal_update", args),
+                         operation_key("goal_update", other))
 
     def test_operation_key_listing_collapses(self):
-        first = operation_key("board_list", {"column": "wip"})
-        second = operation_key("board_list", {"column": "wip", "limit": 5})
+        first = operation_key("goal_list", {"column": "wip"})
+        second = operation_key("goal_list", {"column": "wip", "limit": 5})
         self.assertEqual(first, second)
         self.assertEqual(first, "board:list:wip")
 

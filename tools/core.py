@@ -15,11 +15,11 @@ offer a different tool set.
 Registration points
 -------------------
 
-Every tool — including the upcoming board tools (`board_list`,
-`board_read`, `board_create`, `board_update`, `board_delete`,
-`board_move`, `board_history`, `board_events`, `board_query`,
-`board_stats`, `board_search`, `board_tag`, `board_link`,
-`board_comment`, `board_watch`) — must hit three registration points:
+Every tool — including the board tools (`goal_list`, `goal_read`,
+`goal_create`, `goal_update`, `goal_delete`, `goal_move`,
+`board_history`, `goal_events`, `board_query`, `board_stats`,
+`board_search`, `goal_tag`, `goal_link`, `goal_comment`,
+`goal_watch`) — must hit three registration points:
 
 1. **The registry's ``TOOLS`` list** — append the tool's ``TOOL_SPEC``
    (name, description, JSON-schema parameters) so the model sees it and
@@ -53,29 +53,29 @@ from pathlib import Path
 from tools.board_support import get_board_store, resolve_board_path
 from tools.propose_goal import TOOL_SPEC as PROPOSE_GOAL_SPEC
 from tools.propose_goal import propose_goal as _propose_goal
-from tools.board_tools import BOARD_CORE_TOOL_SPECS
-from tools.board_tools import board_create
-from tools.board_tools import board_delete
-from tools.board_tools import board_list
-from tools.board_tools import board_move
-from tools.board_tools import board_read
-from tools.board_tools import board_update
+from tools.goal_tools import GOAL_CORE_TOOL_SPECS
+from tools.goal_tools import goal_create
+from tools.goal_tools import goal_delete
+from tools.goal_tools import goal_list
+from tools.goal_tools import goal_move
+from tools.goal_tools import goal_read
+from tools.goal_tools import goal_update
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
-from tools.board_insight import board_events
 from tools.board_insight import board_history
 from tools.board_insight import board_stats
-from tools.board_link import BOARD_LINK_TOOL_SPECS
-from tools.board_link import board_link
-from tools.board_comment import BOARD_COMMENT_TOOL_SPECS
-from tools.board_comment import board_comment
+from tools.board_insight import goal_events
+from tools.goal_link import GOAL_LINK_TOOL_SPECS
+from tools.goal_link import goal_link
+from tools.goal_comment import GOAL_COMMENT_TOOL_SPECS
+from tools.goal_comment import goal_comment
 from tools.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.board_query import MAX_QUERY_LIMIT, board_query
 from tools.board_search import BOARD_SEARCH_TOOL_SPECS
 from tools.board_search import MAX_SEARCH_LIMIT, board_search
-from tools.board_tag import BOARD_TAG_TOOL_SPECS
-from tools.board_tag import board_tag
-from tools.board_watch import BOARD_WATCH_TOOL_SPECS
-from tools.board_watch import board_watch
+from tools.goal_tag import GOAL_TAG_TOOL_SPECS
+from tools.goal_tag import goal_tag
+from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
+from tools.goal_watch import goal_watch
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_tools import feature_create
 from tools.feature_tools import feature_delete
@@ -109,42 +109,43 @@ CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC, EDIT_FILE_
 #: (``tools/loop_registry.py``) must never see it.
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
-#: The board tool names the registry is wired for. The tool modules and
-#: their dispatch branches arrive in later changes; the names are listed
-#: here so `execute_tool()` and `tool_metadata()` can route them (and so
-#: the intent signatures in `tools/intent.py` stay in sync). Board tools
-#: are registered in the chat registry only.
+#: The board-registry tool names the registry is wired for: the
+#: card-scoped goal tools (`goal_*`) plus the board-wide tools
+#: (`board_history`, `board_stats`, `board_query`, `board_search`).
+#: The names are listed here so `execute_tool()` and `tool_metadata()`
+#: can route them (and so the intent signatures in `tools/intent.py`
+#: stay in sync). Board tools are registered in the chat registry only.
 BOARD_TOOLS = frozenset({
-    "board_list",
-    "board_read",
-    "board_create",
-    "board_update",
-    "board_delete",
-    "board_move",
+    "goal_list",
+    "goal_read",
+    "goal_create",
+    "goal_update",
+    "goal_delete",
+    "goal_move",
     "board_history",
-    "board_events",
+    "goal_events",
     "board_query",
     "board_stats",
     "board_search",
-    "board_tag",
-    "board_link",
-    "board_comment",
-    "board_watch",
+    "goal_tag",
+    "goal_link",
+    "goal_comment",
+    "goal_watch",
 })
 
-#: Board tools whose intent signature is per-card (`board:<card_id>`);
+#: Goal tools whose intent signature is per-goal (`goal:<goal_id>`);
 #: everything else in `BOARD_TOOLS` is a listing operation
 #: (`board:list:<column-or-filter>`).
-BOARD_CARD_TOOLS = frozenset({
-    "board_read",
-    "board_update",
-    "board_delete",
-    "board_move",
+GOAL_CARD_TOOLS = frozenset({
+    "goal_read",
+    "goal_update",
+    "goal_delete",
+    "goal_move",
     "board_history",
-    "board_tag",
-    "board_link",
-    "board_comment",
-    "board_watch",
+    "goal_tag",
+    "goal_link",
+    "goal_comment",
+    "goal_watch",
 })
 
 #: The feature tool names (goal 11). Registered in the chat registry
@@ -170,23 +171,23 @@ FEATURE_CARD_TOOLS = frozenset({
 def _board_label(name: str, arguments: dict) -> str:
     """Human-readable label for a board tool call.
 
-    The label names the real target of the call: the card id for
-    per-card tools (``board_move <card_id> -> todo``), the title for
-    ``board_create``, the column/filter for listing tools.
+    The label names the real target of the call: the goal id for
+    per-goal tools (``goal_move <goal_id> -> todo``), the title for
+    ``goal_create``, the column/filter for listing tools.
     """
-    card_id = str(arguments.get("card_id", "")).strip()
+    goal_id = str(arguments.get("goal_id", "")).strip()
     column = str(arguments.get("column", "")).strip()
-    if name == "board_create":
+    if name == "goal_create":
         title = str(arguments.get("title", "")).strip()
         return f'{name} "{title}"' if title else name
-    if name == "board_move":
-        if card_id and column:
-            return f"{name} {card_id} -> {column}"
-        if card_id:
-            return f"{name} {card_id}"
+    if name == "goal_move":
+        if goal_id and column:
+            return f"{name} {goal_id} -> {column}"
+        if goal_id:
+            return f"{name} {goal_id}"
         return name
-    if card_id:
-        return f"{name} {card_id}"
+    if goal_id:
+        return f"{name} {goal_id}"
     if column:
         return f"{name} {column}"
     return name
@@ -215,32 +216,32 @@ def _feature_label(name: str, arguments: dict) -> str:
 #: ``(store, arguments) -> result string``. Tools not listed here fall
 #: through to the "not implemented yet" branch.
 _BOARD_CORE_DISPATCH = {
-    "board_list": lambda store, a: board_list(
+    "goal_list": lambda store, a: goal_list(
         store, column=a.get("column"), search=a.get("search"),
         limit=a.get("limit"), tag=a.get("tag")),
-    "board_read": lambda store, a: board_read(
-        store, card_id=a.get("card_id"), title=a.get("title"),
+    "goal_read": lambda store, a: goal_read(
+        store, goal_id=a.get("goal_id"), title=a.get("title"),
         history_limit=a.get("history_limit")),
-    "board_create": lambda store, a: board_create(
+    "goal_create": lambda store, a: goal_create(
         store, title=a.get("title", ""), description=a.get("description"),
         goal_title=a.get("goal_title"), body=a.get("body"),
         prompt=a.get("prompt"), column=a.get("column"),
         workspace=a.get("workspace"), instance=a.get("instance"),
         position=a.get("position"), feature_id=a.get("feature_id")),
-    "board_update": lambda store, a: board_update(
-        store, card_id=a.get("card_id", ""), title=a.get("title"),
+    "goal_update": lambda store, a: goal_update(
+        store, goal_id=a.get("goal_id", ""), title=a.get("title"),
         description=a.get("description"), goal_title=a.get("goal_title"),
         body=a.get("body"), prompt=a.get("prompt")),
-    "board_delete": lambda store, a: board_delete(
-        store, card_id=a.get("card_id", "")),
-    "board_move": lambda store, a: board_move(
-        store, card_id=a.get("card_id", ""), column=a.get("column", ""),
+    "goal_delete": lambda store, a: goal_delete(
+        store, goal_id=a.get("goal_id", "")),
+    "goal_move": lambda store, a: goal_move(
+        store, goal_id=a.get("goal_id", ""), column=a.get("column", ""),
         position=a.get("position")),
     "board_history": lambda store, a: board_history(
-        store, card_id=a.get("card_id"), limit=a.get("limit"),
+        store, goal_id=a.get("goal_id"), limit=a.get("limit"),
         offset=a.get("offset")),
-    "board_events": lambda store, a: board_events(
-        store, card_id=a.get("card_id", ""),
+    "goal_events": lambda store, a: goal_events(
+        store, goal_id=a.get("goal_id", ""),
         iteration=a.get("iteration"), kind=a.get("kind"),
         after=a.get("after"), limit=a.get("limit")),
     "board_stats": lambda store, a: board_stats(
@@ -251,14 +252,14 @@ _BOARD_CORE_DISPATCH = {
     "board_search": lambda store, a, default_limit=None: board_search(
         store, query=a.get("query", ""), column=a.get("column"),
         limit=a.get("limit"), default_limit=default_limit),
-    "board_tag": lambda store, a: board_tag(
-        store, card_id=a.get("card_id", ""), add=a.get("add"),
+    "goal_tag": lambda store, a: goal_tag(
+        store, goal_id=a.get("goal_id", ""), add=a.get("add"),
         remove=a.get("remove")),
-    "board_link": lambda store, a: board_link(
-        store, card_id=a.get("card_id", ""), link_to=a.get("link_to"),
+    "goal_link": lambda store, a: goal_link(
+        store, goal_id=a.get("goal_id", ""), link_to=a.get("link_to"),
         kind=a.get("kind"), remove=a.get("remove")),
-    "board_comment": lambda store, a: board_comment(
-        store, card_id=a.get("card_id", ""), add=a.get("add"),
+    "goal_comment": lambda store, a: goal_comment(
+        store, goal_id=a.get("goal_id", ""), add=a.get("add"),
         author=a.get("author")),
 }
 
@@ -534,9 +535,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         # Implemented board tools dispatch through the table above; the
         # resolved board path is what each branch forwards to its tool
         # function. A missing/broken store degrades to an error string.
-        # ``board_watch`` is the one board tool that blocks, so its
+        # ``goal_watch`` is the one board tool that blocks, so its
         # branch also forwards the caller's ``cancel_check``.
-        if name == "board_watch":
+        if name == "goal_watch":
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
             if isinstance(store, str):
@@ -550,8 +551,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                               "board_path": resolved_board_path},
                 )
             try:
-                result = board_watch(
-                    store, card_id=arguments.get("card_id", ""),
+                result = goal_watch(
+                    store, goal_id=arguments.get("goal_id", ""),
                     until=arguments.get("until"),
                     timeout_s=arguments.get("timeout_s"),
                     cancel_check=cancel_check,

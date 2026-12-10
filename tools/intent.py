@@ -15,13 +15,12 @@ signature, so the existing warn/block/stuck ladder fires early.
 * `run_command` -> the command is parsed into ``<kind>:<target>`` where
   kind is one of read/write/append/test/commit/other and target is the
   primary file or directory touched (or a normalised command prefix).
-* board tools -> per-card operations collapse to ``board:<card_id>``;
+* board tools -> per-goal operations collapse to ``goal:<goal_id>``;
   listing operations collapse to ``board:list:<column-or-filter>``.
-  The tool names are `board_list`, `board_read`, `board_create`,
-  `board_update`, `board_delete`, `board_move`, `board_history`,
-  `board_events`, `board_query`, `board_stats`, `board_search`,
-  `board_tag`, `board_link`, `board_comment`, `board_watch` (the tools
-  themselves arrive in later changes; the signature logic is ready).
+  The tool names are `goal_list`, `goal_read`, `goal_create`,
+  `goal_update`, `goal_delete`, `goal_move`, `board_history`,
+  `goal_events`, `board_query`, `board_stats`, `board_search`,
+  `goal_tag`, `goal_link`, `goal_comment`, `goal_watch`.
 """
 
 from __future__ import annotations
@@ -234,37 +233,38 @@ def _first_path(tokens: list[str]) -> str:
     return ""
 
 
-# Board tools whose intent signature is per-card (`board:<card_id>`).
-# Everything else in the board tool set is a listing operation
+# Goal tools whose intent signature is per-goal (`goal:<goal_id>`),
+# plus the board-wide per-goal tool `board_history`. Everything else in
+# the board tool set is a listing operation
 # (`board:list:<column-or-filter>`). Kept in sync with
-# `tools/core.py::BOARD_CARD_TOOLS`.
-_BOARD_CARD_TOOLS = frozenset({
-    "board_read",
-    "board_update",
-    "board_delete",
-    "board_move",
+# `tools/core.py::GOAL_CARD_TOOLS`.
+GOAL_CARD_TOOLS = frozenset({
+    "goal_read",
+    "goal_update",
+    "goal_delete",
+    "goal_move",
     "board_history",
-    "board_tag",
-    "board_link",
-    "board_comment",
-    "board_watch",
+    "goal_tag",
+    "goal_link",
+    "goal_comment",
+    "goal_watch",
 })
 
 
 def board_intent(name: str, arguments: dict) -> str:
     """Intent signature for one board tool call.
 
-    Per-card operations (read/update/delete/move/history/tag/link/
-    comment/watch) collapse to ``board:<card_id>``: repeated calls
-    against the same card are the same intent regardless of the other
+    Per-goal operations (read/update/delete/move/history/tag/link/
+    comment/watch) collapse to ``goal:<goal_id>``: repeated calls
+    against the same goal are the same intent regardless of the other
     arguments. Listing operations (list/create/query/stats/search/events)
     collapse to ``board:list:<column-or-filter>`` where the filter is the
     first of ``column``, ``tag``, ``query``, or ``search`` present, or
     ``all`` when none is given.
     """
-    if name in _BOARD_CARD_TOOLS:
-        card_id = str(arguments.get("card_id", "")).strip()
-        return f"board:{card_id or 'unknown'}"
+    if name in GOAL_CARD_TOOLS:
+        goal_id = str(arguments.get("goal_id", "")).strip()
+        return f"goal:{goal_id or 'unknown'}"
     for key in ("search", "query", "tag", "column"):
         value = str(arguments.get(key, "")).strip()
         if value:
@@ -287,7 +287,7 @@ def intent_signature(name: str, arguments: dict) -> str:
     if name == "run_command":
         command = str(arguments.get("command", "")).strip()
         return shell_intent(command)
-    if name.startswith("board_"):
+    if name.startswith("board_") or name.startswith("goal_"):
         return board_intent(name, arguments)
     return f"other:{name}"
 
@@ -328,7 +328,8 @@ def operation_key(name: str, arguments: dict) -> str | None:
     """
     if name in _LADDER_EXEMPT_TOOLS:
         return None
-    if name == "run_command" or name.startswith("board_"):
+    if name == "run_command" or name.startswith("board_") \
+            or name.startswith("goal_"):
         return intent_signature(name, arguments)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
     return f"{name}:{digest[:16]}"

@@ -1,29 +1,29 @@
-"""The card-linking board tool: ``board_link``.
+"""The goal-linking board tool: ``goal_link``.
 
 The tool is a pure function taking a ``BoardStore`` (obtained via
 :func:`tools.board_support.get_board_store`) plus its arguments, and
 returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
-``board_link`` manages the relations of one card:
+``goal_link`` manages the relations of one goal:
 
-* ``link_to`` + ``kind`` — add the directed link ``card_id -> link_to``
+* ``link_to`` + ``kind`` — add the directed link ``goal_id -> link_to``
   (``kind`` is ``depends_on``, ``related_to``, or ``blocks``);
 * ``remove`` — remove the link (``link_to`` + ``kind`` given), or every
-  link of ``kind`` touching the card in either direction (``link_to``
+  link of ``kind`` touching the goal in either direction (``link_to``
   omitted);
-* neither — list the card's current links.
+* neither — list the goal's current links.
 
-The output is always the card's link list after the operation (or for
-listing), each entry resolved to the linked card's title (or
-``(deleted)`` when the card no longer exists).
+The output is always the goal's link list after the operation (or for
+listing), each entry resolved to the linked goal's title (or
+``(deleted)`` when the goal no longer exists).
 
 Registration
 ------------
 
 The ``TOOL_SPEC`` is appended to the chat registry's ``TOOLS`` list
 (``tools/chat_registry.py``); dispatch and labelling live in
-``tools/core.py``. Board tools are chat-only and never registered for
+``tools/core.py``. Goal tools are chat-only and never registered for
 the loops.
 """
 
@@ -37,29 +37,29 @@ LINK_KINDS = ("depends_on", "related_to", "blocks")
 TOOL_SPEC_LINK = {
     "type": "function",
     "function": {
-        "name": "board_link",
+        "name": "goal_link",
         "description": (
-            "Manage the links (relations) of one board card. Provide "
+            "Manage the links (relations) of one goal. Provide "
             "'link_to' and 'kind' (depends_on, related_to, or blocks) "
-            "to add a directed link from this card to another card; "
+            "to add a directed link from this goal to another goal; "
             "provide 'remove' (with 'link_to' to remove that link, or "
             "without to remove all links of 'kind' in either "
-            "direction) to remove links; or neither to list the card's "
+            "direction) to remove links; or neither to list the goal's "
             "current links. depends_on/blocks links that would create "
-            "a cycle are refused. Returns the card's link list after "
+            "a cycle are refused. Returns the goal's link list after "
             "the operation."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "card_id": {
+                "goal_id": {
                     "type": "string",
-                    "description": "The card id (required).",
+                    "description": "The goal id (required).",
                 },
                 "link_to": {
                     "type": "string",
                     "description": (
-                        "The other card's id (required to add or remove "
+                        "The other goal's id (required to add or remove "
                         "a specific link; omit with 'remove' to remove "
                         "all links of 'kind' in either direction)."
                     ),
@@ -81,49 +81,49 @@ TOOL_SPEC_LINK = {
                     ),
                 },
             },
-            "required": ["card_id"],
+            "required": ["goal_id"],
             "additionalProperties": False,
         },
     },
 }
 
-#: The link board tool spec (a single spec, kept as a list for the
-#: registry-append convention used by the other board tool modules).
-BOARD_LINK_TOOL_SPECS = [TOOL_SPEC_LINK]
+#: The link goal tool spec (a single spec, kept as a list for the
+#: registry-append convention used by the other goal tool modules).
+GOAL_LINK_TOOL_SPECS = [TOOL_SPEC_LINK]
 
 
 # -- helpers -------------------------------------------------------------------
 
-def _fmt_link_list(store, card_id: str, links: list[dict]) -> str:
-    """The card's link list as a result string, titles resolved."""
+def _fmt_link_list(store, goal_id: str, links: list[dict]) -> str:
+    """The goal's link list as a result string, titles resolved."""
     if not links:
-        return "card %s: no links" % card_id
+        return "goal %s: no links" % goal_id
     lines = []
     for link in links:
         other = link["to_id"] if link["direction"] == "out" else link["from_id"]
         try:
             title = store.get_card(other)["title"]
-        except Exception:  # noqa: BLE001 — the target card is gone
+        except Exception:  # noqa: BLE001 — the target goal is gone
             title = "(deleted)"
         lines.append("  - %s %s %s (%s)" % (
             link["direction"], link["kind"], other, title))
-    return "card %s links:\n%s" % (card_id, "\n".join(lines))
+    return "goal %s links:\n%s" % (goal_id, "\n".join(lines))
 
 
 # -- the tool --------------------------------------------------------------------
 
-def board_link(store, card_id: str, link_to: str = None,
-               kind: str = None, remove=None) -> str:
-    """Add, remove, or list the links of one card."""
-    card_id = str(card_id or "").strip()
-    if not card_id:
-        return "error: card_id is required"
+def goal_link(store, goal_id: str, link_to: str = None,
+              kind: str = None, remove=None) -> str:
+    """Add, remove, or list the links of one goal."""
+    goal_id = str(goal_id or "").strip()
+    if not goal_id:
+        return "error: goal_id is required"
     link_to = str(link_to or "").strip() or None
     kind = str(kind or "").strip() or None
     remove = bool(remove)
 
     try:
-        store.get_card(card_id)  # existence check
+        store.get_card(goal_id)  # existence check
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 
@@ -135,7 +135,7 @@ def board_link(store, card_id: str, link_to: str = None,
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))
-            links = store.remove_link(card_id, link_to, kind=kind)
+            links = store.remove_link(goal_id, link_to, kind=kind)
         elif link_to or kind:
             if not link_to:
                 return "error: link_to is required when adding a link"
@@ -145,10 +145,10 @@ def board_link(store, card_id: str, link_to: str = None,
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))
-            links = store.add_link(card_id, link_to, kind)
+            links = store.add_link(goal_id, link_to, kind)
         else:
-            links = store.links_for_card(card_id)
+            links = store.links_for_card(goal_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 
-    return _fmt_link_list(store, card_id, links)
+    return _fmt_link_list(store, goal_id, links)

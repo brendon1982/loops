@@ -6,8 +6,8 @@ returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
 ``board_query`` runs exactly one read-only SQL statement against either
-the board catalogue database (``db="board"``) or a card's goal database
-(``db="goal:<card_id>"``).
+the board catalogue (``db="board"``: features, goals, history) or one
+goal's data (``db="goal:<goal_id>"``: goal, iterations, events).
 
 Read-only contract
 ------------------
@@ -70,16 +70,15 @@ TOOL_SPEC_QUERY = {
         "name": "board_query",
         "description": (
             "Run one read-only SQL statement (SELECT or WITH only) "
-            "against a board database. db is 'board' (the catalogue "
-            "database: cards, card_history) or 'goal:<card_id>' (that "
-            "card's goal database: goal, iterations, events). Exactly "
-            "one statement; no semicolon-separated batches. Rows are "
-            "returned as JSON lines (one compact JSON object per row, "
-            "keys are column names), capped at limit rows (default 100, "
-            "max 500) with an explicit truncation marker when the cap "
-            "is hit. The connection is read-only; writes are impossible. "
-            "The board database also holds the features table (feature "
-            "titles/descriptions are searchable via board_search)."
+            "against the board. db is 'board' (the board catalogue: "
+            "features, goals, history) or 'goal:<goal_id>' (a goal's "
+            "data: goal, iterations, events). Exactly one statement; "
+            "no semicolon-separated batches. Rows are returned as JSON "
+            "lines (one compact JSON object per row, keys are column "
+            "names), capped at limit rows (default 100, max 500) with "
+            "an explicit truncation marker when the cap is hit. The "
+            "connection is read-only; writes are impossible. Feature "
+            "titles/descriptions are searchable via board_search."
         ),
         "parameters": {
             "type": "object",
@@ -87,8 +86,8 @@ TOOL_SPEC_QUERY = {
                 "db": {
                     "type": "string",
                     "description": (
-                        "'board' for the catalogue database, or "
-                        "'goal:<card_id>' for a card's goal database."
+                        "'board' for the board catalogue, or "
+                        "'goal:<goal_id>' for a goal's data."
                     ),
                 },
                 "sql": {
@@ -215,32 +214,32 @@ def _connect_readonly(path: str) -> sqlite3.Connection:
 def _resolve_db_path(store, db: str):
     """Resolve the ``db`` argument to a database path; (path, error).
 
-    ``board`` selects the catalogue database; ``goal:<card_id>`` selects
-    that card's goal database (the card must exist and its goal
+    ``board`` selects the catalogue database; ``goal:<goal_id>`` selects
+    that goal's goal database (the goal must exist and its goal
     database must be present — a missing database is an error, never
     created).
     """
     db = str(db or "").strip()
     if not db:
-        return None, "error: db is required ('board' or 'goal:<card_id>')"
+        return None, "error: db is required ('board' or 'goal:<goal_id>')"
     if db == "board":
         return store.board_path, None
     prefix = "goal:"
     if not db.startswith(prefix):
         return None, ("error: invalid db %r (expected 'board' or "
-                      "'goal:<card_id>')" % db)
-    card_id = db[len(prefix):].strip()
-    if not card_id:
-        return None, "error: db 'goal:' requires a card id"
+                      "'goal:<goal_id>')" % db)
+    goal_id = db[len(prefix):].strip()
+    if not goal_id:
+        return None, "error: db 'goal:' requires a goal id"
     try:
-        card = store.get_card(card_id)
+        goal = store.get_card(goal_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
-        return None, "error: no card %s: %s: %s" % (
-            card_id, type(exc).__name__, exc)
-    goal_db = card.get("goal_db")
+        return None, "error: no goal %s: %s: %s" % (
+            goal_id, type(exc).__name__, exc)
+    goal_db = goal.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
-        return None, "error: no goal database for card %s (%s)" % (
-            card_id, goal_db or "(missing goal_db)")
+        return None, "error: no goal database for goal %s (%s)" % (
+            goal_id, goal_db or "(missing goal_db)")
     return goal_db, None
 
 

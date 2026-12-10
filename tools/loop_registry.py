@@ -7,12 +7,12 @@ registry via ``tools/core.py``; this module only decides which tools the
 loops see.
 
 The loop registry starts with the four core tools (run_command,
-read_file, write_file, edit_file). The upcoming board tools
-(``board_list``, ``board_read``, ``board_create``, ``board_update``,
-``board_delete``, ``board_move``, ``board_history``, ``board_events``,
-``board_query``, ``board_stats``, ``board_search``, ``board_tag``,
-``board_link``, ``board_comment``, ``board_watch``) are chat-only and
-must NOT be registered here.
+read_file, write_file, edit_file). The board tools (``goal_list``,
+``goal_read``, ``goal_create``, ``goal_update``, ``goal_delete``,
+``goal_move``, ``board_history``, ``goal_events``, ``board_query``,
+``board_stats``, ``board_search``, ``goal_tag``, ``goal_link``,
+``goal_comment``, ``goal_watch``) are chat-only and must NOT be
+registered here.
 """
 
 from __future__ import annotations

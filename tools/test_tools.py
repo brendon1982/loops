@@ -289,11 +289,11 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
-             "board_list", "board_read", "board_create", "board_update",
-             "board_delete", "board_move", "board_history",
-             "board_events", "board_stats", "board_query",
-             "board_search", "board_tag", "board_link",
-             "board_comment", "board_watch",
+             "goal_list", "goal_read", "goal_create", "goal_update",
+             "goal_delete", "goal_move", "board_history",
+             "goal_events", "board_stats", "board_query",
+             "board_search", "goal_tag", "goal_link",
+             "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
              "feature_update", "feature_delete"],
         )
@@ -415,7 +415,7 @@ class RegistryTests(unittest.TestCase):
     def test_board_tool_dispatch_resolves_board_path(self):
         """Implemented board tools run against the resolved board path."""
         outcome = execute_tool(
-            "board_list",
+            "goal_list",
             {},
             workspace=self.workspace,
             shell=self.shell,
@@ -424,17 +424,17 @@ class RegistryTests(unittest.TestCase):
             max_output=8000,
             board_path=str(self.workspace / "custom" / "board.db"),
         )
-        # An empty board lists every column with no cards.
+        # An empty board lists every column with no goals.
         self.assertIn("backlog (0):", outcome.result)
-        self.assertEqual(outcome.metadata["tool"], "board_list")
+        self.assertEqual(outcome.metadata["tool"], "goal_list")
         expected = os.path.normpath(
             os.path.join(str(self.workspace), "custom", "board.db"))
         self.assertEqual(outcome.metadata["board_path"], expected)
 
     def test_board_tool_dispatch_default_board_path(self):
         outcome = execute_tool(
-            "board_read",
-            {"card_id": "abc"},
+            "goal_read",
+            {"goal_id": "abc"},
             workspace=self.workspace,
             shell=self.shell,
             shell_kind=self.kind,
@@ -446,16 +446,16 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(outcome.metadata["board_path"], expected)
 
     def test_board_tool_metadata_labels(self):
-        meta = tool_metadata("board_read", {"card_id": "abc123"})
-        self.assertEqual(meta["label"], "board_read abc123")
-        meta = tool_metadata("board_list", {"column": "wip"})
-        self.assertEqual(meta["label"], "board_list wip")
+        meta = tool_metadata("goal_read", {"goal_id": "abc123"})
+        self.assertEqual(meta["label"], "goal_read abc123")
+        meta = tool_metadata("goal_list", {"column": "wip"})
+        self.assertEqual(meta["label"], "goal_list wip")
         meta = tool_metadata("board_stats", {})
         self.assertEqual(meta["label"], "board_stats")
-        meta = tool_metadata("board_create", {"title": "Fix SSE dedupe"})
-        self.assertEqual(meta["label"], 'board_create "Fix SSE dedupe"')
-        meta = tool_metadata("board_move", {"card_id": "abc", "column": "todo"})
-        self.assertEqual(meta["label"], "board_move abc -> todo")
+        meta = tool_metadata("goal_create", {"title": "Fix SSE dedupe"})
+        self.assertEqual(meta["label"], 'goal_create "Fix SSE dedupe"')
+        meta = tool_metadata("goal_move", {"goal_id": "abc", "column": "todo"})
+        self.assertEqual(meta["label"], "goal_move abc -> todo")
 
 
 class RegistrySplitTests(unittest.TestCase):
@@ -486,11 +486,11 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
-             "board_list", "board_read", "board_create", "board_update",
-             "board_delete", "board_move", "board_history",
-             "board_events", "board_stats", "board_query",
-             "board_search", "board_tag", "board_link",
-             "board_comment", "board_watch",
+             "goal_list", "goal_read", "goal_create", "goal_update",
+             "goal_delete", "goal_move", "board_history",
+             "goal_events", "board_stats", "board_query",
+             "board_search", "goal_tag", "goal_link",
+             "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
              "feature_update", "feature_delete"],
         )
@@ -544,11 +544,11 @@ class RegistrySplitTests(unittest.TestCase):
     def test_board_tool_dispatch_works_in_chat_registry(self):
         """The chat registry routes board names to the board branch."""
         outcome = self._dispatch(
-            execute_tool, "board_list", {},
+            execute_tool, "goal_list", {},
             board_path=str(self.workspace / "custom" / "board.db"),
         )
         self.assertIn("backlog (0):", outcome.result)
-        self.assertEqual(outcome.metadata["tool"], "board_list")
+        self.assertEqual(outcome.metadata["tool"], "goal_list")
 
     def test_core_tools_dispatch_in_both_registries(self):
         for execute in (execute_tool, loop_execute_tool):

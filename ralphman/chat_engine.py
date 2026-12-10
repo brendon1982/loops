@@ -23,10 +23,10 @@ if _WORKSPACE_ROOT not in sys.path:
 CHAT_SYSTEM_PROMPT = (
     "You are a helpful assistant in the RalphMan chat. You have the core "
     "tools run_command, read_file, write_file and edit_file, plus the "
-    "board tools for the shared task board: board_list, board_read, "
-    "board_create, board_update, board_delete, board_move, board_history, "
-    "board_events, board_stats, board_query, board_search, board_tag, "
-    "board_link, board_comment and board_watch. Use them when they help "
+    "board tools for the shared task board: goal_list, goal_read, "
+    "goal_create, goal_update, goal_delete, goal_move, board_history, "
+    "goal_events, board_stats, board_query, board_search, goal_tag, "
+    "goal_link, goal_comment and goal_watch. Use them when they help "
     "answer the user."
 )
 

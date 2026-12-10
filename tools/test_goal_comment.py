@@ -1,8 +1,8 @@
-"""Unit tests for the card-commenting board tool (tools/board_comment.py).
+"""Unit tests for the goal-commenting board tool (tools/goal_comment.py).
 
 Covers listing, adding (default and explicit author), append-only
-behaviour, any-column commenting, unknown-card and missing-argument
-errors, dispatch through the chat registry, the ``board_read``
+behaviour, any-column commenting, unknown-goal and missing-argument
+errors, dispatch through the chat registry, the ``goal_read``
 comments section, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
 """
@@ -14,12 +14,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.board_comment import board_comment  # noqa: E402
+from tools.goal_comment import goal_comment  # noqa: E402
 from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.board_tools import board_read  # noqa: E402
+from tools.goal_tools import goal_read  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
@@ -44,98 +44,98 @@ class CommentToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
         )
 
 
-class BoardCommentListTests(CommentToolTestCase):
-    def test_listing_uncommented_card(self):
-        card = self.store.create_card("Alpha")
-        result = board_comment(self.store, card_id=card["id"])
+class GoalCommentListTests(CommentToolTestCase):
+    def test_listing_uncommented_goal(self):
+        goal = self.store.create_card("Alpha")
+        result = goal_comment(self.store, goal_id=goal["id"])
         self.assertIn("no comments", result)
-        self.assertIn(card["id"], result)
+        self.assertIn(goal["id"], result)
 
     def test_listing_shows_author_text_and_timestamp(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_comment(card["id"], "user", "decided X")
-        result = board_comment(self.store, card_id=card["id"])
+        goal = self.store.create_card("Alpha")
+        self.store.add_comment(goal["id"], "user", "decided X")
+        result = goal_comment(self.store, goal_id=goal["id"])
         self.assertIn("] user: decided X", result)
         # The timestamp renders as UTC ISO text (year prefix).
         self.assertIn("20", result)
 
     def test_listing_is_oldest_first(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_comment(card["id"], "user", "first")
-        self.store.add_comment(card["id"], "user", "second")
-        result = board_comment(self.store, card_id=card["id"])
+        goal = self.store.create_card("Alpha")
+        self.store.add_comment(goal["id"], "user", "first")
+        self.store.add_comment(goal["id"], "user", "second")
+        result = goal_comment(self.store, goal_id=goal["id"])
         self.assertLess(result.index("first"), result.index("second"))
 
 
-class BoardCommentAddTests(CommentToolTestCase):
+class GoalCommentAddTests(CommentToolTestCase):
     def test_add_comment_defaults_to_assistant_author(self):
-        card = self.store.create_card("Alpha")
-        result = board_comment(self.store, card_id=card["id"],
-                               add="a caveat")
+        goal = self.store.create_card("Alpha")
+        result = goal_comment(self.store, goal_id=goal["id"],
+                              add="a caveat")
         self.assertIn("] assistant: a caveat", result)
         self.assertIn("a caveat", result)
-        comments = self.store.comments_for_card(card["id"])
+        comments = self.store.comments_for_card(goal["id"])
         self.assertEqual(len(comments), 1)
         self.assertEqual(comments[0]["author"], "assistant")
 
     def test_add_comment_with_explicit_author(self):
-        card = self.store.create_card("Alpha")
-        result = board_comment(self.store, card_id=card["id"],
-                               add="a decision", author="ralph")
+        goal = self.store.create_card("Alpha")
+        result = goal_comment(self.store, goal_id=goal["id"],
+                              add="a decision", author="ralph")
         self.assertIn("] ralph: a decision", result)
         self.assertIn("a decision", result)
 
     def test_add_comment_is_append_only(self):
-        card = self.store.create_card("Alpha")
-        board_comment(self.store, card_id=card["id"], add="first")
-        result = board_comment(self.store, card_id=card["id"],
-                               add="second")
+        goal = self.store.create_card("Alpha")
+        goal_comment(self.store, goal_id=goal["id"], add="first")
+        result = goal_comment(self.store, goal_id=goal["id"],
+                              add="second")
         self.assertIn("first", result)
         self.assertIn("second", result)
-        self.assertEqual(len(self.store.comments_for_card(card["id"])), 2)
+        self.assertEqual(len(self.store.comments_for_card(goal["id"])), 2)
 
     def test_add_comment_allowed_on_any_column(self):
         # Unlike edits (backlog-only), comments work in every column.
-        card = self.store.create_card("Alpha", column="done")
-        result = board_comment(self.store, card_id=card["id"],
-                               add="context at any time")
+        goal = self.store.create_card("Alpha", column="done")
+        result = goal_comment(self.store, goal_id=goal["id"],
+                              add="context at any time")
         self.assertFalse(result.startswith("error:"))
         self.assertIn("context at any time", result)
 
     def test_add_blank_comment_is_a_noop_listing(self):
-        card = self.store.create_card("Alpha")
-        result = board_comment(self.store, card_id=card["id"], add="   ")
+        goal = self.store.create_card("Alpha")
+        result = goal_comment(self.store, goal_id=goal["id"], add="   ")
         self.assertIn("no comments", result)
-        self.assertEqual(self.store.comments_for_card(card["id"]), [])
+        self.assertEqual(self.store.comments_for_card(goal["id"]), [])
 
 
-class BoardCommentErrorTests(CommentToolTestCase):
-    def test_missing_card_id_is_error(self):
-        result = board_comment(self.store, card_id="")
+class GoalCommentErrorTests(CommentToolTestCase):
+    def test_missing_goal_id_is_error(self):
+        result = goal_comment(self.store, goal_id="")
         self.assertTrue(result.startswith("error:"))
 
-    def test_unknown_card_is_error(self):
-        result = board_comment(self.store, card_id="nope")
+    def test_unknown_goal_is_error(self):
+        result = goal_comment(self.store, goal_id="nope")
         self.assertTrue(result.startswith("error:"))
 
-    def test_add_on_unknown_card_is_error(self):
-        result = board_comment(self.store, card_id="nope", add="note")
+    def test_add_on_unknown_goal_is_error(self):
+        result = goal_comment(self.store, goal_id="nope", add="note")
         self.assertTrue(result.startswith("error:"))
 
 
-class BoardCommentDispatchTests(CommentToolTestCase):
+class GoalCommentDispatchTests(CommentToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        card = self.store.create_card("Alpha")
-        outcome = self.dispatch("board_comment", {
-            "card_id": card["id"], "add": "a note", "author": "ralph"})
+        goal = self.store.create_card("Alpha")
+        outcome = self.dispatch("goal_comment", {
+            "goal_id": goal["id"], "add": "a note", "author": "ralph"})
         self.assertFalse(outcome.result.startswith("error:"))
         self.assertIn("a note", outcome.result)
-        self.assertEqual(outcome.metadata["tool"], "board_comment")
+        self.assertEqual(outcome.metadata["tool"], "goal_comment")
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
 
     def test_dispatch_listing(self):
-        card = self.store.create_card("Alpha")
-        outcome = self.dispatch("board_comment", {"card_id": card["id"]})
+        goal = self.store.create_card("Alpha")
+        outcome = self.dispatch("goal_comment", {"goal_id": goal["id"]})
         self.assertIn("no comments", outcome.result)
 
     def test_broken_store_degrades_to_error_string(self):
@@ -143,7 +143,7 @@ class BoardCommentDispatchTests(CommentToolTestCase):
         blocker.write_text("not a directory", encoding="utf-8")
         bad_path = os.path.join(str(blocker), "board.db")
         outcome = execute_tool(
-            "board_comment", {"card_id": "x"},
+            "goal_comment", {"goal_id": "x"},
             workspace=self.workspace, shell=self.shell,
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=bad_path,
@@ -151,23 +151,23 @@ class BoardCommentDispatchTests(CommentToolTestCase):
         self.assertTrue(outcome.result.startswith("error:"))
         self.assertIn("cannot open board database", outcome.result)
 
-    def test_board_comment_not_dispatchable_in_loop_registry(self):
-        outcome = self.dispatch("board_comment", {"card_id": "x"},
+    def test_goal_comment_not_dispatchable_in_loop_registry(self):
+        outcome = self.dispatch("goal_comment", {"goal_id": "x"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
 
 
-class BoardReadCommentsTests(CommentToolTestCase):
-    def test_board_read_shows_comments_section(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_comment(card["id"], "user", "decided X")
-        result = board_read(self.store, card_id=card["id"])
+class GoalReadCommentsTests(CommentToolTestCase):
+    def test_goal_read_shows_comments_section(self):
+        goal = self.store.create_card("Alpha")
+        self.store.add_comment(goal["id"], "user", "decided X")
+        result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("comments:", result)
         self.assertIn("] user: decided X", result)
 
-    def test_board_read_shows_no_comments(self):
-        card = self.store.create_card("Alpha")
-        result = board_read(self.store, card_id=card["id"])
+    def test_goal_read_shows_no_comments(self):
+        goal = self.store.create_card("Alpha")
+        result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("comments:", result)
         self.assertIn("(no comments)", result)
 

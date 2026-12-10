@@ -1,8 +1,8 @@
-"""Unit tests for the card-tagging board tool (tools/board_tag.py).
+"""Unit tests for the goal-tagging board tool (tools/goal_tag.py).
 
 Covers listing, adding, removing, comma-separated multi-name handling,
-normalisation, unknown-card and missing-card_id errors, dispatch
-through the chat registry, the ``board_list`` tag filter, and proof
+normalisation, unknown-goal and missing-goal_id errors, dispatch
+through the chat registry, the ``goal_list`` tag filter, and proof
 that the tool is chat-only (never dispatchable in the loop registry).
 """
 
@@ -17,8 +17,8 @@ from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.board_tag import board_tag  # noqa: E402
-from tools.board_tools import board_list  # noqa: E402
+from tools.goal_tag import goal_tag  # noqa: E402
+from tools.goal_tools import goal_list  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
@@ -43,107 +43,107 @@ class TagToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Test
         )
 
 
-class BoardTagListTests(TagToolTestCase):
-    def test_listing_untagged_card(self):
-        card = self.store.create_card("Alpha")
-        result = board_tag(self.store, card_id=card["id"])
+class GoalTagListTests(TagToolTestCase):
+    def test_listing_untagged_goal(self):
+        goal = self.store.create_card("Alpha")
+        result = goal_tag(self.store, goal_id=goal["id"])
         self.assertIn("no tags", result)
-        self.assertIn(card["id"], result)
+        self.assertIn(goal["id"], result)
 
     def test_listing_shows_current_tags(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_tags(card["id"], ["urgent", "bug"])
-        result = board_tag(self.store, card_id=card["id"])
+        goal = self.store.create_card("Alpha")
+        self.store.add_tags(goal["id"], ["urgent", "bug"])
+        result = goal_tag(self.store, goal_id=goal["id"])
         self.assertIn("bug, urgent", result)
 
 
-class BoardTagAddTests(TagToolTestCase):
+class GoalTagAddTests(TagToolTestCase):
     def test_add_single_tag(self):
-        card = self.store.create_card("Alpha")
-        result = board_tag(self.store, card_id=card["id"], add="urgent")
+        goal = self.store.create_card("Alpha")
+        result = goal_tag(self.store, goal_id=goal["id"], add="urgent")
         self.assertIn("urgent", result)
-        self.assertEqual(self.store.tags_for_card(card["id"]), ["urgent"])
+        self.assertEqual(self.store.tags_for_card(goal["id"]), ["urgent"])
 
     def test_add_comma_separated_tags(self):
-        card = self.store.create_card("Alpha")
-        result = board_tag(self.store, card_id=card["id"],
-                           add="urgent, bug , nice-to-have")
+        goal = self.store.create_card("Alpha")
+        result = goal_tag(self.store, goal_id=goal["id"],
+                          add="urgent, bug , nice-to-have")
         self.assertIn("bug", result)
         self.assertIn("nice-to-have", result)
-        self.assertEqual(self.store.tags_for_card(card["id"]),
+        self.assertEqual(self.store.tags_for_card(goal["id"]),
                          ["bug", "nice-to-have", "urgent"])
 
     def test_add_normalises_names(self):
-        card = self.store.create_card("Alpha")
-        result = board_tag(self.store, card_id=card["id"], add="  URGENT ")
+        goal = self.store.create_card("Alpha")
+        result = goal_tag(self.store, goal_id=goal["id"], add="  URGENT ")
         self.assertIn("urgent", result)
         self.assertNotIn("URGENT", result)
 
     def test_add_is_idempotent(self):
-        card = self.store.create_card("Alpha")
-        board_tag(self.store, card_id=card["id"], add="urgent")
-        result = board_tag(self.store, card_id=card["id"], add="urgent")
-        self.assertEqual(result, "card %s tags: urgent" % card["id"])
+        goal = self.store.create_card("Alpha")
+        goal_tag(self.store, goal_id=goal["id"], add="urgent")
+        result = goal_tag(self.store, goal_id=goal["id"], add="urgent")
+        self.assertEqual(result, "goal %s tags: urgent" % goal["id"])
 
 
-class BoardTagRemoveTests(TagToolTestCase):
+class GoalTagRemoveTests(TagToolTestCase):
     def test_remove_tag(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_tags(card["id"], ["urgent", "bug"])
-        result = board_tag(self.store, card_id=card["id"], remove="urgent")
+        goal = self.store.create_card("Alpha")
+        self.store.add_tags(goal["id"], ["urgent", "bug"])
+        result = goal_tag(self.store, goal_id=goal["id"], remove="urgent")
         self.assertIn("bug", result)
         self.assertNotIn("urgent", result)
 
     def test_remove_comma_separated_tags(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_tags(card["id"], ["urgent", "bug", "nice"])
-        result = board_tag(self.store, card_id=card["id"],
-                           remove="urgent, bug")
+        goal = self.store.create_card("Alpha")
+        self.store.add_tags(goal["id"], ["urgent", "bug", "nice"])
+        result = goal_tag(self.store, goal_id=goal["id"],
+                          remove="urgent, bug")
         self.assertIn("nice", result)
         self.assertNotIn("urgent", result)
 
     def test_remove_leaves_no_tags(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_tags(card["id"], ["urgent"])
-        result = board_tag(self.store, card_id=card["id"], remove="urgent")
+        goal = self.store.create_card("Alpha")
+        self.store.add_tags(goal["id"], ["urgent"])
+        result = goal_tag(self.store, goal_id=goal["id"], remove="urgent")
         self.assertIn("no tags", result)
 
     def test_remove_unknown_tag_is_a_noop(self):
-        card = self.store.create_card("Alpha")
-        self.store.add_tags(card["id"], ["urgent"])
-        result = board_tag(self.store, card_id=card["id"], remove="nope")
+        goal = self.store.create_card("Alpha")
+        self.store.add_tags(goal["id"], ["urgent"])
+        result = goal_tag(self.store, goal_id=goal["id"], remove="nope")
         self.assertIn("urgent", result)
 
 
-class BoardTagErrorTests(TagToolTestCase):
-    def test_missing_card_id_is_error(self):
-        result = board_tag(self.store, card_id="")
+class GoalTagErrorTests(TagToolTestCase):
+    def test_missing_goal_id_is_error(self):
+        result = goal_tag(self.store, goal_id="")
         self.assertTrue(result.startswith("error:"))
 
-    def test_unknown_card_is_error(self):
-        result = board_tag(self.store, card_id="nope", add="urgent")
+    def test_unknown_goal_is_error(self):
+        result = goal_tag(self.store, goal_id="nope", add="urgent")
         self.assertTrue(result.startswith("error:"))
 
     def test_add_and_remove_apply_in_order(self):
-        card = self.store.create_card("Alpha")
-        result = board_tag(self.store, card_id=card["id"],
-                           add="urgent, bug", remove="bug")
+        goal = self.store.create_card("Alpha")
+        result = goal_tag(self.store, goal_id=goal["id"],
+                          add="urgent, bug", remove="bug")
         self.assertIn("urgent", result)
         self.assertNotIn("bug", result)
 
 
-class BoardTagDispatchTests(TagToolTestCase):
+class GoalTagDispatchTests(TagToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        card = self.store.create_card("Alpha")
-        outcome = self.dispatch("board_tag",
-                                {"card_id": card["id"], "add": "urgent"})
+        goal = self.store.create_card("Alpha")
+        outcome = self.dispatch("goal_tag",
+                                {"goal_id": goal["id"], "add": "urgent"})
         self.assertFalse(outcome.result.startswith("error:"))
-        self.assertEqual(outcome.metadata["tool"], "board_tag")
+        self.assertEqual(outcome.metadata["tool"], "goal_tag")
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
 
     def test_dispatch_listing(self):
-        card = self.store.create_card("Alpha")
-        outcome = self.dispatch("board_tag", {"card_id": card["id"]})
+        goal = self.store.create_card("Alpha")
+        outcome = self.dispatch("goal_tag", {"goal_id": goal["id"]})
         self.assertIn("no tags", outcome.result)
 
     def test_broken_store_degrades_to_error_string(self):
@@ -151,7 +151,7 @@ class BoardTagDispatchTests(TagToolTestCase):
         blocker.write_text("not a directory", encoding="utf-8")
         bad_path = os.path.join(str(blocker), "board.db")
         outcome = execute_tool(
-            "board_tag", {"card_id": "x"},
+            "goal_tag", {"goal_id": "x"},
             workspace=self.workspace, shell=self.shell,
             shell_kind=self.kind, timeout=30, max_output=8000,
             board_path=bad_path,
@@ -159,30 +159,30 @@ class BoardTagDispatchTests(TagToolTestCase):
         self.assertTrue(outcome.result.startswith("error:"))
         self.assertIn("cannot open board database", outcome.result)
 
-    def test_board_tag_not_dispatchable_in_loop_registry(self):
-        outcome = self.dispatch("board_tag", {"card_id": "x"},
+    def test_goal_tag_not_dispatchable_in_loop_registry(self):
+        outcome = self.dispatch("goal_tag", {"goal_id": "x"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
 
 
-class BoardListTagFilterTests(TagToolTestCase):
+class GoalListTagFilterTests(TagToolTestCase):
     def test_tag_filter_limits_the_listing(self):
         a = self.store.create_card("Alpha")
         b = self.store.create_card("Beta")
         self.store.add_tags(a["id"], ["urgent"])
-        result = board_list(self.store, tag="urgent")
+        result = goal_list(self.store, tag="urgent")
         self.assertIn(a["id"], result)
         self.assertNotIn(b["id"], result)
 
     def test_tag_filter_normalises_the_name(self):
         a = self.store.create_card("Alpha")
         self.store.add_tags(a["id"], ["urgent"])
-        result = board_list(self.store, tag=" URGENT ")
+        result = goal_list(self.store, tag=" URGENT ")
         self.assertIn(a["id"], result)
 
     def test_tag_filter_with_unknown_tag_is_empty(self):
         self.store.create_card("Alpha")
-        result = board_list(self.store, tag="nope")
+        result = goal_list(self.store, tag="nope")
         self.assertNotIn("Alpha", result)
         for column in ("backlog", "todo", "wip", "done", "failed"):
             self.assertIn("%s (0):" % column, result)
@@ -192,14 +192,14 @@ class BoardListTagFilterTests(TagToolTestCase):
         b = self.store.create_card("Beta")
         self.store.add_tags(a["id"], ["urgent"])
         self.store.add_tags(b["id"], ["urgent"])
-        result = board_list(self.store, column="todo", tag="urgent")
+        result = goal_list(self.store, column="todo", tag="urgent")
         self.assertIn(a["id"], result)
         self.assertNotIn(b["id"], result)
 
     def test_tag_filter_dispatches_through_registry(self):
         a = self.store.create_card("Alpha")
         self.store.add_tags(a["id"], ["urgent"])
-        outcome = self.dispatch("board_list", {"tag": "urgent"})
+        outcome = self.dispatch("goal_list", {"tag": "urgent"})
         self.assertIn(a["id"], outcome.result)
 
 

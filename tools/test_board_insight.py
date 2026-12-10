@@ -1,6 +1,6 @@
-"""Unit tests for the three insight board tools (tools/board_insight.py).
+"""Unit tests for the insight board tools (tools/board_insight.py).
 
-Covers per-card vs board-wide history, deleted-card history readability,
+Covers per-goal vs board-wide history, deleted-goal history readability,
 event filtering (iteration/kind/after/limit), stats correctness against
 a seeded fixture board (including the empty-board case), and read-only
 enforcement (no writes occur).
@@ -17,9 +17,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.board_insight import (  # noqa: E402
-    board_events,
     board_history,
     board_stats,
+    goal_events,
 )
 from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
@@ -82,11 +82,11 @@ class InsightToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
 
 
 class BoardHistoryTests(InsightToolTestCase):
-    def test_per_card_history_oldest_first(self):
-        card = self.store.create_card("Alpha")
-        self.store.move_card(card["id"], "todo", reason="user")
-        self.store.move_card(card["id"], "wip", reason="scheduler")
-        result = board_history(self.store, card_id=card["id"])
+    def test_per_goal_history_oldest_first(self):
+        goal = self.store.create_card("Alpha")
+        self.store.move_card(goal["id"], "todo", reason="user")
+        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        result = board_history(self.store, goal_id=goal["id"])
         self.assertIn("oldest first", result)
         self.assertIn("Alpha", result)
         # create -> todo -> wip, in order.
@@ -98,8 +98,8 @@ class BoardHistoryTests(InsightToolTestCase):
         self.assertIn("reason=user", result)
         self.assertIn("reason=scheduler", result)
 
-    def test_per_card_unknown_card_has_no_history(self):
-        result = board_history(self.store, card_id="deadbeef")
+    def test_per_goal_unknown_goal_has_no_history(self):
+        result = board_history(self.store, goal_id="deadbeef")
         self.assertIn("(no history)", result)
 
     def test_board_wide_history_newest_first(self):
@@ -114,56 +114,56 @@ class BoardHistoryTests(InsightToolTestCase):
         self.assertIn("First", result)
 
     def test_board_wide_paging(self):
-        card = self.store.create_card("Alpha")
-        self.store.move_card(card["id"], "todo", reason="user")
-        self.store.move_card(card["id"], "wip", reason="user")
+        goal = self.store.create_card("Alpha")
+        self.store.move_card(goal["id"], "todo", reason="user")
+        self.store.move_card(goal["id"], "wip", reason="user")
         page1 = board_history(self.store, limit=2, offset=0)
         page2 = board_history(self.store, limit=2, offset=2)
         self.assertIn("3 row(s)", page1)
         self.assertIn("1 more row(s) not shown", page1)
         self.assertIn("(new) -> backlog", page2)  # the oldest row.
 
-    def test_deleted_card_history_still_readable(self):
-        card = self.store.create_card("Doomed")
-        self.store.move_card(card["id"], "todo", reason="user")
-        self.store.delete_card(card["id"])
-        result = board_history(self.store, card_id=card["id"])
-        self.assertIn(card["id"], result)
-        self.assertIn("(card deleted)", result)
+    def test_deleted_goal_history_still_readable(self):
+        goal = self.store.create_card("Doomed")
+        self.store.move_card(goal["id"], "todo", reason="user")
+        self.store.delete_card(goal["id"])
+        result = board_history(self.store, goal_id=goal["id"])
+        self.assertIn(goal["id"], result)
+        self.assertIn("(goal deleted)", result)
         self.assertIn("backlog -> todo", result)
-        # Board-wide mode also shows the deleted card's rows.
+        # Board-wide mode also shows the deleted goal's rows.
         result = board_history(self.store)
-        self.assertIn("(card deleted)", result)
+        self.assertIn("(goal deleted)", result)
 
     def test_bad_limit_and_offset_are_errors(self):
         self.assertTrue(board_history(self.store, limit=-1).startswith("error:"))
         self.assertTrue(board_history(self.store, offset="x").startswith("error:"))
 
     def test_limit_is_bounded(self):
-        card = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha")
         for _ in range(5):
-            self.store.move_card(card["id"], "todo", reason="user")
-        result = board_history(self.store, card_id=card["id"], limit=9999)
+            self.store.move_card(goal["id"], "todo", reason="user")
+        result = board_history(self.store, goal_id=goal["id"], limit=9999)
         # Clamped to MAX_HISTORY_LIMIT (200); all 6 rows fit anyway.
         self.assertIn("6 row(s)", result)
 
 
-class BoardEventsTests(InsightToolTestCase):
+class GoalEventsTests(InsightToolTestCase):
     def setUp(self):
         super().setUp()
-        self.card = self.store.create_card("Alpha")
+        self.goal = self.store.create_card("Alpha")
         now = time.time()
-        insert_event(self.card["goal_db"], 1, "iteration_start", None,
+        insert_event(self.goal["goal_db"], 1, "iteration_start", None,
                      json.dumps({"n": 1}), now)
-        insert_event(self.card["goal_db"], 1, "tool_call", 2,
+        insert_event(self.goal["goal_db"], 1, "tool_call", 2,
                      json.dumps({"tool": "run_command"}), now + 1)
-        insert_event(self.card["goal_db"], 2, "iteration_start", None,
+        insert_event(self.goal["goal_db"], 2, "iteration_start", None,
                      "not json {", now + 2)
-        insert_event(self.card["goal_db"], 2, "iteration_finish", None,
+        insert_event(self.goal["goal_db"], 2, "iteration_finish", None,
                      json.dumps({"status": "done"}), now + 3)
 
     def test_all_events_in_seq_order(self):
-        result = board_events(self.store, card_id=self.card["id"])
+        result = goal_events(self.store, goal_id=self.goal["id"])
         self.assertIn("4 matching", result)
         self.assertLess(result.index("seq=1"), result.index("seq=2"))
         self.assertLess(result.index("seq=3"), result.index("seq=4"))
@@ -171,82 +171,82 @@ class BoardEventsTests(InsightToolTestCase):
         self.assertIn("kind=tool_call", result)
 
     def test_payload_json_parsed_and_raw_fallback(self):
-        result = board_events(self.store, card_id=self.card["id"])
+        result = goal_events(self.store, goal_id=self.goal["id"])
         # Valid JSON payloads are re-rendered compactly.
         self.assertIn('"tool":"run_command"', result)
         # Invalid JSON payloads fall back to raw text.
         self.assertIn("not json {", result)
 
     def test_iteration_filter(self):
-        result = board_events(self.store, card_id=self.card["id"],
-                              iteration=2)
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             iteration=2)
         self.assertIn("2 matching", result)
         self.assertNotIn("seq=1", result)
         self.assertIn("seq=4", result)
 
     def test_kind_filter(self):
-        result = board_events(self.store, card_id=self.card["id"],
-                              kind="iteration_start")
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             kind="iteration_start")
         self.assertIn("2 matching", result)
         self.assertNotIn("tool_call", result)
 
     def test_after_filter(self):
-        result = board_events(self.store, card_id=self.card["id"], after=2)
+        result = goal_events(self.store, goal_id=self.goal["id"], after=2)
         self.assertIn("2 matching", result)
         self.assertNotIn("seq=1", result)
         self.assertNotIn("seq=2", result)
         self.assertIn("seq=3", result)
 
     def test_limit_truncates_with_marker(self):
-        result = board_events(self.store, card_id=self.card["id"], limit=2)
+        result = goal_events(self.store, goal_id=self.goal["id"], limit=2)
         self.assertIn("showing 2", result)
         self.assertIn("2 more event(s) not shown", result)
 
     def test_combined_filters(self):
-        result = board_events(self.store, card_id=self.card["id"],
-                              iteration=1, kind="tool_call")
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             iteration=1, kind="tool_call")
         self.assertIn("1 matching", result)
         self.assertIn("seq=2", result)
 
-    def test_missing_card_id_is_error(self):
-        self.assertTrue(board_events(self.store, card_id="").startswith("error:"))
+    def test_missing_goal_id_is_error(self):
+        self.assertTrue(goal_events(self.store, goal_id="").startswith("error:"))
 
-    def test_unknown_card_is_error(self):
-        result = board_events(self.store, card_id="deadbeef")
+    def test_unknown_goal_is_error(self):
+        result = goal_events(self.store, goal_id="deadbeef")
         self.assertTrue(result.startswith("error:"))
 
     def test_missing_goal_db_is_error(self):
-        os.remove(self.card["goal_db"])
-        result = board_events(self.store, card_id=self.card["id"])
+        os.remove(self.goal["goal_db"])
+        result = goal_events(self.store, goal_id=self.goal["id"])
         self.assertTrue(result.startswith("error:"))
         self.assertIn("no goal database", result)
 
     def test_empty_event_stream(self):
-        result = board_events(self.store, card_id=self.card["id"],
-                              kind="nothing")
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             kind="nothing")
         self.assertIn("(no events)", result)
 
 
 class BoardStatsTests(InsightToolTestCase):
     def test_empty_board(self):
         result = board_stats(self.store)
-        self.assertIn("board stats (0 card(s))", result)
+        self.assertIn("board stats (0 goal(s))", result)
         for column in ("backlog", "todo", "wip", "done", "failed"):
             self.assertIn("%s: 0" % column, result)
-        self.assertIn("finished cards: 0", result)
-        self.assertIn("iterations per done card: n/a", result)
+        self.assertIn("finished goals: 0", result)
+        self.assertIn("iterations per done goal: n/a", result)
         self.assertIn("oldest backlog item: n/a", result)
 
     def test_seeded_fixture_board(self):
         now = time.time()
-        # backlog: one old card.
+        # backlog: one old goal.
         old = self.store.create_card("Old backlog")
         conn = sqlite3.connect(self.board_path)
         conn.execute("UPDATE cards SET created = ? WHERE id = ?",
                      (now - 10 * 86400.0, old["id"]))
         conn.commit()
         conn.close()
-        # done: two cards with 2 and 4 iterations.
+        # done: two goals with 2 and 4 iterations.
         done1 = self.store.create_card("Done one", column="done")
         done2 = self.store.create_card("Done two", column="done")
         insert_iteration(done1["goal_db"], 1)
@@ -255,9 +255,9 @@ class BoardStatsTests(InsightToolTestCase):
         insert_iteration(done2["goal_db"], 2)
         insert_iteration(done2["goal_db"], 3)
         insert_iteration(done2["goal_db"], 4)
-        # failed: one card.
+        # failed: one goal.
         failed = self.store.create_card("Failed one", column="failed")
-        # wip: one started card.
+        # wip: one started goal.
         wip = self.store.create_card("Wip one", column="wip")
         conn = sqlite3.connect(self.board_path)
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",
@@ -268,7 +268,7 @@ class BoardStatsTests(InsightToolTestCase):
         conn.close()
 
         result = board_stats(self.store)
-        self.assertIn("board stats (5 card(s))", result)
+        self.assertIn("board stats (5 goal(s))", result)
         self.assertIn("backlog: 1", result)
         self.assertIn("wip: 1", result)
         self.assertIn("done: 2", result)
@@ -276,14 +276,14 @@ class BoardStatsTests(InsightToolTestCase):
         # 2 done / 3 finished = 66.7%; 1 failed / 3 = 33.3%.
         self.assertIn("completion rate: 66.7%", result)
         self.assertIn("failure rate: 33.3%", result)
-        # Iterations per done card: [2, 4] -> median 3.0, mean 3.0.
+        # Iterations per done goal: [2, 4] -> median 3.0, mean 3.0.
         self.assertIn("median=3.0 mean=3.0 (n=2)", result)
         # Oldest backlog item is ~10 days old.
         self.assertIn("Old backlog", result)
         self.assertIn("age=10.0 days", result)
         # All-time started/finished counts.
-        self.assertIn("cards started (all time): 1", result)
-        self.assertIn("cards finished (all time): 1", result)
+        self.assertIn("goals started (all time): 1", result)
+        self.assertIn("goals finished (all time): 1", result)
 
     def test_since_days_window(self):
         now = time.time()
@@ -300,8 +300,8 @@ class BoardStatsTests(InsightToolTestCase):
         conn.close()
 
         result = board_stats(self.store, since_days=7)
-        self.assertIn("cards started in last 7 day(s): 1", result)
-        self.assertIn("cards finished in last 7 day(s): 1", result)
+        self.assertIn("goals started in last 7 day(s): 1", result)
+        self.assertIn("goals finished in last 7 day(s): 1", result)
 
     def test_bad_since_days_is_error(self):
         self.assertTrue(board_stats(self.store, since_days=0).startswith("error:"))
@@ -312,29 +312,29 @@ class ReadOnlyEnforcementTests(InsightToolTestCase):
     """The insight tools must never mutate any database."""
 
     def test_no_writes_to_board_or_goal_databases(self):
-        card = self.store.create_card("Alpha")
-        self.store.move_card(card["id"], "todo", reason="user")
-        insert_event(card["goal_db"], 1, "iteration_start", None, "{}",
+        goal = self.store.create_card("Alpha")
+        self.store.move_card(goal["id"], "todo", reason="user")
+        insert_event(goal["goal_db"], 1, "iteration_start", None, "{}",
                      time.time())
-        insert_iteration(card["goal_db"], 1)
+        insert_iteration(goal["goal_db"], 1)
 
         before_board = self.snapshot(self.board_path)
-        before_goal = self.snapshot(card["goal_db"])
+        before_goal = self.snapshot(goal["goal_db"])
 
         board_history(self.store)
-        board_history(self.store, card_id=card["id"])
-        board_events(self.store, card_id=card["id"])
+        board_history(self.store, goal_id=goal["id"])
+        goal_events(self.store, goal_id=goal["id"])
         board_stats(self.store)
         board_stats(self.store, since_days=7)
 
         self.assertEqual(before_board, self.snapshot(self.board_path))
-        self.assertEqual(before_goal, self.snapshot(card["goal_db"]))
+        self.assertEqual(before_goal, self.snapshot(goal["goal_db"]))
 
     def test_wal_sidecars_untouched(self):
         """No -wal/-shm churn either: the connections are read-only."""
-        card = self.store.create_card("Alpha")
-        board_history(self.store, card_id=card["id"])
-        board_events(self.store, card_id=card["id"])
+        goal = self.store.create_card("Alpha")
+        board_history(self.store, goal_id=goal["id"])
+        goal_events(self.store, goal_id=goal["id"])
         board_stats(self.store)
         for suffix in ("-wal", "-shm"):
             self.assertFalse(
@@ -346,11 +346,11 @@ class RegistryDispatchTests(InsightToolTestCase):
     """The three tools are dispatchable through execute_tool()."""
 
     def test_all_three_dispatch_through_chat_registry(self):
-        card = self.store.create_card("Dispatched")
+        goal = self.store.create_card("Dispatched")
         for name, arguments in (
             ("board_history", {}),
-            ("board_history", {"card_id": card["id"]}),
-            ("board_events", {"card_id": card["id"]}),
+            ("board_history", {"goal_id": goal["id"]}),
+            ("goal_events", {"goal_id": goal["id"]}),
             ("board_stats", {}),
         ):
             outcome = self.dispatch(name, arguments)
@@ -363,7 +363,7 @@ class RegistryDispatchTests(InsightToolTestCase):
         bad_path = os.path.join(str(blocker), "board.db")
         for name, arguments in (
             ("board_history", {}),
-            ("board_events", {"card_id": "x"}),
+            ("goal_events", {"goal_id": "x"}),
             ("board_stats", {}),
         ):
             outcome = execute_tool(
@@ -376,7 +376,7 @@ class RegistryDispatchTests(InsightToolTestCase):
             self.assertIn("cannot open board database", outcome.result)
 
     def test_insight_tools_not_dispatchable_in_loop_registry(self):
-        for name in ("board_history", "board_events", "board_stats"):
+        for name in ("board_history", "goal_events", "board_stats"):
             outcome = self.dispatch(name, {}, execute=loop_execute_tool)
             self.assertIn("error: unknown tool", outcome.result)
 

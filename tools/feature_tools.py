@@ -1,7 +1,7 @@
 """The five feature tools: create, list, read, update, delete.
 
 Features are the feature-level work entities (goal 10): each feature
-groups goal cards (``cards.feature_id``) and moves through the feature
+groups goals (``cards.feature_id``) and moves through the feature
 statuses ``draft`` / ``running`` / ``reviewing`` / ``complete`` /
 ``attention``. The chat bot is the only creator of features and goals
 (manual UI creation is removed in goal 15).
@@ -51,9 +51,9 @@ TOOL_SPEC_CREATE = {
         "name": TOOL_NAME_CREATE,
         "description": (
             "Create a feature (a feature-level work entity that groups "
-            "goal cards). New features start in 'draft' unless a status "
+            "goals). New features start in 'draft' unless a status "
             "is given; use 'todo'-style intent by creating the feature "
-            "and its goal cards with board_create(feature_id=...)."
+            "and its goals with goal_create(feature_id=...)."
         ),
         "parameters": {
             "type": "object",
@@ -113,7 +113,7 @@ TOOL_SPEC_READ = {
     "function": {
         "name": TOOL_NAME_READ,
         "description": (
-            "Read one feature in full: its record, its goal cards "
+            "Read one feature in full: its record, its goals "
             "(titles, columns, statuses), and its most recent status "
             "history rows."
         ),
@@ -175,8 +175,8 @@ TOOL_SPEC_DELETE = {
     "function": {
         "name": TOOL_NAME_DELETE,
         "description": (
-            "Delete a feature. Its goal cards that are not in 'done' are "
-            "deleted with it (cascade); done cards are kept. The feature's "
+            "Delete a feature. Its goals that are not in 'done' are "
+            "deleted with it (cascade); done goals are kept. The feature's "
             "status history rows survive (the log is append-only)."
         ),
         "parameters": {
@@ -236,9 +236,9 @@ def _fmt_feature_record(feature: dict) -> str:
 
 
 def _fmt_card_rows(cards: list[dict]) -> str:
-    """The feature's goal cards as compact lines (board order)."""
+    """The feature's goals as compact lines (board order)."""
     if not cards:
-        return "  (no goal cards)"
+        return "  (no goals)"
     return "\n".join(
         "  - id=%s column=%s title=%r" % (
             card["id"], card["column"], card["title"])
@@ -334,7 +334,7 @@ def feature_list(store, status: str = None, limit: int = None) -> str:
 
 
 def feature_read(store, feature_id: str, history_limit: int = None) -> str:
-    """Full detail for one feature: record + goal cards + recent history."""
+    """Full detail for one feature: record + goals + recent history."""
     feature_id = str(feature_id or "").strip()
     if not feature_id:
         return "error: feature_id is required"
@@ -357,7 +357,7 @@ def feature_read(store, feature_id: str, history_limit: int = None) -> str:
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
     recent = history[-history_limit:]
-    lines = ["feature:", _fmt_feature_record(feature), "", "goal cards:"]
+    lines = ["feature:", _fmt_feature_record(feature), "", "goals:"]
     lines.append(_fmt_card_rows(cards))
     lines.append("")
     lines.append("history (most recent %d of %d, oldest first):"
@@ -390,7 +390,7 @@ def feature_update(store, feature_id: str, title: str = None,
 
 
 def feature_delete(store, feature_id: str) -> str:
-    """Delete a feature; non-done goal cards cascade, history survives."""
+    """Delete a feature; non-done goals cascade, history survives."""
     feature_id = str(feature_id or "").strip()
     if not feature_id:
         return "error: feature_id is required"
@@ -403,5 +403,5 @@ def feature_delete(store, feature_id: str) -> str:
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
     return (f"deleted feature {feature_id} ({feature['title']!r}); "
-            f"non-done goal cards were deleted with it; feature history "
+            f"non-done goals were deleted with it; feature history "
             f"rows survive")

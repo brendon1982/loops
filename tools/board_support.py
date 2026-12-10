@@ -1,6 +1,6 @@
 """Defensive BoardStore access for the board tools.
 
-The board tools (``board_list``, ``board_read``, ...) talk to the Kanban
+The board tools (``goal_list``, ``goal_read``, ...) talk to the Kanban
 catalogue through ``ralphman.board.BoardStore``. That module lives in the
 RalphMan server package and may be missing or broken in a standalone
 workspace, so the tools must never import it at module load time and must

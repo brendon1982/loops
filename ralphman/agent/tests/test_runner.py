@@ -262,7 +262,7 @@ class TestErrorPaths(RunnerTestBase):
         sink = MemorySink()
         chat = FakeChat([
             {"content": "", "tool_calls": [
-                tool_call("c1", "board_list", {})]},
+                tool_call("c1", "goal_list", {})]},
             {"content": "done", "tool_calls": []},
         ])
         result = self.run_agent(chat, sink)

@@ -42,7 +42,7 @@ from __future__ import annotations
 import sqlite3
 
 from tools import sqlite_conn
-from tools.board_tools import COLUMNS
+from tools.goal_tools import COLUMNS
 
 #: Default and maximum number of cards returned per call.
 DEFAULT_SEARCH_LIMIT = 20
@@ -60,14 +60,14 @@ TOOL_SPEC_SEARCH = {
     "function": {
         "name": "board_search",
         "description": (
-            "Full-text search over board card titles, descriptions, "
+            "Full-text search over goal titles, descriptions, "
             "goal text, and feature titles/descriptions (FTS5). The "
             "query is an FTS5 MATCH expression (supports phrases, "
             "AND/OR/NOT, and prefix terms like 'sched*'). Optionally "
             "filter by board column (feature results are exempt). "
-            "Returns matching cards and features ordered by relevance, "
-            "each with its id, title, column (cards only), matched "
-            "source (card, goal, or feature), and a snippet of the "
+            "Returns matching goals and features ordered by relevance, "
+            "each with its id, title, column (goals only), matched "
+            "source (goal, goal text, or feature), and a snippet of the "
             "matched text."
         ),
         "parameters": {
@@ -83,13 +83,13 @@ TOOL_SPEC_SEARCH = {
                     "type": "string",
                     "enum": list(COLUMNS),
                     "description": (
-                        "Only return cards in this column."
+                        "Only return goals in this column."
                     ),
                 },
                 "limit": {
                     "type": "integer",
                     "description": (
-                        "Maximum number of cards to return "
+                        "Maximum number of goals to return "
                         "(default 20, max 100)."
                     ),
                 },
@@ -120,7 +120,7 @@ def _bounded_int(value, name: str, default: int, maximum: int):
     return min(number, maximum), None
 
 
-def _connect_board_readonly(store) -> sqlite3.Connection:
+def _connect_catalog_readonly(store) -> sqlite3.Connection:
     """Open the board database read-only (search never mutates it).
 
     The factory builds the ``file:...?mode=ro`` URI (correct Windows
@@ -216,7 +216,7 @@ def board_search(store, query: str, column: str = None,
         return error
 
     try:
-        conn = _connect_board_readonly(store)
+        conn = _connect_catalog_readonly(store)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
     try:
@@ -228,7 +228,7 @@ def board_search(store, query: str, column: str = None,
 
     truncated = len(rows) > limit
     rows = rows[:limit]
-    lines = ["search ok (%d card(s)%s, limit=%d):"
+    lines = ["search ok (%d goal(s)%s, limit=%d):"
              % (len(rows), ", truncated" if truncated else "", limit)]
     if not rows:
         lines.append("  (no matches)")
