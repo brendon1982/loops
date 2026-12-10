@@ -9,7 +9,23 @@ is the model's write path to that record:
 * ``mode="replace"``: rewrite the record — either wholesale with
   ``content``, or by applying exact-match ``{find, replace}`` hunks
   (mirroring :mod:`tools.edit_file` discipline: each ``find`` must match
-  exactly once; if any hunk fails, nothing is written).
+  exactly once; if any hunk fails, nothing is written);
+* ``mode="read"``: return the full record text plus its character count
+  (the self-recovery path the prompt truncation marker points at).
+
+Size guard on ``read``
+----------------------
+
+The tool-result cap convention in this codebase is ``max_output``
+(``run_command`` head+tail-caps its output at ``max_output`` bytes;
+``read_file`` caps at ``max_output`` by default). ``read`` mode follows
+the same convention: when the record exceeds ``max_read_size``
+characters, it is returned **sectioned** — the first ``max_read_size``
+characters, snapped back to a ``## `` heading boundary so no section is
+sliced, with a marker naming the omitted tail and how to fetch it
+(``mode="read"`` with ``offset``). ``offset`` pages through the record
+in ``max_read_size``-character windows, so a very large record is never
+truncated silently and never blows the tool-result cap.
 
 Pure module: the tool function takes ``read``/``write`` callables
 (``read() -> str``, ``write(text) -> None``) and the engine wires them
@@ -60,15 +76,28 @@ TOOL_SPEC = {
             "record — either wholesale with 'content', or by applying "
             "exact-match {find, replace} hunks in 'edits' (each find "
             "must match exactly once; if any hunk fails, nothing is "
-            "written)."
+            "written); mode 'read' returns the full record text plus "
+            "its character count (use it to fetch the record the "
+            "prompt truncated, then condense it with mode 'replace')."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "mode": {
                     "type": "string",
-                    "enum": ["append", "replace"],
-                    "description": "'append' (default) or 'replace'.",
+                    "enum": ["append", "replace", "read"],
+                    "description": (
+                        "'append' (default), 'replace', or 'read' "
+                        "(fetch the full record)."
+                    ),
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": (
+                        "Character offset for 'read' mode (paging); "
+                        "defaults to 0."
+                    ),
+                    "minimum": 0,
                 },
                 "content": {
                     "type": "string",
@@ -101,27 +130,40 @@ TOOL_SPEC = {
 }
 
 
+#: Default character cap for ``read`` mode output (the tool-result cap
+#: convention: ``max_output``-style, see the module docstring).
+DEFAULT_MAX_READ_SIZE = 8000
+
+
 def progress_update(
     arguments: dict,
     read,
     write,
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
     max_hunks: int = DEFAULT_MAX_HUNKS,
+    max_read_size: int = DEFAULT_MAX_READ_SIZE,
 ) -> str:
     """Apply one ``progress_update`` call; return a model-visible string.
 
     ``read`` is a zero-argument callable returning the current record
     text; ``write`` takes the new full text. ``max_write_size`` caps the
     content of a single call in bytes (``maxWriteSize``-style);
-    ``max_hunks`` caps the number of hunks (``maxEditHunks``-style).
+    ``max_hunks`` caps the number of hunks (``maxEditHunks``-style);
+    ``max_read_size`` caps the characters ``read`` mode returns per call
+    (``max_output``-style; larger records are paged via ``offset``).
     """
     mode = arguments.get("mode") or "append"
-    if mode not in ("append", "replace"):
-        return f"error: mode must be 'append' or 'replace', got {mode!r}"
+    if mode not in ("append", "replace", "read"):
+        return f"error: mode must be 'append', 'replace' or 'read', got {mode!r}"
     if max_write_size < 1:
         return "error: max_write_size must be at least 1"
     if max_hunks < 1:
         return "error: max_hunks must be at least 1"
+    if max_read_size < 1:
+        return "error: max_read_size must be at least 1"
+
+    if mode == "read":
+        return _read_mode(arguments, read, max_read_size)
 
     content = arguments.get("content")
     if content is not None and not isinstance(content, str):
@@ -196,3 +238,40 @@ def progress_update(
         )
     write(content)
     return f"progress replaced ({len(content)} characters)"
+
+
+def _read_mode(arguments: dict, read, max_read_size: int) -> str:
+    """``read`` mode: the record text plus its character count.
+
+    The record is returned in ``max_read_size``-character windows
+    (sectioned at ``## `` heading boundaries when a window ends
+    mid-section); ``offset`` pages through the record. The header always
+    names the full character count so the model knows the total size.
+    """
+    offset = arguments.get("offset", 0)
+    if isinstance(offset, bool) or not isinstance(offset, int) \
+            or offset < 0:
+        return "error: offset must be a non-negative integer"
+    text = read()
+    total = len(text)
+    if offset >= total:
+        return (f"progress record: {total} characters total; "
+                f"offset {offset} is past the end — nothing to read")
+    end = min(offset + max_read_size, total)
+    # Section the window: when it ends mid-section, snap back to the
+    # nearest preceding ``## `` heading so no heading is sliced.
+    if end < total:
+        heading = text.rfind("\n## ", offset, end)
+        if heading != -1 and heading + 1 > offset:
+            end = heading + 1
+    chunk = text[offset:end]
+    header = f"progress record: {total} characters total"
+    if offset:
+        header += f" (showing characters {offset}-{end})"
+    if end < total:
+        return (
+            f"{header}\n\n{chunk}\n\n... [{total - end} characters "
+            f"omitted — continue with mode \"read\" and "
+            f"offset={end} to fetch the rest.] ..."
+        )
+    return f"{header}\n\n{chunk}"

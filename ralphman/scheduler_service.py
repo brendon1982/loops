@@ -93,6 +93,7 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         taskkill_timeout=float(data["taskkillTimeout"]),
         max_write_size=int(data["maxWriteSize"]),
         max_edit_hunks=int(data["maxEditHunks"]),
+        progress_limit=int(data["progressPromptLimit"]),
         interval=float(data["interval"]),
         board_path=paths.BOARD_DB_FILE,
     )

@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 from ralphman.loop.progress_store import (  # noqa: E402
     EMPTY_PLACEHOLDER,
     PROMPT_LIMIT,
-    TRUNCATION_MARKER,
     ProgressStore,
+    truncation_marker,
 )
 
 
@@ -61,19 +61,88 @@ class TestRead(ProgressStoreTestBase):
         store.replace("   \n  ")
         self.assertEqual(store.read_for_prompt(), EMPTY_PLACEHOLDER)
 
-    def test_read_for_prompt_cap_and_truncation_marker(self):
-        store = self.store()
-        store.replace("x" * (PROMPT_LIMIT + 500))
-        text = store.read_for_prompt()
-        self.assertEqual(len(text), PROMPT_LIMIT + len(TRUNCATION_MARKER))
-        self.assertTrue(text.endswith(TRUNCATION_MARKER))
-        # The raw read is not capped.
-        self.assertEqual(len(store.read()), PROMPT_LIMIT + 500)
+    @staticmethod
+    def _marker_in(text: str) -> str:
+        """The actionable marker embedded in a truncated prompt text."""
+        start = text.index("... [")
+        end = text.index("] ...", start) + len("] ...")
+        return text[start - 2:end]
 
-    def test_read_for_prompt_under_cap_is_untouched(self):
+    def test_read_for_prompt_head_tail_cut_at_default_limit(self):
+        store = self.store()
+        total = PROMPT_LIMIT + 500
+        store.replace("x" * total)
+        text = store.read_for_prompt()
+        marker = self._marker_in(text)
+        # The result honours the limit: head + marker + tail <= limit.
+        self.assertLessEqual(len(text), PROMPT_LIMIT + len(marker))
+        # Both ends of the record survive (head+tail, not tail-cut).
+        self.assertTrue(text.startswith("x"))
+        self.assertTrue(text.endswith("x"))
+        # The raw read is not capped.
+        self.assertEqual(len(store.read()), total)
+
+    def test_read_for_prompt_custom_limit(self):
+        store = self.store()
+        store.replace("x" * 5000)
+        text = store.read_for_prompt(limit=2000)
+        marker = self._marker_in(text)
+        self.assertLessEqual(len(text), 2000 + len(marker))
+        # The omitted count is exact: total minus the kept record
+        # characters. The marker is embedded in the output, so the
+        # halves are recovered by stripping the marker's own
+        # surrounding blank lines (the marker text itself is not part
+        # of the record).
+        omitted = int(marker.split(" characters omitted")[0].split("[")[1])
+        head = text.split(marker)[0]
+        tail = text.split(marker)[1]
+        self.assertEqual(omitted, 5000 - len(head.strip("\n"))
+                         - len(tail.strip("\n")))
+        # The kept halves are the head budget and the tail remainder.
+        self.assertEqual(len(head), int(2000 * 0.4))
+        self.assertEqual(len(tail), 5000 - omitted - len(head) + 2)
+
+    def test_read_for_prompt_marker_names_omitted_count_and_recovery(self):
+        store = self.store()
+        store.replace("x" * (PROMPT_LIMIT + 1234))
+        text = store.read_for_prompt()
+        marker = self._marker_in(text)
+        self.assertIn("characters omitted", marker)
+        self.assertIn('progress_update mode "read"', marker)
+        self.assertIn('mode "replace"', marker)
+        self.assertIn("condensed version", marker)
+
+    def test_read_for_prompt_snaps_head_cut_to_section_boundary(self):
+        store = self.store()
+        # A record whose head budget lands mid-section: the head cut
+        # must back up to the nearest preceding ``## `` heading.
+        sections = []
+        for index in range(20):
+            sections.append("## Section %d\n\n%s\n"
+                            % (index, "y" * 900))
+        store.replace("".join(sections))
+        limit = 4000
+        text = store.read_for_prompt(limit=limit)
+        marker = self._marker_in(text)
+        head = text.split(marker)[0]
+        # The head ends at a section boundary: it starts with a heading
+        # and does not slice one in half.
+        self.assertTrue(head.startswith("## Section 0"))
+        self.assertNotIn("## Sectio\n", head)
+        # The tail survives: the last section is present.
+        self.assertIn("## Section 19", text)
+
+    def test_read_for_prompt_under_limit_is_untouched(self):
         store = self.store()
         store.replace("hello")
         self.assertEqual(store.read_for_prompt(), "hello")
+        # A custom limit above the text also passes through.
+        self.assertEqual(store.read_for_prompt(limit=1000), "hello")
+
+    def test_read_for_prompt_empty_record_with_custom_limit(self):
+        store = self.store()
+        self.assertEqual(store.read_for_prompt(limit=1000),
+                         EMPTY_PLACEHOLDER)
 
 
 class TestAppend(ProgressStoreTestBase):

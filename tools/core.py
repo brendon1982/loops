@@ -359,6 +359,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         board_path: str | None = None,
         progress_read=None,
         progress_write=None,
+        progress_max_read=None,
         proposal_context=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
@@ -387,7 +388,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         ``ProgressStore`` callables the ``progress_update`` tool
         operates on (the v2 loop engine wires them from its
         ``progress_store``); when either is ``None`` the tool reports an
-        error instead of writing.
+        error instead of writing. ``progress_max_read`` (optional) caps
+        the characters ``progress_update`` mode ``read`` returns per
+        call (``max_output``-style); ``None`` keeps the tool module's
+        default.
 
         ``proposal_context`` (optional) is the callable the
         ``propose_goal`` tool (consolidation registry only) uses to
@@ -513,6 +517,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     result = progress_update(
                         arguments, progress_read, progress_write,
                         max_write_size=max_write_size, max_hunks=max_hunks,
+                        **({"max_read_size": progress_max_read}
+                           if progress_max_read is not None else {}),
                     )
                 except Exception as exc:  # noqa: BLE001 - never escape a tool
                     result = f"error: {type(exc).__name__}: {exc}"

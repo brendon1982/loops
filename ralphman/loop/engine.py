@@ -94,7 +94,8 @@ class _RunState:
         missing).
         """
         if self.progress_store is not None:
-            return self.progress_store.read_for_prompt()
+            return self.progress_store.read_for_prompt(
+                limit=self.settings.progress_limit)
         from .context import read_text
         return read_text(progress_path)
 
@@ -621,6 +622,7 @@ def _execute_calls(state: _RunState, iteration: int, step: int,
                             state.progress_store.replace
                             if state.progress_store is not None else None
                         ),
+                        progress_max_read=state.settings.max_output,
                     )
                     result = outcome.result
                     exit_code = outcome.exit_code

@@ -73,6 +73,12 @@ DEFAULTS = {
     "taskkillTimeout": 10.0,
     "maxWriteSize": 1_000_000,
     "maxEditHunks": 50,
+    # Character cap for the progress record in the loop's system prompt
+    # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
+    # cuts the record to this limit; the v1 loop reads PROGRESS.md and
+    # has no counterpart — see ChannelParityTest in
+    # ralphman/tests/test_settings.py).
+    "progressPromptLimit": 20000,
     # Chat-only board tool row limits (board_query / board_search are
     # never registered for the loops, so these have no CLI/loop
     # counterpart; see ChannelParityTest in ralphman/tests/test_settings.py).
@@ -171,7 +177,8 @@ LOOP_PROMPT_MAX = 64 * 1024
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "maxWriteSize", "maxEditHunks",
-               "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit")
+               "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
+               "progressPromptLimit")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -348,6 +355,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max write size must be at least 1.")
     if result["maxEditHunks"] < 1:
         raise ValueError("Max edit hunks must be at least 1.")
+    if result["progressPromptLimit"] < 1000:
+        raise ValueError("Progress prompt limit must be at least 1000.")
     if result["interval"] < 0:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:

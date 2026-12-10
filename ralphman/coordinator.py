@@ -759,6 +759,7 @@ def _build_loop_settings(settings: dict):
         taskkill_timeout=float(settings.get("taskkillTimeout", 10.0)),
         max_write_size=int(settings.get("maxWriteSize", 1_000_000)),
         max_edit_hunks=int(settings.get("maxEditHunks", 50)),
+        progress_limit=int(settings.get("progressPromptLimit", 20000)),
         interval=float(settings.get("interval", 1)),
         board_path=board_path,
     )

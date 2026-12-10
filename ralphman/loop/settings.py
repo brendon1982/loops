@@ -72,6 +72,10 @@ class Settings:
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE
     #: Maximum number of hunks in a single ``edit_file`` call.
     max_edit_hunks: int = DEFAULT_MAX_HUNKS
+    #: Character cap for the progress record in the system prompt
+    #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
+    #: head+tail-cuts the record to this limit.
+    progress_limit: int = 20000
     #: Kanban board database the board tools operate on. ``None`` means
     #: the board tools resolve their default under the workspace
     #: (``<workspace>/ralphman/data/board.db``); the scheduler passes the

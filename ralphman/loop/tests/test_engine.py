@@ -417,6 +417,26 @@ class TestProgressStorePath(EngineTestBase):
         self.assertNotIn("(PROGRESS.md is missing or empty)",
                          prompt_event["payload"]["content"])
 
+    def test_configured_progress_limit_truncates_with_recovery_marker(self):
+        # A record over the configured ``progress_limit`` reaches the
+        # model as head+tail with the actionable recovery marker.
+        self.progress_store.replace("x" * 5000)
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        run_loop(GOAL, self.workspace, sink,
+                 self.settings(progress_limit=2000),
+                 chat=chat, progress_store=self.progress_store)
+        prompt_event = sink.find("system_prompt", 1)
+        content = prompt_event["payload"]["content"]
+        self.assertIn("characters omitted", content)
+        self.assertIn('progress_update mode "read"', content)
+        # The full record is not in the prompt (it was truncated).
+        self.assertNotIn("x" * 5000, content)
+        # The raw record in the store is untouched.
+        self.assertEqual(len(self.progress_store.read()), 5000)
+
     def test_progress_update_tool_writes_to_store(self):
         sink = MemorySink()
         chat = FakeChat([

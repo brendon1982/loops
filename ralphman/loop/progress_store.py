@@ -19,9 +19,12 @@ Design
   same discipline as the event sink), so concurrent readers (the server,
   the log exporter) never see a half-written record and two writers
   serialise on the write lock.
-* :func:`read_for_prompt` mirrors the old ``ralph/context.read_text``
-  behaviour: the text is capped at 20 000 characters with a truncation
-  marker, and an empty record yields a placeholder.
+* :func:`read_for_prompt` caps the text at a configurable limit
+  (default :data:`PROMPT_LIMIT`, 20 000 characters) with a head+tail
+  cut: the first ~40% and the last ~60% of the limit survive, joined
+  by an actionable marker that tells the model how to recover the
+  omitted middle (``progress_update`` mode ``read`` + ``replace`` with
+  a condensed version). An empty record yields a placeholder.
 """
 
 from __future__ import annotations
@@ -45,11 +48,33 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools import sqlite_conn
 
-#: The prompt cap, mirroring ``ralph/context.read_text``'s default.
+#: The default prompt cap (characters). The engine overrides it with
+#: the configured ``progressPromptLimit`` setting.
 PROMPT_LIMIT = 20000
 
-#: The truncation marker, mirroring ``ralph/context.read_text``.
-TRUNCATION_MARKER = "\n\n... [truncated by the loop]"
+#: Fraction of the limit kept from the head of the record (the rest,
+#: minus the marker, is kept from the tail).
+HEAD_FRACTION = 0.4
+
+#: How far back from a cut point the head cut may snap to a ``## ``
+#: heading so a section is never sliced in half (characters).
+SECTION_SNAP_WINDOW = 2000
+
+
+def truncation_marker(omitted: int) -> str:
+    """The actionable middle marker for a head+tail cut.
+
+    Names the omitted character count and tells the model how to
+    recover: read the full record with ``progress_update`` mode
+    ``read``, then condense it with mode ``replace``.
+    """
+    return (
+        "\n\n... [%d characters omitted — the progress record exceeds "
+        "the prompt limit. Recovery: use progress_update mode \"read\" "
+        "to fetch the full record, assess it, then mode \"replace\" "
+        "with a condensed version before continuing work.] ...\n\n"
+        % omitted
+    )
 
 #: The placeholder shown when the record is empty.
 EMPTY_PLACEHOLDER = "(progress record is empty)"
@@ -91,19 +116,31 @@ class ProgressStore:
             conn.close()
         return str(row[0]) if row and row[0] is not None else ""
 
-    def read_for_prompt(self) -> str:
-        """The prompt-ready text: capped, with a placeholder when empty.
+    def read_for_prompt(self, limit: int | None = None) -> str:
+        """The prompt-ready text: capped head+tail, placeholder when empty.
 
-        Mirrors the old ``ralph/context.read_text`` behaviour: text over
-        :data:`PROMPT_LIMIT` characters is cut with a truncation marker;
-        an empty record yields :data:`EMPTY_PLACEHOLDER`.
+        ``limit`` (optional) is the character cap; ``None`` keeps
+        :data:`PROMPT_LIMIT`. Text over the limit is cut to roughly the
+        first :data:`HEAD_FRACTION` and the last ``1 - HEAD_FRACTION``
+        of the limit (minus the marker), preferring a ``## `` section
+        boundary for the head cut so headings are not sliced; the two
+        halves are joined by :func:`truncation_marker`, which names the
+        omitted character count and the recovery path. An empty record
+        yields :data:`EMPTY_PLACEHOLDER`.
         """
+        if limit is None:
+            limit = PROMPT_LIMIT
         text = self.read()
         if not text.strip():
             return EMPTY_PLACEHOLDER
-        if len(text) > PROMPT_LIMIT:
-            text = text[:PROMPT_LIMIT] + TRUNCATION_MARKER
-        return text
+        if len(text) <= limit:
+            return text
+        marker = truncation_marker(len(text) - _kept_length(text, limit))
+        head_budget = int(limit * HEAD_FRACTION)
+        tail_budget = limit - len(marker) - head_budget
+        head_end = _head_cut(text, head_budget)
+        tail_start = max(head_end, len(text) - tail_budget)
+        return text[:head_end] + marker + text[tail_start:]
 
     # -- writes ----------------------------------------------------------------
 
@@ -204,6 +241,47 @@ class ProgressStore:
                         conn.close()
                     except Exception:  # noqa: BLE001 - close is best-effort
                         pass
+
+
+def _kept_length(text: str, limit: int) -> int:
+    """The character count the head+tail cut keeps (marker excluded).
+
+    Mirrors :func:`ProgressStore.read_for_prompt`'s budget split so the
+    marker can name the exact omitted count. The marker's own length is
+    computed from the omitted count itself (a fixed-point iteration,
+    which converges in one or two passes because the marker length
+    changes only in its digits).
+    """
+    head_budget = int(limit * HEAD_FRACTION)
+    omitted = len(text) - head_budget
+    for _ in range(4):
+        marker = truncation_marker(omitted)
+        tail_budget = limit - len(marker) - head_budget
+        head_end = _head_cut(text, head_budget)
+        tail_start = max(head_end, len(text) - tail_budget)
+        new_omitted = len(text) - head_end - (len(text) - tail_start)
+        if new_omitted == omitted:
+            break
+        omitted = new_omitted
+    return head_end + (len(text) - tail_start)
+
+
+def _head_cut(text: str, budget: int) -> int:
+    """The head cut point for ``budget`` characters, snapped to a heading.
+
+    When the cut falls mid-section, back up to the nearest preceding
+    ``## `` heading (within :data:`SECTION_SNAP_WINDOW` characters) so a
+    heading is never sliced in half; when none is nearby, cut at the
+    budget point.
+    """
+    if budget <= 0:
+        return 0
+    cut = min(budget, len(text))
+    window_start = max(0, cut - SECTION_SNAP_WINDOW)
+    heading = text.rfind("\n## ", window_start, cut)
+    if heading != -1:
+        return heading + 1
+    return cut
 
 
 def _join_sections(existing: str, section: str) -> str:

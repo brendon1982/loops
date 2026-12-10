@@ -43,6 +43,10 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["boardQueryLimit"], 100)
         self.assertEqual(defaults["boardSearchLimit"], 20)
 
+    def test_progress_prompt_limit_default(self):
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["progressPromptLimit"], 20000)
+
     def test_review_pipeline_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["maxPipelineRounds"], 5)
@@ -106,6 +110,17 @@ class ValidateSettingsTest(unittest.TestCase):
                 loop_settings.validate_settings({field: True})
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: 0})
+
+    def test_progress_prompt_limit_must_be_int_and_at_least_1000(self):
+        for bad in ("1000", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"progressPromptLimit": bad})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"progressPromptLimit": 999})
+        ok = loop_settings.validate_settings(
+            {"progressPromptLimit": 1000})
+        self.assertEqual(ok["progressPromptLimit"], 1000)
 
     def test_float_fields_must_be_numbers(self):
         for field in ("commandTimeout", "interval"):
@@ -508,6 +523,14 @@ class ChannelParityTest(unittest.TestCase):
         # check therefore covers it only in ``ralphman/settings.py``
         # (DEFAULTS + validation + UI), not in the CLI channel.
         "loop_prompt",
+        # ``progress_limit`` (``progressPromptLimit``) is a v2-loop-only
+        # knob, following the ``boardQueryLimit`` precedent: the v2
+        # engine's ``ProgressStore.read_for_prompt`` is its only
+        # consumer, and the v1 loop reads PROGRESS.md with its own
+        # hard-coded cap (v1 is frozen). No CLI flag/env var is added;
+        # the parity check covers it in ``ralphman/settings.py``
+        # (DEFAULTS + validation) and the engine ``Settings`` field.
+        "progress_limit",
     }
 
     def test_expected_map_covers_all_settings_fields(self):

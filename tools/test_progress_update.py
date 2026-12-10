@@ -145,6 +145,89 @@ class ReplaceHunksTests(unittest.TestCase):
         self.assertEqual(record.text, "new\n")
 
 
+class ReadModeTests(unittest.TestCase):
+    def test_read_returns_full_text_and_count(self):
+        record = Record("## Iteration 1\n\nDid the thing.\n")
+        result = progress_update({"mode": "read"},
+                                 record.read, record.write)
+        self.assertIn("progress record: 31 characters total",
+                      result)
+        self.assertIn("Did the thing.", result)
+        self.assertEqual(record.writes, [])
+
+    def test_read_empty_record(self):
+        record = Record()
+        result = progress_update({"mode": "read"},
+                                 record.read, record.write)
+        self.assertIn("0 characters total", result)
+
+    def test_read_under_cap_is_complete(self):
+        record = Record("x" * 100)
+        result = progress_update({"mode": "read"},
+                                 record.read, record.write,
+                                 max_read_size=1000)
+        self.assertIn("x" * 100, result)
+        self.assertNotIn("omitted", result)
+
+    def test_read_over_cap_is_sectioned_with_continuation(self):
+        # A record with sections of 500 characters each; the window
+        # ends mid-section and snaps back to a ``## `` heading.
+        sections = ["## Section %d\n\n%s\n" % (i, "y" * 480)
+                    for i in range(10)]
+        record = Record("".join(sections))
+        result = progress_update({"mode": "read"},
+                                 record.read, record.write,
+                                 max_read_size=1200)
+        self.assertIn("characters total", result)
+        self.assertIn("offset=", result)
+        self.assertIn("omitted", result)
+        # The chunk starts at the record head and ends at a section
+        # boundary (no sliced heading).
+        chunk = result.split("\n\n", 1)[1]
+        self.assertTrue(chunk.startswith("## Section 0"))
+        self.assertNotIn("## Sectio\n", chunk)
+
+    def test_read_offset_pages_through_the_record(self):
+        sections = ["## Section %d\n\n%s\n" % (i, "y" * 480)
+                    for i in range(10)]
+        record = Record("".join(sections))
+        # Page through the record until the continuation marker is gone.
+        offset = 0
+        seen = ""
+        for _ in range(20):
+            page = progress_update({"mode": "read", "offset": offset},
+                                   record.read, record.write,
+                                   max_read_size=1200)
+            seen += page
+            if "offset=" not in page:
+                break
+            offset = int(page.split("offset=")[1].split(" ")[0])
+        # Paging covers the whole record: the last section is reachable
+        # and the final page carries no continuation marker.
+        self.assertIn("## Section 9", seen)
+        self.assertNotIn("offset=", page)
+
+    def test_read_offset_past_end(self):
+        record = Record("short")
+        result = progress_update({"mode": "read", "offset": 100},
+                                 record.read, record.write)
+        self.assertIn("past the end", result)
+
+    def test_read_invalid_offset(self):
+        record = Record("x")
+        for bad in (-1, 1.5, "3", True):
+            result = progress_update({"mode": "read", "offset": bad},
+                                     record.read, record.write)
+            self.assertIn("error", result)
+
+    def test_read_invalid_max_read_size(self):
+        record = Record("x")
+        result = progress_update({"mode": "read"},
+                                 record.read, record.write,
+                                 max_read_size=0)
+        self.assertIn("error", result)
+
+
 class ValidationTests(unittest.TestCase):
     def test_invalid_mode(self):
         record = Record()
@@ -225,7 +308,8 @@ class RegistryIsolationTests(unittest.TestCase):
     def test_tool_spec_shape(self):
         self.assertEqual(TOOL_SPEC["function"]["name"], TOOL_NAME)
         properties = TOOL_SPEC["function"]["parameters"]["properties"]
-        self.assertEqual(set(properties), {"mode", "content", "edits"})
+        self.assertEqual(set(properties),
+                         {"mode", "content", "edits", "offset"})
 
 
 class IntentExemptionTests(unittest.TestCase):
