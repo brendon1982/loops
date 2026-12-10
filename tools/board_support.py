@@ -42,7 +42,7 @@ def resolve_board_path(board_path: str | None, workspace) -> str:
     return os.path.normpath(os.path.abspath(path))
 
 
-def get_board_store(board_path: str | None, workspace=None):
+def get_board_store(board_path: str | None, workspace=None, journal_mode=None):
     """Return a BoardStore for ``board_path``, or an error string.
 
     On success returns a constructed
@@ -51,6 +51,9 @@ def get_board_store(board_path: str | None, workspace=None):
     error message instead of an exception). On ImportError or any
     construction failure returns a ``"error: ..."`` string suitable for a
     tool result.
+
+    ``journal_mode`` is the test-only seam (see ``tools/sqlite_conn.py``):
+    production callers never pass it, so the default path is unchanged.
     """
     path = resolve_board_path(board_path, workspace)
     try:
@@ -59,7 +62,7 @@ def get_board_store(board_path: str | None, workspace=None):
         return (f"error: board store unavailable: cannot import "
                 f"ralphman.board.BoardStore ({exc})")
     try:
-        return BoardStore(path)
+        return BoardStore(path, journal_mode=journal_mode)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return (f"error: cannot open board database {path}: "
                 f"{type(exc).__name__}: {exc}")

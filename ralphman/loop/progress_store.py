@@ -95,9 +95,14 @@ class ProgressStore:
     engine's diagnostic-note entry point (same append semantics).
     """
 
-    def __init__(self, db_path: str) -> None:
+    def __init__(self, db_path: str, journal_mode: str = None) -> None:
         self.db_path = db_path
-        conn = _migrations.connect(db_path)
+        # ``journal_mode`` is the test-only seam (see
+        # ``tools/sqlite_conn.py`` and ``ralphman/migrations/registry.py``):
+        # ``None`` — the production default — keeps WAL; an explicit
+        # value (e.g. ``"OFF"``) is for throwaway test databases only.
+        # Production call sites never pass the keyword.
+        conn = _migrations.connect(db_path, journal_mode=journal_mode)
         try:
             board_migrations.GOAL_SCHEMA.migrate(conn)
         finally:

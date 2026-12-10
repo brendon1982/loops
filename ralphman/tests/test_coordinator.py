@@ -28,7 +28,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
-from board import BoardStore  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
     GOAL_TEXT_TEMPLATE,
     RECOVERY_ERROR,
@@ -92,19 +93,19 @@ class FakeAgentRunner:
         return result
 
 
-class CoordinatorTestBase(unittest.TestCase):
+class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
+    # NOTE: this module deliberately keeps the WAL default (no
+    # ``journal_mode="OFF"`` seam). The coordinator's pipeline steps
+    # touch the board database concurrently (store + sink + agent
+    # responder), and ``PRAGMA journal_mode=OFF`` is unsafe on a
+    # database that is being read/written concurrently — it fails
+    # with "database is locked". The WAL default matches production
+    # behaviour; the module's cost is sqlite churn, not the
+    # server/sleep patterns the other modules had.
+    template_journal_mode = None
+
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-coordinator-test-")
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        # NOTE: this module deliberately keeps the WAL default (no
-        # ``journal_mode="OFF"`` seam). The coordinator's pipeline steps
-        # touch the board database concurrently (store + sink + agent
-        # responder), and ``PRAGMA journal_mode=OFF`` is unsafe on a
-        # database that is being read/written concurrently — it fails
-        # with "database is locked". The WAL default matches production
-        # behaviour; the module's cost is sqlite churn, not the
-        # server/sleep patterns the other modules had.
-        self.store = BoardStore(self.board_path)
+        super().setUp()
         self.settings = {
             "reviewPipeline": [
                 {"name": "lint", "systemPrompt": "Check the lint."},
@@ -123,7 +124,7 @@ class CoordinatorTestBase(unittest.TestCase):
 
     def tearDown(self):
         self.coordinator.stop()
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        super().tearDown()
 
     # -- helpers -----------------------------------------------------------
 

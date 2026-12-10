@@ -30,6 +30,9 @@ import server  # noqa: E402
 import board as board_module  # noqa: E402
 import scheduler as scheduler_module  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import PathsTemplateMixin  # noqa: E402
+
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
                "INSTANCE",
@@ -58,7 +61,7 @@ def _request(url, method="GET", body=None):
         return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
-class BoardApiTest(unittest.TestCase):
+class BoardApiTest(PathsTemplateMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # One HTTP server for the whole class: the handler resolves the
@@ -79,23 +82,31 @@ class BoardApiTest(unittest.TestCase):
             kwargs={"poll_interval": TEST_POLL_INTERVAL},
             daemon=True)
         cls.thread.start()
+        # Class-level board template for the shared harness (see
+        # ``db_template.PathsTemplateMixin``); must run before any test.
+        super().setUpClass()
 
     @classmethod
     def tearDownClass(cls):
+        super().tearDownClass()
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=5)
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
         # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. Data isolation is unchanged - every
-        # test still gets its own temp dir and store.
-        paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"),
-                         journal_mode="OFF")
+        # test still gets its own temp dir and store. The shared
+        # harness (db_template.PathsTemplateMixin) builds one
+        # pre-migrated board template per class; ``configure_paths()``
+        # runs ``paths.configure()`` as before and swaps in a store
+        # opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
 
     def tearDown(self):
         if paths.scheduler is not None:

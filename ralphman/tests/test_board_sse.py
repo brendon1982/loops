@@ -36,6 +36,9 @@ import scheduler_service  # noqa: E402
 import server  # noqa: E402
 import sse  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import PathsTemplateMixin  # noqa: E402
+
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
                "INSTANCE",
@@ -81,12 +84,21 @@ class FakeHandler:
         return server.RalphManHandler._validate_sse_channel(self, channel)
 
 
-class BoardSSEChannelTest(unittest.TestCase):
+class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
+    # This module configures without the journal-mode seam today (the
+    # production WAL default); keep it that way.
+    template_journal_mode = None
+
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"))
+        # The shared harness (db_template.PathsTemplateMixin) builds one
+        # pre-migrated board template per class; ``configure_paths()``
+        # runs ``paths.configure()`` as before and swaps in a store
+        # opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
         sse.SSE_HEARTBEAT_SECONDS = 0.05
         # The card poller sleeps ``CARD_POLL_INTERVAL`` between sweeps; the

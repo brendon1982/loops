@@ -34,7 +34,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
-from board import BoardStore  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
 from log_exporter import LogExporter, format_run_id  # noqa: E402
 
 
@@ -44,15 +45,11 @@ def read_jsonl(path: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-class ExporterTestBase(unittest.TestCase):
+class ExporterTestBase(BoardTemplateMixin, unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-exporter-test-")
-        self.store = BoardStore(os.path.join(self.tmpdir, "board.db"))
+        super().setUp()
         self.target_root = os.path.join(self.tmpdir, ".ralph")
         self.exporter = LogExporter(self.store, target_root=self.target_root)
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def make_card(self, title: str = "goal", started_at: float = None) -> dict:
         """Create a card and optionally stamp its ``started_at``."""

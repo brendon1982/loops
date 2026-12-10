@@ -26,7 +26,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
-from board import BoardStore  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
 
 
@@ -66,17 +67,11 @@ class FakeRunner:
         return result
 
 
-class SchedulerTestBase(unittest.TestCase):
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-scheduler-test-")
-        # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
-        # close-time checkpoint. Data isolation is unchanged.
-        self.store = BoardStore(os.path.join(self.tmpdir, "board.db"),
-                                journal_mode="OFF")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
+    # setUp/tearDown come from the shared template harness
+    # (db_template.py): one pre-migrated template per class, one copy
+    # per test, opened with the test-only ``journal_mode="OFF"`` seam
+    # (see ``tools/sqlite_conn.py``). Data isolation is unchanged.
 
     def make_todo(self, title: str, position: float = None) -> dict:
         card = self.store.create_card(title, column="todo",

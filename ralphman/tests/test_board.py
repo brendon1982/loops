@@ -25,6 +25,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
 from board import (  # noqa: E402
     COLUMNS,
     FEATURE_STATUSES,
@@ -35,36 +37,10 @@ from board import (  # noqa: E402
 )
 
 
-class BoardStoreTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # One temp dir per class instead of per test: the expensive part
-        # is mkdtemp/rmtree on Windows, not the per-test board.db inside
-        # it. Each test still gets a fresh, isolated store.
-        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
-        # Pre-migrated template board database: one full migration run
-        # per class instead of per test. Each test copies the template
-        # into its own subdirectory, so BoardStore.__init__ on the copy
-        # is cheap (migrate is a no-op on an already-current database;
-        # the FTS bootstrap and loop-config seed are idempotent checks).
-        # The template is built with journal_mode="OFF" (test-only seam)
-        # so building it does not pay the WAL checkpoint tax either.
-        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
-        BoardStore(cls._template_path, journal_mode="OFF")
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
-
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="test-",
-                                       dir=self._class_tmpdir)
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        shutil.copyfile(self._template_path, self.board_path)
-        self.store = BoardStore(self.board_path, journal_mode="OFF")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
+    # The shared harness (db_template.BoardTemplateMixin) builds one
+    # pre-migrated template per class and copies it per test; setUp
+    # provides self.tmpdir / self.board_path / self.store.
 
     # -- card CRUD ----------------------------------------------------------
 
@@ -882,28 +858,12 @@ class BoardStoreTest(unittest.TestCase):
         self.assertEqual(count, 0)
 
 
-class LoopConfigSeedTest(unittest.TestCase):
+class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
     """The board DB always carries a seeded ``loop_config`` prompt row."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
-        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
-        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
-        BoardStore(cls._template_path, journal_mode="OFF")
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
-
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="test-",
-                                       dir=self._class_tmpdir)
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        shutil.copyfile(self._template_path, self.board_path)
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+    def open_store(self):
+        # This class inspects the raw database; no store is opened.
+        return None
 
     def _prompt_row(self):
         conn = sqlite3.connect(self.board_path)
@@ -998,29 +958,8 @@ class LoopConfigSeedTest(unittest.TestCase):
         self.assertEqual(self._prompt_row()[1], "My own prompt.")
 
 
-class BlockedCardsTest(unittest.TestCase):
+class BlockedCardsTest(BoardTemplateMixin, unittest.TestCase):
     """blocked_cards(): todo cards with their unmet depends_on links."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
-        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
-        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
-        BoardStore(cls._template_path, journal_mode="OFF")
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
-
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="test-",
-                                       dir=self._class_tmpdir)
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        shutil.copyfile(self._template_path, self.board_path)
-        self.store = BoardStore(self.board_path, journal_mode="OFF")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_no_blocked_cards_on_empty_board(self):
         self.assertEqual(self.store.blocked_cards(), [])
@@ -1082,29 +1021,8 @@ class BlockedCardsTest(unittest.TestCase):
                          [first["id"], second["id"]])
 
 
-class FeatureStoreTest(unittest.TestCase):
+class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
     """Feature CRUD, scoping, rollup, deletion policy, and FTS (goal 10)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls._class_tmpdir = tempfile.mkdtemp(prefix="ralphman-board-test-")
-        # Pre-migrated template board DB (see BoardStoreTest.setUpClass).
-        cls._template_path = os.path.join(cls._class_tmpdir, "template.db")
-        BoardStore(cls._template_path, journal_mode="OFF")
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls._class_tmpdir, ignore_errors=True)
-
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="test-",
-                                       dir=self._class_tmpdir)
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        shutil.copyfile(self._template_path, self.board_path)
-        self.store = BoardStore(self.board_path, journal_mode="OFF")
-
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _index_rows(self, feature_id=None):
         """Return the card_search rows, optionally for one feature."""

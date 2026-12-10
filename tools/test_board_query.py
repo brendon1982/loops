@@ -11,7 +11,6 @@ import json
 import os
 import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,24 +21,20 @@ from tools.board_query import (  # noqa: E402
     MAX_QUERY_LIMIT,
     board_query,
 )
-from tools.board_support import get_board_store  # noqa: E402
+from tools.db_template import (  # noqa: E402
+    BoardToolTemplateMixin,
+    ShellDetectionMixin,
+)
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
-from tools.test_tools import detect_test_shell  # noqa: E402
 
 
-class QueryToolTestCase(unittest.TestCase):
+class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp.name)
-        self.board_path = os.path.join(str(self.workspace), "data", "board.db")
-        self.store = get_board_store(self.board_path, self.workspace)
-        self.shell, self.kind = detect_test_shell()
-
-    def tearDown(self):
-        self.temp.cleanup()
+    # setUp/tearDown come from the shared template harness
+    # (tools/db_template.py): one pre-migrated template per class, one
+    # copy per test; shell/kind are detected once per class.
 
     def dispatch(self, name, arguments, execute=None):
         return (execute or execute_tool)(

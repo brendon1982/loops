@@ -15,6 +15,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "tests"))
 
 from ralphman.loop.progress_store import (  # noqa: E402
     EMPTY_PLACEHOLDER,
@@ -22,18 +24,22 @@ from ralphman.loop.progress_store import (  # noqa: E402
     ProgressStore,
     truncation_marker,
 )
+from db_template import GoalTemplateMixin  # noqa: E402
 
 
-class ProgressStoreTestBase(unittest.TestCase):
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-progress-store-")
-        self.db_path = os.path.join(self.tmpdir, "goal.db")
+class ProgressStoreTestBase(GoalTemplateMixin, unittest.TestCase):
+    """One pre-migrated goal-DB template per class, one copy per test.
 
-    def tearDown(self):
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+    The migration run happens once per class (``setUpClass``); each
+    test copies the template into its own subdirectory and opens
+    ``ProgressStore`` over the copy with the test-only
+    ``journal_mode`` seam (``"OFF"`` — no WAL churn for throwaway
+    databases).
+    """
 
     def store(self) -> ProgressStore:
-        return ProgressStore(self.db_path)
+        return ProgressStore(self.db_path,
+                             journal_mode=self.template_journal_mode)
 
 
 class TestConstruction(ProgressStoreTestBase):

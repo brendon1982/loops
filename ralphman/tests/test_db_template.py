@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Unit tests for the shared DB-template test harness (goal 05).
+
+Covers the harness contract itself: the template is built once per
+class, each test gets an isolated copy, cleanup removes everything,
+and the ``journal_mode`` seam never reaches production defaults.
+
+Run with:  python -m unittest ralphman.tests.test_db_template -v
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+from db_template import (  # noqa: E402
+    BoardTemplateMixin,
+    ChatTemplateMixin,
+    configure_paths_with_template,
+)
+
+
+def _journal_mode(path):
+    """Return the database's current journal mode."""
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+
+
+class _BoardTemplateConsumer(BoardTemplateMixin, unittest.TestCase):
+    """Plain consumer: the mixin's default setUp/tearDown behaviour."""
+
+    def test_noop(self):
+        pass
+
+
+class _BoardTemplateNoStore(BoardTemplateMixin, unittest.TestCase):
+    """Consumer that skips opening a store (raw-database inspection)."""
+
+    def open_store(self):
+        return None
+
+    def test_noop(self):
+        pass
+
+
+class _BoardTemplateWal(BoardTemplateMixin, unittest.TestCase):
+    """Consumer that keeps the production WAL default (concurrency)."""
+
+    template_journal_mode = None
+
+    def test_noop(self):
+        pass
+
+
+class _ChatTemplateConsumer(ChatTemplateMixin, unittest.TestCase):
+    """Plain consumer of the chat template mixin."""
+
+    def test_noop(self):
+        pass
+
+
+class BoardTemplateMixinTest(unittest.TestCase):
+    """Drives the mixin through consumer instances.
+
+    The mixin's setUp/tearDown run on the *consumer* class, so each
+    test constructs a consumer instance explicitly (with a real test
+    method name) and calls setUp/tearDown itself.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        _BoardTemplateConsumer.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        _BoardTemplateConsumer.tearDownClass()
+
+    def _consumer(self):
+        return _BoardTemplateConsumer("test_noop")
+
+    def test_template_is_built_once_per_class(self):
+        # setUpClass builds exactly one template file in the class dir.
+        self.assertTrue(os.path.isfile(_BoardTemplateConsumer._template_path))
+        entries = [name for name in os.listdir(_BoardTemplateConsumer._template_tmpdir)
+                   if name.endswith(".db")]
+        self.assertEqual(entries, ["template.db"])
+
+    def test_each_test_gets_an_isolated_copy(self):
+        # A fresh instance simulates the next test in the class: the
+        # store must start empty even though this test wrote.
+        first = self._consumer()
+        first.setUp()
+        try:
+            first.store.create_card("This test's card")
+            other = self._consumer()
+            other.setUp()
+            try:
+                self.assertEqual(other.store.list_cards(), [])
+                self.assertNotEqual(other.tmpdir, first.tmpdir)
+            finally:
+                other.tearDown()
+        finally:
+            first.tearDown()
+
+    def test_copy_is_a_real_file_in_the_test_dir(self):
+        consumer = self._consumer()
+        consumer.setUp()
+        try:
+            self.assertTrue(os.path.isfile(consumer.board_path))
+            self.assertEqual(os.path.dirname(consumer.board_path), consumer.tmpdir)
+            self.assertTrue(consumer.tmpdir.startswith(_BoardTemplateConsumer._template_tmpdir))
+        finally:
+            consumer.tearDown()
+
+    def test_template_is_never_modified_by_a_test(self):
+        consumer = self._consumer()
+        consumer.setUp()
+        try:
+            consumer.store.create_card("Write on the copy only")
+            # The template file itself must be untouched (no cards
+            # written through the copy).
+            from board import BoardStore
+            template_store = BoardStore(_BoardTemplateConsumer._template_path,
+                                        journal_mode="OFF")
+            self.assertEqual(template_store.list_cards(), [])
+        finally:
+            consumer.tearDown()
+
+    def test_no_store_variant_still_copies_the_template(self):
+        other = _BoardTemplateNoStore("test_noop")
+        other.setUpClass()
+        other.setUp()
+        try:
+            self.assertIsNone(other.store)
+            self.assertTrue(os.path.isfile(other.board_path))
+        finally:
+            other.tearDown()
+            other.tearDownClass()
+
+    def test_teardown_removes_the_test_directory(self):
+        consumer = self._consumer()
+        consumer.setUp()
+        tmpdir = consumer.tmpdir
+        consumer.tearDown()
+        self.assertFalse(os.path.exists(tmpdir))
+
+    def test_zz_class_teardown_removes_everything(self):
+        # Named last (alphabetical order): the class dir is gone after
+        # this, so no other test may use the consumer class afterwards.
+        cls = _BoardTemplateConsumer
+        tmpdir = cls._template_tmpdir
+        template = cls._template_path
+        cls.tearDownClass()
+        self.assertFalse(os.path.exists(tmpdir))
+        self.assertFalse(os.path.exists(template))
+
+    def test_seam_off_skips_wal_for_test_databases(self):
+        # The default seam ("OFF") means the throwaway databases never
+        # carry WAL files - the whole point of the seam. journal_mode
+        # is a durable property of the file: once the last connection
+        # closes, a non-WAL database reverts to "delete" (same check as
+        # JournalModeSeamTest in test_board.py).
+        consumer = self._consumer()
+        consumer.setUp()
+        try:
+            self.assertNotEqual(_journal_mode(consumer.board_path).lower(), "wal")
+            self.assertFalse(os.path.exists(consumer.board_path + "-wal"))
+            self.assertFalse(os.path.exists(consumer.board_path + "-shm"))
+        finally:
+            consumer.tearDown()
+
+    def test_seam_none_keeps_the_production_wal_default(self):
+        # A module that overrides the seam to None (concurrency tests)
+        # must get exactly the production behaviour: WAL.
+        other = _BoardTemplateWal("test_noop")
+        other.setUpClass()
+        other.setUp()
+        try:
+            self.assertEqual(_journal_mode(other.board_path), "wal")
+        finally:
+            other.tearDown()
+            other.tearDownClass()
+
+
+class ChatTemplateMixinTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _ChatTemplateConsumer.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        _ChatTemplateConsumer.tearDownClass()
+
+    def _consumer(self):
+        return _ChatTemplateConsumer("test_noop")
+
+    def test_template_is_built_once_per_class(self):
+        self.assertTrue(os.path.isfile(_ChatTemplateConsumer._template_path))
+        entries = [name for name in os.listdir(_ChatTemplateConsumer._template_tmpdir)
+                   if name.endswith(".db")]
+        self.assertEqual(entries, ["template.db"])
+
+    def test_each_test_gets_an_isolated_catalogue(self):
+        first = self._consumer()
+        first.setUp()
+        try:
+            first.store.create_chat("This test's chat")
+            self.assertTrue(first.store.list_chats())
+            other = self._consumer()
+            other.setUp()
+            try:
+                self.assertEqual(other.store.list_chats(), [])
+                self.assertNotEqual(other.tmpdir, first.tmpdir)
+            finally:
+                other.tearDown()
+        finally:
+            first.tearDown()
+
+    def test_seam_off_skips_wal_for_test_databases(self):
+        consumer = self._consumer()
+        consumer.setUp()
+        try:
+            self.assertNotEqual(_journal_mode(consumer.catalogue).lower(), "wal")
+            self.assertFalse(os.path.exists(consumer.catalogue + "-wal"))
+            self.assertFalse(os.path.exists(consumer.catalogue + "-shm"))
+        finally:
+            consumer.tearDown()
+
+    def test_zz_teardown_closes_and_removes_everything(self):
+        # Named last (alphabetical order): the class dir is gone after
+        # this, so no other test may use the consumer class afterwards.
+        consumer = self._consumer()
+        consumer.setUp()
+        tmpdir = consumer.tmpdir
+        consumer.tearDown()
+        self.assertFalse(os.path.exists(tmpdir))
+
+
+class _FakePaths:
+    """Minimal stand-in for the ``paths`` module's configure contract."""
+
+    def __init__(self):
+        self.board_store = None
+        self.BOARD_DB_FILE = None
+
+    def configure(self, root=None, data_dir=None, journal_mode=None):
+        self.data_dir = data_dir
+        self.journal_mode = journal_mode
+        self.BOARD_DB_FILE = os.path.join(data_dir, "board.db")
+        os.makedirs(data_dir, exist_ok=True)
+        from board import BoardStore
+        self.board_store = BoardStore(self.BOARD_DB_FILE,
+                                      journal_mode=journal_mode)
+
+
+class ConfigurePathsWithTemplateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-db-template-cpt-")
+        self.template_dir = tempfile.mkdtemp(prefix="ralphman-db-template-tpl-")
+        self.template_path = os.path.join(self.template_dir, "template.db")
+        from board import BoardStore
+        BoardStore(self.template_path, journal_mode="OFF")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        shutil.rmtree(self.template_dir, ignore_errors=True)
+
+    def test_configure_runs_then_replaces_the_board_store(self):
+        paths = _FakePaths()
+        configure_paths_with_template(paths, self.tmpdir,
+                                      data_dir=os.path.join(self.tmpdir, "data"),
+                                      journal_mode="OFF",
+                                      template_path=self.template_path)
+        self.assertEqual(paths.journal_mode, "OFF")
+        self.assertIsNotNone(paths.board_store)
+        self.assertEqual(paths.board_store.board_path, paths.BOARD_DB_FILE)
+        self.assertEqual(paths.board_store.journal_mode, "OFF")
+        self.assertEqual(paths.board_store.list_cards(), [])
+
+    def test_replacement_store_is_functionally_identical(self):
+        paths = _FakePaths()
+        configure_paths_with_template(paths, self.tmpdir,
+                                      data_dir=os.path.join(self.tmpdir, "data"),
+                                      journal_mode="OFF",
+                                      template_path=self.template_path)
+        card = paths.board_store.create_card("Via the API")
+        self.assertEqual(paths.board_store.get_card(card["id"])["title"],
+                         "Via the API")
+
+    def test_no_template_keeps_plain_configure_behaviour(self):
+        paths = _FakePaths()
+        configure_paths_with_template(paths, self.tmpdir,
+                                      data_dir=os.path.join(self.tmpdir, "data"),
+                                      journal_mode="OFF",
+                                      template_path=None)
+        self.assertIsNotNone(paths.board_store)
+        self.assertEqual(paths.board_store.list_cards(), [])
+
+    def test_seam_never_reaches_production_defaults(self):
+        # The helper's default journal_mode is the test-only seam; the
+        # production default (None -> WAL) is only reachable by passing
+        # it explicitly, which production call sites never do.
+        import inspect
+        signature = inspect.signature(configure_paths_with_template)
+        self.assertEqual(signature.parameters["journal_mode"].default, "OFF")
+
+
+if __name__ == "__main__":
+    unittest.main()

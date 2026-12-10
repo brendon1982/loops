@@ -23,6 +23,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import ChatTemplateMixin  # noqa: E402
 from chats import ChatNotFoundError, ChatStore, chat_db_path  # noqa: E402
 
 get_schema = migrations.get_schema
@@ -56,15 +58,14 @@ def _table_ddl(conn, table):
     return row[0] if row else None
 
 
-class ChatStoreTest(unittest.TestCase):
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.catalogue = os.path.join(self.tmpdir, "chats.db")
-        self.store = ChatStore(self.catalogue)
-
-    def tearDown(self):
-        self.store.close()
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
+class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
+    # setUp/tearDown come from the shared template harness
+    # (db_template.py): one pre-migrated catalogue per class, one copy
+    # per test. ``self.catalogue`` is the copied catalogue path and
+    # ``self.store`` the opened store (closed on teardown). The
+    # ``journal_mode="OFF"`` seam is test-only; data isolation is
+    # unchanged (per-chat databases are created lazily inside the
+    # per-test directory).
 
     # -- catalogue ---------------------------------------------------------
 
@@ -261,7 +262,12 @@ class ChatStoreTest(unittest.TestCase):
     def test_messages_survive_a_new_store_instance(self):
         chat = self.store.create_chat()
         self.store.add_message(chat["id"], "user", "persisted")
-        reopened = ChatStore(self.catalogue)
+        # Same test-only journal-mode seam as the setUp store: the
+        # cached catalogue connection of ``self.store`` is still open,
+        # and switching it to WAL under that open connection fails with
+        # "database is locked" (the seam exists precisely for this).
+        reopened = ChatStore(self.catalogue,
+                             journal_mode=self.template_journal_mode)
         messages = reopened.list_messages(chat["id"])
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0]["content"], "persisted")
