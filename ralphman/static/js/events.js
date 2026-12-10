@@ -39,6 +39,7 @@ function createEventStream(deps) {
     source: null,        // the EventSource (null until first subscribe)
     chatId: null,        // the chat the stream is attached to
     channel: null,       // the board channel the stream is attached to
+    kind: null,          // what the current source is: "chat" or "channel"
     handlers: {},        // eventType -> [fn]
     reconnecting: false, // guard against refetch storms
   };
@@ -98,6 +99,7 @@ function createEventStream(deps) {
     if (state.source || !state.chatId) return;
     const url = "/api/events?chatId=" + encodeURIComponent(state.chatId);
     state.source = new EventSource(url);
+    state.kind = "chat";
     state.source.addEventListener("open", onReconnect);
     for (const eventType of KNOWN_EVENTS) {
       state.source.addEventListener(eventType, (event) => {
@@ -113,25 +115,34 @@ function createEventStream(deps) {
       state.source.close();
       state.source = null;
     }
+    // The source is gone, so neither attachment kind is live anymore.
+    state.kind = null;
   }
 
-  // Attach the stream to a chat. Switching chats re-creates the stream;
-  // the reconnect refetch on the new connection reconciles the UI.
+  // Attach the stream to a chat. The guard must compare against what the
+  // current source actually IS, not just the remembered chat id: a board
+  // channel attach (attachChannel) replaces the EventSource while leaving
+  // state.chatId pointing at the last chat, so a same-id attach would
+  // otherwise return without reconnecting and the chat would stay deaf
+  // to its events. Re-create the stream whenever the live source is not
+  // the chat stream for this id.
   function attach(chatId) {
-    if (state.chatId === chatId && state.source) return;
+    if (state.kind === "chat" && state.chatId === chatId && state.source) return;
     close();
+    state.channel = null;
     state.chatId = chatId;
     if (chatId) connect();
   }
 
   // Attach the stream to a board-scoped channel ("board" or "card-<id>").
-  // Board channels are independent of the chat attachment: the board view
-  // keeps its own channel while the chat view keeps the chat stream. Only
-  // one channel can be open at a time, so switching channels re-creates
-  // the EventSource (the same discipline as attach()).
+  // Only one channel can be open at a time, so switching channels
+  // re-creates the EventSource (the same discipline as attach()). The
+  // chat attachment is dropped: the single EventSource now carries the
+  // channel, and a later attach() must re-create it for the chat.
   function attachChannel(channel) {
-    if (state.channel === channel && state.source) return;
+    if (state.kind === "channel" && state.channel === channel && state.source) return;
     close();
+    state.chatId = null;
     state.channel = channel;
     if (channel) connectChannel(channel);
   }
@@ -140,6 +151,7 @@ function createEventStream(deps) {
     if (state.source) return;
     const url = "/api/events?channel=" + encodeURIComponent(channel);
     state.source = new EventSource(url);
+    state.kind = "channel";
     for (const eventType of BOARD_EVENTS) {
       state.source.addEventListener(eventType, (event) => {
         let payload = {};

@@ -1100,6 +1100,108 @@ describe("Chat view", () => {
     expect(area.scrollTop).toBe(area.scrollHeight);
   });
 
+  it("refresh() re-attaches the stream to the selected chat", async () => {
+    // Regression: a board interaction replaces the single EventSource
+    // with a board channel stream; when the chat view becomes active
+    // again (nav.onShow("chat") calls refresh()), the stream must be
+    // re-attached to the selected chat so live updates resume without
+    // switching chats.
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.attached.length = 0;
+    await chat.refresh();
+    expect(streamStub.attached).toContain("c1");
+  });
+
+  it("refresh() does not attach the stream when no chat is selected", async () => {
+    setup();
+    await chat.refresh();
+    // syncPanels() detaches the stream when the selection is cleared;
+    // a later refresh with no selection must not re-attach anything.
+    streamStub.attached.length = 0;
+    await chat.refresh();
+    expect(streamStub.attached).toEqual([null]);
+  });
+
+  it("the reconciliation net clears turnRunning when the server has no running turn", async () => {
+    // Safety net for a missed terminal event (e.g. the server's event bus
+    // dropped the subscriber): the UI thinks a turn is running, but the
+    // server says it is not. The periodic reconcile must clear the
+    // thinking indicator and re-enable Send.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    expect(chat.state.turnRunning).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+    // The turn finished server-side but the terminal event never arrived
+    // (bus queue drop). The reconcile refetch reports the truth.
+    await chat.reconcile();
+    await flush();
+    const gets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats/c1");
+    // The open refetch plus the reconcile refetch.
+    expect(gets.length).toBe(2);
+    expect(chat.state.turnRunning).toBeFalsy();
+    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  });
+
+  it("the reconciliation net keeps the turn UI when the server says a turn is running", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      // The reconcile refetch reports the turn still running server-side.
+      { method: "GET", url: "/api/chats/c1",
+        body: Object.assign({}, CHAT_C1, { turnRunning: true }) },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "how are you";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    // The turn is genuinely still running: the reconcile must not touch
+    // the turn UI.
+    await chat.reconcile();
+    await flush();
+    expect(chat.state.turnRunning).toBeTruthy();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Thinking...");
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+  });
+
+  it("the reconciliation net does nothing when no turn is running", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const getsBefore = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats/c1").length;
+    await chat.reconcile();
+    await flush();
+    // No chat is running a turn: the net must not poll the server.
+    const getsAfter = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats/c1").length;
+    expect(getsAfter).toBe(getsBefore);
+    expect(chat.state.turnRunning).toBeFalsy();
+  });
+
   it("shows API errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: CHATS } },

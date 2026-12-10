@@ -176,6 +176,43 @@ describe("Event stream", () => {
     expect(reconnects).toBe(0);
   });
 
+  it("attaching the same chat after a board channel re-creates the stream", () => {
+    // Regression: attachChannel() replaced the chat's EventSource with a
+    // board channel stream while state.chatId still pointed at the chat,
+    // so attach(<same chat id>) hit the guard and returned without
+    // reconnecting — the chat stayed deaf to its events.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    stream.attach("c1");
+    stream.attachChannel("board");
+    expect(sources).toHaveLength(2);
+    expect(sources[0].closed).toBeTruthy();
+    expect(sources[1].url).toBe("/api/events?channel=board");
+    // Re-attaching the same chat must recreate the chat stream.
+    stream.attach("c1");
+    expect(sources).toHaveLength(3);
+    expect(sources[1].closed).toBeTruthy();
+    expect(sources[2].url).toBe("/api/events?chatId=c1");
+  });
+
+  it("attaching the same chat while the chat stream is live is a no-op", () => {
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    stream.attach("c1");
+    stream.attach("c1");
+    expect(sources).toHaveLength(1);
+    expect(sources[0].closed).toBeFalsy();
+  });
+
+  it("attaching the same channel twice does not re-create the stream", () => {
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    stream.attachChannel("board");
+    stream.attachChannel("board");
+    expect(sources).toHaveLength(1);
+    expect(sources[0].closed).toBeFalsy();
+  });
+
   it("close() closes the stream", () => {
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });

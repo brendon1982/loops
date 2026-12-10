@@ -80,6 +80,46 @@ function createChatModule(deps) {
       setTurnRunning(Boolean(payload.turnRunning));
       if (!payload.turnRunning) setMessage("");
     });
+
+    // Safety net for missed terminal events: the server's event bus drops
+    // slow subscribers (queue overflow), and the SSE connection stays open
+    // through the drop, so a missed turn_completed would otherwise wedge
+    // the composer forever. Reconcile against the server's authoritative
+    // state periodically while a turn may be running, and again whenever
+    // the tab regains focus.
+    window.addEventListener("focus", reconcile);
+    window.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reconcile();
+    });
+    setInterval(reconcile, RECONCILE_INTERVAL_MS);
+  }
+
+  // How often the turnRunning safety net polls the server while a turn
+  // may be running (see wireStream).
+  const RECONCILE_INTERVAL_MS = 12000;
+
+  // Safety net: ask the server for the selected chat's authoritative
+  // state and reconcile the turn UI. If the server says no turn is
+  // running but the UI thinks one is (a terminal event was missed, e.g.
+  // dropped by the server's event bus), clear the thinking indicator and
+  // re-enable Send. The refetch doubles as a message reconciliation, so
+  // it reuses the "reconnect" path (renderMessages dedupes by seq).
+  async function reconcile() {
+    if (!state.selected || !state.turnRunning) return;
+    const id = state.selected;
+    let chat;
+    try {
+      chat = await api.getChat(id);
+    } catch (err) {
+      return; // transient failure: the next cycle retries
+    }
+    // The user may have switched chats (or deleted this one) while the
+    // request was in flight.
+    if (state.selected !== id) return;
+    if (chat.turnRunning) return;
+    renderMessages(chat.messages || []);
+    setTurnRunning(false);
+    setMessage("");
   }
 
   function setTurnRunning(running) {
@@ -246,6 +286,13 @@ function createChatModule(deps) {
     }
     renderList();
     syncPanels();
+    // Re-attach the shared event stream to the selected chat. The chat
+    // view becomes active via nav.onShow("chat"), which calls refresh();
+    // a board interaction may have replaced the single EventSource with a
+    // board channel stream, and without this re-attach the chat would
+    // stay deaf to its events until the user switched chats and back.
+    // attach() is a no-op when the chat stream is already live.
+    if (stream && state.selected) stream.attach(state.selected);
   }
 
   function renderList() {
@@ -431,5 +478,6 @@ function createChatModule(deps) {
     wireStream();
   }
 
-  return { refresh, renderList, renderMessages, open, create, remove, send, stop, wire, state };
+  return { refresh, renderList, renderMessages, open, create, remove, send,
+           stop, wire, reconcile, state };
 }
