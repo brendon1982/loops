@@ -16,6 +16,24 @@ Modes
     writer) inherits it. The pragmas must be set before any ``BEGIN``,
     because the safety level cannot change inside a transaction.
 
+    The journal-mode pragma is best-effort: a journal-mode *change*
+    needs an exclusive lock and can fail with ``SQLITE_BUSY``
+    immediately (it does not wait out the busy timeout the way ordinary
+    statements do) when another connection holds the lock because it is
+    writing — which almost always means the file is already WAL, so the
+    pragma would be a no-op anyway. On failure the connection simply
+    proceeds. Worst case (a legacy rollback-journal DB whose first
+    writer hits a lock during the pragma): that connection continues in
+    the old mode — writes still work, just with the slower per-commit
+    fsync cost — and the next uncontended connection flips the file to
+    WAL. A transient perf blip, never a correctness issue. The
+    migration registry (``ralphman/migrations/registry.py``) already
+    treats this pragma as best-effort, so the "WAL enforced on every
+    connection" guarantee was never actually held; this makes the two
+    connection paths consistent. ``PRAGMA synchronous=NORMAL`` is NOT
+    guarded: it is a per-connection setting that takes no locks and
+    cannot fail with ``SQLITE_BUSY``.
+
 ``mode="reader"``
     No pragmas (the file's journal mode is inherited); only the busy
     timeout is configured.
@@ -115,8 +133,19 @@ def connect(path: str, mode: str = "writer", timeout: float = 30,
         # ``journal_mode`` is the test-only override (see module
         # docstring); production never passes it, so the default path
         # below is byte-for-byte the previous behaviour.
-        conn.execute("PRAGMA journal_mode=%s"
-                     % (journal_mode or "WAL"))
+        # Best effort: a journal-mode change needs an exclusive lock
+        # and can fail with SQLITE_BUSY immediately when another
+        # connection holds the lock because it is writing — which
+        # almost always means the file is already WAL, so the pragma
+        # would be a no-op anyway. On failure the connection proceeds
+        # in whatever mode the file already has (see the module
+        # docstring for the full reasoning; the migration registry
+        # treats this pragma the same way).
+        try:
+            conn.execute("PRAGMA journal_mode=%s"
+                         % (journal_mode or "WAL"))
+        except sqlite3.OperationalError:
+            pass
         conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 

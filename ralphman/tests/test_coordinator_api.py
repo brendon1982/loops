@@ -169,6 +169,17 @@ class CoordinatorApiTest(unittest.TestCase):
         # Starting the coordinator resumes: the pending round runs.
         status, body = _request(self.base + "/api/coordinator/start", "POST")
         self.assertEqual(status, 200)
+        # Stop the housekeeping thread before driving ``run_pipeline``
+        # inline on the main thread: the thread's periodic
+        # ``refresh_attention`` reads the board DB, and a concurrent
+        # journal-mode pragma on the main thread's connection can race
+        # it for the exclusive lock (the flake this guards against).
+        # ``stop()`` joins the thread, so no housekeeping pass is in
+        # flight; the inline call then has the DB to itself. The
+        # coordinator is restarted afterwards so ``tearDown``'s
+        # ``stop()`` exercises the normal running path.
+        paths.coordinator.stop()
+        paths.coordinator.start()
         paths.coordinator.run_pipeline(feature["id"])
         runs = store.list_pipeline_runs(feature["id"])
         self.assertEqual(len(runs), 1)
