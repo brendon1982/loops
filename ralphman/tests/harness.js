@@ -14,6 +14,18 @@
 const assert = require("assert");
 const util = require("util");
 
+// A browser never dies on an uncaught error: it reports it (console /
+// window.onerror) and keeps running. Node's default is the opposite —
+// an unhandled promise rejection kills the process — which would take
+// the whole test run down with it when an app bug throws inside an
+// async handler the test never awaits (e.g. a click listener that
+// fires loadStepTranscript without awaiting it). Mirroring the browser
+// here keeps the run alive: the affected test fails on its own
+// assertion instead of the process dying mid-suite.
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandled rejection", reason);
+});
+
 // ---------------------------------------------------------------- registry
 
 const suites = [];
@@ -158,6 +170,45 @@ function expect(actual) {
 
 // -------------------------------------------------------------- fake DOM
 
+// A browser's `element.children` is an HTMLCollection: it has `length`,
+// numeric index access, `item()`, `namedItem()` and iteration — but NO
+// array methods (`find`, `filter`, `map`, `forEach`, `indexOf`, `slice`,
+// `push`, `splice`, ...). Calling one throws TypeError, exactly like the
+// browser. Implemented as a Proxy over the element's internal `_children`
+// array so the view is always live; every property that is not part of
+// the real HTMLCollection surface falls through to `undefined`.
+function makeHTMLCollection(arr) {
+  const proxy = new Proxy(arr, {
+    get(target, prop) {
+      if (prop === "__arr") return target; // staleness check hook (see below)
+      if (prop === "length") return target.length;
+      if (typeof prop === "string" && /^\d+$/.test(prop)) return target[Number(prop)];
+      if (prop === "item") return (i) => target[i] || null;
+      if (prop === "namedItem") {
+        return (name) => target.find((c) =>
+          (c.attributes && c.attributes.id === name) ||
+          (c.attributes && c.attributes.name === name)) || null;
+      }
+      if (prop === Symbol.iterator) return () => target[Symbol.iterator]();
+      // Everything else (find/filter/map/forEach/indexOf/slice/push/...)
+      // is undefined on a real HTMLCollection, so calling it throws
+      // TypeError just like in the browser.
+      return undefined;
+    },
+    // Spread (`[...children]`) and Object.keys-style enumeration go
+    // through the target array's own keys; the get trap above keeps the
+    // proxy invariants satisfied for those keys.
+    ownKeys(target) { return Reflect.ownKeys(target); },
+    getOwnPropertyDescriptor(target, prop) {
+      return Reflect.getOwnPropertyDescriptor(target, prop);
+    },
+  });
+  // `__arr` exposes the underlying array (via the get trap above) so the
+  // `children` getter can detect reassignment of `_children` and rebuild
+  // a stale view.
+  return proxy;
+}
+
 class FakeClassList {
   constructor(node) { this.node = node; this.set = new Set(); }
   add(...names) { for (const n of names) this.set.add(n); }
@@ -176,7 +227,9 @@ class FakeElement {
     // browser supplies the tag via `new.target`); default to a generic
     // tag so the base constructor stays usable as an HTMLElement stand-in.
     this.tagName = String(tag || "div").toUpperCase();
-    this.children = [];
+    // Internal mutation array; the public `children` getter below hands
+    // out a browser-faithful HTMLCollection view of it.
+    this._children = [];
     this.parentNode = null;
     this.attributes = {};
     this.dataset = {};
@@ -209,7 +262,7 @@ class FakeElement {
     // no tagName (FakeElement's constructor requires one).
     const root = Object.create(FakeElement.prototype);
     root.tagName = "#shadow-root";
-    root.children = [];
+    root._children = [];
     root.parentNode = null;
     root.attributes = {};
     root.dataset = {};
@@ -244,9 +297,18 @@ class FakeElement {
     this.classList.set.clear();
     for (const c of String(value).split(/\s+/)) if (c) this.classList.set.add(c);
   }
+  // Browser-faithful `children`: an HTMLCollection view over the
+  // internal `_children` array (see makeHTMLCollection). Cached per
+  // element so repeated reads return the same live view.
+  get children() {
+    if (!this._childrenCollection || this._childrenCollection.__arr !== this._children) {
+      this._childrenCollection = makeHTMLCollection(this._children);
+    }
+    return this._childrenCollection;
+  }
   get textContent() {
-    if (this.children.length === 0) return this._text;
-    return this.children.map((c) => c.textContent).join("");
+    if (this._children.length === 0) return this._text;
+    return this._children.map((c) => c.textContent).join("");
   }
   // Test helper: the element's text content *including* its shadow tree.
   // A real browser's textContent does not cross the shadow boundary, but
@@ -266,13 +328,13 @@ class FakeElement {
     // appended text's height (one line per "\n"), mirroring a real
     // browser. Setting text on an element with no children (or replacing
     // content wholesale) does not change scrollHeight.
-    if (this.children.length === 0 && this._text !== "" && text.startsWith(this._text)) {
+    if (this._children.length === 0 && this._text !== "" && text.startsWith(this._text)) {
       const added = text.slice(this._text);
       const lines = added.split("\n").length - 1;
       this.scrollHeight += Math.max(0, lines) * this._childHeight;
     }
     this._text = text;
-    this.children = [];
+    this._children = [];
   }
   get innerHTML() { return this._html || ""; }
   set innerHTML(value) {
@@ -284,14 +346,14 @@ class FakeElement {
       // the array after innerHTML = "" would be treated as reusable
       // entries and re-inserted by reconciliation even though the app
       // just cleared the list.
-      for (const child of this.children) child.parentNode = null;
-      this.children = []; this._text = ""; return;
+      for (const child of this._children) child.parentNode = null;
+      this._children = []; this._text = ""; return;
     }
     // Non-empty innerHTML: parse it with the same minimal parser the
     // document uses, so shadow-DOM markup (e.g. the confirm dialog's
     // template) becomes real nodes the tests can query and click.
     const parsed = parseFragment(value);
-    this.children = [];
+    this._children = [];
     this._text = "";
     for (const child of parsed) this.appendChild(child);
   }
@@ -309,7 +371,7 @@ class FakeElement {
   set value(v) { this._value = String(v); }
   appendChild(child) {
     child.parentNode = this;
-    this.children.push(child);
+    this._children.push(child);
     // Appending a child grows scrollHeight by the child's height, like a
     // real browser's layout. scrollHeight is a plain field so tests can
     // still override it directly.
@@ -323,15 +385,15 @@ class FakeElement {
       child.parentNode.removeChild(child);
     }
     child.parentNode = this;
-    const index = reference ? this.children.indexOf(reference) : -1;
-    if (index === -1) this.children.push(child);
-    else this.children.splice(index, 0, child);
+    const index = reference ? this._children.indexOf(reference) : -1;
+    if (index === -1) this._children.push(child);
+    else this._children.splice(index, 0, child);
     this.scrollHeight += this._childHeight;
     return this._upgradeOnInsert(child);
   }
   removeChild(child) {
-    const index = this.children.indexOf(child);
-    if (index !== -1) this.children.splice(index, 1);
+    const index = this._children.indexOf(child);
+    if (index !== -1) this._children.splice(index, 1);
     child.parentNode = null;
     return child;
   }
@@ -339,8 +401,8 @@ class FakeElement {
   get nextSibling() {
     const parent = this.parentNode;
     if (!parent) return null;
-    const index = parent.children.indexOf(this);
-    return index === -1 ? null : parent.children[index + 1] || null;
+    const index = parent._children.indexOf(this);
+    return index === -1 ? null : parent._children[index + 1] || null;
   }
   // A browser upgrades a custom element when it is inserted into the
   // document (if its tag is already registered). Mirror that here so
@@ -352,8 +414,8 @@ class FakeElement {
     if (!registry || !child.tagName) return child;
     const swapped = registry.upgrade(child);
     if (swapped && swapped !== child) {
-      const i = this.children.indexOf(child);
-      if (i !== -1) this.children[i] = swapped;
+      const i = this._children.indexOf(child);
+      if (i !== -1) this._children[i] = swapped;
       swapped.parentNode = this;
       return swapped;
     }
@@ -405,7 +467,18 @@ class FakeElement {
     };
     let node = this;
     while (node) {
-      for (const handler of node.listeners.click || []) handler(event);
+      for (const handler of node.listeners.click || []) {
+        // Real DOM event listeners never propagate exceptions to the
+        // dispatcher: the browser reports them as uncaught errors and
+        // keeps dispatching. Mirroring that here keeps a throwing
+        // handler (e.g. an app bug) from crashing the whole test file
+        // mid-run — the test fails on its own assertion instead.
+        try {
+          handler(event);
+        } catch (err) {
+          console.error("click handler failed", err);
+        }
+      }
       if (event._stopped) break;
       node = node.parentNode;
     }
@@ -462,7 +535,7 @@ class FakeElement {
     // document then holds the very object the constructor's closures
     // refer to.
     const parent = this.parentNode;
-    const index = parent ? parent.children.indexOf(this) : -1;
+    const index = parent ? parent._children.indexOf(this) : -1;
     // Give the constructed instance this node's document identity and
     // tree position.
     upgraded.parentNode = parent;
@@ -473,8 +546,8 @@ class FakeElement {
       this._ownerDocument.activeElement = upgraded;
     }
     if (parent) {
-      if (index === -1) parent.children.push(upgraded);
-      else parent.children[index] = upgraded;
+      if (index === -1) parent._children.push(upgraded);
+      else parent._children[index] = upgraded;
     }
     // Relink the document tree (and the shadow tree) to the new owner.
     const link = (node) => {
@@ -506,7 +579,7 @@ class FakeElement {
       }
     }
     for (const key of Object.keys(this)) {
-      if (key === "parentNode" || key === "children"
+      if (key === "parentNode" || key === "_children"
           || key === "listeners" || key === "_shadowRoot"
           || key === "_ownerDocument" || key === "classList"
           || key === "focused" || key === "tagName") continue;
@@ -516,7 +589,7 @@ class FakeElement {
     // Hand this node the constructed instance's old (empty) state so it
     // is no longer referenced as the live element.
     this.parentNode = null;
-    this.children = [];
+    this._children = [];
     this.listeners = {};
     this._shadowRoot = null;
     return upgraded;
@@ -746,8 +819,8 @@ function buildDom(html) {
       if (doc.customElements) {
         const swapped = doc.customElements.upgrade(child);
         if (swapped && swapped !== child) {
-          const i = node.children.indexOf(child);
-          if (i !== -1) node.children[i] = swapped;
+          const i = node._children.indexOf(child);
+          if (i !== -1) node._children[i] = swapped;
           swapped.parentNode = node;
           const id = swapped.attributes && swapped.attributes.id;
           if (id && byId[id] === child) byId[id] = swapped;

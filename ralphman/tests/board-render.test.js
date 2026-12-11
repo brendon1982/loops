@@ -25,12 +25,12 @@ describe("Board view: rendering, drag-and-drop, system controls", () => {
   }
 
   function featureDiv(column, id) {
-    return dom.getElementById("board-col-" + column)
-      .children.find((c) => c.dataset.featureId === id);
+    return Array.from(dom.getElementById("board-col-" + column).children)
+      .find((c) => c.dataset.featureId === id);
   }
 
   function goalRow(container, id) {
-    return container.children.find((c) => c.dataset.goalId === id);
+    return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
 // -- rendering -------------------------------------------------------------
@@ -67,7 +67,7 @@ it("shows a truncated description on the feature card", async () => {
     ] } },
   ]);
   await board.refresh();
-  const desc = featureDiv("draft", "f1").children
+  const desc = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-card-desc"));
   expect(desc).toBeTruthy();
   expect(desc.textContent.length <= 160).toBeTruthy();
@@ -77,12 +77,12 @@ it("shows a truncated description on the feature card", async () => {
 it("shows the needs-attention indicator", async () => {
   setup();
   await board.refresh();
-  const attention = featureDiv("attention", "f5").children
+  const attention = Array.from(featureDiv("attention", "f5").children)
     .find((c) => c.hasClass("board-feature-attention"));
   expect(attention).toBeTruthy();
   expect(attention.textContent).toContain("needs attention");
   // Keyed rendering keeps the node and hides it instead of removing it.
-  const none = featureDiv("draft", "f1").children
+  const none = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-attention"));
   expect(none.hidden).toBe(true);
 });
@@ -90,11 +90,11 @@ it("shows the needs-attention indicator", async () => {
 it("shows the goal count and per-column summary", async () => {
   setup();
   await board.refresh();
-  const summary = featureDiv("draft", "f1").children
+  const summary = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-summary"));
   expect(summary.textContent).toBe("2 goals: 1 backlog, 1 todo");
   const empty = featureDiv("complete", "f4");
-  const emptySummary = empty.children
+  const emptySummary = Array.from(empty.children)
     .find((c) => c.hasClass("board-feature-summary"));
   expect(emptySummary.textContent).toBe("1 goal: 1 done");
 });
@@ -106,7 +106,7 @@ it("shows 'No goals' for a feature without goals", async () => {
     ] } },
   ]);
   await board.refresh();
-  const summary = featureDiv("draft", "f1").children
+  const summary = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-summary"));
   expect(summary.textContent).toBe("No goals");
 });
@@ -114,12 +114,12 @@ it("shows 'No goals' for a feature without goals", async () => {
 it("shows the round counter when a pipeline has run", async () => {
   setup();
   await board.refresh();
-  const rounds = featureDiv("reviewing", "f3").children
+  const rounds = Array.from(featureDiv("reviewing", "f3").children)
     .find((c) => c.hasClass("board-feature-rounds"));
   expect(rounds).toBeTruthy();
   expect(rounds.textContent).toContain("2 pipeline rounds");
   // Keyed rendering keeps the node and hides it instead of removing it.
-  const none = featureDiv("draft", "f1").children
+  const none = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-rounds"));
   expect(none.hidden).toBe(true);
 });
@@ -128,7 +128,7 @@ it("nests the feature's goals as compact rows with column state", async () => {
   setup();
   await board.refresh();
   const card = featureDiv("draft", "f1");
-  const goals = card.children.find((c) => c.hasClass("board-feature-goals"));
+  const goals = Array.from(card.children).find((c) => c.hasClass("board-feature-goals"));
   expect(goals).toBeTruthy();
   expect(goals.children).toHaveLength(2);
   const row = goals.children[0];
@@ -140,9 +140,9 @@ it("nests the feature's goals as compact rows with column state", async () => {
 it("marks failed goals with a failed indicator", async () => {
   setup();
   await board.refresh();
-  const goals = featureDiv("attention", "f5").children
+  const goals = Array.from(featureDiv("attention", "f5").children)
     .find((c) => c.hasClass("board-feature-goals"));
-  const failed = goals.children[0].children
+  const failed = Array.from(goals.children[0].children)
     .find((c) => c.hasClass("board-goal-failed"));
   expect(failed).toBeTruthy();
   expect(failed.textContent).toContain("failed");
@@ -160,11 +160,11 @@ it("every feature card is draggable", async () => {
 it("running features get a Stop button, other columns do not", async () => {
   setup();
   await board.refresh();
-  const stop = featureDiv("running", "f2").children
+  const stop = Array.from(featureDiv("running", "f2").children)
     .find((c) => c.hasClass("board-card-stop"));
   expect(stop).toBeTruthy();
   // Keyed rendering keeps the node and hides it instead of removing it.
-  const draftStop = featureDiv("draft", "f1").children
+  const draftStop = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-card-stop"));
   expect(draftStop.hidden).toBe(true);
 });
@@ -270,7 +270,7 @@ it("the running feature's Stop button calls the feature stop endpoint", async ()
       body: { ok: true, message: "Loop stop requested." } },
   ]);
   await board.refresh();
-  const stopButton = featureDiv("running", "f2").children
+  const stopButton = Array.from(featureDiv("running", "f2").children)
     .find((c) => c.hasClass("board-card-stop"));
   stopButton.click();
   await flush();
@@ -351,7 +351,7 @@ it("a re-render triggered by an SSE event preserves card node identity", async (
   setup();
   await board.refresh();
   const card = featureDiv("draft", "f1");
-  const goals = card.children.find((c) => c.hasClass("board-feature-goals"));
+  const goals = Array.from(card.children).find((c) => c.hasClass("board-feature-goals"));
   const goalRowNode = goals.children[0];
   // An SSE event refetches and re-renders the board (the trigger is
   // unchanged); the keyed render must reuse the same DOM nodes.
@@ -359,7 +359,7 @@ it("a re-render triggered by an SSE event preserves card node identity", async (
     data: { featureId: "f1" } });
   await flush();
   expect(featureDiv("draft", "f1")).toBe(card);
-  const goalsAfter = card.children
+  const goalsAfter = Array.from(card.children)
     .find((c) => c.hasClass("board-feature-goals"));
   expect(goalsAfter).toBe(goals);
   expect(goalsAfter.children[0]).toBe(goalRowNode);
@@ -385,13 +385,13 @@ it("an updated feature card is mutated in place, not rebuilt", async () => {
   ] };
   await board.refresh();
   expect(featureDiv("draft", "f1")).toBe(card);
-  expect(card.children.find((c) => c.hasClass("board-card-title")).textContent)
+  expect(Array.from(card.children).find((c) => c.hasClass("board-card-title")).textContent)
     .toBe("Renamed");
-  expect(card.children.find((c) => c.hasClass("board-card-desc")).textContent)
+  expect(Array.from(card.children).find((c) => c.hasClass("board-card-desc")).textContent)
     .toBe("Now with a description.");
-  expect(card.children.find(
+  expect(Array.from(card.children).find(
     (c) => c.hasClass("board-feature-attention")).hidden).toBe(false);
-  const goals = card.children.find((c) => c.hasClass("board-feature-goals"));
+  const goals = Array.from(card.children).find((c) => c.hasClass("board-feature-goals"));
   expect(goals.children).toHaveLength(1);
   expect(goals.children[0].dataset.goalId).toBe("g1");
 });
@@ -417,7 +417,7 @@ it("a moved feature appears in the new column and not the old", async () => {
   expect(featureDiv("running", "f1")).toBe(card);
   expect(card.dataset.column).toBe("running");
   expect(card.hasClass("board-feature-running")).toBe(true);
-  expect(card.children.find((c) => c.hasClass("board-card-stop")).hidden)
+  expect(Array.from(card.children).find((c) => c.hasClass("board-card-stop")).hidden)
     .toBe(false);
 });
 
@@ -450,7 +450,7 @@ it("a nested goal row survives a re-render and updates in place", async () => {
     { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
   ]);
   await board.refresh();
-  const goals = featureDiv("draft", "f1").children
+  const goals = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-goals"));
   const row = goals.children[0];
   // The goal moved to todo and a second goal was added: the first row
@@ -495,7 +495,7 @@ it("the feature dialog's goal list keeps row identity across re-renders", async 
       cards: [goal("g1", "Backlog goal", "todo")],
     }),
   ] };
-  const moveButton = row.children
+  const moveButton = Array.from(row.children)
     .find((c) => c.hasClass("board-goal-move"));
   moveButton.click();
   await flush();

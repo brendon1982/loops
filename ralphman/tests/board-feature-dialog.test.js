@@ -24,12 +24,12 @@ describe("Board view: feature dialog", () => {
   }
 
   function featureDiv(column, id) {
-    return dom.getElementById("board-col-" + column)
-      .children.find((c) => c.dataset.featureId === id);
+    return Array.from(dom.getElementById("board-col-" + column).children)
+      .find((c) => c.dataset.featureId === id);
   }
 
   function goalRow(container, id) {
-    return container.children.find((c) => c.dataset.goalId === id);
+    return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
   function pipelineSection() {
@@ -56,9 +56,9 @@ it("the feature dialog lists the goals with open and move actions", async () => 
   const rows = dom.getElementById("feature-goals").children;
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain("Backlog goal");
-  const openButton = rows[0].children
+  const openButton = Array.from(rows[0].children)
     .find((c) => c.hasClass("board-goal-open"));
-  const moveButton = rows[0].children
+  const moveButton = Array.from(rows[0].children)
     .find((c) => c.hasClass("board-goal-move"));
   expect(openButton).toBeTruthy();
   expect(moveButton).toBeTruthy();
@@ -66,7 +66,7 @@ it("the feature dialog lists the goals with open and move actions", async () => 
   // Keyed rendering keeps the node and hides it instead of removing it.
   await board.openFeature("f2");
   const wipRow = goalRow(dom.getElementById("feature-goals"), "g3");
-  expect(wipRow.children.find((c) => c.hasClass("board-goal-move")).hidden)
+  expect(Array.from(wipRow.children).find((c) => c.hasClass("board-goal-move")).hidden)
     .toBe(true);
 });
 
@@ -74,7 +74,7 @@ it("the goal row's Open button opens the goal dialog", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
-  const openButton = goalRow(dom.getElementById("feature-goals"), "g1").children
+  const openButton = Array.from(goalRow(dom.getElementById("feature-goals"), "g1").children)
     .find((c) => c.hasClass("board-goal-open"));
   openButton.click();
   await flush();
@@ -95,7 +95,7 @@ it("the goal row's Move button moves the goal via the card move endpoint", async
   ]);
   await board.refresh();
   await board.openFeature("f1");
-  const moveButton = goalRow(dom.getElementById("feature-goals"), "g1").children
+  const moveButton = Array.from(goalRow(dom.getElementById("feature-goals"), "g1").children)
     .find((c) => c.hasClass("board-goal-move"));
   moveButton.click();
   await flush();
@@ -216,11 +216,11 @@ it("the attention block explains why and Resolve moves the feature back", async 
   ]);
   await board.refresh();
   await board.openFeature("f6");
-  const attention = pipelineSection().children
+  const attention = Array.from(pipelineSection().children)
     .find((c) => c.hasClass("board-pipeline-attention"));
   expect(attention).toBeTruthy();
   expect(attention.textContent).toContain("The review round failed twice.");
-  const resolve = attention.children
+  const resolve = Array.from(attention.children)
     .find((c) => c.hasClass("board-pipeline-resolve"));
   expect(resolve).toBeTruthy();
   // The server moved the feature: the board re-rendered it as running.

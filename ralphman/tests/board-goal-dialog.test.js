@@ -24,12 +24,12 @@ describe("Board view: goal dialog", () => {
   }
 
   function featureDiv(column, id) {
-    return dom.getElementById("board-col-" + column)
-      .children.find((c) => c.dataset.featureId === id);
+    return Array.from(dom.getElementById("board-col-" + column).children)
+      .find((c) => c.dataset.featureId === id);
   }
 
   function goalRow(container, id) {
-    return container.children.find((c) => c.dataset.goalId === id);
+    return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
 // -- goal dialog ---------------------------------------------------------
@@ -37,7 +37,7 @@ describe("Board view: goal dialog", () => {
 it("clicking a nested goal row opens the goal dialog", async () => {
   setup();
   await board.refresh();
-  const goals = featureDiv("draft", "f1").children
+  const goals = Array.from(featureDiv("draft", "f1").children)
     .find((c) => c.hasClass("board-feature-goals"));
   goals.children[0].click();
   await flush();
@@ -392,15 +392,15 @@ it("backlog cards get editable tag chips; other columns are read-only", async ()
   const tags = dom.getElementById("goal-detail-tags");
   const chip = tags.children[1].children[0];
   expect(chip.hasClass("board-goal-tag-chip")).toBe(true);
-  const remove = chip.children.find((c) => c.hasClass("board-goal-tag-remove"));
+  const remove = Array.from(chip.children).find((c) => c.hasClass("board-goal-tag-remove"));
   expect(remove).toBeTruthy();
-  const input = tags.children[1].children
+  const input = Array.from(tags.children[1].children)
     .find((c) => c.hasClass("board-goal-tag-input"));
   expect(input).toBeTruthy();
   // Adding via the input calls the tags endpoint with the new name.
   input.value = "new";
   input.click(); // no-op; the Add button below is the real trigger
-  const addButton = tags.children[1].children
+  const addButton = Array.from(tags.children[1].children)
     .find((c) => c.tagName === "BUTTON" && !c.hasClass("board-goal-tag-remove"));
   addButton.click();
   await flush();
@@ -425,7 +425,7 @@ it("removing a tag chip calls the tags endpoint with remove", async () => {
   await board.openGoal("g1");
   await flush();
   const chip = dom.getElementById("goal-detail-tags").children[1].children[0];
-  chip.children.find((c) => c.hasClass("board-goal-tag-remove")).click();
+  Array.from(chip.children).find((c) => c.hasClass("board-goal-tag-remove")).click();
   await flush();
   const postCalls = calls("POST", "/api/board/cards/g1/tags");
   expect(postCalls).toHaveLength(1);

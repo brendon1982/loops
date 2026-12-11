@@ -29,7 +29,10 @@ describe("Chat view", () => {
 
   // A minimal stand-in for events.js's createEventStream(): records the
   // chats it was attached to and dispatches emitted events to the chat
-  // module's subscribers, mirroring the real stream's contract.
+  // module's subscribers, mirroring the real stream's contract — including
+  // its dispatch try/catch: a handler that throws is swallowed and logged
+  // via console.error("event handler failed for " + type, err), exactly
+  // like events.js's dispatch().
   function createStreamStub() {
     const handlers = {};
     const attached = [];
@@ -46,7 +49,13 @@ describe("Chat view", () => {
         if (i !== -1) list.splice(i, 1);
       },
       emit(type, payload) {
-        for (const fn of (handlers[type] || []).slice()) fn(payload);
+        for (const fn of (handlers[type] || []).slice()) {
+          try {
+            fn(payload);
+          } catch (err) {
+            console.error("event handler failed for " + type, err);
+          }
+        }
       },
       close() {},
     };
@@ -131,7 +140,7 @@ describe("Chat view", () => {
     expect(meta.textContent).toBeTruthy();
     expect(meta.textContent).not.toBe("200");
     // The Delete button remains a sibling of the item button.
-    const del = li.children.find((c) => c.hasClass("chat-delete"));
+    const del = Array.from(li.children).find((c) => c.hasClass("chat-delete"));
     expect(del).toBeTruthy();
     expect(del.tagName).toBe("BUTTON");
   });
@@ -379,7 +388,7 @@ describe("Chat view", () => {
     await chat.refresh();
     const [firstItem, secondItem] = dom.getElementById("chat-list").children;
     // Removing c1: its li is dropped, c2's li survives in place.
-    firstItem.children.find((c) => c.hasClass("chat-delete")).click();
+    Array.from(firstItem.children).find((c) => c.hasClass("chat-delete")).click();
     await flush();
     confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
@@ -412,7 +421,7 @@ describe("Chat view", () => {
     const firstItem = dom.getElementById("chat-list").children[0];
     // The delete button is a direct child of the li, next to the item
     // button that opens the chat.
-    const deleteButton = firstItem.children.find(
+    const deleteButton = Array.from(firstItem.children).find(
       (c) => c.hasClass("chat-delete"));
     expect(deleteButton).toBeTruthy();
     deleteButton.click();
@@ -921,11 +930,11 @@ describe("Chat view", () => {
     expect(wrapperRoles[0].textContent).toBe("assistant");
     // The inner tool-call bubbles carry no "tool call" label at all, so
     // the label is not repeated once per call.
-    const callBubbles = wrapper.children.filter(
+    const callBubbles = Array.from(wrapper.children).filter(
       (c) => c.hasClass("chat-message-collapsible"));
     expect(callBubbles).toHaveLength(2);
     for (const bubble of callBubbles) {
-      const roles = bubble.children.filter(
+      const roles = Array.from(bubble.children).filter(
         (c) => c.hasClass("chat-message-role"));
       expect(roles).toHaveLength(0);
     }
@@ -1368,6 +1377,36 @@ describe("Chat view", () => {
     // list re-render.
     expect(items[0].children[0].title).toBe("Renamed");
     expect(items[1].children[0].title).toBe("Second");
+  });
+
+  it("chat_updated renames the list item without throwing in the browser DOM", async () => {
+    // The real stream swallows handler exceptions and logs them via
+    // console.error (events.js dispatch); the stub mirrors that. In a
+    // real browser `children` is an HTMLCollection with no .find(), so
+    // updateListItemTitle() throws and the rename is silently lost —
+    // this test captures the console.error the stream logs and asserts
+    // the rename still landed in the DOM.
+    setup([
+      { method: "GET", url: "/api/chats",
+        body: { chats: CHATS.map((c) => ({ ...c })) } },
+      { method: "GET", url: "/api/chats/c1",
+        body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
+    ]);
+    await chat.refresh();
+    const errors = [];
+    const realError = console.error;
+    console.error = (...args) => { errors.push(args); };
+    try {
+      streamStub.emit("chat_updated", { chatId: "c1", title: "Renamed" });
+    } finally {
+      console.error = realError;
+    }
+    // The handler must not have thrown: zero swallowed errors...
+    expect(errors).toHaveLength(0);
+    // ...and the list item's title must be updated in place.
+    const items = dom.getElementById("chat-list").children;
+    expect(items[0].find((c) => c.hasClass("chat-item-title")).textContent)
+      .toBe("Renamed");
   });
 
   it("chat_updated updates the open chat's header title", async () => {

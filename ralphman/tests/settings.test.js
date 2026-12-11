@@ -129,17 +129,17 @@ describe("Settings view", () => {
 
   it("renders the form as labelled sections in order", () => {
     setup();
-    const sections = el.settingsForm.children.filter(
+    const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
     expect(sections).toHaveLength(9);
-    const headings = sections.map((s) => s.children.find(
+    const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
   });
 
   it("every field lives inside a section", () => {
     setup();
-    const sections = el.settingsForm.children.filter(
+    const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
     const fieldIds = [
       "setting-model", "setting-base-url", "setting-max-tokens",
@@ -167,7 +167,7 @@ describe("Settings view", () => {
 
   it("every field has a one-line hint with non-empty text", () => {
     setup();
-    const sections = el.settingsForm.children.filter(
+    const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
     const fieldIds = [
       "setting-model", "setting-base-url", "setting-max-tokens",
@@ -188,7 +188,7 @@ describe("Settings view", () => {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
         (node) => node.attributes.id === id));
-      const index = section.children.indexOf(field);
+      const index = Array.from(section.children).indexOf(field);
       const hint = section.children[index + 1];
       expect(hint).toBeTruthy();
       expect(hint.hasClass("hint")).toBe(true);
@@ -200,11 +200,11 @@ describe("Settings view", () => {
 
   it("progress steps hint explains the reservation/budget semantics", () => {
     setup();
-    const section = el.settingsForm.children.find(
+    const section = Array.from(el.settingsForm.children).find(
       (c) => c.hasClass("settings-section")
         && c.find((node) => node.attributes.id === "setting-progress-steps"));
     const field = dom.getElementById("setting-progress-steps");
-    const hint = section.children[section.children.indexOf(field) + 1];
+    const hint = section.children[Array.from(section.children).indexOf(field) + 1];
     const text = hint.textContent.toLowerCase();
     // It is a reservation/budget, not merely "steps spent writing progress".
     expect(text).toContain("budget");
@@ -253,12 +253,12 @@ describe("Settings view", () => {
   // -- review pipeline editor -------------------------------------------
 
   function pipelineRows() {
-    return el.pipelineSteps.children.filter(
+    return Array.from(el.pipelineSteps.children).filter(
       (c) => c.hasClass("pipeline-step"));
   }
 
   function pipelineHeader() {
-    return el.pipelineSteps.parentNode.children.find(
+    return Array.from(el.pipelineSteps.parentNode.children).find(
       (c) => c.hasClass("pipeline-header"));
   }
 
@@ -267,7 +267,7 @@ describe("Settings view", () => {
     await mod.refresh();
     const header = pipelineHeader();
     expect(header).toBeTruthy();
-    const labels = header.children.map((c) => c.textContent.trim());
+    const labels = Array.from(header.children).map((c) => c.textContent.trim());
     expect(labels.slice(0, 5)).toEqual([
       "Name", "System prompt", "Model", "Max iterations", "Max steps",
     ]);
@@ -293,7 +293,7 @@ describe("Settings view", () => {
     setup();
     await mod.refresh();
     const row = pipelineRows()[0];
-    const labels = row.children
+    const labels = Array.from(row.children)
       .filter((c) => c.tagName === "INPUT" || c.tagName === "TEXTAREA")
       .map((c) => c.getAttribute("aria-label"));
     expect(labels).toEqual([
@@ -307,14 +307,14 @@ describe("Settings view", () => {
     await mod.refresh();
     el.btnAddPipelineStep.click();
     expect(pipelineRows()).toHaveLength(3);
-    pipelineRows()[0].children.find(
+    Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-remove")).click();
     expect(pipelineRows()).toHaveLength(2);
-    pipelineRows()[1].children.find(
+    Array.from(pipelineRows()[1].children).find(
       (c) => c.hasClass("pipeline-step-up")).click();
     // The header row is untouched by pipeline re-renders.
     const header = pipelineHeader();
-    expect(header.children.map((c) => c.textContent.trim()).slice(0, 5))
+    expect(Array.from(header.children).map((c) => c.textContent.trim()).slice(0, 5))
       .toEqual(["Name", "System prompt", "Model",
         "Max iterations", "Max steps"]);
     // Every row still has the same cell structure as the header grid.
@@ -328,10 +328,10 @@ describe("Settings view", () => {
     await mod.refresh();
     const rows = pipelineRows();
     expect(rows).toHaveLength(2);
-    const nameInput = rows[0].children.find(
+    const nameInput = Array.from(rows[0].children).find(
       (c) => c.hasClass("pipeline-step-name"));
     expect(nameInput.value).toBe("architecture");
-    const promptInput = rows[1].children.find(
+    const promptInput = Array.from(rows[1].children).find(
       (c) => c.hasClass("pipeline-step-prompt"));
     expect(promptInput.value).toBe("Review the code.");
   });
@@ -341,7 +341,7 @@ describe("Settings view", () => {
     await mod.refresh();
     el.btnAddPipelineStep.click();
     expect(pipelineRows()).toHaveLength(3);
-    const nameInput = pipelineRows()[2].children.find(
+    const nameInput = Array.from(pipelineRows()[2].children).find(
       (c) => c.hasClass("pipeline-step-name"));
     expect(nameInput.value).toBe("");
   });
@@ -349,11 +349,11 @@ describe("Settings view", () => {
   it("the remove button deletes a step", async () => {
     setup();
     await mod.refresh();
-    const removeButton = pipelineRows()[0].children.find(
+    const removeButton = Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-remove"));
     removeButton.click();
     expect(pipelineRows()).toHaveLength(1);
-    const nameInput = pipelineRows()[0].children.find(
+    const nameInput = Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-name"));
     expect(nameInput.value).toBe("code");
   });
@@ -361,10 +361,10 @@ describe("Settings view", () => {
   it("the up/down buttons reorder steps", async () => {
     setup();
     await mod.refresh();
-    const downButton = pipelineRows()[0].children.find(
+    const downButton = Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-down"));
     downButton.click();
-    const names = pipelineRows().map((row) => row.children.find(
+    const names = pipelineRows().map((row) => Array.from(row.children).find(
       (c) => c.hasClass("pipeline-step-name")).value);
     expect(names).toEqual(["code", "architecture"]);
   });
@@ -391,7 +391,7 @@ describe("Settings view", () => {
     await mod.refresh();
     const [first, second] = pipelineRows();
     // Removing the first step: its row is dropped, the second survives.
-    pipelineRows()[0].children.find(
+    Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-remove")).click();
     let rows = pipelineRows();
     expect(rows).toHaveLength(1);
@@ -403,7 +403,7 @@ describe("Settings view", () => {
     expect(rows[0]).toBe(second);
     // Reordering: the moved row keeps its identity, only the order changes.
     const added = rows[1];
-    rows[1].children.find(
+    Array.from(rows[1].children).find(
       (c) => c.hasClass("pipeline-step-up")).click();
     rows = pipelineRows();
     expect(rows).toHaveLength(2);
@@ -419,11 +419,11 @@ describe("Settings view", () => {
     ]);
     await mod.refresh();
     const rows = pipelineRows();
-    const nameInput = rows[0].children.find(
+    const nameInput = Array.from(rows[0].children).find(
       (c) => c.hasClass("pipeline-step-name"));
     nameInput.value = "  security  ";
     nameInput.dispatchEvent({ type: "input" });
-    const modelInput = rows[0].children.find(
+    const modelInput = Array.from(rows[0].children).find(
       (c) => c.hasClass("pipeline-step-model"));
     modelInput.value = "m9";
     modelInput.dispatchEvent({ type: "input" });
@@ -452,7 +452,7 @@ describe("Settings view", () => {
     setup();
     await mod.refresh();
     el.btnAddPipelineStep.click();
-    const promptInput = pipelineRows()[2].children.find(
+    const promptInput = Array.from(pipelineRows()[2].children).find(
       (c) => c.hasClass("pipeline-step-prompt"));
     promptInput.value = "Do something.";
     promptInput.dispatchEvent({ type: "input" });
@@ -467,7 +467,7 @@ describe("Settings view", () => {
     setup();
     await mod.refresh();
     el.btnAddPipelineStep.click();
-    const nameInput = pipelineRows()[2].children.find(
+    const nameInput = Array.from(pipelineRows()[2].children).find(
       (c) => c.hasClass("pipeline-step-name"));
     nameInput.value = "extra";
     nameInput.dispatchEvent({ type: "input" });
@@ -479,7 +479,7 @@ describe("Settings view", () => {
   it("rejects a non-positive step cap", async () => {
     setup();
     await mod.refresh();
-    const capsInput = pipelineRows()[0].children.find(
+    const capsInput = Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-maxiterations"));
     capsInput.value = "0";
     capsInput.dispatchEvent({ type: "input" });
@@ -495,7 +495,7 @@ describe("Settings view", () => {
         body: (url, options) => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
-    const capsInput = pipelineRows()[0].children.find(
+    const capsInput = Array.from(pipelineRows()[0].children).find(
       (c) => c.hasClass("pipeline-step-maxiterations"));
     capsInput.value = "";
     capsInput.dispatchEvent({ type: "input" });
@@ -969,7 +969,7 @@ describe("Settings view", () => {
     expect(el.pipelineSteps.hasClass("modified")).toBe(true);
     expect(el.pipelineModifiedDot.hidden).toBe(false);
     // Removing the added step again restores the default pipeline.
-    pipelineRows()[2].children.find(
+    Array.from(pipelineRows()[2].children).find(
       (c) => c.hasClass("pipeline-step-remove")).click();
     expect(el.pipelineSteps.hasClass("modified")).toBe(false);
     expect(el.pipelineModifiedDot.hidden).toBe(true);

@@ -343,7 +343,7 @@ describe("Logs panel (loop history)", () => {
     const bubble = li.children[1];
     expect(bubble.tagName).toBe("TOOL-BUBBLE");
     // The summary button lives inside the element's shadow DOM.
-    const summary = bubble.shadowRoot.children.find((c) => c.tagName === "BUTTON");
+    const summary = Array.from(bubble.shadowRoot.children).find((c) => c.tagName === "BUTTON");
     expect(summary).toBeTruthy();
     summary.click();
     expect(li.hasClass("collapsed")).toBeFalsy();

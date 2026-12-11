@@ -23,12 +23,12 @@ describe("Board view: feature dialog pipeline section", () => {
   }
 
   function featureDiv(column, id) {
-    return dom.getElementById("board-col-" + column)
-      .children.find((c) => c.dataset.featureId === id);
+    return Array.from(dom.getElementById("board-col-" + column).children)
+      .find((c) => c.dataset.featureId === id);
   }
 
   function goalRow(container, id) {
-    return container.children.find((c) => c.dataset.goalId === id);
+    return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
 // -- feature dialog: pipeline section (goal 16) ---------------------------
@@ -97,7 +97,7 @@ function pipelineSection() {
 }
 
 function runDiv(runId) {
-  return pipelineSection().children
+  return Array.from(pipelineSection().children)
     .find((c) => c.dataset.runId === String(runId));
 }
 
@@ -106,12 +106,12 @@ function stepDiv(stepId) {
 }
 
 function stepLine(stepId) {
-  return stepDiv(stepId).children
+  return Array.from(stepDiv(stepId).children)
     .find((c) => c.hasClass("board-pipeline-step-line"));
 }
 
 function stepTranscript(stepId) {
-  return stepDiv(stepId).children
+  return Array.from(stepDiv(stepId).children)
     .find((c) => c.hasClass("board-pipeline-transcript"));
 }
 
@@ -126,7 +126,7 @@ it("the pipeline section lists rounds newest-first with outcome summaries", asyn
   setup(pipelineRoutes());
   await board.refresh();
   await board.openFeature("f3");
-  const runs = pipelineSection().children
+  const runs = Array.from(pipelineSection().children)
     .filter((c) => c.hasClass("board-pipeline-run"));
   expect(runs).toHaveLength(2);
   expect(runs[0].dataset.runId).toBe("2");
@@ -141,15 +141,15 @@ it("expanding a run line reveals its steps and proposals", async () => {
   await board.refresh();
   await board.openFeature("f3");
   const run = runDiv(2);
-  const body = run.children.find((c) => c.hasClass("board-pipeline-run-body"));
+  const body = Array.from(run.children).find((c) => c.hasClass("board-pipeline-run-body"));
   expect(body.hidden).toBeTruthy();
   run.children[0].click();
   expect(body.hidden).toBeFalsy();
-  const steps = body.children.filter((c) => c.hasClass("board-pipeline-step"));
+  const steps = Array.from(body.children).filter((c) => c.hasClass("board-pipeline-step"));
   expect(steps).toHaveLength(2);
   expect(steps[0].children[0].textContent)
     .toContain("review \u00b7 complete \u00b7 30s \u00b7 1200 tokens \u00b7 4 steps");
-  const proposal = body.children
+  const proposal = Array.from(body.children)
     .find((c) => c.hasClass("board-pipeline-proposal"));
   expect(proposal).toBeTruthy();
   expect(proposal.textContent).toContain("Fix the flake");
@@ -167,7 +167,7 @@ it("expanding a step line loads the transcript once", async () => {
   expect(transcript.hidden).toBeFalsy();
   await flush();
   expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(1);
-  const bubbles = transcript.children
+  const bubbles = Array.from(transcript.children)
     .filter((c) => c.hasClass("board-event"));
   expect(bubbles).toHaveLength(2);
   expect(transcript.textContent).toContain("Reviewing the diff.");
@@ -186,7 +186,7 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
   stepLine(11).click();
   await flush();
   const transcript = stepTranscript(11);
-  expect(transcript.children.filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
     .toHaveLength(2);
   streamStub.emit("pipeline_event", {
     featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
@@ -200,7 +200,7 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
     kind: "model_message", step: 3,
     payload: { content: "Live update.", tool_calls: [] }, created: 300,
   });
-  expect(transcript.children.filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
     .toHaveLength(3);
 });
 
@@ -223,12 +223,12 @@ it("pipeline lifecycle events update the rendered rows in place", async () => {
   streamStub.emit("proposal_materialized", {
     featureId: "f3", runId: 2, proposalId: 21, cardId: "g9",
   });
-  const proposal = runDiv(2).children[1].children
+  const proposal = Array.from(runDiv(2).children[1].children)
     .find((c) => c.hasClass("board-pipeline-proposal"));
-  expect(proposal.children.find(
+  expect(Array.from(proposal.children).find(
     (c) => c.hasClass("board-pipeline-proposal-status")).textContent)
     .toBe("materialized");
-  expect(proposal.children.find(
+  expect(Array.from(proposal.children).find(
     (c) => c.hasClass("board-pipeline-proposal-open"))).toBeTruthy();
 });
 
@@ -249,9 +249,9 @@ it("a materialized proposal's Open goal button opens the goal dialog", async () 
   await board.refresh();
   await board.openFeature("f3");
   runDiv(2).children[0].click();
-  const proposal = runDiv(2).children[1].children
+  const proposal = Array.from(runDiv(2).children[1].children)
     .find((c) => c.hasClass("board-pipeline-proposal"));
-  proposal.children.find(
+  Array.from(proposal.children).find(
     (c) => c.hasClass("board-pipeline-proposal-open")).click();
   await flush();
   expect(board.state.selectedGoal).toBe("g9");
