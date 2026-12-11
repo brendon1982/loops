@@ -192,6 +192,85 @@
   word-break: break-word;
 }
 
+/* Rendered Markdown inside an assistant message body (goal MD-B).
+   The body is a <div> here, not the <pre> used for plain text, so the
+   pre-wrap rule above does not apply; paragraphs and blocks carry the
+   spacing. Headings are sized down for a chat context, not a document. */
+.chat-message-markdown {
+  white-space: normal;
+}
+
+.chat-message-markdown p { margin: 0 0 6px; }
+
+.chat-message-markdown h1,
+.chat-message-markdown h2,
+.chat-message-markdown h3,
+.chat-message-markdown h4,
+.chat-message-markdown h5,
+.chat-message-markdown h6 {
+  margin: 8px 0 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.chat-message-markdown ul,
+.chat-message-markdown ol {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+}
+
+.chat-message-markdown li { margin: 2px 0; }
+
+/* Fenced code blocks: the <pre> keeps the monospace font; the inner
+   <code> must not re-apply the inline-code background/padding. */
+.chat-message-markdown pre {
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  background: var(--code-bg, rgba(127, 127, 127, 0.12));
+  border-radius: 4px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.chat-message-markdown pre code {
+  background: none;
+  padding: 0;
+}
+
+/* Inline code. */
+.chat-message-markdown code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.75rem;
+  background: var(--code-bg, rgba(127, 127, 127, 0.12));
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+/* Links: visible in both themes. */
+.chat-message-markdown a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.chat-message-markdown blockquote {
+  margin: 4px 0 6px;
+  padding: 2px 10px;
+  border-left: 3px solid var(--muted);
+  color: var(--muted);
+}
+
+/* GFM tables (marked runs with gfm: true). */
+.chat-message-markdown table {
+  border-collapse: collapse;
+  margin: 4px 0 6px;
+}
+
+.chat-message-markdown th,
+.chat-message-markdown td {
+  border: 1px solid var(--muted);
+  padding: 2px 6px;
+}
+
 .chat-composer {
   display: flex;
   gap: 8px;

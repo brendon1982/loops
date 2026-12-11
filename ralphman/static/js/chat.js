@@ -261,6 +261,23 @@ function createChatModule(deps) {
     return div;
   }
 
+  // Build the message body element. Assistant prose is rendered as
+  // Markdown: renderMarkdown() (markdown.js) parses with marked and
+  // sanitizes with DOMPurify, so assigning its output to innerHTML is
+  // the sanctioned path — raw message.content must never reach
+  // innerHTML directly. User messages stay plain text (the user types
+  // what they mean; no Markdown interpretation). Tool results, tool
+  // calls and the compacted marker keep their plain-text rendering
+  // elsewhere in appendMessage().
+  function buildMessageBody(message) {
+    if (message.role === "assistant") {
+      const div = h("div", { class: "chat-message-body chat-message-markdown" });
+      div.innerHTML = renderMarkdown(message.content || "");
+      return div;
+    }
+    return textNode("chat-message-body", message.content || "");
+  }
+
   // Build the role-label line: the label on the left, and — when the
   // message carries usage — a right-aligned token readout on the same
   // line (goal 55). The line is a flex row so the readout sits flush
@@ -302,7 +319,7 @@ function createChatModule(deps) {
       // so the label is not repeated once per tool call.
       div = h("div", { class: "chat-message chat-message-assistant" });
       if (message.content) {
-        div.appendChild(textNode("chat-message-body", message.content));
+        div.appendChild(buildMessageBody(message));
       }
       for (const call of message.tool_calls) {
         div.appendChild(buildCollapsibleBubble(
@@ -327,7 +344,7 @@ function createChatModule(deps) {
     } else {
       div = h("div", { class: "chat-message chat-message-" + message.role },
         buildRoleLine(message, message.role),
-        textNode("chat-message-body", message.content || ""));
+        buildMessageBody(message));
     }
     // Stick-to-bottom: decide whether to follow *before* appending. The
     // new message's own height would otherwise push the distance-from-
