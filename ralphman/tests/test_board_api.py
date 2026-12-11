@@ -454,6 +454,173 @@ class BoardApiTest(PathsTemplateMixin, unittest.TestCase):
             self.base + "/api/board/cards/%s/events?after_seq=-1" % card["id"])
         self.assertEqual(status, 400)
 
+    # -- goal-detail read endpoints (goal 40) -------------------------------
+
+    def _write_iterations(self, card, rows):
+        """Insert iteration rows directly into the card's goal DB.
+
+        ``rows`` is a list of (number, status, started, finished, steps,
+        tokens) tuples.
+        """
+        conn = inspect_connect(card["goal_db"])
+        try:
+            for row in rows:
+                conn.execute(
+                    "INSERT OR REPLACE INTO iterations "
+                    "(number, status, started, finished, steps, tokens) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", row)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _write_progress(self, card, text, updated):
+        """Write the goal DB's single-row progress record."""
+        conn = inspect_connect(card["goal_db"])
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO progress (id, text, updated) "
+                "VALUES (1, ?, ?)", (text, updated))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_card_iterations_happy_path(self):
+        card = self._create_card()
+        self._write_iterations(card, [
+            (1, "complete", 100.0, 101.0, 3, None),
+            (2, "running", 102.0, None, None, None),
+        ])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/iterations" % card["id"])
+        self.assertEqual(status, 200)
+        iterations = body["iterations"]
+        self.assertEqual([i["number"] for i in iterations], [1, 2])
+        self.assertEqual(iterations[0]["status"], "complete")
+        self.assertEqual(iterations[0]["started"], 100.0)
+        self.assertEqual(iterations[0]["finished"], 101.0)
+        self.assertEqual(iterations[0]["steps"], 3)
+        # tokens is currently always NULL (the engine never passes it).
+        self.assertIsNone(iterations[0]["tokens"])
+        self.assertIsNone(iterations[1]["finished"])
+
+    def test_card_iterations_empty(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/iterations" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["iterations"], [])
+
+    def test_card_iterations_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/iterations" % UNKNOWN_ID)
+        self.assertEqual(status, 404)
+
+    def test_get_card_includes_progress(self):
+        card = self._create_card("T", "D", "First line\nSecond line")
+        # No progress record yet: empty text, no timestamp.
+        status, body = _request(
+            self.base + "/api/board/cards/%s" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["progress"], {"text": "", "updated": None})
+        self._write_progress(card, "## Iteration 1\nDid some work.", 123.5)
+        status, body = _request(
+            self.base + "/api/board/cards/%s" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["progress"]["text"],
+                         "## Iteration 1\nDid some work.")
+        self.assertEqual(body["progress"]["updated"], 123.5)
+        # The goal payload is unchanged alongside the new field.
+        self.assertEqual(body["goal"]["title"], "T")
+
+    def test_card_tags_happy_path(self):
+        card = self._create_card()
+        store = paths.get_board_store()
+        store.add_tags(card["id"], ["bug", "alpha"])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], ["alpha", "bug"])
+
+    def test_card_tags_empty(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], [])
+
+    def test_card_tags_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/tags" % UNKNOWN_ID)
+        self.assertEqual(status, 404)
+
+    def test_card_links_happy_path(self):
+        card = self._create_card("Main")
+        other = self._create_card("Other")
+        store = paths.get_board_store()
+        store.add_link(card["id"], other["id"], "depends_on")
+        self._move(other["id"], column="todo")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/links" % card["id"])
+        self.assertEqual(status, 200)
+        links = body["links"]
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["kind"], "depends_on")
+        self.assertEqual(links[0]["direction"], "out")
+        # The linked card resolves to {id, title, column}.
+        self.assertEqual(links[0]["card"],
+                         {"id": other["id"], "title": "Other",
+                          "column": "todo"})
+
+    def test_card_links_degrades_to_bare_id_when_target_deleted(self):
+        card = self._create_card("Main")
+        other = self._create_card("Other")
+        store = paths.get_board_store()
+        store.add_link(card["id"], other["id"], "related_to")
+        # Simulate a deleted target: ``delete_card`` cascades link rows
+        # away, but ``links_for_card`` documents that link rows may
+        # outlive cards, so the endpoint must degrade gracefully.
+        with store._board() as conn:
+            conn.execute("DELETE FROM cards WHERE id = ?", (other["id"],))
+            conn.commit()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/links" % card["id"])
+        self.assertEqual(status, 200)
+        links = body["links"]
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["card"], other["id"])
+
+    def test_card_links_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/links" % UNKNOWN_ID)
+        self.assertEqual(status, 404)
+
+    def test_card_comments_happy_path(self):
+        card = self._create_card()
+        store = paths.get_board_store()
+        store.add_comment(card["id"], "user", "first")
+        store.add_comment(card["id"], "assistant", "second")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        comments = body["comments"]
+        self.assertEqual([c["text"] for c in comments], ["first", "second"])
+        self.assertEqual([c["author"] for c in comments],
+                         ["user", "assistant"])
+        self.assertEqual([c["card_id"] for c in comments],
+                         [card["id"]] * 2)
+
+    def test_card_comments_empty(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["comments"], [])
+
+    def test_card_comments_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/comments" % UNKNOWN_ID)
+        self.assertEqual(status, 404)
+
     # -- history endpoints --------------------------------------------------
 
     def test_card_history_oldest_first(self):

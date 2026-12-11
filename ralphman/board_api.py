@@ -212,11 +212,12 @@ def create_board_card(title: str, description: str = "",
 
 
 def get_board_card(card_id: str) -> dict:
-    """Card metadata plus its goal text."""
+    """Card metadata plus its goal text and progress record."""
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)  # raises CardNotFoundError -> 404
     card["goal"] = _read_goal_text(card["goal_db"])
+    card["progress"] = _read_goal_progress(card["goal_db"])
     return card
 
 
@@ -395,6 +396,60 @@ def pipeline_step_events(run_id: int, step_id: int, after_seq: int = 0,
     last_seq = events[-1]["seq"] if events else after_seq
     return {"runId": int(run_id), "stepId": int(step_id),
             "afterSeq": after_seq, "lastSeq": last_seq, "events": events}
+
+
+def card_iterations(card_id: str) -> list[dict]:
+    """The goal DB's ``iterations`` rows, oldest first.
+
+    Each row is ``{number, status, started, finished, steps, tokens}``.
+    ``tokens`` is currently always NULL (the engine never passes it to
+    ``iteration_finish``); the column is returned anyway.
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)  # raises CardNotFoundError -> 404
+    return _read_goal_iterations(card.get("goal_db"))
+
+
+def card_tags(card_id: str) -> list[str]:
+    """The card's tag names, alphabetically (empty when none)."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    store.get_card(card_id)  # raises CardNotFoundError -> 404
+    return store.tags_for_card(card_id)
+
+
+def card_links(card_id: str) -> list[dict]:
+    """The card's links, oldest first, with the other card resolved.
+
+    Each entry is the store's link row (``{id, from_id, to_id, kind,
+    created, direction}``) plus a ``card`` field naming the *other*
+    card: ``{id, title, column}`` when that card still exists, or the
+    bare id string when it has been deleted (the link rows outlive
+    cards).
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    store.get_card(card_id)  # raises CardNotFoundError -> 404
+    links = store.links_for_card(card_id)
+    for entry in links:
+        other_id = entry["to_id"] if entry["direction"] == "out" \
+            else entry["from_id"]
+        try:
+            other = store.get_card(other_id)
+            entry["card"] = {"id": other["id"], "title": other["title"],
+                             "column": other["column"]}
+        except board_module.CardNotFoundError:
+            entry["card"] = other_id
+    return links
+
+
+def card_comments(card_id: str) -> list[dict]:
+    """The card's comments, oldest first."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    store.get_card(card_id)  # raises CardNotFoundError -> 404
+    return store.comments_for_card(card_id)
 
 
 def card_history(card_id: str) -> list[dict]:
@@ -777,6 +832,47 @@ def _read_goal_text(goal_db: str) -> dict:
             "prompt": row["prompt"]}
 
 
+def _read_goal_iterations(goal_db: str) -> list[dict]:
+    """Return the goal DB's ``iterations`` rows, oldest first.
+
+    Empty when the goal DB (or the table) is absent. ``tokens`` is
+    currently always NULL (the engine never passes it to
+    ``iteration_finish``); the column is returned anyway.
+    """
+    if not goal_db or not os.path.isfile(goal_db):
+        return []
+    conn = _connect_goal_db(goal_db)
+    try:
+        rows = conn.execute(
+            "SELECT number, status, started, finished, steps, tokens "
+            "FROM iterations ORDER BY number").fetchall()
+    finally:
+        conn.close()
+    return [{"number": row["number"], "status": row["status"],
+             "started": row["started"], "finished": row["finished"],
+             "steps": row["steps"], "tokens": row["tokens"]}
+            for row in rows]
+
+
+def _read_goal_progress(goal_db: str) -> dict:
+    """Return the goal DB's progress record as ``{text, updated}``.
+
+    Empty text (and ``None`` timestamp) when no record exists or the
+    goal DB is absent.
+    """
+    if not goal_db or not os.path.isfile(goal_db):
+        return {"text": "", "updated": None}
+    conn = _connect_goal_db(goal_db)
+    try:
+        row = conn.execute(
+            "SELECT text, updated FROM progress WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return {"text": "", "updated": None}
+    return {"text": row["text"] or "", "updated": row["updated"]}
+
+
 def _read_goal_events(card_id: str, after_seq: int = 0,
                       limit: int = 200) -> list[dict]:
     """Read event rows past ``after_seq`` from the card's goal DB."""
@@ -873,6 +969,16 @@ def handle_board_get(handler, path: str, parsed) -> None:
             if len(parts) == 2 and parts[1] == "history":
                 return handler._send_json(
                     {"history": card_history(card_id)})
+            if len(parts) == 2 and parts[1] == "iterations":
+                return handler._send_json(
+                    {"iterations": card_iterations(card_id)})
+            if len(parts) == 2 and parts[1] == "tags":
+                return handler._send_json({"tags": card_tags(card_id)})
+            if len(parts) == 2 and parts[1] == "links":
+                return handler._send_json({"links": card_links(card_id)})
+            if len(parts) == 2 and parts[1] == "comments":
+                return handler._send_json(
+                    {"comments": card_comments(card_id)})
             raise ValueError("Not found.")
         except board_module.CardNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)

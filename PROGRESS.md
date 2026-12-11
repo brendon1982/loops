@@ -1,35 +1,38 @@
-# Goal 37: One-line description under every settings field — DONE
+# Goal 40 progress
 
-## Status: complete, verified, committed
+## Done
 
-## What was done
-
-- Every field in `ralphman/static/partials/view-settings.html` has a
-  `<small class="hint">` one-liner directly under its input (22 fields
-  across the Goal 36 sections).
-- Wording for the tricky fields follows the goal spec, derived from
-  `ralphman/settings.py`, `ralph/iteration.py`, and `tools/run_command.py`:
-  - Progress steps: "Progress budget: the last N steps of each iteration
-    are reserved for updating the progress record (work steps = max steps − this)."
-    (matches `ralph/iteration.py`: `work_steps = max(1, max_steps - progress_steps)`).
-  - Poll interval: "How often a running command is checked for
-    timeout/cancellation."
-  - Kill grace timeout: "How long to wait after terminating a command
-    before force-killing its process tree."
-  - Taskkill timeout: "How long the Windows taskkill call itself may take."
-  - Max iterations: "Outer fresh-context iterations of the loop."
-  - Max steps: "Model/tool turns allowed per iteration."
-  - Chat duplicate stop threshold: "Repeated identical tool calls that
-    stop a chat turn."
-- `.hint` styled in `ralphman/static/css/forms.css`: muted colour,
-  0.75rem, `grid-column: 1 / -1` so the two-column grid is not broken.
-- Tests in `ralphman/tests/settings.test.js`:
-  - "every field has a one-line hint with non-empty text" — checks all
-    22 fields have a `.hint` sibling with non-empty single-line text.
-  - "progress steps hint explains the reservation/budget semantics" —
-    asserts the hint mentions "budget" and "reserved".
+- **Iterations endpoint**: `GET /api/board/cards/<id>/iterations` —
+  `card_iterations()` + `_read_goal_iterations()` in `ralphman/board_api.py`
+  read the goal DB's `iterations` table (`number, status, started,
+  finished, steps, tokens`) oldest first. `tokens` returned as-is
+  (currently always NULL; engine untouched per scope).
+- **Progress folded into card detail**: `get_board_card` now also returns
+  `progress: {text, updated}` via new `_read_goal_progress()` (empty text
+  / `None` timestamp when no record exists).
+- **Tags endpoint**: `GET /api/board/cards/<id>/tags` via
+  `board.BoardStore.tags_for_card`.
+- **Links endpoint**: `GET /api/board/cards/<id>/links` via
+  `links_for_card`; each entry gains a `card` field resolving the other
+  card to `{id, title, column}`, degrading to the bare id string when the
+  target card no longer exists.
+- **Comments endpoint**: `GET /api/board/cards/<id>/comments` via
+  `comments_for_card`.
+- **Routing**: new subpaths handled in `handle_board_get` in
+  `board_api.py` (server.py already routes all `/api/board/cards/...`
+  GETs there); same 404/400 conventions (`validate_card_id`,
+  `CardNotFoundError` -> 404).
+- **Tests**: 13 new tests in `ralphman/tests/test_board_api.py`
+  (happy path + empty + 404 per endpoint, progress in card detail,
+  links-degrade case). Note: `delete_card` cascades link rows away, so
+  the degrade test removes the target card row directly to simulate an
+  orphaned link row (which `links_for_card` documents as possible).
 
 ## Verification
 
-- `python run_tests.py --js-only` → 60 passed, 0 failed (12/12 files).
-- `python run_tests.py` → all suites PASS (total 151.91s).
+- `python -m unittest ralphman.tests.test_board_api` — 50 tests OK.
+- `python -m unittest ralphman.tests.test_board ralphman.tests.test_features_api
+  ralphman.tests.test_pipeline_api ralphman.tests.test_board_sse` —
+  217 tests OK.
+
+Goal complete.
