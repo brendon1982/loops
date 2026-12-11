@@ -377,10 +377,138 @@
   word-break: break-word;
 }
 
-.board-history-empty {
-  margin: 0;
+/* The goal dialog's "Goal" tab (goal 42): body, progress, prompt,
+   tags, links and comments. The container is a .board-dialog-section;
+   the blocks stack inside it. */
+
+.board-goal-heading {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 6px;
+}
+
+.board-goal-body-text,
+.board-goal-progress-text,
+.board-goal-prompt pre {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-progress-updated {
+  margin: 2px 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.board-goal-empty {
+  margin: 4px 0 0;
   font-size: 0.8rem;
   color: var(--muted);
+}
+
+.board-goal-prompt summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.board-goal-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.board-goal-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--hover-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+}
+
+.board-goal-tag-remove {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0 2px;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.board-goal-tag-input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  width: 90px;
+}
+
+.board-goal-link-row {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  cursor: pointer;
+}
+
+.board-goal-link-row:hover {
+  border-left-color: var(--accent);
+}
+
+.board-goal-link-dead {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.board-goal-link-text {
+  margin: 0;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-comment {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  margin-top: 6px;
+}
+
+.board-goal-comment-meta {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.board-goal-comment-text {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-comment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.board-goal-comment-box textarea {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
 }
 
 /* Event bubbles: distinct styling per kind. */

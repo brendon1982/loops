@@ -95,6 +95,26 @@ const api = {
   cardHistory(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/history");
   },
+  // Goal dialog "Goal" tab (goal 42): tags, links and comments.
+  cardTags(id) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/tags");
+  },
+  updateCardTags(id, add, remove) {
+    const body = {};
+    if (add !== undefined && add !== null) body.add = add;
+    if (remove !== undefined && remove !== null) body.remove = remove;
+    return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/tags", body);
+  },
+  cardLinks(id) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/links");
+  },
+  cardComments(id) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/comments");
+  },
+  addCardComment(id, text) {
+    return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/comments",
+      { text });
+  },
   boardHistory(limit, offset) {
     return api.request("GET", "/api/board/history?limit=" + (limit || 50)
       + "&offset=" + (offset || 0));

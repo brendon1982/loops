@@ -7,6 +7,16 @@
 // goal list, pipeline runs + proposals read-only, history) and the goal
 // dialog (the old side-pane card detail: events, history, editing).
 //
+// The goal dialog has three tabs (goal 42), in order:
+//   Goal    — the default tab: the full goal body, the latest progress
+//             record, the system prompt (collapsed), tags (editable
+//             inline for backlog cards), links (clicking one opens the
+//             linked goal's dialog) and the comment thread (add allowed
+//             in every column). Body/progress/prompt come from the card
+//             fetch on open; tags/links/comments load on first activation.
+//   Events  — the goal DB's event thread (replay + live SSE rows).
+//   History — the card's column-transition history.
+//
 // The server is the source of truth: every mutation goes through the
 // board API and the UI reconciles from `board`-channel SSE events
 // (feature_created / feature_updated / feature_moved / feature_deleted /
@@ -56,9 +66,19 @@ function createBoardModule(deps) {
     goalEditTitle: byId("goal-edit-title"),
     goalEditDescription: byId("goal-edit-description"),
     goalEditGoal: byId("goal-edit-goal"),
+    // Goal dialog: the "Goal" tab (goal 42) and its six blocks.
+    goalDetail: byId("goal-detail"),
+    goalDetailBody: byId("goal-detail-body"),
+    goalDetailProgress: byId("goal-detail-progress"),
+    goalDetailPrompt: byId("goal-detail-prompt"),
+    goalDetailPromptText: byId("goal-detail-prompt-text"),
+    goalDetailTags: byId("goal-detail-tags"),
+    goalDetailLinks: byId("goal-detail-links"),
+    goalDetailComments: byId("goal-detail-comments"),
     goalEvents: byId("goal-events"),
     goalHistory: byId("goal-history"),
     goalThinking: byId("goal-thinking"),
+    goalTabGoal: byId("goal-tab-goal"),
     goalTabEvents: byId("goal-tab-events"),
     goalTabHistory: byId("goal-tab-history"),
     btnGoalEdit: byId("btn-goal-edit"),
@@ -108,7 +128,15 @@ function createBoardModule(deps) {
     expandedSeqs: new Set(),
     lastSeq: 0,
     editingGoal: false,
-    goalTab: "events",
+    goalTab: "goal",
+    // Goal-tab state (goal 42): the card the tab was rendered from
+    // (body/progress/prompt), the loaded tags/links/comments, and the
+    // flag that tags/links/comments have been fetched for the open card.
+    goalDetailCard: null,
+    goalDetailTags: [],
+    goalDetailLinks: [],
+    goalDetailComments: [],
+    goalDetailLoaded: false,
     editingFeature: false,
     featureTab: "goals",
     dragging: null,        // { id, from } while a drag is in flight
@@ -1387,13 +1415,294 @@ function createBoardModule(deps) {
   }
 
   function setGoalTab(tab) {
-    state.goalTab = tab === "history" ? "history" : "events";
+    state.goalTab = tab === "history" ? "history"
+      : (tab === "goal" ? "goal" : "events");
+    el.goalTabGoal.classList.toggle("active", state.goalTab === "goal");
     el.goalTabEvents.classList.toggle("active", state.goalTab === "events");
     el.goalTabHistory.classList.toggle("active", state.goalTab === "history");
+    el.goalDetail.toggleAttribute("hidden", state.goalTab !== "goal");
     el.goalEvents.toggleAttribute("hidden", state.goalTab !== "events");
     el.goalHistory.toggleAttribute("hidden", state.goalTab !== "history");
     if (state.goalTab === "history" && state.selectedGoal) {
       loadHistory(state.selectedGoal);
+    }
+    if (state.goalTab === "goal" && state.selectedGoal) {
+      loadGoalDetailExtras(state.selectedGoal);
+    }
+  }
+
+  // -- goal dialog: the "Goal" tab (goal 42) ----------------------------------
+  //
+  // Six blocks, top to bottom: body, latest progress, the system prompt
+  // (collapsed), tags, links and comments. Body/progress/prompt render
+  // from the card object openGoal already fetched; tags/links/comments
+  // load lazily on first activation of the tab (and are refetched after
+  // a tag/comment mutation).
+
+  function renderGoalDetail() {
+    const card = state.goalDetailCard;
+    if (!card) return;
+    renderGoalBody(card);
+    renderGoalProgress(card);
+    renderGoalPrompt(card);
+    renderGoalTags();
+    renderGoalLinks();
+    renderGoalComments();
+  }
+
+  // Block 1: the full goal breakdown, read-only, for every column.
+  function renderGoalBody(card) {
+    clear(el.goalDetailBody);
+    const body = (card.goal && card.goal.body) || "";
+    if (!body.trim()) {
+      el.goalDetailBody.appendChild(textNode("board-goal-empty",
+        "No goal breakdown recorded."));
+      return;
+    }
+    el.goalDetailBody.appendChild(textNode("board-goal-body-text", body));
+  }
+
+  // Block 2: the latest progress record (the store keeps one row).
+  function renderGoalProgress(card) {
+    clear(el.goalDetailProgress);
+    const progress = card.progress || {};
+    const heading = document.createElement("div");
+    heading.className = "board-goal-heading";
+    heading.textContent = "Latest progress";
+    el.goalDetailProgress.appendChild(heading);
+    if (!progress.text || !progress.text.trim()) {
+      el.goalDetailProgress.appendChild(textNode("board-goal-empty",
+        "No progress recorded yet."));
+      return;
+    }
+    el.goalDetailProgress.appendChild(
+      textNode("board-goal-progress-text", progress.text));
+    if (progress.updated) {
+      el.goalDetailProgress.appendChild(textNode("board-goal-progress-updated",
+        "Updated " + formatDate(progress.updated)));
+    }
+  }
+
+  // Block 3: the system prompt, collapsed by default (a <details>).
+  function renderGoalPrompt(card) {
+    const prompt = (card.goal && card.goal.prompt) || "";
+    el.goalDetailPrompt.removeAttribute("open");
+    el.goalDetailPromptText.textContent = prompt
+      || "No system prompt recorded.";
+  }
+
+  // Block 4: tag chips. Backlog cards get inline editing (add via a
+  // small input, remove via a per-chip button); other columns are
+  // read-only.
+  function renderGoalTags() {
+    clear(el.goalDetailTags);
+    const card = state.goalDetailCard;
+    if (!card) return;
+    const editable = card.column === "backlog";
+    const heading = document.createElement("div");
+    heading.className = "board-goal-heading";
+    heading.textContent = "Tags";
+    el.goalDetailTags.appendChild(heading);
+    const row = document.createElement("div");
+    row.className = "board-goal-tag-row";
+    const tags = state.goalDetailTags || [];
+    if (tags.length === 0) {
+      row.appendChild(textNode("board-goal-empty", "No tags."));
+    }
+    for (const tag of tags) {
+      const chip = document.createElement("span");
+      chip.className = "board-goal-tag-chip";
+      chip.appendChild(document.createTextNode(tag));
+      if (editable) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "board-goal-tag-remove";
+        remove.textContent = "\u00d7";
+        remove.setAttribute("aria-label", "Remove tag " + tag);
+        remove.addEventListener("click", () => removeGoalTag(tag));
+        chip.appendChild(remove);
+      }
+      row.appendChild(chip);
+    }
+    if (editable) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "board-goal-tag-input";
+      input.placeholder = "Add tag";
+      const add = () => addGoalTag(input.value);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          add();
+        }
+      });
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Add";
+      button.addEventListener("click", add);
+      row.appendChild(input);
+      row.appendChild(button);
+    }
+    el.goalDetailTags.appendChild(row);
+  }
+
+  async function addGoalTag(name) {
+    const trimmed = String(name || "").trim();
+    if (!trimmed || !state.selectedGoal) return;
+    try {
+      const result = await api.updateCardTags(state.selectedGoal, [trimmed]);
+      state.goalDetailTags = result.tags || [];
+      renderGoalTags();
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  async function removeGoalTag(name) {
+    if (!state.selectedGoal) return;
+    try {
+      const result = await api.updateCardTags(state.selectedGoal, null, [name]);
+      state.goalDetailTags = result.tags || [];
+      renderGoalTags();
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  // Block 5: link rows, labelled by kind, opening the linked goal's
+  // dialog on click. Read-only (no create/remove UI).
+  const LINK_KIND_LABELS = {
+    depends_on: "depends on", blocks: "blocks", related_to: "linked to",
+  };
+
+  function renderGoalLinks() {
+    clear(el.goalDetailLinks);
+    const links = state.goalDetailLinks || [];
+    if (links.length === 0) return;
+    const heading = document.createElement("div");
+    heading.className = "board-goal-heading";
+    heading.textContent = "Links";
+    el.goalDetailLinks.appendChild(heading);
+    for (const link of links) {
+      const other = link.card;
+      const otherId = typeof other === "string" ? other : (other && other.id);
+      const otherTitle = typeof other === "string" ? other : (other && other.title);
+      const label = LINK_KIND_LABELS[link.kind] || link.kind || "linked to";
+      const row = document.createElement("div");
+      row.className = "board-goal-link-row";
+      row.dataset.linkCardId = otherId || "";
+      row.appendChild(textNode("board-goal-link-text",
+        label + " \u2192 " + (otherTitle || otherId || "?")));
+      if (otherId) {
+        row.addEventListener("click", () => openGoal(otherId));
+      } else {
+        row.classList.add("board-goal-link-dead");
+      }
+      el.goalDetailLinks.appendChild(row);
+    }
+  }
+
+  // Block 6: the comment thread (oldest first) plus an add-comment box.
+  // Comments are annotations, not edits: allowed in every column.
+  function renderGoalComments() {
+    clear(el.goalDetailComments);
+    const heading = document.createElement("div");
+    heading.className = "board-goal-heading";
+    heading.textContent = "Comments";
+    el.goalDetailComments.appendChild(heading);
+    const comments = state.goalDetailComments || [];
+    if (comments.length === 0) {
+      el.goalDetailComments.appendChild(textNode("board-goal-empty",
+        "No comments yet."));
+    }
+    for (const comment of comments) {
+      const row = document.createElement("div");
+      row.className = "board-goal-comment";
+      const meta = document.createElement("div");
+      meta.className = "board-goal-comment-meta";
+      meta.textContent = (comment.author || "?") + " \u00b7 "
+        + formatDate(comment.created);
+      row.appendChild(meta);
+      row.appendChild(textNode("board-goal-comment-text", comment.text || ""));
+      el.goalDetailComments.appendChild(row);
+    }
+    const box = document.createElement("div");
+    box.className = "board-goal-comment-box";
+    const textarea = document.createElement("textarea");
+    textarea.rows = 2;
+    textarea.placeholder = "Add a comment\u2026";
+    const submit = document.createElement("button");
+    submit.type = "button";
+    submit.textContent = "Add comment";
+    submit.addEventListener("click", () => addGoalComment(textarea));
+    box.appendChild(textarea);
+    box.appendChild(submit);
+    el.goalDetailComments.appendChild(box);
+  }
+
+  async function addGoalComment(textarea) {
+    const text = String(textarea.value || "").trim();
+    if (!text || !state.selectedGoal) return;
+    try {
+      await api.addCardComment(state.selectedGoal, text);
+      textarea.value = "";
+      await loadGoalDetailComments(state.selectedGoal);
+    } catch (err) {
+      setMessage(err.message, "error");
+    }
+  }
+
+  // Lazy load of the tags/links/comments blocks on first activation of
+  // the Goal tab (and after mutations, which call the loaders directly).
+  async function loadGoalDetailExtras(cardId) {
+    if (state.goalDetailLoaded && state.goalDetailCard
+        && state.goalDetailCard.id === cardId) {
+      return;
+    }
+    state.goalDetailLoaded = true;
+    await Promise.all([
+      loadGoalDetailTags(cardId),
+      loadGoalDetailLinks(cardId),
+      loadGoalDetailComments(cardId),
+    ]);
+  }
+
+  async function loadGoalDetailTags(cardId) {
+    try {
+      const data = await api.cardTags(cardId);
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailTags = data.tags || [];
+      renderGoalTags();
+    } catch (err) {
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailTags = [];
+      renderGoalTags();
+    }
+  }
+
+  async function loadGoalDetailLinks(cardId) {
+    try {
+      const data = await api.cardLinks(cardId);
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailLinks = data.links || [];
+      renderGoalLinks();
+    } catch (err) {
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailLinks = [];
+      renderGoalLinks();
+    }
+  }
+
+  async function loadGoalDetailComments(cardId) {
+    try {
+      const data = await api.cardComments(cardId);
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailComments = data.comments || [];
+      renderGoalComments();
+    } catch (err) {
+      if (state.selectedGoal !== cardId) return;
+      state.goalDetailComments = [];
+      renderGoalComments();
     }
   }
 
@@ -1407,7 +1716,18 @@ function createBoardModule(deps) {
       state.expandedSeqs.clear();
       state.lastSeq = 0;
       state.editingGoal = false;
+      state.goalDetailCard = null;
+      state.goalDetailTags = [];
+      state.goalDetailLinks = [];
+      state.goalDetailComments = [];
+      state.goalDetailLoaded = false;
       el.goalDialogTitle.textContent = "Goal";
+      clear(el.goalDetailBody);
+      clear(el.goalDetailProgress);
+      clear(el.goalDetailTags);
+      clear(el.goalDetailLinks);
+      clear(el.goalDetailComments);
+      el.goalDetailPromptText.textContent = "";
       el.goalEvents.innerHTML = "";
       el.goalHistory.innerHTML = "";
       setRunning(false);
@@ -1423,11 +1743,19 @@ function createBoardModule(deps) {
       state.selectedGoal = cardId;
       state.editingGoal = card.column === "backlog";
       state.expandedSeqs.clear();
+      // Goal-tab state (goal 42): the card feeds body/progress/prompt;
+      // tags/links/comments load on first activation of the tab.
+      state.goalDetailCard = card;
+      state.goalDetailTags = [];
+      state.goalDetailLinks = [];
+      state.goalDetailComments = [];
+      state.goalDetailLoaded = false;
       el.goalDialogTitle.textContent = card.title || "Goal";
       renderGoalEditForm(card);
+      renderGoalDetail();
       const data = await api.cardEvents(cardId, 0);
       renderEvents(data.events || []);
-      setGoalTab("events");
+      setGoalTab("goal");
       attachStreams();
       syncGoalDialog();
       setMessage("");
@@ -1647,6 +1975,7 @@ function createBoardModule(deps) {
     el.btnGoalStop.addEventListener("click", () => {
       if (state.selectedGoal) stopGoal(state.selectedGoal);
     });
+    el.goalTabGoal.addEventListener("click", () => setGoalTab("goal"));
     el.goalTabEvents.addEventListener("click", () => setGoalTab("events"));
     el.goalTabHistory.addEventListener("click", () => setGoalTab("history"));
     wireStream();

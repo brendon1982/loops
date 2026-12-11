@@ -67,8 +67,10 @@
           </div>
         </div>
 
-        <!-- Goal dialog: the card detail (events, history) that used to
-             live in the side pane, plus editing where allowed. -->
+        <!-- Goal dialog: the card detail. Three tabs (goal 42):
+             "Goal" (default — body, progress, prompt, tags, links,
+             comments), "Events" (the goal DB's event thread) and
+             "History" (column transitions), plus editing where allowed. -->
         <div id="goal-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="goal-dialog-title">
@@ -87,10 +89,22 @@
               <button id="btn-goal-save">Save</button>
             </div>
             <div class="board-tabs">
-              <button id="goal-tab-events" class="board-tab active">Events</button>
+              <button id="goal-tab-goal" class="board-tab active">Goal</button>
+              <button id="goal-tab-events" class="board-tab">Events</button>
               <button id="goal-tab-history" class="board-tab">History</button>
             </div>
-            <div id="goal-events" class="board-events"></div>
+            <div id="goal-detail" class="board-dialog-section">
+              <div id="goal-detail-body" class="board-goal-body"></div>
+              <div id="goal-detail-progress" class="board-goal-progress"></div>
+              <details id="goal-detail-prompt" class="board-goal-prompt">
+                <summary>Show system prompt</summary>
+                <pre id="goal-detail-prompt-text"></pre>
+              </details>
+              <div id="goal-detail-tags" class="board-goal-tags"></div>
+              <div id="goal-detail-links" class="board-goal-links"></div>
+              <div id="goal-detail-comments" class="board-goal-comments"></div>
+            </div>
+            <div id="goal-events" class="board-events" hidden></div>
             <div id="goal-history" class="board-history" hidden></div>
             <p id="goal-thinking" class="board-thinking" hidden>Thinking...</p>
           </div>
