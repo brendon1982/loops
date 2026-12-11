@@ -53,6 +53,23 @@ def _add_classified_column(conn):
                           "INTEGER NOT NULL DEFAULT 0")
 
 
+@migrations.migration(3, "add position column to chats catalogue")
+def _add_position_column(conn):
+    # Goal 69: explicit ordering for the chat list, mirroring the board's
+    # ``cards.position`` (REAL, midpoint-insert semantics). Nullable REAL:
+    # existing rows are backfilled below in creation order (1.0, 2.0, ...)
+    # so the current ``created ASC, id ASC`` order is preserved; new chats
+    # append at the end (last position + 1).
+    migrations.add_column(conn, "chats", "position", "REAL")
+    rows = conn.execute(
+        "SELECT id FROM chats WHERE position IS NULL "
+        "ORDER BY created ASC, id ASC"
+    ).fetchall()
+    for index, row in enumerate(rows, start=1):
+        conn.execute("UPDATE chats SET position = ? WHERE id = ?",
+                     (float(index), row[0]))
+
+
 @migrations.migration(1, "create messages table")
 def _create_messages_table(conn):
     conn.execute(
@@ -79,7 +96,8 @@ def _add_usage_column(conn):
 
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
-                                           _add_classified_column])
+                                           _add_classified_column,
+                                           _add_position_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

@@ -271,15 +271,17 @@ class ChatStore:
             conn.close()
 
     def list_chats(self) -> list[dict]:
-        """Return all chats, oldest first (by creation time).
+        """Return all chats in display order (by position, then id).
 
         The internal ``classified`` flag (the auto-classifier guard, goal
         2) is deliberately not exposed: the catalogue is a UI contract.
+        ``position`` (goal 69) is part of that contract: the UI orders
+        and reorders chats by it.
         """
         with self._catalogue() as conn:
             rows = conn.execute(
-                "SELECT id, title, created, updated FROM chats "
-                "ORDER BY created ASC, id ASC"
+                "SELECT id, title, created, updated, position FROM chats "
+                "ORDER BY position ASC, id ASC"
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -288,10 +290,15 @@ class ChatStore:
         chat_id = uuid.uuid4().hex
         now = time.time()
         title = (title or "").strip() or "Chat %d" % (len(self.list_chats()) + 1)
+        # Append at the end of the list: last position + 1 (same
+        # convention as the board's end-of-column append).
         with self._catalogue() as conn:
+            row = conn.execute("SELECT MAX(position) FROM chats").fetchone()
+            position = (row[0] if row[0] is not None else 0.0) + 1.0
             conn.execute(
-                "INSERT INTO chats (id, title, created, updated) VALUES (?, ?, ?, ?)",
-                (chat_id, title, now, now),
+                "INSERT INTO chats (id, title, created, updated, position) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (chat_id, title, now, now, position),
             )
         # The per-chat database is created and migrated lazily on first
         # connect (see _connect_chat); no table-creation step is needed here.
@@ -303,13 +310,15 @@ class ChatStore:
         # instances (and to list_chats) right away, not after the next
         # batched commit.
         self._flush_now()
-        return {"id": chat_id, "title": title, "created": now, "updated": now}
+        return {"id": chat_id, "title": title, "created": now,
+                "updated": now, "position": position}
 
     def get_chat(self, chat_id: str) -> dict:
         """Return the catalogue record for a chat or raise ChatNotFoundError."""
         with self._catalogue() as conn:
             row = conn.execute(
-                "SELECT id, title, created, updated FROM chats WHERE id = ?",
+                "SELECT id, title, created, updated, position FROM chats "
+                "WHERE id = ?",
                 (chat_id,),
             ).fetchone()
         if row is None:
@@ -361,6 +370,24 @@ class ChatStore:
             # a restarted server) must not re-classify the same chat.
             self._flush_now()
         return claimed
+
+    def reorder_chat(self, chat_id: str, position: float) -> dict:
+        """Set a chat's position (goal 69), used as-is.
+
+        Mirrors :meth:`BoardStore.reorder`'s ``column=None`` path: the
+        position is written verbatim (midpoint-insert semantics live in
+        the caller, which picks a value between two neighbours). There
+        is no history/log concept for chats, so a pure reorder writes
+        nothing but the new position.
+        """
+        self.get_chat(chat_id)  # existence check
+        with self._catalogue() as conn:
+            conn.execute(
+                "UPDATE chats SET position = ? WHERE id = ?",
+                (float(position), chat_id),
+            )
+        self._flush_now()
+        return self.get_chat(chat_id)
 
     def rename_chat(self, chat_id: str, title: str) -> dict:
         title = (title or "").strip()

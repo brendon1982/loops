@@ -101,6 +101,54 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         chats = self.store.list_chats()
         self.assertEqual([c["id"] for c in chats], [first["id"], second["id"]])
 
+    # -- position / ordering (goal 69) ---------------------------------------
+
+    def test_create_chat_appends_with_increasing_positions(self):
+        first = self.store.create_chat("A")
+        second = self.store.create_chat("B")
+        third = self.store.create_chat("C")
+        self.assertEqual(first["position"], 1.0)
+        self.assertEqual(second["position"], 2.0)
+        self.assertEqual(third["position"], 3.0)
+
+    def test_list_chats_exposes_position_and_orders_by_it(self):
+        a = self.store.create_chat("A")
+        b = self.store.create_chat("B")
+        c = self.store.create_chat("C")
+        chats = self.store.list_chats()
+        self.assertEqual([ch["id"] for ch in chats],
+                         [a["id"], b["id"], c["id"]])
+        self.assertEqual([ch["position"] for ch in chats], [1.0, 2.0, 3.0])
+        # The internal classified flag stays hidden from the UI contract.
+        self.assertNotIn("classified", chats[0])
+
+    def test_reorder_chat_moves_between_two_others(self):
+        a = self.store.create_chat("A")
+        b = self.store.create_chat("B")
+        c = self.store.create_chat("C")
+        # Move B between A (1.0) and C (3.0): midpoint lands at 2.0.
+        moved = self.store.reorder_chat(b["id"], 2.0)
+        self.assertEqual(moved["position"], 2.0)
+        # Move C before A with a midpoint value: order becomes C, A, B.
+        self.store.reorder_chat(c["id"], 0.5)
+        chats = self.store.list_chats()
+        self.assertEqual([ch["id"] for ch in chats],
+                         [c["id"], a["id"], b["id"]])
+        self.assertEqual([ch["position"] for ch in chats], [0.5, 1.0, 2.0])
+
+    def test_reorder_unknown_chat_raises(self):
+        with self.assertRaises(ChatNotFoundError):
+            self.store.reorder_chat("nope", 1.0)
+
+    def test_reorder_keeps_rename_and_delete_working(self):
+        """rename/delete still work on a chat with a position."""
+        chat = self.store.create_chat("Old")
+        renamed = self.store.rename_chat(chat["id"], "New")
+        self.assertEqual(renamed["title"], "New")
+        self.assertEqual(renamed["position"], 1.0)
+        self.store.delete_chat(chat["id"])
+        self.assertEqual(self.store.list_chats(), [])
+
     def test_get_chat_returns_record(self):
         chat = self.store.create_chat("Find me")
         found = self.store.get_chat(chat["id"])
@@ -403,11 +451,12 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                # Migration 0002 added the classified column; the rest of
-                # the schema is unchanged.
+                # Migration 0002 added the classified column and
+                # migration 0003 the position column; the rest of the
+                # schema is unchanged.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
                 self.assertEqual(cols, ["id", "title", "created", "updated",
-                                        "classified"])
+                                        "classified", "position"])
                 self.assertNotEqual(ddl_before, _table_ddl(conn, "chats"))
                 row = conn.execute(
                     "SELECT title, classified FROM chats WHERE id='old1'").fetchone()
@@ -416,6 +465,61 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             finally:
                 conn.close()
             self.assertEqual(store.list_chats()[0]["id"], "old1")
+        finally:
+            store.close()
+
+    def test_v2_catalogue_backfills_positions_in_creation_order(self):
+        """A user_version-2 catalogue migrates to 3 with positions backfilled.
+
+        Existing rows (no position column) keep their creation order:
+        positions are assigned 1.0, 2.0, ... in ``created ASC, id ASC``
+        order, all distinct.
+        """
+        self.store.close()
+        self._remove_db_files(self.catalogue)
+        # Build the catalogue exactly as migration 2 left it: the
+        # classified column exists, position does not, user_version = 2.
+        conn = inspect_connect(self.catalogue)
+        try:
+            conn.execute("""CREATE TABLE chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                classified INTEGER NOT NULL DEFAULT 0
+            )""")
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES ('c1', 'First', 3.0, 3.0)")
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES ('c2', 'Second', 2.0, 2.0)")
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES ('c3', 'Third', 1.0, 1.0)")
+            conn.execute("PRAGMA user_version = 2")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            schema = get_schema("chats")
+            conn = inspect_connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                self.assertEqual(schema.current_version(conn), 3)
+                rows = conn.execute(
+                    "SELECT id, position FROM chats "
+                    "ORDER BY position ASC").fetchall()
+            finally:
+                conn.close()
+            # Backfill follows created ASC, id ASC: c3 (1.0), c2 (2.0),
+            # c1 (3.0) — distinct, preserving creation order.
+            self.assertEqual([r[0] for r in rows], ["c3", "c2", "c1"])
+            self.assertEqual([r[1] for r in rows], [1.0, 2.0, 3.0])
+            # The store sees the same order and appends after the last.
+            self.assertEqual([c["id"] for c in store.list_chats()],
+                             ["c3", "c2", "c1"])
+            new_chat = store.create_chat("Fourth")
+            self.assertEqual(new_chat["position"], 4.0)
         finally:
             store.close()
 
