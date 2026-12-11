@@ -1,80 +1,71 @@
-# Goal T2: Loop engine + agent runner — completion-only token totals
+# Goal T3: Logs screen — shared completion-only iteration totals
 
-Second goal of the token-accounting series (T1–T3). Depends on T1
-(the shared helper). Fixes the two production accumulation sites that
-sum `prompt_tokens` across model calls: the loop engine's per-
-iteration total (written to the goal DB's `iterations.tokens`) and
-the agent runner's per-run total (written to the pipeline step's
-`tokens` column).
+Third goal of the token-accounting series (T1–T3). Depends on T1
+(the shared helper) and T2 (engine/runner semantics). Fixes the Logs
+screen's independent recomputation of per-iteration token totals so
+it uses the same shared calculation as the engine, and so the number
+it shows is completion tokens, not the prompt-inclusive sum.
 
 ## Background
 
-Two sites accumulate token totals with the same bug:
+`ralphman/goals_api.py::_iteration_tokens` (~lines 153-183) re-sums
+`usage.total_tokens` over the exported assistant events of one
+`iter-NN.jsonl` and serves it as `iteration_tokens` in
+`GET /api/runs/<id>`; `ralphman/static/js/runs.js` (~lines 123-175)
+renders it as "N tokens" on each iteration list item. Two problems:
 
-- `ralphman/loop/engine.py` — `_usage_total` (lines ~171-185) returns
-  `prompt_tokens + completion_tokens` per call; the step loop
-  (~lines 493-497) accumulates it into `state.iteration_tokens`,
-  which `iteration_finish` writes to `iterations.tokens`
-  (`ralphman/loop/sinks.py`). Surfaced via `board_api.card_iterations`
-  / `_read_goal_iterations`.
-- `ralphman/agent/runner.py` — the same accumulation into
-  `state.tokens` (~lines 356-360), which becomes `AgentResult.tokens`
-  and is written by `ralphman/coordinator.py` (~lines 720-726,
-  758-763) into the pipeline step's `tokens` column, rendered by
-  `ralphman/static/js/board-pipeline.js` (~lines 117-123).
-
-Both inflate the number by an order of magnitude on long iterations
-because each call re-sends the whole conversation.
+1. It sums `total_tokens` (= prompt + completion per call), so the
+   running context is counted once per call — the same
+   double-count as T2, on the read path.
+2. It is a second, independent implementation of the calculation
+   (the engine uses `prompt + completion` via `_usage_total`). The
+   two agree only while providers report `total_tokens` as exactly
+   `prompt + completion`; they diverge silently for providers with
+   cache-discounted or reasoning-inclusive totals.
 
 ## What to build
 
-1. **Loop engine** (`ralphman/loop/engine.py`):
-   - Replace `_usage_total` with the T1 shared helper
-     (`call_usage` / `accumulate`).
-   - `state.iteration_tokens` becomes the accumulator dict
-     (`{"prompt_max": ..., "completion": ...}`) or keeps a simple
-     shape — your call, but the value written to
-     `iterations.tokens` must be **completion tokens summed across
-     the iteration's calls**, never prompt-inclusive.
-   - Decide and justify in the completion comment what the
-     `iterations.tokens` column stores now (recommendation: the
-     completion sum, keeping the column a single int; if you also
-     want peak context recorded, that is a schema change — keep it
-     out of this goal unless trivially additive).
-   - Update the `LoopState.iteration_tokens` field docstring
-     (~lines 84-88) and the `iteration_finish` docstrings in
-     `ralphman/loop/sinks.py` to describe completion-only semantics.
+1. **`ralphman/goals_api.py`:**
+   - Replace the `total_tokens` summation in `_iteration_tokens`
+     with the T1 shared helper: sum `completion_tokens` across the
+     iteration's assistant events (peak-context, if wanted, is a
+     max — not a sum — and is out of scope unless trivially added).
+   - Keep the existing `None` contract: `None` when no assistant
+     event carries usable usage (runs recorded before usage
+     existed), so the UI hides the tokens part instead of showing a
+     misleading zero.
+   - Update the docstring (~lines 205-207) to describe
+     completion-only semantics.
 
-2. **Agent runner** (`ralphman/agent/runner.py`):
-   - Same replacement for the `state.tokens` accumulation
-     (~lines 356-360); `AgentResult.tokens` becomes the run's summed
-     completion tokens.
-   - Update the `AgentResult.tokens` and `AgentState.tokens`
-     docstrings (~lines 54-59, 76-78).
+2. **Consistency check:** after T2, the goal DB's `iterations.tokens`
+   (engine-recorded) and the Logs screen's recomputed
+   `iteration_tokens` (from the exported JSONL) must agree for the
+   same iteration. Add a test that runs the loop engine against a
+   fake chat with known usage, exports the run, and asserts both
+   numbers match.
 
-3. **Tests:**
-   - Update `ralphman/agent/tests/test_runner.py::
-     TestResultTokenTotals` — the expectations encode the old
-     summing (e.g. `test_tokens_sum_across_every_model_call`
-     asserts 120+350=470; under completion-only it is 20+50=70).
-     Keep the malformed-usage-skip and no-usage-is-None cases.
-   - Update the loop engine's iteration-token tests (goal 64
-     tests) to completion-only expectations, including a
-     growing-prompt case proving the prompt is not summed.
-   - Any coordinator tests asserting `tokens` pass-through.
+3. **UI (`ralphman/static/js/runs.js`):** the iteration-list label
+   (~lines 160-175) can stay "N tokens" or be clarified to
+   "N out tokens" / "N generated tokens" — pick one, keep it
+   consistent with the pipeline-step label in `board-pipeline.js`
+   after T2. No behavioural change required beyond the label.
+
+4. **Tests:** update any `goals_api` run-detail tests asserting
+   `iteration_tokens` to completion-only expectations, including a
+   growing-prompt case proving the prompt is not summed.
 
 ## Constraints
 
-- Do not touch `ralphman/goals_api.py::_iteration_tokens` (that is
-  T3) or the UI readouts (per-message usage lines are correct).
-- No migration: the `iterations.tokens` and `pipeline_steps.tokens`
-  columns keep their int shape; only the meaning of the recorded
-  number changes. Old rows keep their inflated values — do not
-  backfill or rewrite history.
+- Do not change the per-message usage readouts (`runs.js`
+  `buildUsageMeta`, the chat meter) — single-call values are correct.
+- Do not rewrite exported `.ralph` JSONL history; old runs keep
+  their raw events and simply recompute correctly under the new
+  formula.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Both accumulation sites use the shared helper; recorded iteration
-  and pipeline-step token numbers are completion sums; docstrings
-  and tests describe and assert the new semantics.
+- The Logs screen's iteration token numbers are completion sums
+  computed through the shared helper, agree with the engine-recorded
+  `iterations.tokens` for the same iteration, and the tests prove
+  both.

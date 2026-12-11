@@ -601,9 +601,10 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const items = dom.getElementById("iteration-list").children;
-    // Iteration 1 has a recorded total: compact k formatting.
+    // Iteration 1 has a recorded total: compact k formatting, labelled
+    // as completion ("out") tokens since goal T3.
     expect(items[0].text()).toContain("Iteration 1");
-    expect(items[0].text()).toContain("48.2k tokens");
+    expect(items[0].text()).toContain("48.2k out tokens");
     // Iteration 2's total is NULL (older run): the tokens part is hidden.
     expect(items[1].text()).not.toContain("tokens");
     const tokens = items[1].querySelector(".iteration-tokens");

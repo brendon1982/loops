@@ -120,9 +120,9 @@ function createRunsModule(deps) {
       const run = await api.getRun(id);
       el.runConfig.textContent = JSON.stringify(run.config, null, 2);
       // Per-iteration token totals (goal 68): the run detail carries an
-      // optional iteration_tokens map (number -> total, or null for runs
-      // recorded before usage existed). Kept in state so the iteration
-      // list items can render it.
+      // optional iteration_tokens map (number -> summed completion
+      // tokens, or null for runs recorded before usage existed). Kept
+      // in state so the iteration list items can render it.
       state.iterationTokens = run.iteration_tokens || {};
       renderIterationList(run.iterations);
       if (run.iterations.length > 0) {
@@ -143,9 +143,9 @@ function createRunsModule(deps) {
 
   // One iteration list item. Built once per iteration number; later
   // renders call `update` to mutate the node in place. The label carries
-  // the iteration's token total when the run detail recorded usage
-  // (goal 68); the tokens part is hidden for NULL/absent values (older
-  // runs).
+  // the iteration's summed completion tokens when the run detail
+  // recorded usage (goal 68, completion-only since goal T3); the tokens
+  // part is hidden for NULL/absent values (older runs).
   function buildIterationItem(it) {
     const li = document.createElement("li");
     li.dataset.iteration = String(it);
@@ -168,7 +168,9 @@ function createRunsModule(deps) {
       name.textContent = "Iteration " + next;
       const total = state.iterationTokens[String(next)];
       if (typeof total === "number" && total > 0) {
-        tokens.textContent = formatTokens(total) + " tokens";
+        // Completion-only label (goal T3): the number is the sum of
+        // generated tokens, not the prompt-inclusive total.
+        tokens.textContent = formatTokens(total) + " out tokens";
         tokens.hidden = false;
       } else {
         tokens.textContent = "";

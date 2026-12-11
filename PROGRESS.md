@@ -1,56 +1,47 @@
-# Progress — Goal T2: Loop engine + agent runner — completion-only token totals
+# Progress
 
-## Status: COMPLETE (committed as 58fe7ef)
+## Goal T3: Logs screen — shared completion-only iteration totals — DONE
 
-## What was done
+All work completed and verified this iteration. Full suite passes:
+`python run_tests.py` → 69 python modules, 1466 tests, 0 failures; JS
+66/66.
 
-- **`ralphman/loop/engine.py`**
-  - Deleted `_usage_total` (the prompt-inclusive per-call sum).
-  - The step loop now folds each call's usage through
-    `shared.token_usage.accumulate` into a private
-    `_token_total` accumulator (`{"prompt_max", "completion"}`);
-    `state.iteration_tokens` is set to the accumulator's
-    `completion` sum — the value written to `iterations.tokens`.
-  - `state.iteration_tokens` is reset per iteration together with
-    `_token_total`.
-  - Updated the `LoopState.iteration_tokens` docstring to
-    completion-only semantics.
-- **`ralphman/agent/runner.py`**
-  - Same replacement for the `state.tokens` accumulation; the raw
-    accumulator lives in `_token_total`, `state.tokens` (and thus
-    `AgentResult.tokens`) is the summed completion tokens.
-  - Updated the `AgentResult.tokens` and `_AgentState.tokens`
-    docstrings.
-- **`ralphman/loop/sinks.py`** — `iteration_finish` docstrings
-  (protocol, `MemorySink`, DB sink) now describe completion-only
-  semantics.
-- **Tests**
-  - `ralphman/loop/tests/test_engine.py::TestIterationTokenTotals`
-    expectations updated to completion sums (120→20, 470→70, etc.);
-    added `test_growing_prompt_is_not_summed` (three calls with
-    prompts 1000/2500/4000 and completions 30/40/50 → recorded 120,
-    where the old arithmetic reported 7940).
-  - `ralphman/agent/tests/test_runner.py::TestResultTokenTotals`
-    updated (470→70, 40→10, malformed-skip 10→3, failed paths 5→1 /
-    60→24 / 4→2, stopped 12→1). Note: the step-cap case actually
-    makes 6 calls (the old comment "two calls" was wrong — verified
-    against the pre-change code: 6 calls × 10 = 60), so completion
-    sum is 6 × 4 = 24.
-  - Malformed-usage-skip and no-usage-is-None cases kept.
-  - Coordinator tests (`PipelineStepTokenTest`) assert pass-through
-    of whatever the runner reports — no change needed.
+### Changes
 
-## Decision: what `iterations.tokens` stores now
+1. **`ralphman/goals_api.py`** — `_iteration_tokens` now folds each
+   exported assistant event's usage through the T1 shared helper
+   (`shared.token_usage.accumulate`) and returns only
+   `total["completion"]` (completion-only, matching the engine's T2
+   semantics). The `None` contract is preserved: `None` when no event
+   carries usable usage. Docstrings updated (function + the
+   `read_run` comment). Added the workspace-root sys.path bootstrap
+   (same pattern as `chat_engine.py`) so `shared.token_usage` imports
+   in server mode.
 
-The column keeps its int shape and now stores the **sum of
-completion tokens** across the iteration's model calls. Prompt tokens
-are the running context (re-sent on every call) and are never summed;
-the peak context size is tracked internally by the shared accumulator
-(`prompt_max`) but deliberately not persisted — recording it would be
-a schema change, out of scope for this goal. Old rows keep their
-inflated values; no backfill.
+2. **Consistency test** — new
+   `ralphman/tests/test_logs_tokens_consistency.py`: runs the real loop
+   engine (FakeChat with known usage) into a card's goal DB via
+   `SqliteEventSink`, exports with the real `LogExporter`, and asserts
+   the engine-recorded `iterations.tokens` equals the Logs screen's
+   recomputed `goals_api.read_run` `iteration_tokens`. Covers the
+   completion sum (70), a growing-prompt regression (120, not 7940),
+   and the no-usage `None` case.
 
-## Verification
+3. **UI (`ralphman/static/js/runs.js`)** — iteration-list label changed
+   from "N tokens" to "N out tokens" (completion-only). Comments
+   updated. `board-pipeline.js` keeps its plain "N tokens" pipeline-step
+   label (out of scope; no behavioural change required).
 
-- `python -m unittest ralphman.loop.tests.test_engine ralphman.agent.tests.test_runner` — 60 tests OK.
-- `python run_tests.py` — full suite PASS (16/16 files, js PASS).
+4. **Tests updated** —
+   - `ralphman/tests/test_server.py` `ReadRunTokensTest`: expectations
+     now completion-only (30/5 instead of 180/10); added
+     `test_growing_prompt_is_not_summed` (120, not 7620) and
+     `test_malformed_usage_is_skipped`.
+   - `ralphman/tests/runs.test.js`: expects "48.2k out tokens".
+
+### Verification
+
+- `python -m unittest ralphman.tests.test_logs_tokens_consistency` — 3/3 OK
+- `python -m unittest ralphman.tests.test_server.ReadRunTokensTest` — 4/4 OK
+- `node ralphman/tests/run-all.js` — 66 passed, 0 failed
+- `python run_tests.py` — PASS (python + js)

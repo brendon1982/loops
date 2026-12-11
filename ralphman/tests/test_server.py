@@ -604,9 +604,11 @@ class StaticCacheControlTest(unittest.TestCase):
 class ReadRunTokensTest(unittest.TestCase):
     """goals_api.read_run exposes per-iteration token totals (goal 68).
 
-    The totals are summed from the exported assistant events' usage;
-    runs recorded before usage existed report ``None`` so the Runs view
-    can hide the tokens part.
+    The totals are completion-only (goal T3): summed from the exported
+    assistant events' usage through the shared token_usage helper, so
+    they match the engine-recorded ``iterations.tokens`` for the same
+    iteration. Runs recorded before usage existed report ``None`` so
+    the Runs view can hide the tokens part.
     """
 
     def setUp(self):
@@ -629,7 +631,7 @@ class ReadRunTokensTest(unittest.TestCase):
                     fh.write(json.dumps(event) + "\n")
         return run_dir
 
-    def test_sums_assistant_usage_per_iteration(self):
+    def test_sums_completion_tokens_per_iteration(self):
         self._make_run("20261207-181619-848154", {
             1: [
                 {"event": "iteration_start", "iteration": 1},
@@ -648,7 +650,49 @@ class ReadRunTokensTest(unittest.TestCase):
         })
         run = goals_api.read_run("20261207-181619-848154")
         self.assertEqual(run["iterations"], [1, 2])
-        self.assertEqual(run["iteration_tokens"], {"1": 180, "2": 10})
+        # Completion only: 20 + 10 = 30 and 5. The old prompt-inclusive
+        # summing would have reported 180 and 10.
+        self.assertEqual(run["iteration_tokens"], {"1": 30, "2": 5})
+
+    def test_growing_prompt_is_not_summed(self):
+        # Goal T3 regression: prompt tokens are the running context,
+        # re-sent on every call. The old arithmetic summed
+        # total_tokens (= prompt + completion) per call and inflated
+        # the total by an order of magnitude; the recomputed total must
+        # be the completion sum only.
+        self._make_run("20261207-190000-000000", {
+            1: [
+                {"event": "assistant", "step": 1, "content": "a",
+                 "usage": {"prompt_tokens": 1000, "completion_tokens": 30,
+                           "total_tokens": 1030}},
+                {"event": "assistant", "step": 2, "content": "b",
+                 "usage": {"prompt_tokens": 2500, "completion_tokens": 40,
+                           "total_tokens": 2540}},
+                {"event": "assistant", "step": 3, "content": "c",
+                 "usage": {"prompt_tokens": 4000, "completion_tokens": 50,
+                           "total_tokens": 4050}},
+            ],
+        })
+        run = goals_api.read_run("20261207-190000-000000")
+        # 30 + 40 + 50 = 120. The old summing would have reported
+        # 1030 + 2540 + 4050 = 7620.
+        self.assertEqual(run["iteration_tokens"], {"1": 120})
+
+    def test_malformed_usage_is_skipped(self):
+        # A call whose usage is missing prompt_tokens is unusable and
+        # contributes nothing (shared helper convention).
+        self._make_run("20261207-200000-000000", {
+            1: [
+                {"event": "assistant", "step": 1, "content": "a",
+                 "usage": {"completion_tokens": 99}},
+                {"event": "assistant", "step": 2, "content": "b",
+                 "usage": {"prompt_tokens": 100,
+                           "completion_tokens": 20,
+                           "total_tokens": 120}},
+            ],
+        })
+        run = goals_api.read_run("20261207-200000-000000")
+        self.assertEqual(run["iteration_tokens"], {"1": 20})
 
     def test_null_usage_reports_none(self):
         # Runs recorded before usage existed: usage is None (or absent).

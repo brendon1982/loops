@@ -13,9 +13,19 @@ import json
 import os
 import re
 import shutil
+import sys
 from urllib.parse import unquote
 
 import paths
+
+# The shared token-usage helper lives in the workspace root (the parent
+# of ralphman/); make it importable when the server runs with ralphman/
+# itself on sys.path (same pattern as ralphman/chat_engine.py).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from shared.token_usage import accumulate  # noqa: E402
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
@@ -151,17 +161,25 @@ def list_runs() -> list[dict]:
 
 
 def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
-    """Sum the assistant events' usage for one iteration, or None.
+    """Sum the assistant events' completion tokens for one iteration.
 
-    Returns ``None`` when no assistant event carries usage (runs recorded
-    before token usage existed, goal 63/65), so the Runs view can hide
-    the tokens part entirely instead of showing a misleading zero.
+    Completion-only (goal T3, matching the engine's T2 semantics): the
+    sum goes through the shared :func:`shared.token_usage.accumulate`
+    helper and reports only ``completion`` — prompt tokens are the
+    running context, re-sent on every call, and are never summed. This
+    is the same arithmetic the loop engine recorded into
+    ``iterations.tokens``, so the Logs screen and the goal DB agree for
+    the same iteration.
+
+    Returns ``None`` when no assistant event carries usable usage (runs
+    recorded before token usage existed, goal 63/65), so the Runs view
+    can hide the tokens part entirely instead of showing a misleading
+    zero.
     """
     jsonl_path = os.path.join(run_dir, "iter-%02d.jsonl" % iteration)
     if not os.path.isfile(jsonl_path):
         return None
-    total = 0
-    found = False
+    total = None
     try:
         with open(jsonl_path, "r", encoding="utf-8") as fh:
             for line in fh:
@@ -172,15 +190,10 @@ def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
                     event = json.loads(line)
                 except ValueError:
                     continue
-                usage = event.get("usage")
-                if isinstance(usage, dict):
-                    tokens = usage.get("total_tokens")
-                    if isinstance(tokens, int):
-                        total += tokens
-                        found = True
+                total = accumulate(total, event.get("usage"))
     except OSError:
         return None
-    return total if found else None
+    return total["completion"] if total is not None else None
 
 
 def read_run(run_id: str) -> dict:
@@ -202,8 +215,9 @@ def read_run(run_id: str) -> dict:
         if m and entry.endswith(".jsonl"):
             iterations.append(int(m.group(1)))
     iterations = sorted(set(iterations))
-    # Per-iteration token totals (goal 68): summed from the exported
-    # assistant events' usage. ``None`` when no usage was recorded.
+    # Per-iteration token totals (goal 68, completion-only since goal
+    # T3): summed from the exported assistant events' usage through the
+    # shared helper. ``None`` when no usable usage was recorded.
     tokens = {str(n): _iteration_tokens(run_dir, n) for n in iterations}
     return {"id": run_id, "config": config, "iterations": iterations,
             "iteration_tokens": tokens}
