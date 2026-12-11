@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 import board_api  # noqa: E402
 import chat_api  # noqa: E402
 import coordinator  # noqa: E402
+import events_log  # noqa: E402
 import goals_api  # noqa: E402
 import index_render  # noqa: E402
 import paths  # noqa: E402
@@ -75,6 +76,14 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "move_board_card", "stop_board_card", "card_events",
             "card_history", "board_history",
             "BOARD_CHANNEL", "CARD_CHANNEL_PREFIX",
+        ])
+
+    def test_events_log(self):
+        self.assert_names(events_log, [
+            "EventLog", "publish", "publish_transition", "read_events",
+            "ack", "set_default_log", "get_default_log",
+            "GOAL_TRANSITION_TOPIC", "FEATURE_TRANSITION_TOPIC",
+            "PIPELINE_FINISHED_TOPIC", "RETENTION_DAYS", "MAX_ROWS",
         ])
 
     def test_sse(self):

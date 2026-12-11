@@ -1,80 +1,74 @@
-# Goal: View registration convention — shrink main.js and decentralise the el map
+# Goal 27: Durable event queue (SQLite-backed producer-consumer log)
 
-`main.js` is the composition root and has grown into a god-object: an
-`el` map of ~150 `document.getElementById` calls covering every view's
-elements, plus explicit construction, wiring, refresh, and interval
-setup for all six view modules. Adding a view means touching
-`main.js` in four places (el entries, module construction, wire call,
-refresh/interval calls) — six touch points in total across files. For
-agents writing new views, that's a lot of places to miss one.
+The system has no durable producer-consumer channel. `ralphman/events.py`
+is a pure in-memory fan-out bus: dict of channel -> list of
+`queue.Queue` (max 256), `put_nowait` publish, subscriber dropped on
+overflow, nothing persisted, single-process, lost on restart. It is a
+UI transport for SSE, not a queue. Watch subscriptions (Goal 28+),
+the scheduler-coordinator handoff (Goal 32), and replay-based recovery
+(Goal 33) all need a durable signal channel: "this transition just
+happened, here is the payload", delivered at-least-once, surviving
+restarts.
 
-This goal introduces a registration convention so a new view is one
-new file + one partial + one nav button, and moves each module's
-element-id resolution into the module itself.
+## Scope
 
-## What to build
+1. New migration in `ralphman/migrations/board_migrations.py`:
+   - an events log table in board.db: autoincrement `seq` (primary
+     key), `channel` (topic name), `payload` (JSON text), `created`
+     (REAL).
+   - a consumer-cursor mechanism for at-least-once delivery (e.g. a
+     cursors table keyed by consumer name, or a per-consumer
+     high-water-mark column — decide and document).
+2. Retrofit the existing publish sites so each publish writes a
+   durable row *in addition to* the in-memory bus fan-out. The
+   producers already funnel through a small number of call sites:
+   - `ralphman/board_api.py`: `_publish_board` (board channel),
+     `_publish_pipeline` (feature channels), the card poller's
+     `card-<id>` publishes.
+   - `ralphman/chat_api.py` / `ralphman/chat_engine.py`: chat-channel
+     publishes (turn lifecycle, `chat_updated`, `turn_error`).
+   - `ralphman/scheduler_service.py` publishes only via the
+     `board_api` helpers — no direct bus access.
+3. Topic naming: reuse the existing channel names (`board`,
+   `card-<id>`, `feature-<id>`) and add internal topics for state
+   transitions the watch machinery needs, e.g. `goal.transition`,
+   `feature.transition`, `pipeline.finished`. Document the taxonomy.
+4. Retention/pruning: the log grows without bound; cap by age or row
+   count (decide; a simple "prune rows older than N days / beyond N
+   rows, keep consumer cursors valid" policy is fine).
+5. Atomicity rule: a producer writes the durable row and the bus
+   publish in one step (same transaction where the row write is
+   involved), so a consumer never sees a transition the log missed.
 
-1. **A registration mechanism.** Each view module declares itself
-   instead of `main.js` knowing every module by name. Suggested shape
-   (adapt as needed, but keep it this small): each module file calls
-   `registerView(name, factory, meta)` where `meta` carries what
-   `main.js` currently special-cases — e.g. `onShow` behaviour (which
-   views refresh when navigated to) and any periodic-refresh interval.
-   The registry itself can live in `dom.js` or a tiny new
-   `registry.js` — your call, but it must be loaded before the modules
-   in `foot.html`.
+## Key decisions to settle in this goal
 
-2. **Move element-id resolution into each module.** Each module
-   resolves its own elements (at wire time or construction time —
-   pick one and be consistent) instead of receiving them via the
-   shared `el` map. The shared `deps` bag keeps `api`, `stream`, and
-   `confirm`; `el` shrinks to whatever is genuinely shared (probably
-   nothing — check). `main.js` should end up with no per-view element
-   ids at all.
+- Cursor model: single global cursor vs per-consumer cursors.
+- Whether chat-channel events go in the durable log at all (they are
+  high-volume and UI-oriented) or only board/feature/pipeline topics.
+  Recommendation: internal topics only; the UI channels stay
+  in-memory.
+- Pruning policy and its interaction with slow consumers (a consumer
+  whose cursor falls behind the pruned window must be reset, not
+  stuck).
 
-3. **Shrink `main.js` to:** build shared services (`api`, `stream`,
-   `confirm-dialog`), iterate the registrations (construct, wire,
-   initial refresh, start intervals per `meta`), set up nav, and the
-   `pagehide` handler. The nav `onShow` special-casing (settings/chat/
-   board refresh on navigate) becomes registration metadata, not
-   `main.js` branches.
+## Explicitly out of scope
 
-4. **Keep the public behaviour identical.** Same boot sequence, same
-   intervals (goals 5s, feeder status 3s, feeder log 2s, runs 10s when
-   logs view active, board system status 5s when board view active),
-   same deep-link handling, same `pagehide` stream close. The order of
-   module construction may change if registrations dictate it — verify
-   nothing depends on construction order (e.g. a module reading
-   another's state at construction time).
+- SSE resume/replay for UI clients: clients already refetch full
+  state from the API; the bus does not need replay for the UI.
+- Any consumer logic (the dispatcher is Goal 29).
+- Replacing or changing the in-memory `EventBus` behaviour.
 
-5. **Tests.** `main.test.js` already boots the app against the fake
-   DOM — extend it to assert the new registration path works: all six
-   views construct and wire, nav switching still triggers the right
-   refreshes, and the intervals are registered. Add a test that a
-   *new* dummy view registered at runtime appears in nav and wires
-   correctly (this is the regression test for "adding a view is one
-   file"). **You are explicitly allowed and expected to extend
-   `harness.js`** if the fake DOM lacks a behaviour these tests need;
-   keep harness changes minimal and in its existing style.
+## Tests
 
-## Constraints
-
-- No behaviour change for users: identical boot, identical intervals,
-  identical nav behaviour.
-- Keep the registry tiny — a plain array/object and a loop. No
-  lifecycle framework, no dependency injection container, no
-  observability.
-- `nav.js` keeps its current API (`show`, `active`, `isActive`,
-  `wire`, `viewFromHash`); it is not a view module and does not
-  register.
-- The JS suite must pass, including the extended `main.test.js`.
-
-## Definition of done
-
-- `main.js` contains no per-view `getElementById` calls and no
-  per-view construction/wire/refresh branches; it iterates
-  registrations.
-- Each view module resolves its own elements.
-- Adding a view requires: one new module file, one partial, one nav
-  button, one registration call — and the dummy-view test proves it.
-- Full test suite passes (`python run_tests.py`).
+- Migration test: fresh board.db gets the new tables; existing dbs
+  migrate cleanly.
+- Producer test: publishing through the retrofit sites writes a log
+  row with the right channel/payload and still fans out on the bus.
+- Consumer test: a consumer reads events after its cursor, advances
+  the cursor, and re-reads nothing; a second consumer with its own
+  cursor sees the same events independently.
+- Durability test: events written before a "restart" (new store
+  instance on the same db file) are still readable.
+- Pruning test: old rows are removed and a lagging cursor is handled
+  per the documented policy.
+- Run the full suite (`python run_tests.py`) — all suites must pass.

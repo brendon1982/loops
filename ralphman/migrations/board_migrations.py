@@ -14,7 +14,8 @@ the :mod:`migrations` registry:
   single-row ``loop_config`` table (the loop's instruction text, seeded
   from the global ``loopPrompt`` setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
-  ``goal_proposals`` — goal 13);
+  ``goal_proposals`` — goal 13), and the durable event queue tables
+  (``events_log``, ``event_cursors`` — goal 27);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -81,6 +82,17 @@ Design notes
   are unaffected; it is deliberately NOT a SQLite foreign key (the
   store enforces referential integrity in code, matching the schema's
   no-FK-on-catalogue-ids convention).
+* The durable event queue (goal 27) lives in two tables: ``events_log``
+  (the append-only producer-consumer log: autoincrement ``seq`` primary
+  key, ``channel`` topic name, ``payload`` JSON text, ``created`` REAL)
+  and ``event_cursors`` (per-consumer high-water marks, keyed by
+  consumer name — the per-consumer cursor model, so independent
+  consumers never block each other). ``events_log.created`` is indexed
+  because pruning deletes by age. Chat-channel events deliberately do
+  NOT go in the durable log (high-volume, UI-oriented); only the
+  internal topics (``board``, ``feature-<id>``, ``pipeline.finished``,
+  ``goal.transition``, ``feature.transition``) are durable — see
+  :mod:`ralphman.events` for the taxonomy.
 * Feature status changes are recorded in ``card_history`` with the
   feature id as ``card_id`` (``from_column``/``to_column`` hold the
   feature status, ``reason`` is ``create`` or ``status``). The table
@@ -313,6 +325,35 @@ def _add_cards_feature_id(conn):
                             "cards", "feature_id")
 
 
+@migrations.migration(12, "create durable event queue tables")
+def _create_event_queue_tables(conn):
+    # The durable event queue (goal 27). ``events_log`` is the
+    # append-only producer-consumer log: every durable publish writes
+    # one row (autoincrement ``seq`` is the global ordering). The
+    # ``created`` index exists because pruning deletes by age.
+    # ``event_cursors`` holds one high-water mark per consumer name
+    # (the per-consumer cursor model): a consumer reads every row with
+    # ``seq > last_seq`` and then advances its cursor; independent
+    # consumers never block each other.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS events_log (
+               seq INTEGER PRIMARY KEY AUTOINCREMENT,
+               channel TEXT NOT NULL,
+               payload TEXT NOT NULL,
+               created REAL NOT NULL
+           )"""
+    )
+    migrations.create_index(conn, "idx_events_log_created",
+                            "events_log", "created")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS event_cursors (
+               consumer TEXT PRIMARY KEY,
+               last_seq INTEGER NOT NULL DEFAULT 0,
+               updated REAL
+           )"""
+    )
+
+
 @migrations.migration(11, "create pipeline tables")
 def _create_pipeline_tables(conn):
     # The review pipeline storage (goal 13). ``pipeline_runs`` is one
@@ -401,6 +442,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_features_table,
     _add_cards_feature_id,
     _create_pipeline_tables,
+    _create_event_queue_tables,
 ])
 
 

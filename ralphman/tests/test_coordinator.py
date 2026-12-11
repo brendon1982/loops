@@ -28,6 +28,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
+import events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
@@ -106,6 +107,11 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
+        # Point the durable event log (goal 27) at this test's board db
+        # so the coordinator's pipeline publishes write durable rows
+        # into the throwaway database instead of the real data/board.db.
+        # This module keeps the WAL default, so the log does too.
+        events_log.set_default_log(events_log.EventLog(self.board_path))
         self.settings = {
             "reviewPipeline": [
                 {"name": "lint", "systemPrompt": "Check the lint."},
@@ -123,6 +129,7 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         )
 
     def tearDown(self):
+        events_log.set_default_log(None)
         self.coordinator.stop()
         super().tearDown()
 

@@ -29,6 +29,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import coordinator  # noqa: E402
+import events_log  # noqa: E402
 import paths  # noqa: E402
 import scheduler_service  # noqa: E402
 import server  # noqa: E402
@@ -88,8 +89,14 @@ class CoordinatorApiTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
+        # Point the durable event log (goal 27) at this test's board db
+        # so publishes write durable rows into the throwaway database
+        # instead of the real data/board.db.
+        events_log.set_default_log(events_log.EventLog(
+            paths.BOARD_DB_FILE, journal_mode="OFF"))
 
     def tearDown(self):
+        events_log.set_default_log(None)
         if paths.scheduler is not None:
             paths.scheduler.stop()
         if paths.coordinator is not None:

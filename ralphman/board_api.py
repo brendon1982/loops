@@ -18,6 +18,7 @@ import time
 from urllib.parse import unquote
 
 import events as event_bus_module
+import events_log
 import paths
 
 try:
@@ -78,8 +79,13 @@ def validate_feature_id(feature_id: str) -> str:
 
 
 def _publish_board(event_type: str, payload: dict) -> None:
-    """Publish one event on the board-scoped SSE channel."""
-    event_bus_module.bus.publish(BOARD_CHANNEL, event_type, payload)
+    """Publish one event on the board-scoped SSE channel.
+
+    Durable (goal 27): the event is also written to the ``events_log``
+    table in the board database (one step: row committed, then bus
+    fan-out), so the watch machinery can consume it at-least-once.
+    """
+    events_log.publish(BOARD_CHANNEL, event_type, payload)
 
 
 def _card_channel(card_id: str) -> str:
@@ -416,9 +422,14 @@ def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
     the ``scheduler_status`` convention) so the board view reconciles
     without a second subscription.
     """
-    event_bus_module.bus.publish(_feature_channel(feature_id),
-                                 event_type, payload)
+    events_log.publish(_feature_channel(feature_id), event_type, payload)
     _publish_board(event_type, {"type": event_type, "data": payload})
+    if event_type == "pipeline_run_finished":
+        # Internal topic (goal 27 taxonomy): "any pipeline finished",
+        # so the watch machinery need not know feature ids.
+        events_log.publish_transition(
+            events_log.PIPELINE_FINISHED_TOPIC,
+            {"featureId": feature_id, "data": payload})
 
 
 def _pipeline_step_payload(store, step: dict) -> dict:
