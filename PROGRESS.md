@@ -1,37 +1,46 @@
-# Progress
+# CS2: extract chat-list.js — DONE
 
-## CS1: extract chat-helpers.js — DONE
+## What was done
 
-Created `ralphman/static/js/chat-helpers.js` (plain browser script,
-board-helpers.js convention) holding the stateless chat helpers moved
-out of `createChatModule` in chat.js:
+- Created `ralphman/static/js/chat-list.js` exposing the factory
+  `createChatListModule(deps)` (factory style, documented at the top of
+  the file). Deps: `{ el, state, api, refresh, setMessage, renderList,
+  open, remove }`.
+  - `open`/`remove` were added beyond the goal's listed deps because
+    `buildChatItem`'s click handlers call them (they live in chat.js);
+    passed by reference, resolved at click time.
+  - `state` is passed by reference; `state.dragging` stays in chat.js's
+    state object (not duplicated).
+  - The keyed dom.js `renderList` is captured at top level as
+    `domRenderList` in chat-list.js (the `renderList` dep shadows the
+    global inside the factory — same discipline as the old alias in
+    chat.js).
+- Moved from chat.js into chat-list.js verbatim: `renderList` (as
+  `renderListItems`, returned as `renderList`), `buildChatItem`,
+  `updateListItemTitle`, all DnD handlers (`onChatDragStart`,
+  `onChatDragEnd`, `onChatDragOver`, `onChatDragLeave`,
+  `clearDropIndicator`, `onChatDrop`, `chatItemFromEvent`),
+  `reorderChat` (goal 77/78 comments included), and the drag wiring
+  exposed as `wireList()`.
+- chat.js: constructs the list module after `setMessage`/`renderList`
+  are defined; its `renderList()` delegates to `list.renderList()`;
+  `wire()` calls `list.wireList()`; the `chat_updated` handler calls
+  `list.updateListItemTitle`. The old `domRenderList` alias at the top
+  of chat.js was removed (no longer needed there).
+- Load order: `chat-list.js` added after `chat-helpers.js` and before
+  `chat.js` in `ralphman/static/partials/foot.html` and in
+  `ralphman/tests/load.js`; `createChatListModule` added to the
+  `__exports` list.
 
-- `toolResultSummary(content)` + `SUMMARY_MAX`
-- `sortChats(chats)` — now takes the catalogue as a parameter
-- `dropPosition(chats, dragId, targetId, below)` — catalogue and target
-  id as parameters (was `(dragId, li, below)` reading `state.chats` and
-  `li.dataset.chatId`); same-slot no-op logic unchanged
-- `buildUsageReadout(usage)`
-- `buildRoleLine(message, label)`
-- `renderContextMeter(meter, usage)` + `CONTEXT_WARN_AT` /
-  `CONTEXT_DANGER_AT` — meter element as first parameter
-- `setItemTitle(button, titleSpan, title)`
-- `chatTitle(chats, id)` — catalogue as first parameter
+## Verification
 
-chat.js: moved functions deleted (replaced by pointer comments), call
-sites updated (`sortChats(state.chats)` in the `chat_reordered` handler
-and `reorderChat`; `renderContextMeter(el.chatContextMeter, ...)` in
-the `context_usage`/`reconnect`/`syncPanels`/`open` paths;
-`dropPosition(state.chats, drag.id, li ? li.dataset.chatId : null,
-below)` in `onChatDrop`; `chatTitle(state.chats, id)` in `remove`).
-No other logic touched; `state`, `el`, stream wiring and DnD handlers
-left for CS2–CS4.
+- `node tests/chat.test.js`: 85 passed, 0 failed (no test edits).
+- Full suite `python run_tests.py`: VERDICT: PASS (python 1524 tests,
+  js 18 files, 0 failed).
 
-Load order: `<script src="js/chat-helpers.js">` added to
-`static/partials/foot.html` immediately before `js/chat.js`;
-`"chat-helpers.js"` added to the file list in `tests/load.js` in the
-same position.
+## Gotchas for future iterations
 
-Verification: `node --check` on both files; full suite
-(`python run_tests.py`) — VERDICT: PASS (python 70 modules / 1524
-tests, js 18 files, 0 failures). chat.test.js untouched.
+- The `renderList` dep name shadows dom.js's global keyed `renderList`
+  inside the factory — the keyed call must go through the top-level
+  `domRenderList` alias in chat-list.js.
+- CS3/CS4 (stream wiring, message rendering) still live in chat.js.

@@ -96,7 +96,7 @@ function loadClientModules() {
   vm.createContext(context);
   for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
-                      "chat-helpers.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
+                      "chat-helpers.js", "chat-list.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
                       "board.js",
                       "feeder.js", "runs.js",
@@ -111,7 +111,7 @@ function loadClientModules() {
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
-    "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
+    "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
     context);

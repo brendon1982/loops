@@ -1,86 +1,64 @@
-# Goal MD-B: wire renderMarkdown into the chat view
+# Goal CS2: extract chat-list.js (sidebar list + drag-and-drop)
 
-Follow-up to MD-A (commit c7d4cfb), which landed the shared
-`renderMarkdown()` utility in `ralphman/static/js/markdown.js`
-(marked parse -> DOMPurify sanitize, null-safe, tested). This goal
-wires that utility into the chat view so assistant messages render as
-Markdown. Utility-only work is done; do not modify `markdown.js`,
-the vendor files, or `load.js` unless a test forces a minimal fix.
+Second goal of the chat.js split series (CS1–CS4). Depends on CS1
+(chat-helpers.js exists with `sortChats`, `dropPosition`,
+`setItemTitle`, `chatTitle` as parameterised globals).
 
-## Current state
-
-- `ralphman/static/js/chat.js` renders message bodies as plain text:
-  - ~L304-305: streaming/final path —
-    `div.appendChild(textNode("chat-message-body", message.content))`
-  - ~L330: the other body path —
-    `textNode("chat-message-body", message.content || "")`
-- `renderMarkdown` is already loaded in `foot.html` (after the vendor
-  scripts) and exported to the test harness via `load.js`.
-- Chat styles live in `ralphman/static/css/chat.css`.
+This goal moves the chat **sidebar list and its drag-and-drop
+reorder** out of chat.js into `ralphman/static/js/chat-list.js`.
 
 ## What to build
 
-1. **Render assistant message bodies as Markdown.** In `chat.js`,
-   replace the plain-text body construction for assistant messages
-   with `renderMarkdown(message.content)` assigned via `innerHTML`
-   (the sanctioned path — `renderMarkdown` sanitizes; never assign
-   raw `message.content` to `innerHTML`).
-   - User messages: decide and document. Recommendation: keep user
-     messages as plain text (the user types what they mean), OR
-     render them too for symmetry — either is acceptable; state the
-     choice in the completion notes.
-   - Tool results, tool calls, and the "compacted" marker keep their
-     current plain-text rendering. Do not Markdown-render those.
-
-2. **Streaming behaviour.** While a message is streaming in, partial
-   Markdown can render oddly (unclosed code fence, half-written
-   emphasis). Requirements:
-   - The message must remain readable mid-stream; no crashes, no
-     layout explosions.
-   - Acceptable strategies (pick one, document it): render Markdown
-     on every update (simplest; flicker on partial fences is
-     tolerable), or render plain text while streaming and Markdown on
-     the final message. The final state must always be fully rendered
-     Markdown.
-   - Re-rendering on every stream chunk must not leak DOM nodes or
-     duplicate messages (the existing dedupe-by-seq logic in
-     `renderMessages` must keep working).
-
-3. **CSS in `chat.css`.** Style rendered Markdown inside
-   `.chat-message-body`: code blocks (background, padding, overflow
-   wrap or horizontal scroll), inline code, headings (sized down —
-   chat context, not document context), lists (indentation), links
-   (visible, open sensibly), blockquotes, tables (if GFM tables
-   appear — marked is configured with `gfm: true`). Keep the existing
-   chat look intact for plain-text messages.
-
-4. **Tests.** Extend `ralphman/tests/chat.test.js` (or add a focused
-   test file registered in `run-all.js`):
-   - An assistant message containing Markdown (heading, bold, fenced
-     code) produces the expected rendered HTML in the message body.
-   - A message containing `<script>` or `onerror=` markup does not
-     produce live script/handlers (sanitization holds end-to-end).
-   - Streaming: mid-stream partial Markdown does not throw; the final
-     message renders fully.
-   - User messages (per the decision in item 1) render as chosen.
-   - Full suite green: `python run_tests.py`.
+1. **Create `ralphman/static/js/chat-list.js`** exposing a factory
+   `createChatListModule(deps)` (or a plain set of top-level functions
+   — pick one and document it; the factory style matches the other
+   view modules, the plain-function style matches board-helpers.js).
+   Deps are explicit parameters, per the board-helpers convention:
+   `{ el, state, api, refresh, setMessage, renderList }` — where
+   `renderList` is the callback chat.js uses to re-render after a
+   reorder (watch out: chat.js's local `renderList` shadows the
+   global keyed `renderList` from dom.js; the existing `domRenderList`
+   alias at the top of chat.js exists for exactly this reason — keep
+   that discipline).
+2. **Move into chat-list.js** (from inside createChatModule):
+   - `renderList()` (the sidebar-list entry point), `buildChatItem`,
+     `updateListItemTitle`.
+   - All DnD handlers: `onChatDragStart`, `onChatDragEnd`,
+     `onChatDragOver`, `onChatDragLeave`, `clearDropIndicator`,
+     `onChatDrop`, and `chatItemFromEvent`.
+   - `reorderChat(chatId, position)` (the optimistic-update +
+     refresh-on-failure logic, goal 77/78 comments included).
+   - The drag wiring that `wire()` currently does on `el.chatList`
+     (dragover/dragleave/drop listeners) — expose it as e.g.
+     `wireList()` so chat.js's `wire()` calls it.
+   - The `state.dragging` field stays in chat.js's `state` object
+     (shared state object passed by reference — do not duplicate it).
+3. **chat.js** keeps: state, `refresh`, `syncPanels`, `open`,
+   `create`, `remove`, `send`, `stop`, `wireStream`, message
+   rendering, and the `registerView` call. Its `wire()` calls the
+   list module's wiring; its `refresh()` calls the list module's
+   `renderList`.
+4. **Load order**: add `<script src="js/chat-list.js"></script>` to
+   `ralphman/static/partials/foot.html` after chat-helpers.js and
+   before chat.js; add `"chat-list.js"` to the file list in
+   `ralphman/tests/load.js` in the same position. If the factory is
+   not reachable from tests, add `createChatListModule` to the
+   `__exports` list in load.js.
 
 ## Constraints
 
-- `renderMarkdown` is the ONLY path from message content to
-  `innerHTML`. No other new `innerHTML` assignments for message
-  content.
-- Do not edit `ralphman/static/js/vendor/*` or `markdown.js`.
-- Do not change the message store: raw Markdown stays in storage;
-  rendering happens only at display time.
-- Keep changes inside the chat view and its CSS/tests.
+- No behaviour changes: keyed rendering by chat id, in-place title
+  updates, drop-indicator classes, midpoint position maths, and the
+  fire-once-on-drop reorder discipline must all survive verbatim.
+- Do not move the stream wiring or message rendering (CS3/CS4).
+- Full test suite must pass (`python run_tests.py`) — chat.test.js
+  covers list rendering, rename propagation, reorder propagation and
+  DnD heavily; it must not need edits.
 
 ## Definition of done
 
-- Assistant messages in the chat render Markdown (headings, bold,
-  lists, code blocks, links) with sensible chat-sized styling.
-- Streaming messages stay readable and end fully rendered; no
-  duplicate messages or DOM leaks.
-- Sanitization verified end-to-end by tests; full suite passes.
-- The user-message rendering choice and streaming strategy are
-  documented in the completion notes.
+- chat-list.js exists; chat.js no longer defines the list/DnD
+  functions; behaviour identical.
+- foot.html and tests/load.js updated.
+- Full test suite passes.
+- PROGRESS.md updated; commit with message starting "CS2:".

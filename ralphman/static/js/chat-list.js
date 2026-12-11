@@ -1,0 +1,244 @@
+"use strict";
+
+// Chat sidebar list + drag-and-drop reorder (goal CS2): the list
+// rendering, the per-item builders, the DnD handlers and the reorder
+// API call, extracted from chat.js. Factory style (like the other view
+// modules): createChatListModule(deps) returns the module's functions;
+// chat.js constructs it once and calls into it.
+//
+// Closure dependencies are explicit parameters (board-helpers
+// convention):
+//   el        — the chat module's element map (chatList is the drop
+//               target and the keyed list container).
+//   state     — the chat module's state object, passed by reference.
+//               state.chats is the catalogue; state.dragging is the
+//               in-flight drag record ({ id } while a drag is live,
+//               goal 71) and state.selected drives the item highlight.
+//               The fields are NOT duplicated here.
+//   api       — for reorderChat (api.reorderChat).
+//   refresh   — the chat module's refresh(): called on reorder failure
+//               so the list snaps back to the server's order.
+//   setMessage — the chat module's message line setter, for the
+//               reorder-failure error.
+//   open / remove — the chat module's item actions: the item button
+//               opens the chat, the Delete button removes it (both read
+//               the id from the node's dataset, so a reused item keeps
+//               working across keyed re-renders).
+//   renderList — the chat module's own re-render callback (refresh,
+//               open, reorder): called after a reorder so the list
+//               reconciles. Watch out: chat.js's local renderList
+//               shadows the global keyed renderList from dom.js; the
+//               keyed call goes through the domRenderList alias
+//               captured at the top of this file.
+//
+// sortChats, dropPosition and setItemTitle live in chat-helpers.js;
+// h, renderEmptyItem and the keyed renderList live in dom.js;
+// formatDate lives in format.js (all loaded before this file).
+
+// dom.js's keyed renderList, captured at top level: the `renderList`
+// dep (chat.js's sidebar-list entry point) shadows the global inside
+// createChatListModule, so the keyed call goes through this alias.
+const domRenderList = renderList;
+
+function createChatListModule(deps) {
+  const { el, state, api, refresh, setMessage, renderList, open, remove } = deps;
+
+  // -- drag and drop (goal 71) ---------------------------------------------
+  // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
+  // a module-level in-flight drag record, preventDefault on dragover,
+  // and the reorder API fired exactly once on drop (never mid-drag).
+
+  // sortChats lives in chat-helpers.js (loaded before this file).
+
+  function onChatDragStart(event, chatId) {
+    state.dragging = { id: chatId };
+    if (event.dataTransfer) {
+      try {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", chatId);
+      } catch (err) { /* older test doubles may lack setData */ }
+    }
+  }
+
+  function onChatDragEnd() {
+    state.dragging = null;
+    clearDropIndicator();
+  }
+
+  // The <li> the pointer is over, or null when the pointer is not over
+  // a real chat item (gaps, the empty-state row).
+  function chatItemFromEvent(event) {
+    let node = event.target;
+    while (node && node !== el.chatList) {
+      if (node.dataset && node.dataset.chatId) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function onChatDragOver(event) {
+    if (!state.dragging) return;
+    if (event.preventDefault) event.preventDefault();
+    if (event.dataTransfer) {
+      try { event.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+    }
+    const li = chatItemFromEvent(event);
+    clearDropIndicator();
+    if (!li || li.dataset.chatId === state.dragging.id) return;
+    // Indicator on the hovered slot: above the item when the pointer is
+    // in its upper half, below otherwise.
+    // The harness's fake elements have no layout: getBoundingClientRect
+    // is absent there, so fall back to the pointer position alone (the
+    // browser always has a real rect).
+    const rect = li.getBoundingClientRect ? li.getBoundingClientRect() : null;
+    const y = event.clientY !== undefined ? event.clientY : 0;
+    const above = rect
+      ? y < rect.top + rect.height / 2
+      : y < 12;
+    li.classList.add(above ? "chat-drop-above" : "chat-drop-below");
+  }
+
+  function onChatDragLeave(event) {
+    const li = chatItemFromEvent(event);
+    if (li) li.classList.remove("chat-drop-above", "chat-drop-below");
+  }
+
+  function clearDropIndicator() {
+    for (const li of Array.from(el.chatList.children)) {
+      li.classList.remove("chat-drop-above", "chat-drop-below");
+    }
+  }
+
+  // dropPosition lives in chat-helpers.js (loaded before this file).
+
+  function onChatDrop(event) {
+    if (!state.dragging) return;
+    if (event.preventDefault) event.preventDefault();
+    const drag = state.dragging;
+    const li = chatItemFromEvent(event);
+    const below = Boolean(li)
+      && li.classList.contains("chat-drop-below");
+    state.dragging = null;
+    clearDropIndicator();
+    const position = dropPosition(state.chats, drag.id,
+      li ? li.dataset.chatId : null, below);
+    if (position === null) return; // same slot: no API call
+    reorderChat(drag.id, position);
+  }
+
+  // Fire the reorder exactly once (on drop). On success the dragging tab
+  // applies the new position optimistically (goal 77): the `chat_reordered`
+  // event is published on the global "chats" channel (goal 78), which the
+  // single-EventSource client is not subscribed to while the stream is
+  // attached to a chat or a board channel, so the local update must not
+  // depend on event delivery. Applying the same position twice is
+  // idempotent — the `chat_reordered` handler and this update both just set
+  // `chat.position` and re-sort. On failure the error is shown and a refresh
+  // snaps the list back to the server's order (board.js's moveFeature
+  // discipline).
+  async function reorderChat(chatId, position) {
+    try {
+      await api.reorderChat(chatId, position);
+      const chat = state.chats.find((c) => c.id === chatId);
+      if (chat) {
+        chat.position = position;
+        sortChats(state.chats);
+        renderList();
+      }
+    } catch (err) {
+      await refresh();
+      setMessage(err.message, "error");
+    }
+  }
+
+  // Keyed rendering (dom.js renderList): the list is reconciled by chat
+  // id, so a re-render (refresh, opening a chat) updates the existing
+  // items in place instead of rebuilding them.
+  function renderListItems() {
+    if (state.chats.length === 0) {
+      renderEmptyItem(el.chatList, "empty",
+        "No chats yet. Click 'New Chat' to start one.");
+      return;
+    }
+    domRenderList(el.chatList, state.chats, (chat) => chat.id,
+      (chat) => buildChatItem(chat));
+  }
+
+  // One chat list item: the two-line item button plus the Delete button.
+  // Built once per chat id; later renders call `update` to mutate the
+  // node in place (the click handlers read the id from the node's
+  // dataset, so a reused item keeps working).
+  function buildChatItem(chat) {
+    // A real <button> inside the <li> keeps the item keyboard-focusable
+    // and activatable with Enter/Space (native button behavior).
+    // Two-line layout: the name and the date stack in a column inside
+    // the item button (name on the first line, date on the second,
+    // right-aligned against the Delete button); the Delete button
+    // stays a sibling of the button.
+    const title = h("span", { class: "chat-item-title" });
+    const meta = h("span", { class: "meta" });
+    const button = h("button", {
+      type: "button",
+      class: "item-button",
+      on: { click: () => open(li.dataset.chatId) },
+    }, h("span", { class: "chat-item-stack" }, title, meta));
+    const del = h("button", {
+      class: "danger chat-delete",
+      text: "Delete",
+      on: { click: (event) => {
+        if (event && event.stopPropagation) event.stopPropagation();
+        remove(li.dataset.chatId);
+      } },
+    });
+    // Every chat item is draggable (goal 71); the dragstart handler
+    // reads the id from the node's dataset, so a reused item keeps
+    // working across keyed re-renders.
+    const li = h("li", {
+      dataset: { chatId: chat.id },
+      draggable: true,
+      on: {
+        dragstart: (event) => onChatDragStart(event, li.dataset.chatId),
+        dragend: onChatDragEnd,
+      },
+    }, button, del);
+
+    function update(next) {
+      li.classList.toggle("selected", next.id === state.selected);
+      setItemTitle(button, title, next.title);
+      meta.textContent = formatDate(next.updated);
+    }
+
+    update(chat);
+    return { key: chat.id, node: li, update };
+  }
+
+  // setItemTitle lives in chat-helpers.js (loaded before this file).
+
+  // Update one chat list item's title in place, without re-rendering the
+  // list (a full renderList() would flicker and could jump the scroll).
+  // The item is located by its keyed dataset marker (the keyed render
+  // stamps every item with its chat id).
+  function updateListItemTitle(chatId, title) {
+    const index = state.chats.findIndex((c) => c.id === chatId);
+    if (index === -1) return;
+    const li = el.chatList.querySelector(
+      '[data-chat-id="' + chatId + '"]');
+    if (!li) return;
+    const titleSpan = li.querySelector(".chat-item-title");
+    if (!titleSpan) return;
+    const button = li.querySelector(".item-button");
+    if (button) setItemTitle(button, titleSpan, title);
+    else titleSpan.textContent = title || "Chat";
+  }
+
+  // Drag-and-drop wiring (goal 71): the list is the drop target; the
+  // per-item handlers live on the <li>s built by buildChatItem. Called
+  // from chat.js's wire().
+  function wireList() {
+    el.chatList.addEventListener("dragover", onChatDragOver);
+    el.chatList.addEventListener("dragleave", onChatDragLeave);
+    el.chatList.addEventListener("drop", onChatDrop);
+  }
+
+  return { renderList: renderListItems, updateListItemTitle, wireList };
+}
