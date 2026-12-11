@@ -38,6 +38,10 @@ const api = {
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },
+  reorderChat(id, position) {
+    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/position",
+      { position });
+  },
   listBoard() { return api.request("GET", "/api/board"); },
   listFeatures() { return api.request("GET", "/api/board/features"); },
   getFeature(id) {

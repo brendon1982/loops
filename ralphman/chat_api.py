@@ -115,6 +115,26 @@ def rename_chat(chat_id: str, title: str) -> dict:
     return chat
 
 
+def reorder_chat(chat_id: str, position) -> dict:
+    """Set a chat's position and publish ``chat_reordered`` on its channel.
+
+    Goal 70: the HTTP entry point for chat reordering. Validates that
+    ``position`` is a number (ValueError -> 400), writes it through the
+    store's ``reorder_chat`` (ChatNotFoundError -> 404) and then
+    publishes the updated record's position on the chat's own bus
+    channel, mirroring the rename flow's ``chat_updated`` publish and
+    the board's ``card_moved`` pattern in ``board_api.py``.
+    """
+    if isinstance(position, bool) or not isinstance(position, (int, float)):
+        raise ValueError("Position must be a number.")
+    chat = paths.get_chat_store().reorder_chat(chat_id, float(position))
+    event_bus_module.bus.publish(chat_id, "chat_reordered", {
+        "chatId": chat["id"],
+        "position": chat["position"],
+    })
+    return chat
+
+
 def delete_chat(chat_id: str) -> None:
     """Delete a chat. Chats with a running turn are rejected (409).
 
@@ -324,7 +344,7 @@ def handle_chats_get(handler, path: str, parsed) -> None:
 
 
 def handle_chats_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/chats, .../messages and .../stop."""
+    """Serve POST /api/chats, .../messages, .../stop and .../position."""
     if path == "/api/chats":
         try:
             body = json.loads(handler._read_body() or b"{}")
@@ -347,6 +367,24 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except TurnBusyError as exc:
             return handler._send_error_json(str(exc), 409)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/stop"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/stop")])
+        try:
+            paths.get_chat_store().get_chat(chat_id)
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/position"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/position")])
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            chat = reorder_chat(chat_id, body.get("position"))
+            return handler._send_json(chat)
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
     if path.startswith("/api/chats/") and path.endswith("/stop"):

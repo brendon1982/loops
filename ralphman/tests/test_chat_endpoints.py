@@ -336,6 +336,60 @@ class ChatEndpointsTest(unittest.TestCase):
         status, _ = _request(self.base + "/api/chats/nope/stop", "POST", {})
         self.assertEqual(status, 404)
 
+    # -- reordering (goal 70) ------------------------------------------------
+
+    def test_reorder_chat_returns_updated_record_and_publishes(self):
+        _, a = _request(self.base + "/api/chats", "POST", {"title": "A"})
+        _, b = _request(self.base + "/api/chats", "POST", {"title": "B"})
+        _, c = _request(self.base + "/api/chats", "POST", {"title": "C"})
+        events = []
+        q = chat_api.event_bus_module.bus.subscribe(b["id"])
+        try:
+            status, body = _request(
+                self.base + "/api/chats/%s/position" % b["id"], "POST",
+                {"position": 2.5})
+        finally:
+            while not q.empty():
+                events.append(q.get_nowait())
+            chat_api.event_bus_module.bus.unsubscribe(b["id"], q)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["id"], b["id"])
+        self.assertEqual(body["position"], 2.5)
+        # The store reflects the new order: A (1.0), B (2.5), C (3.0).
+        _, listed = _request(self.base + "/api/chats")
+        self.assertEqual([ch["id"] for ch in listed["chats"]],
+                         [a["id"], b["id"], c["id"]])
+        self.assertEqual([ch["position"] for ch in listed["chats"]],
+                         [1.0, 2.5, 3.0])
+        # The chat channel carried a chat_reordered event.
+        reordered = [e for e in events if e["type"] == "chat_reordered"]
+        self.assertEqual(len(reordered), 1)
+        self.assertEqual(reordered[0]["payload"],
+                         {"chatId": b["id"], "position": 2.5})
+
+    def test_reorder_non_numeric_position_is_400(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        status, body = _request(
+            self.base + "/api/chats/%s/position" % created["id"], "POST",
+            {"position": "left"})
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+
+    def test_reorder_missing_position_is_400(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        status, body = _request(
+            self.base + "/api/chats/%s/position" % created["id"], "POST", {})
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+
+    def test_reorder_unknown_chat_is_404(self):
+        status, body = _request(self.base + "/api/chats/nope/position",
+                                "POST", {"position": 1.0})
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
     def test_delete_chat_with_running_turn_is_409(self):
         def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
             store.add_message(chat_id, "user", user_text)

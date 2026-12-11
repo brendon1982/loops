@@ -1,33 +1,24 @@
-# Progress — Goal 69: Chat position column
-
-## Status: COMPLETE
+# Progress — Goal 70: Chat reorder API endpoint
 
 ## Done
 
-1. **Migration 3** (`ralphman/migrations/chat_migrations.py`):
-   `_add_position_column` — `migrations.add_column(conn, "chats", "position", "REAL")`
-   plus a backfill assigning positions 1.0, 2.0, 3.0 … in `created ASC, id ASC`
-   order. Appended to `CHATS_SCHEMA`; shipped migrations untouched.
-
-2. **Store** (`ralphman/chats.py`):
-   - `list_chats()` orders by `position ASC, id ASC` and returns `position`
-     (still hides `classified`).
-   - `create_chat()` appends at the end (last position + 1) and returns the
-     position.
-   - New `reorder_chat(chat_id, position)` — position used as-is (mirrors
-     `BoardStore.reorder`'s `column=None` path), raises `ChatNotFoundError`
-     for unknown ids, no history concept added.
-   - `get_chat` also exposes `position`; `rename_chat`/`delete_chat`/`_touch`
-     verified working with the new column.
-
-3. **Tests** (`ralphman/tests/test_chats.py`):
-   - increasing positions on create; list orders by position and exposes it;
-     reorder between two others (midpoint values); unknown id raises;
-     rename/delete still work; v2 catalogue (user_version 2, no position
-     column) migrates to 3 with distinct positions preserving creation order;
-     updated the legacy-bootstrap column assertion to include `position`.
+- **Route** (`ralphman/chat_api.py`): new `reorder_chat(chat_id, position)`
+  helper validates `position` is a number (bool rejected → ValueError → 400),
+  writes via `ChatStore.reorder_chat` (ChatNotFoundError → 404), publishes
+  `chat_reordered` `{"chatId", "position"}` on the chat's bus channel
+  (same publish helper as the rename flow), and returns the updated record.
+  `handle_chats_post` gained a `.../position` branch matching the existing
+  path-matching style; `server.py` already dispatches all `/api/chats/...`
+  POSTs to `handle_chats_post`, so no server change was needed.
+- **Client** (`ralphman/static/js/api.js`): `reorderChat(id, position)`
+  POSTs `{position}` to `/api/chats/<id>/position`, following the existing
+  method style.
+- **Tests** (`ralphman/tests/test_chat_endpoints.py`): reorder success
+  (updated record returned, `list_chats` reflects new order, `chat_reordered`
+  event published on the chat channel), non-numeric position → 400, missing
+  position → 400, unknown chat id → 404.
 
 ## Verification
 
-- `python -m unittest ralphman.tests.test_chats` — 49 tests OK.
-- `python run_tests.py` — full suite PASS (15/15 files, js PASS).
+- `python -m unittest tests.test_chat_endpoints -v` — 23/23 pass.
+- `python run_tests.py` — 15/15 test files pass (RESULT: PASS, js: PASS).
