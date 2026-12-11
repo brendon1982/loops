@@ -293,6 +293,26 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         messages = self.store.list_messages(chat["id"])
         self.assertEqual(messages[0]["tool_call_id"], "c1")
 
+    def test_usage_round_trips_through_add_and_list(self):
+        """Goal 47: a usage dict written via add_message comes back as a dict."""
+        chat = self.store.create_chat()
+        usage = {"prompt_tokens": 100, "completion_tokens": 20,
+                 "total_tokens": 120}
+        self.store.add_message(chat["id"], "assistant", "hi", usage=usage)
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual(messages[0]["usage"], usage)
+        # The stored message returned by add_message carries it too.
+        stored = self.store.add_message(chat["id"], "assistant", "again",
+                                        usage=usage)
+        self.assertEqual(stored["usage"], usage)
+
+    def test_message_without_usage_has_no_usage_key(self):
+        """Goal 47: no usage written means no usage key (not an empty dict)."""
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "assistant", "hi")
+        messages = self.store.list_messages(chat["id"])
+        self.assertNotIn("usage", messages[0])
+
     def test_invalid_role_raises(self):
         chat = self.store.create_chat()
         with self.assertRaises(ValueError):
@@ -433,11 +453,19 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(_table_ddl(conn, "messages"), ddl_before)
+                # Migration 0002 added the nullable ``usage`` column
+                # (goal 47); the rest of the schema is unchanged.
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
+                # ALTER TABLE ADD COLUMN appends, so usage sits last.
+                self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
+                                        "tool_call_id", "created", "usage"])
+                self.assertNotEqual(ddl_before, _table_ddl(conn, "messages"))
             finally:
                 conn.close()
             self.assertEqual(len(messages), 1)
             self.assertEqual(messages[0]["content"], "old message")
+            # Old messages predate the usage column: no usage key.
+            self.assertNotIn("usage", messages[0])
             # And the migrated database still accepts writes.
             store.add_message(chat_id, "user", "new message")
             self.assertEqual(len(store.list_messages(chat_id)), 2)

@@ -525,7 +525,8 @@ class ChatStore:
                 "Chat store is closed; refusing to write after shutdown.")
 
     def add_message(self, chat_id: str, role: str, content: str = "",
-                    tool_calls=None, tool_call_id: str = None) -> dict:
+                    tool_calls=None, tool_call_id: str = None,
+                    usage: dict = None) -> dict:
         """Append one message to a chat. Returns the stored message.
 
         Raises :class:`ChatStoreClosedError` if the store was already
@@ -553,14 +554,16 @@ class ChatStore:
                 try:
                     with conn:  # commits on exit: the per-message durability
                         cursor = conn.execute(
-                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, created) "
-                            "VALUES (?, ?, ?, ?, ?)",
+                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, usage, created) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
                             (role, content or "",
                              json.dumps(tool_calls) if tool_calls else None,
-                             tool_call_id, now),
+                             tool_call_id,
+                             json.dumps(usage) if usage else None,
+                             now),
                         )
                         row = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, created "
+                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
                             "FROM messages WHERE seq = ?",
                             (cursor.lastrowid,),
                         ).fetchone()
@@ -668,7 +671,7 @@ class ChatStore:
                 try:
                     with conn:
                         rows = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, created "
+                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
                             "FROM messages ORDER BY seq ASC"
                         ).fetchall()
                 finally:
@@ -749,4 +752,17 @@ def _message_from_row(row: sqlite3.Row) -> dict:
             message["tool_calls"] = []
     if row["tool_call_id"]:
         message["tool_call_id"] = row["tool_call_id"]
+    # Goal 47: the token usage dict when the column carries one; the key
+    # is absent otherwise (null column, or a row from a database that
+    # predates the migration — the migration guarantees the column on
+    # every migrated database, but the lookup stays defensive).
+    try:
+        usage = row["usage"]
+    except (IndexError, KeyError):
+        usage = None
+    if usage:
+        try:
+            message["usage"] = json.loads(usage)
+        except ValueError:
+            message["usage"] = None
     return message

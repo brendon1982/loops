@@ -67,12 +67,23 @@ def _create_messages_table(conn):
     )
 
 
+@migrations.migration(2, "add usage column to messages table")
+def _add_usage_column(conn):
+    # Goal 47: persist the token usage (prompt/completion/total counts)
+    # reported by the model on each assistant message, so the history
+    # carries a point-in-time series of context sizes. Nullable JSON
+    # text: messages without usage (user/tool turns, older assistant
+    # messages) keep NULL.
+    migrations.add_column(conn, "messages", "usage", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
-CHAT_MESSAGES_SCHEMA = migrations.Schema("chat-messages", [_create_messages_table])
+CHAT_MESSAGES_SCHEMA = migrations.Schema(
+    "chat-messages", [_create_messages_table, _add_usage_column])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

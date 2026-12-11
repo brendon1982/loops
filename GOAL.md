@@ -1,52 +1,51 @@
-# Goal 46: Capture `usage` in the shared API client
+# Goal 47: Persist token usage on chat assistant messages
 
-The chat stops working when it hits the model's context window, with
-no visibility into how much context is being used. The first step of
-surfacing context usage is getting the numbers at all: OpenAI-
-compatible `/chat/completions` responses include a `usage` object
-(`prompt_tokens`, `completion_tokens`, `total_tokens`), and
-`shared/api_client.py::chat` currently discards it — it returns only
-`choices[0].message`.
+Depends on goal 46 (usage captured by `shared/api_client.py::chat`).
+
+The chat store (`ralphman/chats.py`, per-chat SQLite databases) records
+every message but knows nothing about token usage. Persist the usage
+from each model call on the assistant message that produced it, so the
+history carries a point-in-time series of context sizes.
 
 ## What to build
 
-1. **Surface usage from `chat()`.** Change `shared/api_client.py::chat`
-   so callers can see the response's `usage` object alongside the
-   assistant message. Preferred shape: return the message dict with a
-   `usage` key attached (e.g. `{"content": ..., "tool_calls": ...,
-   "usage": {...}}`), or a small result wrapper — pick whichever keeps
-   the existing call sites simplest. The `usage` value must be the raw
-   dict from the response (or None when the response omits it).
+1. **Migration.** Add a nullable `usage` column (JSON text) to the
+   `messages` table via the existing migration machinery
+   (`ralphman/migrations/`, `user_version` stamping — see
+   `CHAT_MESSAGES_SCHEMA` and how `_migrate_chat_db` in `chats.py`
+   applies it). Old databases must migrate cleanly on first connect.
 
-2. **Backward compatibility is the hard constraint.** `chat()` is
-   called by three engines:
-   - `ralphman/chat_engine.py::run_chat_turn` (the chat),
-   - `ralphman/loop/engine.py` (the Ralph loop),
-   - `ralphman/agent/runner.py` (the bounded agent runner, via
-     `_make_default_chat`).
-   Tests across all three inject fake `chat_fn`s that return bare
-   message dicts with no `usage` key. Every consumer must treat a
-   missing `usage` as "unknown" and never crash. This goal only
-   *captures* usage — persisting it (goal 47) and emitting events
-   (goal 48) are separate goals; do not wire those here.
+2. **Store API.**
+   - `add_message(chat_id, role, content, ...)` accepts an optional
+     `usage` dict; it is serialised to JSON on write. Only assistant
+     messages will carry it in practice, but the column is generic.
+   - `_message_from_row` / `list_messages` return the parsed `usage`
+     dict (or None when the column is null).
 
-3. **Tests** (extend the existing api_client tests):
-   - usage is captured and returned when the response includes it;
-   - a response without `usage` yields no usage (None / absent key),
-     and the message itself is unchanged;
-   - the loop engine and agent runner still work unchanged with fake
-     chat clients that return bare message dicts (no usage).
+3. **Chat engine wiring.** In `ralphman/chat_engine.py::run_chat_turn`,
+   every model call returns a message that may carry `usage` (goal 46).
+   Pass it through to `_add("assistant", ...)` for both assistant
+   messages (the tool-call turns and the final reply). When usage is
+   absent, store nothing — do not write an empty dict.
+
+4. **Tests:**
+   - an old-format chat database migrates and old messages read back
+     with `usage=None`;
+   - usage round-trips through `add_message` / `list_messages`
+     (dict in, dict out);
+   - `run_chat_turn` with a fake `chat_fn` that returns usage stores it
+     on the assistant messages; a fake without usage stores nothing.
 
 ## Constraints
 
-- `shared/api_client.py` is registry-neutral and must not import
-  `ralphman/` or `tools/`.
-- Do not change the request payload, retry behaviour, or model
-  resolution.
+- The migration must be additive and idempotent; no schema changes to
+  other tables.
+- Do not change the message ordering, the seq semantics, or the
+  batching/commit behaviour of `add_message`.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `chat()` returns usage when the endpoint provides it; all three
-  engines and their tests are unaffected when it doesn't.
-- New tests cover both the present and absent cases.
+- Assistant messages persist and return their usage; pre-existing
+  chats and messages are untouched and readable.
+- New tests cover migration, round-trip, and engine wiring.

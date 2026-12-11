@@ -370,13 +370,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                           tools=TOOLS, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
+        # Goal 47: the model call may carry token usage (goal 46).
+        # Persist it on the assistant message when present; when absent
+        # (or None) store nothing — no empty dict.
+        usage = message.get("usage") or None
         if tool_calls:
             messages.append({
                 "role": "assistant",
                 "content": content or None,
                 "tool_calls": tool_calls,
             })
-            _add("assistant", content, tool_calls=tool_calls)
+            _add("assistant", content, tool_calls=tool_calls, usage=usage)
             blocked_commands: list = []
             stop_requested = False
             for call in tool_calls:
@@ -492,6 +496,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         reply = content
         break
 
-    _add("assistant", reply)
+    _add("assistant", reply, usage=usage)
     emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}

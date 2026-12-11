@@ -92,6 +92,34 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(messages[0]["content"], "hello")
         self.assertEqual(messages[1]["content"], "hi there")
 
+    def test_usage_is_stored_on_assistant_messages(self):
+        """Goal 47: usage from the model call is persisted on the message."""
+        usage = {"prompt_tokens": 50, "completion_tokens": 10,
+                 "total_tokens": 60}
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        self._turn(chat_fn)
+        messages = self.store.list_messages(self.chat["id"])
+        assistants = [m for m in messages if m["role"] == "assistant"]
+        self.assertEqual(len(assistants), 2)
+        for message in assistants:
+            self.assertEqual(message["usage"], usage)
+
+    def test_missing_usage_stores_nothing(self):
+        """Goal 47: a fake without usage stores no usage key at all."""
+        chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
+        self._turn(chat_fn)
+        messages = self.store.list_messages(self.chat["id"])
+        assistant = [m for m in messages if m["role"] == "assistant"][0]
+        self.assertNotIn("usage", assistant)
+
     def test_system_prompt_is_sent_first(self):
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn)
