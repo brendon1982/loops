@@ -527,11 +527,8 @@ function createChatModule(deps) {
     return (chat && chat.title) || "Chat";
   }
 
-  function formatDate(epochSeconds) {
-    if (!epochSeconds) return "";
-    const date = new Date(epochSeconds * 1000);
-    return date.toLocaleDateString() + " " + date.toLocaleTimeString();
-  }
+  // formatDate lives in board-helpers.js (loaded before this file); the
+  // bodies were identical, so the module-local copy was removed.
 
   // Render messages oldest-to-newest: the first message ends up at the top
   // of the scroll area, the newest at the bottom. Resets the seen-seq set

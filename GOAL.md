@@ -1,92 +1,94 @@
-# Goal 56: Wire `context_usage` into the client event stream (meter never updates live)
+# Goal 57: Extract shared helpers from board.js into board-helpers.js
 
-Depends on nothing. Frontend-only change (`ralphman/static/js/events.js`
-+ optionally `chat.js` + JS tests). The server side is verified correct.
+Depends on nothing. First step of the board.js split (goals 57-61).
+Frontend-only change (`ralphman/static/js/` + `static/partials/foot.html`
++ `ralphman/tests/load.js`). No behavior changes.
 
-## The bug
+## Why
 
-The chat header's context meter (goal 49) never updates during a live
-turn, even though the server publishes a `context_usage` event after
-every model call and the frame is confirmed arriving in the browser
-(DevTools EventStream tab).
+`ralphman/static/js/board.js` is 2,166 lines (~85 KB) — roughly 4x the
+next-largest production file. The loop exhausts its step budget just
+reading the file. The plan (goals 57-61) is to split it into sibling
+modules along its existing commented section seams, then split
+`board.test.js` to mirror the structure. This goal is the first, smallest
+step: pull the small shared helpers out so the later extractions have a
+clean home for them and a proven wiring pattern to follow.
 
-Root cause: `static/js/events.js` keeps a `KNOWN_EVENTS` allowlist
-(lines ~15-18) and `connect()` registers an EventSource listener only
-for the types in that list:
+## Current structure (verified)
 
-```js
-const KNOWN_EVENTS = [
-  "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
-  "duplicate_warning", "duplicate_blocked", "chat_updated",
-];
-```
+`board.js` is one `createBoardModule(deps)` closure. Its sections, by
+line marker (verify against current code — line numbers drift):
 
-`context_usage` is missing, so no listener is ever attached for it and
-`dispatch("context_usage", ...)` never runs — the `chat.js` subscriber
-(`stream.subscribe("context_usage", ...)`) is registered in the handler
-registry but never fed. SSE frames with no registered listener are
-silently dropped by the browser.
+- `// -- helpers` (~160): `truncate`, `formatDate`, `setMessage`
+- `// -- board rendering` (~189)
+- `// -- drag and drop` (~386), `// -- moves` (~423)
+- `// -- system controls` (~449)
+- `// -- feature dialog` (~536)
+- `// -- feature dialog: pipeline section` (~723)
+- `// -- live pipeline updates` (~1002)
+- `// -- goal dialog: events` (~1147) — includes the event-rendering
+  helpers `buildEventNode`, `buildEventWrapper`, `buildToolCallBubble`,
+  `buildCollapsible`, `noteText`, `textNode`, `isAtBottom`, `scrollBottom`
+- `// -- goal dialog: the iteration rail` (~1430)
+- `// -- goal dialog: history` (~1516)
+- `// -- goal dialog: the "Goal" tab` (~1584)
+- `// -- goal dialog: open/close` (~1859)
+- `// -- SSE wiring` (~1980), `// -- refresh` (~2083), `// -- wiring` (~2122)
 
-Why it looks like it sometimes works: the meter is reconciled when a
-chat is opened (`get_chat` returns `contextUsage`, goal 49), so it
-shows the value from chat-open time and then goes stale for the rest
-of the session.
-
-## Verified-correct server side (do not touch)
-
-- `chat_engine._emit_context_usage` emits after every model call
-  (covered by `test_chat_engine.py`: one event per model call).
-- `sse.py` writes frames generically (`event: <type>\ndata: <payload>`),
-  no filtering.
-- `chat_api.get_chat` carries `contextUsage` for open/reconnect
-  reconciliation.
+The event-rendering helpers are used by BOTH the pipeline section and the
+goal dialog (e.g. `buildEventNode` is called at ~991 in the pipeline live
+update and ~1162/~1419 in the goal dialog). They are the natural shared
+core.
 
 ## What to build
 
-1. **The fix**: add `"context_usage"` to `KNOWN_EVENTS` in
-   `static/js/events.js`.
+1. **Create `ralphman/static/js/board-helpers.js`** — `"use strict";`, a
+   plain browser script (no ES modules / imports; same convention as the
+   other `static/js` files, which are loaded as ordered `<script>` tags
+   and share the global scope). Move these helpers out of
+   `createBoardModule` into it as top-level function declarations:
+   - `truncate`, `formatDate`, `setMessage`
+   - `textNode`, `isAtBottom`, `scrollBottom`, `noteText`
+   - `buildEventNode`, `buildEventWrapper`, `buildToolCallBubble`,
+     `buildCollapsible`
 
-2. **Reconnect reconciliation** (recommended, same change): the
-   `reconnect` dispatch payload in `events.js` (`refetchAttempt`)
-   carries only `{chatId, messages, turnRunning}` — not
-   `contextUsage` — and `chat.js`'s `reconnect` handler does not
-   re-render the meter. After a dropped SSE connection the meter keeps
-   its stale value until the user switches chats and back. Include
-   `contextUsage` in the reconnect payload (the refetched chat record
-   already carries it) and call `renderContextMeter(chat.contextUsage
-   || null)` in the `reconnect` handler, same discipline as the
-   chat-open path.
+   Keep each function's body identical. If a helper closes over module
+   state (e.g. `setMessage` writes to a message element), pass what it
+   needs as a parameter or have it resolve the element itself — do NOT
+   leave a hidden dependency on `createBoardModule`'s closure. Audit each
+   moved function for closure variables and make them explicit.
 
-3. **Regression test** — the existing `chat.test.js` meter tests emit
-   via `streamStub.emit` directly, bypassing `events.js`, which is why
-   they never caught this. Add coverage that goes through the real
-   wiring:
-   - Assert the EventSource (harness fake) gets a listener registered
-     for `context_usage` on connect — i.e. every type in
-     `KNOWN_EVENTS` is wired, or at minimum that a `context_usage`
-     frame delivered to the fake EventSource reaches
-     `renderContextMeter`.
-   - If the harness fake EventSource cannot deliver synthetic frames,
-     extend it minimally to allow dispatching a named event to its
-     registered listeners.
-   - For the reconnect change: a test that a `reconnect` dispatch
-     carrying `contextUsage` updates the meter.
+2. **Wire the script tag**: add
+   `<script src="js/board-helpers.js"></script>` to
+   `ralphman/static/partials/foot.html` BEFORE the `js/board.js` tag
+   (order matters: helpers must be defined before board.js runs).
+
+3. **Wire the test loader**: add `"board-helpers.js"` to the file list in
+   `loadClientModules()` in `ralphman/tests/load.js`, before `"board.js"`.
+   If any test references a moved helper by name, add it to the
+   `__exports` `Object.assign` line in the same file.
+
+4. **Delete the moved functions from board.js.** Because these are plain
+   scripts sharing the vm context / window scope, the top-level function
+   declarations in `board-helpers.js` are visible to `board.js` — no
+   import/export plumbing needed.
+
+5. **Verify**: `cd ralphman && node tests/run-all.js` — ALL test files
+   must pass (currently 12/12 files, 66 tests green). Do not modify test
+   expectations; only `load.js` wiring changes are allowed.
 
 ## Constraints
 
-- No backend changes: no engine, bus, SSE, or API changes.
-- Do not disturb the existing meter rendering, thresholds, or the
-  chat-open reconciliation path.
-- Note: goal 62/63 (browser-faithful `children` harness) may be in
-  flight — follow its conventions if touching harness or app DOM code.
+- No behavior changes. No renames of anything tests reference.
+- Keep the diff mechanical — this is a pure move, not a redesign.
+- Do not touch the goal dialog or pipeline sections beyond deleting the
+  moved helper function bodies.
+- Follow existing code style and comment conventions.
 
 ## Definition of done
 
-- A `context_usage` frame arriving on the SSE stream updates the
-  header meter in place during a live turn (no chat switch needed).
-- After an SSE reconnect, the meter reconciles from the refetched
-  record instead of keeping a stale value.
-- New tests cover the events.js wiring for `context_usage` and the
-  reconnect reconciliation; existing meter tests stay green.
-- `node ralphman/tests/run-all.js` green (modulo goal 62/63's
-  expected-red state if in flight); `python run_tests.py` green.
+- `ralphman/static/js/board-helpers.js` exists with the helpers above as
+  top-level functions; `board.js` no longer defines them.
+- `foot.html` and `tests/load.js` load `board-helpers.js` before `board.js`.
+- `cd ralphman && node tests/run-all.js` fully green (12/12 files).
+- `board.js` line count dropped by roughly the size of the moved helpers.
