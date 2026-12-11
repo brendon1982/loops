@@ -754,6 +754,38 @@ function installFetch(routes) {
 
 // ---------------------------------------------------------------- runner
 
+// Per-test timeout. A test that never settles (e.g. awaiting a promise
+// that never resolves) would otherwise wedge the whole run silently:
+// no further output, no exit, and the process looks "hung" to anyone
+// wrapping it in `timeout`. With this, the wedged test is reported as
+// a failure and the run continues.
+const TEST_TIMEOUT_MS = Number(process.env.HARNESS_TEST_TIMEOUT_MS) || 30000;
+
+// Runs `fn` with a timeout. Resolves true if fn settled in time,
+// false if it timed out. The losing promise is left dangling on
+// purpose: a test that eventually settles after its timeout has been
+// reported must not corrupt the run's output.
+function withTimeout(fn, ms, label) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+    // NOTE: deliberately NOT unref'd. An unref'd timer does not keep
+    // the event loop alive, so if the test's own promise never settles
+    // and nothing else holds the loop, Node exits silently (beforeExit)
+    // before the timeout ever fires — the run ends with no summary and
+    // exit code 0, which is worse than a hang. A ref'd timer fires,
+    // the race resolves, and run() force-exits with a proper failure.
+  });
+  return Promise.race([Promise.resolve().then(fn).then(() => true), timeout])
+    .then((settled) => {
+      clearTimeout(timer);
+      if (!settled) {
+        console.log("      (timed out after " + ms + "ms: " + label + ")");
+      }
+      return settled;
+    });
+}
+
 async function run() {
   let passed = 0;
   let failed = 0;
@@ -763,7 +795,8 @@ async function run() {
     for (const test of suite.tests) {
       try {
         for (const hook of suite.beforeEach) await hook();
-        await test.fn();
+        const settled = await withTimeout(test.fn, TEST_TIMEOUT_MS, test.name);
+        if (!settled) throw new Error("test timed out after " + TEST_TIMEOUT_MS + "ms");
         for (const hook of suite.afterEach) await hook();
         passed++;
         console.log("  \u2713 " + test.name);
@@ -777,6 +810,11 @@ async function run() {
     for (const hook of suite.after) await hook();
   }
   console.log("\n" + passed + " passed, " + failed + " failed");
+  // Force-exit so a failing test is never mistaken for a hanging one:
+  // a test that left a ref'd timer/handle pending would otherwise keep
+  // the event loop alive after the results were printed. process.exit()
+  // flushes already-written console output synchronously on POSIX and
+  // Windows, and the exit code is passed explicitly.
   process.exit(failed > 0 ? 1 : 0);
 }
 
