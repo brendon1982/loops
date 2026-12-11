@@ -1,56 +1,56 @@
-# Progress — Goal T1: Shared token-usage helper
+# Progress — Goal T2: Loop engine + agent runner — completion-only token totals
 
-## Status: COMPLETE (pending commit)
+## Status: COMPLETE (committed as 58fe7ef)
 
 ## What was done
 
-- **Created `shared/token_usage.py`** — the single shared helper for
-  iteration token totals:
-  - `call_usage(usage) -> dict | None` — normalises one call's raw
-    OpenAI-style usage dict into `{"prompt": int, "completion": int}`.
-    Returns `None` for missing, malformed, or non-numeric usage
-    (skip-don't-zero convention matching
-    `ralphman/loop/engine.py::_usage_total`). `completion_tokens`
-    defaults to 0 when absent; missing/non-numeric `prompt_tokens`
-    makes the dict unusable. `total_tokens` is deliberately ignored
-    (it double-counts the prompt across calls).
-  - `accumulate(total, usage) -> dict | None` — folds one call into a
-    running `{"prompt_max": int, "completion": int}` accumulator.
-    `prompt_max` is the **max** prompt seen (peak context, never a
-    sum); `completion` is the **sum** of completions. `None` when no
-    call has reported usable usage. The accumulator is not mutated.
-  - Docstrings explicitly state why prompt tokens are never summed
-    (every call re-sends the whole conversation; summing counted the
-    same tokens once per call — 26-step iteration reported ~450k vs
-    ~26k real context) so the next reader does not "fix" it back.
+- **`ralphman/loop/engine.py`**
+  - Deleted `_usage_total` (the prompt-inclusive per-call sum).
+  - The step loop now folds each call's usage through
+    `shared.token_usage.accumulate` into a private
+    `_token_total` accumulator (`{"prompt_max", "completion"}`);
+    `state.iteration_tokens` is set to the accumulator's
+    `completion` sum — the value written to `iterations.tokens`.
+  - `state.iteration_tokens` is reset per iteration together with
+    `_token_total`.
+  - Updated the `LoopState.iteration_tokens` docstring to
+    completion-only semantics.
+- **`ralphman/agent/runner.py`**
+  - Same replacement for the `state.tokens` accumulation; the raw
+    accumulator lives in `_token_total`, `state.tokens` (and thus
+    `AgentResult.tokens`) is the summed completion tokens.
+  - Updated the `AgentResult.tokens` and `_AgentState.tokens`
+    docstrings.
+- **`ralphman/loop/sinks.py`** — `iteration_finish` docstrings
+  (protocol, `MemorySink`, DB sink) now describe completion-only
+  semantics.
+- **Tests**
+  - `ralphman/loop/tests/test_engine.py::TestIterationTokenTotals`
+    expectations updated to completion sums (120→20, 470→70, etc.);
+    added `test_growing_prompt_is_not_summed` (three calls with
+    prompts 1000/2500/4000 and completions 30/40/50 → recorded 120,
+    where the old arithmetic reported 7940).
+  - `ralphman/agent/tests/test_runner.py::TestResultTokenTotals`
+    updated (470→70, 40→10, malformed-skip 10→3, failed paths 5→1 /
+    60→24 / 4→2, stopped 12→1). Note: the step-cap case actually
+    makes 6 calls (the old comment "two calls" was wrong — verified
+    against the pre-change code: 6 calls × 10 = 60), so completion
+    sum is 6 × 4 = 24.
+  - Malformed-usage-skip and no-usage-is-None cases kept.
+  - Coordinator tests (`PipelineStepTokenTest`) assert pass-through
+    of whatever the runner reports — no change needed.
 
-- **Created `shared/tests/test_token_usage.py`** — 13 tests:
-  - Full usage dict normalisation; `total_tokens` ignored.
-  - `None` for missing dict, non-dict, missing `prompt_tokens`,
-    non-numeric prompt/completion.
-  - Growing-prompt regression case mirroring the real data
-    (`.ralph/20261211-211831-976473`: step 1 prompt 2,572 → step 26
-    prompt 26,134): asserts `prompt_max` is the largest prompt and
-    `completion` is the sum, and that the old summing arithmetic
-    would give a different (larger) number.
-  - Shrinking prompt keeps the peak; unusable calls leave the
-    accumulator unchanged; accumulator not mutated.
+## Decision: what `iterations.tokens` stores now
 
-## Constraints honoured
-
-- No caller changed: `ralphman/loop/engine.py::_usage_total` and all
-  other consumers untouched (T2/T3 will wire them up).
-- No stored-data or migration changes.
+The column keeps its int shape and now stores the **sum of
+completion tokens** across the iteration's model calls. Prompt tokens
+are the running context (re-sent on every call) and are never summed;
+the peak context size is tracked internally by the shared accumulator
+(`prompt_max`) but deliberately not persisted — recording it would be
+a schema change, out of scope for this goal. Old rows keep their
+inflated values; no backfill.
 
 ## Verification
 
-- `python -m unittest shared.tests.test_token_usage -v` → 13 tests OK.
-- `python run_tests.py` → RESULT: PASS (js: PASS), 16/16 files.
-- `python run_tests_parallel.py` → RESULT: PASS (68 python modules,
-  1460 tests, 0 failures) — includes `shared/tests/test_token_usage`.
-
-## Next (T2/T3, not this goal)
-
-- T2: replace `_usage_total` in `ralphman/loop/engine.py` and the
-  agent runner with `shared.token_usage.accumulate`.
-- T3: fix the Logs screen's recomputation.
+- `python -m unittest ralphman.loop.tests.test_engine ralphman.agent.tests.test_runner` — 60 tests OK.
+- `python run_tests.py` — full suite PASS (16/16 files, js PASS).

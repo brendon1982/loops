@@ -24,9 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from shared.normalization import normalize_tool_calls, normalize_tool_result
+from shared.token_usage import accumulate
 from tools import consolidation_registry, review_registry
 
-from ralphman.loop.engine import _usage_total, resolve_shell
+from ralphman.loop.engine import resolve_shell
 from ralphman.loop.settings import Settings
 from ralphman.loop.sinks import EventSink
 
@@ -51,11 +52,12 @@ class AgentResult:
     iterations: int = 0
     steps: int = 0
     final: str = ""
-    #: The run's total token usage (``prompt_tokens +
-    #: completion_tokens`` summed across every model call), or ``None``
-    #: when no call reported usage (goal 65). Distinct from
-    #: ``iterations``: this is a token count, never a step/iteration
-    #: count.
+    #: The run's total token usage: ``completion_tokens`` summed across
+    #: every model call (goal T2 — completion-only; prompt tokens are
+    #: the running context, re-sent on every call, and are never
+    #: summed), or ``None`` when no call reported usage (goal 65).
+    #: Distinct from ``iterations``: this is a token count, never a
+    #: step/iteration count.
     tokens: int | None = None
 
 
@@ -73,9 +75,15 @@ class _AgentState:
     max_iterations: int
     max_steps: int
     steps: int = 0
-    #: Running token total across every model call in the run (goal 65);
-    #: ``None`` until the first call reports usage.
+    #: Running token total across every model call in the run: summed
+    #: completion tokens only (goal T2; goal 65); ``None`` until the
+    #: first call reports usage.
     tokens: int | None = None
+    #: The raw ``{"prompt_max", "completion"}`` accumulator behind
+    #: ``tokens`` (goal T2), kept so the shared helper can fold in the
+    #: peak prompt size even though only the completion sum is
+    #: reported. ``None`` until the first usable call.
+    _token_total: dict | None = None
     started: float = field(default_factory=time.time)
     #: The run's tool registry wiring (set by :func:`run_agent`): the
     #: dispatch/labelling functions, the tool specs bound into the chat
@@ -353,11 +361,14 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
             "usage": usage,
         })
 
-        # Accumulate the run's token total; calls whose usage is missing
-        # or malformed are skipped (goal 65).
-        call_total = _usage_total(usage)
-        if call_total is not None:
-            state.tokens = (state.tokens or 0) + call_total
+        # Accumulate the run's token total (goal T2): completion tokens
+        # only — prompt tokens are the running context, re-sent on every
+        # call, and are never summed. Calls whose usage is missing or
+        # malformed are skipped (goal 65).
+        total = accumulate(state._token_total, usage)
+        if total is not None:
+            state._token_total = total
+            state.tokens = total["completion"]
 
         if calls:
             messages.append({

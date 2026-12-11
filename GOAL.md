@@ -1,75 +1,80 @@
-# Goal 78: Deliver chat_reordered on a channel the client actually listens to
+# Goal T2: Loop engine + agent runner — completion-only token totals
 
-Depends on goal 77 (done: the optimistic in-place update on drop).
+Second goal of the token-accounting series (T1–T3). Depends on T1
+(the shared helper). Fixes the two production accumulation sites that
+sum `prompt_tokens` across model calls: the loop engine's per-
+iteration total (written to the goal DB's `iterations.tokens`) and
+the agent runner's per-run total (written to the pipeline step's
+`tokens` column).
 
-## Context
+## Background
 
-Goal 77 fixed the dragging tab (optimistic local update). This goal
-fixes **other tabs/windows**: today `chat_api.py::reorder_chat`
-publishes `chat_reordered` on the reordered chat's own bus channel
-(`bus.publish(chat_id, ...)`), but the client has a single EventSource
-(`events.js`) that is attached to a chat channel only when that exact
-chat is open — so a reorder in tab 1 never reaches tab 2's list. The
-`chat_reordered` subscription in `chat.js` is currently dead weight in
-the common case.
+Two sites accumulate token totals with the same bug:
+
+- `ralphman/loop/engine.py` — `_usage_total` (lines ~171-185) returns
+  `prompt_tokens + completion_tokens` per call; the step loop
+  (~lines 493-497) accumulates it into `state.iteration_tokens`,
+  which `iteration_finish` writes to `iterations.tokens`
+  (`ralphman/loop/sinks.py`). Surfaced via `board_api.card_iterations`
+  / `_read_goal_iterations`.
+- `ralphman/agent/runner.py` — the same accumulation into
+  `state.tokens` (~lines 356-360), which becomes `AgentResult.tokens`
+  and is written by `ralphman/coordinator.py` (~lines 720-726,
+  758-763) into the pipeline step's `tokens` column, rendered by
+  `ralphman/static/js/board-pipeline.js` (~lines 117-123).
+
+Both inflate the number by an order of magnitude on long iterations
+because each call re-sends the whole conversation.
 
 ## What to build
 
-1. **Server: publish on a global channel** (`ralphman/chat_api.py`):
-   in `reorder_chat`, additionally publish `chat_reordered` on a
-   global channel that any tab can listen to. Preferred shape: a new
-   plain bus channel named `chats` (`bus.publish("chats", "chat_reordered",
-   {...})`) alongside — or instead of — the per-chat publish. Decide
-   deliberately: keeping the per-chat publish preserves the existing
-   contract for the open-chat case; dropping it simplifies, since the
-   client will listen on the global channel. Either way, document the
-   choice in the docstring.
-   - `sse.py`'s channel validation must accept the new channel name
-     (check `validate_sse_channel` and extend it; the board channels
-     `board`/`card-<id>`/`feature-<id>` are the precedent).
-   - `events.js`'s `BOARD_EVENTS`/`KNOWN_EVENTS` lists: add
-     `chat_reordered` to the channel event list so the client's
-     channel dispatch recognises it (check how unknown channel events
-     are handled and follow the existing pattern).
+1. **Loop engine** (`ralphman/loop/engine.py`):
+   - Replace `_usage_total` with the T1 shared helper
+     (`call_usage` / `accumulate`).
+   - `state.iteration_tokens` becomes the accumulator dict
+     (`{"prompt_max": ..., "completion": ...}`) or keeps a simple
+     shape — your call, but the value written to
+     `iterations.tokens` must be **completion tokens summed across
+     the iteration's calls**, never prompt-inclusive.
+   - Decide and justify in the completion comment what the
+     `iterations.tokens` column stores now (recommendation: the
+     completion sum, keeping the column a single int; if you also
+     want peak context recorded, that is a schema change — keep it
+     out of this goal unless trivially additive).
+   - Update the `LoopState.iteration_tokens` field docstring
+     (~lines 84-88) and the `iteration_finish` docstrings in
+     `ralphman/loop/sinks.py` to describe completion-only semantics.
 
-2. **Client: listen on the global channel regardless of selection**
-   (`ralphman/static/js/events.js` + `chat.js`): the chat view's
-   `chat_reordered` handler must receive the event even when no chat
-   is selected and even when the stream is attached to a board
-   channel. The single-EventSource constraint means the chat view
-   cannot simply open a second stream — pick the smallest approach
-   that works, e.g.:
-   - when the chat view is active and no chat is selected, attach the
-     stream to the `chats` channel (`attachChannel("chats")`), and
-     re-attach to the chat channel when a chat is selected; or
-   - mirror the board's pattern of wrapping channel events so the
-     chat view reconciles from whichever channel is live.
-   Whatever is chosen, the existing `chat_reordered` handler in
-   `chat.js` (re-sort + renderList) must fire on it, and goal 77's
-   optimistic update must remain idempotent with it.
+2. **Agent runner** (`ralphman/agent/runner.py`):
+   - Same replacement for the `state.tokens` accumulation
+     (~lines 356-360); `AgentResult.tokens` becomes the run's summed
+     completion tokens.
+   - Update the `AgentResult.tokens` and `AgentState.tokens`
+     docstrings (~lines 54-59, 76-78).
 
-3. **Tests**:
-   - `ralphman/tests/test_chat_endpoints.py`: a subscriber on the
-     global channel receives `chat_reordered` when a chat is
-     reordered (and the per-chat behaviour matches the documented
-     decision);
-   - `ralphman/tests/chat.test.js`: with the stream attached to the
-     global channel (no chat selected), emitting `chat_reordered`
-     re-sorts the list;
-   - SSE channel validation test for the new channel name if
-     `test_sse.py` covers channel acceptance.
+3. **Tests:**
+   - Update `ralphman/agent/tests/test_runner.py::
+     TestResultTokenTotals` — the expectations encode the old
+     summing (e.g. `test_tokens_sum_across_every_model_call`
+     asserts 120+350=470; under completion-only it is 20+50=70).
+     Keep the malformed-usage-skip and no-usage-is-None cases.
+   - Update the loop engine's iteration-token tests (goal 64
+     tests) to completion-only expectations, including a
+     growing-prompt case proving the prompt is not summed.
+   - Any coordinator tests asserting `tokens` pass-through.
 
 ## Constraints
 
-- Do not restructure the single-EventSource architecture beyond what
-  this goal needs; `attach`/`attachChannel` keep their semantics.
-- The event payload shape (`{chatId, position}`) stays the same.
-- Goal 77's optimistic update stays; this goal adds delivery, it does
-  not replace the local update.
+- Do not touch `ralphman/goals_api.py::_iteration_tokens` (that is
+  T3) or the UI readouts (per-message usage lines are correct).
+- No migration: the `iterations.tokens` and `pipeline_steps.tokens`
+  columns keep their int shape; only the meaning of the recorded
+  number changes. Old rows keep their inflated values — do not
+  backfill or rewrite history.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- A reorder in one tab updates the chat list in every other open tab
-  without a refresh, the per-chat publish behaviour is documented and
-  tested, and the suite is green.
+- Both accumulation sites use the shared helper; recorded iteration
+  and pipeline-step token numbers are completion sums; docstrings
+  and tests describe and assert the new semantics.

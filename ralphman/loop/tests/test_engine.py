@@ -667,7 +667,9 @@ class TestUsageInModelMessage(EngineTestBase):
 
 
 class TestIterationTokenTotals(EngineTestBase):
-    """``iteration_finish`` receives the summed per-iteration usage."""
+    """``iteration_finish`` receives the iteration's summed completion
+    tokens (goal T2 — completion-only; prompt tokens are the running
+    context, re-sent on every call, and are never summed)."""
 
     USAGE_A = {"prompt_tokens": 100, "completion_tokens": 20,
                "total_tokens": 120}
@@ -685,7 +687,8 @@ class TestIterationTokenTotals(EngineTestBase):
 
         self.assertEqual(result.status, "complete")
         self.assertEqual(len(sink.iterations), 1)
-        self.assertEqual(sink.iterations[0]["tokens"], 120)
+        # Completion only: 20, not 120 (prompt 100 is not counted).
+        self.assertEqual(sink.iterations[0]["tokens"], 20)
 
     def test_total_spans_multiple_steps_in_one_iteration(self):
         sink = MemorySink()
@@ -701,8 +704,9 @@ class TestIterationTokenTotals(EngineTestBase):
 
         self.assertEqual(result.status, "complete")
         self.assertEqual(result.iterations, 1)
-        # 120 (step 1) + 350 (step 2) = 470.
-        self.assertEqual(sink.iterations[0]["tokens"], 470)
+        # Completion only: 20 (step 1) + 50 (step 2) = 70. The prompts
+        # (100, then 300) are the growing context and are never summed.
+        self.assertEqual(sink.iterations[0]["tokens"], 70)
 
     def test_tokens_none_when_no_call_reports_usage(self):
         sink = MemorySink()
@@ -729,8 +733,9 @@ class TestIterationTokenTotals(EngineTestBase):
                           chat=chat)
 
         self.assertEqual(result.status, "complete")
-        # The malformed call contributes nothing; only USAGE_A counts.
-        self.assertEqual(sink.iterations[0]["tokens"], 120)
+        # The malformed call contributes nothing; only USAGE_A counts
+        # (completion 20, not prompt-inclusive 120).
+        self.assertEqual(sink.iterations[0]["tokens"], 20)
 
     def test_totals_are_reset_between_iterations(self):
         sink = MemorySink()
@@ -745,9 +750,35 @@ class TestIterationTokenTotals(EngineTestBase):
 
         self.assertEqual(result.status, "failed")
         self.assertEqual(result.iterations, 2)
-        # Each iteration reports its own total, not a running sum.
+        # Each iteration reports its own completion sum (20), not a
+        # running sum.
+        self.assertEqual(sink.iterations[0]["tokens"], 20)
+        self.assertEqual(sink.iterations[1]["tokens"], 20)
+
+    def test_growing_prompt_is_not_summed(self):
+        # Goal T2 regression: the prompt grows monotonically within an
+        # iteration (every call re-sends the whole conversation). The
+        # old arithmetic summed prompt+completion per call and inflated
+        # the total by an order of magnitude; the recorded total must
+        # be the completion sum only.
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": {"prompt_tokens": 1000, "completion_tokens": 30}},
+            {"content": "", "tool_calls": [
+                tool_call("c2", "read_file", {"path": "PROGRESS.md"})],
+             "usage": {"prompt_tokens": 2500, "completion_tokens": 40}},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": [],
+             "usage": {"prompt_tokens": 4000, "completion_tokens": 50}},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        # 30 + 40 + 50 = 120 completion tokens. The old summing would
+        # have reported 1350 + 2540 + 4050 = 7940.
         self.assertEqual(sink.iterations[0]["tokens"], 120)
-        self.assertEqual(sink.iterations[1]["tokens"], 120)
 
 
 class TestResultObject(EngineTestBase):

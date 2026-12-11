@@ -38,6 +38,7 @@ from shared.duplicates import (
 )
 from shared.normalization import normalize_tool_calls, normalize_tool_result
 from shared.prompts import progress_message, reflection_message
+from shared.token_usage import accumulate
 from tools.loop_registry_v2 import execute_tool, tool_metadata
 
 from .context import build_system_prompt
@@ -81,11 +82,17 @@ class _RunState:
     shell_kind: str
     shell_label: str
     steps: int = 0
-    #: Per-iteration token total: the sum of ``prompt_tokens +
-    #: completion_tokens`` across every model call in the current
-    #: iteration whose usage was known. ``None`` when no call in the
+    #: Per-iteration token total: the sum of ``completion_tokens``
+    #: across every model call in the current iteration whose usage was
+    #: known (goal T2 — completion-only; prompt tokens are the running
+    #: context and are never summed). ``None`` when no call in the
     #: iteration reported usage. Passed to ``iteration_finish``.
     iteration_tokens: int | None = None
+    #: The raw ``{"prompt_max", "completion"}`` accumulator behind
+    #: ``iteration_tokens`` (goal T2), kept so the shared helper can
+    #: fold in the peak prompt size even though only the completion
+    #: sum is reported. ``None`` until the first usable call.
+    _token_total: dict | None = None
     started: float = field(default_factory=time.time)
     #: The progress record store (goal C). ``None`` keeps the file-based
     #: PROGRESS.md fallback for standalone CLI use and tests.
@@ -166,23 +173,6 @@ def _looks_truncated_tool_call(content: str) -> bool:
     if "<tool_call>" not in content:
         return False
     return "</tool_call>" not in content
-
-
-def _usage_total(usage) -> int | None:
-    """The token total from one model call's usage dict, or ``None``.
-
-    Sums ``prompt_tokens + completion_tokens`` when both are present
-    and numeric; returns ``None`` for missing, malformed, or
-    non-numeric usage so the caller can skip the call.
-    """
-    if not isinstance(usage, dict):
-        return None
-    try:
-        prompt = int(usage.get("prompt_tokens"))
-        completion = int(usage.get("completion_tokens") or 0)
-    except (TypeError, ValueError):
-        return None
-    return prompt + completion
 
 
 def _truncated_tool_call_message(content: str) -> str:
@@ -269,6 +259,7 @@ def run_loop(
         while iteration < settings.max_iterations:
             iteration += 1
             state.iteration_tokens = None
+            state._token_total = None
             state.sink.iteration_start(iteration, state.now())
             state.emit(iteration, "iteration_start", None, {
                 "model": settings.model,
@@ -490,11 +481,15 @@ def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
             "usage": usage,
         })
 
-        # Accumulate the per-iteration token total; calls whose usage
-        # is missing or malformed are skipped (goal 64).
-        call_total = _usage_total(usage)
-        if call_total is not None:
-            state.iteration_tokens = (state.iteration_tokens or 0) + call_total
+        # Accumulate the per-iteration token total (goal T2):
+        # completion tokens only — prompt tokens are the running
+        # context, re-sent on every call, and are never summed.
+        # Calls whose usage is missing or malformed are skipped
+        # (goal 64).
+        total = accumulate(state._token_total, usage)
+        if total is not None:
+            state._token_total = total
+            state.iteration_tokens = total["completion"]
 
         # A truncated XML tool call is not a real turn: nudge the model
         # to retry with a structured call instead of ending the iteration

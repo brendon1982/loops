@@ -394,13 +394,15 @@ class TestUsageInModelMessage(RunnerTestBase):
 
 
 class TestResultTokenTotals(RunnerTestBase):
-    """``AgentResult.tokens`` is the run's summed token usage (goal 65).
+    """``AgentResult.tokens`` is the run's summed completion tokens.
 
-    Regression: the coordinator used to write the run's *iteration
-    count* into the pipeline step's ``tokens`` column, so every step
-    line reported iterations as tokens. The runner now carries a real
-    token total (``prompt_tokens + completion_tokens`` per model call)
-    and the coordinator passes that through.
+    Goal 65 regression: the coordinator used to write the run's
+    *iteration count* into the pipeline step's ``tokens`` column, so
+    every step line reported iterations as tokens. Goal T2 tightened
+    the arithmetic: the total is ``completion_tokens`` summed across
+    model calls only — prompt tokens are the running context, re-sent
+    on every call, and are never summed. The coordinator passes the
+    runner's total through unchanged.
     """
 
     def test_tokens_sum_across_every_model_call(self):
@@ -415,8 +417,9 @@ class TestResultTokenTotals(RunnerTestBase):
         result = self.run_agent(chat, sink)
 
         self.assertEqual(result.status, "complete")
-        # 120 + 350 across the two model calls — not the iteration count.
-        self.assertEqual(result.tokens, 470)
+        # Completion only: 20 + 50 across the two model calls — the
+        # prompts (100, 300) are the growing context, never summed.
+        self.assertEqual(result.tokens, 70)
         self.assertEqual(result.iterations, 1)
 
     def test_tokens_span_multiple_iterations(self):
@@ -432,8 +435,9 @@ class TestResultTokenTotals(RunnerTestBase):
 
         self.assertEqual(result.status, "complete")
         self.assertEqual(result.iterations, 1)
-        # 15 tokens in the first iteration, 25 in the second.
-        self.assertEqual(result.tokens, 40)
+        # Completion only: 5 + 5 across the two calls (prompts 10 and
+        # 20 are the growing context, never summed).
+        self.assertEqual(result.tokens, 10)
 
     def test_tokens_are_none_without_usage(self):
         sink = MemorySink()
@@ -456,7 +460,9 @@ class TestResultTokenTotals(RunnerTestBase):
         result = self.run_agent(chat, sink)
 
         self.assertEqual(result.status, "complete")
-        self.assertEqual(result.tokens, 10)
+        # The malformed call contributes nothing; only the second
+        # call's completion (3) counts.
+        self.assertEqual(result.tokens, 3)
 
     def test_tokens_are_reported_on_the_failed_paths(self):
         # Empty response.
@@ -464,16 +470,19 @@ class TestResultTokenTotals(RunnerTestBase):
                           "usage": {"prompt_tokens": 4, "completion_tokens": 1}}])
         result = self.run_agent(chat, MemorySink())
         self.assertEqual(result.status, "failed")
-        self.assertEqual(result.tokens, 5)
+        # Completion only: 1, not 5.
+        self.assertEqual(result.tokens, 1)
 
-        # Step cap exhausted: the last scripted reply repeats, so two
-        # steps means two calls at 10 tokens each.
+        # Step cap exhausted: the last scripted reply repeats, so every
+        # step is one call at 10 tokens each (prompt 6 + completion 4).
         chat = FakeChat([{"content": "", "tool_calls": [
             tool_call("c1", "read_file", {"path": "missing.txt"})],
             "usage": {"prompt_tokens": 6, "completion_tokens": 4}}])
         result = self.run_agent(chat, MemorySink(), max_steps=2)
         self.assertEqual(result.status, "failed")
-        self.assertEqual(result.tokens, 60)
+        # Completion only: 4 per call, six calls = 24 (the old
+        # prompt-inclusive summing reported 60).
+        self.assertEqual(result.tokens, 24)
 
         # Iteration cap exhausted: one call per iteration, two
         # iterations, 2 tokens each.
@@ -483,7 +492,8 @@ class TestResultTokenTotals(RunnerTestBase):
         result = self.run_agent(chat, MemorySink(), max_iterations=2,
                                 max_steps=1)
         self.assertEqual(result.status, "failed")
-        self.assertEqual(result.tokens, 4)
+        # Completion only: 1 per call, two calls.
+        self.assertEqual(result.tokens, 2)
 
     def test_tokens_are_reported_when_stopped(self):
         sink = MemorySink()
@@ -511,7 +521,8 @@ class TestResultTokenTotals(RunnerTestBase):
         )
 
         self.assertEqual(result.status, "stopped")
-        self.assertEqual(result.tokens, 12)
+        # Completion only: 1, not 12.
+        self.assertEqual(result.tokens, 1)
 
 
 if __name__ == "__main__":
