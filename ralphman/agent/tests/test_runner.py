@@ -361,5 +361,37 @@ class TestErrorPaths(RunnerTestBase):
                       chat=FakeChat([{"content": "x", "tool_calls": []}]))
 
 
+class TestUsageInModelMessage(RunnerTestBase):
+    """The ``model_message`` payload carries the chat's usage (or None)."""
+
+    USAGE = {"prompt_tokens": 11, "completion_tokens": 7,
+             "total_tokens": 18}
+
+    def test_usage_is_carried_when_present(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "done", "tool_calls": [], "usage": self.USAGE},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        event = sink.find("model_message")
+        self.assertEqual(event["payload"]["usage"], self.USAGE)
+
+    def test_usage_is_none_when_absent(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        event = sink.find("model_message")
+        # The key is present with value None (api_client contract).
+        self.assertIn("usage", event["payload"])
+        self.assertIsNone(event["payload"]["usage"])
+        # Nothing else changed.
+        self.assertEqual(event["payload"]["content"], "done")
+        self.assertEqual(event["payload"]["tool_calls"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

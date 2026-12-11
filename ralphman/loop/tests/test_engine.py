@@ -628,6 +628,44 @@ class TestDefaultChat(EngineTestBase):
         self.assertEqual(errors, [])
 
 
+class TestUsageInModelMessage(EngineTestBase):
+    """The ``model_message`` payload carries the chat's usage (or None)."""
+
+    USAGE = {"prompt_tokens": 11, "completion_tokens": 7,
+             "total_tokens": 18}
+
+    def test_usage_is_carried_when_present(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": [],
+             "usage": self.USAGE},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        event = sink.find("model_message", 1)
+        self.assertEqual(event["payload"]["usage"], self.USAGE)
+
+    def test_usage_is_none_when_absent(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        event = sink.find("model_message", 1)
+        # The key is present with value None (api_client contract).
+        self.assertIn("usage", event["payload"])
+        self.assertIsNone(event["payload"]["usage"])
+        # Nothing else changed.
+        self.assertEqual(event["payload"]["content"],
+                         "<promise>COMPLETE</promise>")
+        self.assertEqual(event["payload"]["tool_calls"], [])
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()

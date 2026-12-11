@@ -461,6 +461,7 @@ def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,
+            "usage": message.get("usage"),
         })
 
         # A truncated XML tool call is not a real turn: nudge the model

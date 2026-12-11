@@ -338,6 +338,7 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,
+            "usage": message.get("usage"),
         })
 
         if calls:
