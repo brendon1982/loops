@@ -23,6 +23,7 @@ additive.
 import argparse
 import multiprocessing
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,11 +114,28 @@ def shard(tasks, n):
     return [s for s in shards if s]
 
 
+#: Matches unittest's per-module summary line, e.g.
+#: ``Ran 17 tests in 0.312s`` (also ``OK (skipped=1)`` / ``FAILED ...``).
+_RAN_RE = re.compile(r"Ran (\d+) tests? in ")
+
+
+def _count_tests(output):
+    """Return the test count parsed from unittest output, or None.
+
+    unittest prints ``Ran N tests in Xs`` on stderr; the last match wins
+    (a module that runs nested suites still reports its own total).
+    """
+    matches = _RAN_RE.findall(output)
+    return int(matches[-1]) if matches else None
+
+
 def _run_one(task):
     """Worker entry point: run one task in a fresh subprocess.
 
-    Returns ``(label, ok, elapsed, output)``. Output is captured (not
-    interleaved) so failures can be reported per module.
+    Returns ``(label, ok, elapsed, output, n_tests)``. Output is captured
+    (not interleaved) so failures can be reported per module; ``n_tests``
+    is the per-module test count parsed from the unittest summary line
+    (None when the output has no such line).
     """
     label, cwd, argv = task
     start = time.monotonic()
@@ -129,7 +147,8 @@ def _run_one(task):
     except OSError as exc:
         ok = False
         output = "could not start: %s" % exc
-    return (label, ok, time.monotonic() - start, output)
+    return (label, ok, time.monotonic() - start, output,
+            _count_tests(output))
 
 
 def run_parallel(tasks, n):
@@ -143,19 +162,30 @@ def run_parallel(tasks, n):
 
 
 def format_summary(results):
-    """Return (lines, failed_labels) for the summary table."""
+    """Return (lines, failed_labels) for the summary table.
+
+    Each row shows the module label, PASS/FAIL, the per-module test
+    count (when parseable), and the elapsed time. The total row carries
+    the summed test count so a single grep can confirm the whole run.
+    """
     lines = []
     failed = []
     width = max([len(r[0]) for r in results] + [len("total")])
-    for label, ok, elapsed, _out in results:
+    n_tests = 0
+    for label, ok, elapsed, _out, count in results:
         status = "PASS" if ok else "FAIL"
-        lines.append("%-*s %-8s %6.2fs" % (width, label, status, elapsed))
+        count_str = "%4d tests" % count if count is not None else ""
+        if count:
+            n_tests += count
+        lines.append("%-*s %-8s %s %6.2fs" % (width, label, status,
+                                              count_str, elapsed))
         if not ok:
             failed.append(label)
     total = sum(r[2] for r in results)
-    lines.append("-" * (width + 18))
-    lines.append("%-*s %-8s %6.2fs" % (width, "total",
-                                       "FAIL" if failed else "PASS", total))
+    lines.append("-" * (width + 26))
+    lines.append("%-*s %-8s %4d tests %6.2fs" % (width, "total",
+                                                 "FAIL" if failed else "PASS",
+                                                 n_tests, total))
     return lines, failed
 
 
@@ -197,8 +227,8 @@ def main():
     wall = time.monotonic() - wall_start
 
     # Print captured output for failures first, then the summary table.
-    failures = [r for r in results if not r[1]]
-    for label, _ok, _elapsed, output in failures:
+    failures = [r for r in results if not r[1]]  # (label, ok, elapsed, out, n)
+    for label, _ok, _elapsed, output, _count in failures:
         print("\n=== FAIL: %s ===" % label, flush=True)
         print(output, flush=True)
 
@@ -210,21 +240,37 @@ def main():
     print("wall time: %.2fs (sequential sum: %.2fs)"
           % (wall, sum(r[2] for r in results)))
 
+    # One unambiguous verdict line for humans and agents alike: the
+    # per-module output is captured (not echoed on success), so this is
+    # the only place the Python test totals appear.
+    py_total = sum(r[4] for r in results if r[4])
+    if failed:
+        print("RESULT: FAIL (%d python modules failed, %d tests ran)"
+              % (len(failed), py_total))
+    else:
+        print("RESULT: PASS (%d python modules, %d tests, 0 failures)"
+              % (len(results), py_total))
+
     js_ok = True
+    js_summary = "skipped"
     if args.js:
         if shutil.which("node") is None:
             print("[js] skipped: node is not on PATH")
+            js_summary = "skipped"
         else:
             print("\n=== js ===", flush=True)
             proc = subprocess.run(
                 ["node", os.path.join("ralphman", "tests", "run-all.js")],
                 cwd=ROOT)
             js_ok = proc.returncode == 0
+            js_summary = "PASS" if js_ok else "FAIL"
 
     if failed or not js_ok:
         if failed:
             print("\nfailed modules: %s" % ", ".join(failed))
+        print("RESULT: FAIL (js: %s)" % js_summary)
         return 1
+    print("RESULT: PASS (js: %s)" % js_summary)
     return 0
 
 

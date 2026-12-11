@@ -96,22 +96,35 @@ class ShardTest(unittest.TestCase):
 
 class FormatSummaryTest(unittest.TestCase):
     def test_all_pass(self):
-        results = [("a", True, 1.5, ""), ("b", True, 2.25, "")]
+        results = [("a", True, 1.5, "", 4), ("b", True, 2.25, "", 6)]
         lines, failed = rtp.format_summary(results)
         self.assertEqual(failed, [])
         self.assertIn("PASS", lines[0])
+        self.assertIn("4 tests", lines[0])
         self.assertIn("1.50s", lines[0])
         self.assertIn("2.25s", lines[1])
         self.assertIn("PASS", lines[-1])
+        self.assertIn("10 tests", lines[-1])
         self.assertIn("3.75s", lines[-1])
 
     def test_failure_listed(self):
-        results = [("a", True, 1.0, ""), ("b", False, 2.0, "boom")]
+        results = [("a", True, 1.0, "", 3), ("b", False, 2.0, "boom", None)]
         lines, failed = rtp.format_summary(results)
         self.assertEqual(failed, ["b"])
         self.assertIn("FAIL", lines[1])
         self.assertIn("FAIL", lines[-1])
+        self.assertIn("3 tests", lines[-1])
         self.assertIn("3.00s", lines[-1])
+
+    def test_count_tests_parses_unittest_summary(self):
+        out = (".....\n"
+               "----------------------------------------------------------------------\n"
+               "Ran 17 tests in 0.312s\n"
+               "\nOK\n")
+        self.assertEqual(rtp._count_tests(out), 17)
+
+    def test_count_tests_returns_none_without_summary(self):
+        self.assertIsNone(rtp._count_tests("could not start: boom"))
 
 
 class RunOneTest(unittest.TestCase):
@@ -119,10 +132,12 @@ class RunOneTest(unittest.TestCase):
         # Pick a fast, dependency-free module.
         tasks = dict((t[0], t) for t in rtp.discover_tasks())
         task = tasks["tests/test_normalize"]
-        got_label, ok, elapsed, output = rtp._run_one(task)
+        got_label, ok, elapsed, output, count = rtp._run_one(task)
         self.assertEqual(got_label, "tests/test_normalize")
         self.assertTrue(ok, output)
         self.assertGreaterEqual(elapsed, 0.0)
+        self.assertIsNotNone(count)
+        self.assertGreater(count, 0)
 
     def test_failing_dummy_module_exits_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,7 +149,7 @@ class RunOneTest(unittest.TestCase):
                          "        self.assertTrue(False)\n")
             task = ("test_dummy_fail", tmp,
                     [sys.executable, "-m", "unittest", "test_dummy_fail"])
-            label, ok, _elapsed, output = rtp._run_one(task)
+            label, ok, _elapsed, output, _count = rtp._run_one(task)
             self.assertEqual(label, "test_dummy_fail")
             self.assertFalse(ok)
             self.assertIn("FAILED", output)
@@ -142,10 +157,11 @@ class RunOneTest(unittest.TestCase):
     def test_unstartable_command_reports_failure(self):
         task = ("nope", ROOT, [os.path.join(ROOT, "definitely-not-a-real-"
                                             "binary.exe")])
-        label, ok, _elapsed, output = rtp._run_one(task)
+        label, ok, _elapsed, output, count = rtp._run_one(task)
         self.assertEqual(label, "nope")
         self.assertFalse(ok)
         self.assertIn("could not start", output)
+        self.assertIsNone(count)
 
 
 class MainExitCodeTest(unittest.TestCase):
@@ -183,6 +199,7 @@ class MainExitCodeTest(unittest.TestCase):
             sys.argv = old_argv
         self.assertEqual(rc, 1)
         self.assertIn("FAIL", buf.getvalue())
+        self.assertIn("RESULT: FAIL", buf.getvalue())
 
     def test_main_list_exits_zero(self):
         buf = io.StringIO()

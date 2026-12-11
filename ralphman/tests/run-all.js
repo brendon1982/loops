@@ -23,4 +23,7 @@ for (const file of files) {
 
 console.log("\n" + (files.length - failed) + "/" + files.length +
   " test files passed");
+// One unambiguous verdict line, mirroring the Python runner's RESULT:
+// line, so a single grep confirms the whole JS run.
+console.log(failed > 0 ? "RESULT: FAIL" : "RESULT: PASS");
 process.exit(failed > 0 ? 1 : 0);
