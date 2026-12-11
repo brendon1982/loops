@@ -125,6 +125,13 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 #: attention-flag refreshes.
 REFRESH_INTERVAL = 2.0
 
+#: Bounded drain grace period (seconds, goal 35): the housekeeping
+#: thread checks the stop event between sweeps, so a well-behaved
+#: thread exits within one refresh interval. A thread still alive after
+#: the grace period is abandoned (logged) instead of blocking shutdown
+#: forever.
+STOP_GRACE_TIMEOUT = 5.0
+
 #: Error text used by :meth:`Coordinator.recover` for stale runs.
 RECOVERY_ERROR = "pipeline run died with server shutdown"
 
@@ -175,6 +182,10 @@ class Coordinator:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
+        # Goal 35: set by ``stop()`` — while it is set, a cancelled
+        # pipeline run leaves its run row ``running`` and the feature
+        # untouched so startup recovery (goal 33) owns the outcome.
+        self._shutting_down = False
         self._pipeline_lock = threading.Lock()
         self._current_feature_id: str | None = None
         self._current_run_id: int | None = None
@@ -203,23 +214,41 @@ class Coordinator:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop_event.clear()
+            # A restart after ``stop()`` re-enables pipeline runs: the
+            # shutdown guard only applies while the coordinator is
+            # draining (goal 35).
+            self._shutting_down = False
             self._thread = threading.Thread(
                 target=self._run, name="ralphman-coordinator", daemon=True)
             self._thread.start()
 
-    def stop(self, timeout: float = None) -> None:
+    def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
         """Stop the housekeeping thread; cancel any in-flight pipeline.
 
         Safe to call when not running. When a pipeline run is in
         flight its cancel event is set and the coordinator waits for
         the run to finish before returning, so no agent subprocess is
-        orphaned.
+        orphaned. The join is bounded (goal 35): a thread still alive
+        after the grace period is abandoned (logged) — shutdown must
+        never block on a consumer that ignores its stop event.
+
+        The ``shutting_down`` flag is set first: a pipeline run that
+        the cancel interrupts leaves its run row ``running`` and the
+        feature untouched, so startup recovery (goal 33) owns the
+        outcome instead of the shutdown path writing a ``stopped``
+        result.
         """
+        self._shutting_down = True
         self._stop_event.set()
         self._cancel_event.set()
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout)
+            if thread.is_alive():
+                print("coordinator: housekeeping thread still running after "
+                      "the bounded drain (%.1fs); abandoning it (daemon "
+                      "thread, it exits on its own)." % (timeout,),
+                      file=sys.stderr, flush=True)
         with self._lock:
             self._thread = None
 
@@ -529,6 +558,11 @@ class Coordinator:
         """
         if not self.is_running:
             return None
+        if self._shutting_down:
+            # Goal 35: shutdown is in progress — the run row is left
+            # ``running`` for startup recovery (goal 33) instead of
+            # starting a new round that shutdown would only interrupt.
+            return None
         # Blocking acquire: one run per feature at a time, queued.
         # The pipeline-consumer thread (goal 32) processes events
         # strictly one at a time, so the lock is uncontended in
@@ -568,6 +602,13 @@ class Coordinator:
                 self._current_run_id = None
                 self._current_round = None
             self._proposal_context = None
+        if self._shutting_down:
+            # Goal 35: the run was cancelled by shutdown. The run row
+            # stays ``running`` and the feature keeps its status, so
+            # startup recovery (goal 33) fails the stale run and
+            # publishes ``pipeline.interrupted`` — the shutdown path
+            # never writes a ``stopped`` outcome of its own.
+            return None
         run = self.store.get_pipeline_run(run_id)
         run["outcome"] = outcome
         self._publish_pipeline("pipeline_run_finished", feature_id, {
@@ -609,6 +650,11 @@ class Coordinator:
         # -- the review steps, in order ------------------------------------
         for step in pipeline:
             status = self._run_step(feature_id, run_id, step, settings)
+            if self._shutting_down:
+                # Goal 35: shutdown cancelled the run mid-step. Leave
+                # the run row ``running`` for startup recovery (goal
+                # 33) — never write a ``stopped`` outcome here.
+                return "stopped"
             if status != "complete":
                 # Goal 24: a failed (or user-stopped) step sends the
                 # feature to ``attention`` — never to ``complete``, and
@@ -624,6 +670,10 @@ class Coordinator:
         # -- consolidation: the review registry plus propose_goal -----------
         consolidation_status = self._run_consolidation(
             feature_id, run_id, settings)
+        if self._shutting_down:
+            # Goal 35: shutdown cancelled the consolidation run — same
+            # rule as the review steps: leave the row for recovery.
+            return "stopped"
         if consolidation_status != "complete":
             run_status = ("stopped" if consolidation_status == "stopped"
                           else "failed")

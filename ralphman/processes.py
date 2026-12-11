@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 import paths
 import turns as turn_manager_module
@@ -23,6 +24,13 @@ _feeder_process = None                       # subprocess.Popen or None
 # many paths reach it (signal handler, finally block, atexit backstop).
 _shutdown_lock = threading.Lock()
 _shutdown_done = False
+
+#: Bounded consumer-drain budget (seconds, goal 35): every background
+#: consumer (pipeline consumer, watch dispatcher, chat consumer,
+#: coordinator housekeeping) gets a bounded join; a consumer still
+#: alive after the budget is abandoned (logged by its own ``stop()``)
+#: instead of blocking shutdown forever.
+CONSUMER_DRAIN_TIMEOUT = 5.0
 
 
 def feeder_running() -> bool:
@@ -260,19 +268,34 @@ def _shutdown_all_once() -> None:
 
     if paths.scheduler is not None:
         paths.scheduler.stop()
-    # Stop the pipeline consumer (goal 32) before the coordinator: its
+    # Goal 35 consumer drain: every background consumer is stopped with
+    # a bounded join BEFORE the stores close, so no consumer is
+    # mid-transaction on board.db or a chat db when the connections
+    # close. The coordinator is stopped FIRST: its ``stop()`` sets the
+    # cancel event (an in-flight pipeline run is cancelled through the
+    # runner's cancel machinery) and the ``shutting_down`` flag (the
+    # interrupted run is left ``running`` for goal 33's startup
+    # recovery). The pipeline consumer (goal 32) is stopped next — its
     # thread calls the coordinator's run_pipeline, so it must not
-    # outlive the coordinator it drives.
-    if paths.pipeline_consumer is not None:
-        paths.pipeline_consumer.stop()
+    # outlive the coordinator it drives — then the watch dispatcher
+    # (goal 29, writes notification pairs into the chat store) and the
+    # chat consumer (goal 34, writes classification renames into the
+    # chat store). A consumer that ignores its stop event is abandoned
+    # (logged by its own ``stop()``), never waited on forever.
+    drain_deadline = time.monotonic() + CONSUMER_DRAIN_TIMEOUT
     if paths.coordinator is not None:
-        paths.coordinator.stop()
+        paths.coordinator.stop(timeout=CONSUMER_DRAIN_TIMEOUT)
+    if paths.pipeline_consumer is not None:
+        paths.pipeline_consumer.stop(
+            timeout=max(0.0, drain_deadline - time.monotonic()))
+    if paths.watch_dispatcher is not None:
+        paths.watch_dispatcher.stop(
+            timeout=max(0.0, drain_deadline - time.monotonic()))
+    if paths.chat_consumer is not None:
+        paths.chat_consumer.stop(
+            timeout=max(0.0, drain_deadline - time.monotonic()))
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
-    # Stop the watch dispatcher (goal 29) before the chat store closes:
-    # its consumer thread writes notification pairs into the store.
-    if paths.watch_dispatcher is not None:
-        paths.watch_dispatcher.stop()
     board_api._stop_card_poller()
     feeder_stop()
     stop_loop()

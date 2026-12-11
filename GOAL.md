@@ -1,53 +1,90 @@
-# Goal 34: Chat classification as a queued job
+# Goal 35: Consumer shutdown integration — clean drain of all background consumers
 
-`chat_classifier.maybe_classify_chat` is a fire-and-forget
-daemon-thread spawn after a chat turn completes. If the server
-restarts mid-classification, the chat stays unclassified forever —
-there is no retry and no record that the job was ever pending. With
-the durable queue (Goal 27) this becomes a queued job with retry.
+The durable-queue work (Goals 27-34) introduces long-lived background
+consumer threads that today's shutdown path does not know about. The
+server already has a solid shutdown backbone — `ralphman/processes.py::
+shutdown_all()` (idempotent; wired to SIGTERM, the `finally` block in
+`server.main`, and an `atexit` backstop) stops the scheduler, cancels
+chat turns via the `shutdown_event`, drains SSE handlers, waits
+briefly for turn workers, and closes the chat store. The new consumers
+must be wired into that same sequence.
 
-## Scope
+This is a separate goal on purpose: shutdown ordering is a
+cross-cutting concern, and one card with one consistent drain policy
+plus one integration test beats three cards each improvising their own
+shutdown.
 
-1. Replace the daemon-thread spawn with a durable job: the
-   classification request is recorded (a queued job row or a
-   `classify` event on the durable queue) and a consumer performs
-   `run_chat_turn`-based classification with retry on failure.
-2. Retry semantics: a failed classification retries a bounded number
-   of times (decide: e.g. 3 attempts with the existing
-   `claim_classification` guard preventing double-classification —
-   that guard already exists in `ralphman/chats.py` and should be
-   kept as the idempotency mechanism).
-3. The cheap guard (`is_classified`) stays: already-classified chats
-   never enqueue.
-4. Failure isolation preserved: classification failures must never
-   affect the completed turn (the current code's contract) — the
-   queued job makes this stronger, since the turn no longer spawns
-   anything.
+## Consumers to cover
 
-## Key decisions to settle in this goal
+1. **Watch dispatcher consumer thread** (Goal 29): consumes the
+   durable queue, evaluates subscriptions, enqueues notifications.
+2. **Pipeline consumer thread** (Goal 32): runs review pipelines off
+   the scheduler thread. The hard case — a pipeline run is long
+   (agent runs with model calls and tool subprocesses).
+3. **Classification consumer** (Goal 34): queued chat-classification
+   jobs with retry.
+4. **Housekeeping sweep** (existing coordinator `_run` loop, now also
+   evaluating watch subscriptions per Goal 29): already stopped via
+   `Coordinator.stop()`, but the new subscription-evaluation work
+   must respect the stop event.
 
-- Job representation: a dedicated jobs table vs a queue topic.
-  Recommendation: a queue topic (`chat.classify`) with the existing
-  `classified` column + `claim_classification` as the idempotency
-  guard — no new table needed.
-- Whether the card-poller push replacement (board_api's DB polling
-  for SSE card events becoming a durable-log consumer) belongs here.
-  Recommendation: **no** — keep it out; the poller works and the
-  payoff is smallest. Note it as future work in the card's history.
+## Required shutdown behaviour
+
+1. Every new consumer gets a stop event checked at its loop top and
+   between units of work (the established pattern: the loop engine's
+   `cancel_event`, the chat turn's `should_cancel`).
+2. Bounded drain: on stop, each consumer finishes or abandons its
+   current unit of work within a bounded grace period, then exits.
+   No consumer may block shutdown indefinitely.
+3. **Pipeline consumer specifics**: on shutdown, cancel the in-flight
+   agent run via the runner's existing `cancel_event` machinery (the
+   runner already returns status `stopped` on cancellation and kills
+   tool subprocess trees). The interrupted run is left `running` in
+   the DB for Goal 33's startup recovery to handle — do NOT attempt
+   to finish a pipeline during shutdown.
+4. **Ordering**: consumers join BEFORE the store-close step in
+   `shutdown_all()`, so no consumer is mid-transaction on board.db or
+   a chat db when connections close. The existing sequence
+   (scheduler stop -> turn cancel -> SSE drain -> worker wait ->
+   store close) gains a "consumer drain" step in the right position.
+5. **Mid-delivery safety**: the dispatcher may mark a subscription
+   `fired` and die before the notification is delivered. This is
+   SAFE by design (at-least-once + Goal 33's replay) — but only if
+   fire and delivery stay idempotent. Implementers must not "fix"
+   this by making fire-and-deliver non-idempotent; the recovery path
+   owns it.
+6. Shutdown must complete within the existing bounded-wait budget;
+   a consumer that ignores its stop event is abandoned (logged), not
+   waited on forever.
 
 ## Explicitly out of scope
 
-- The card poller replacement (future work, noted above).
-- The durable queue itself (Goal 27).
+- Changing the existing shutdown backbone (SIGTERM/atexit wiring,
+  scheduler stop, turn cancellation, SSE drain) — it works; this goal
+  only adds the new consumers to it.
+- Goal 33's startup recovery semantics (this goal only guarantees
+  the DB is left in a state that recovery can handle).
+- The durable queue itself (Goal 27) and the consumers' core logic
+  (Goals 29/32/34).
 
 ## Tests
 
-- Queue test: a completed first turn enqueues a classification job;
-  the consumer classifies the chat; `classified` is set.
-- Retry test: a failing classification retries up to the bounded
-  count, then gives up without affecting anything else.
-- Idempotency test: two consumers (or a restart mid-job) do not
-  double-classify (`claim_classification` guard).
-- Isolation test: a classification failure never touches the
-  completed turn's state.
+- Dispatcher drain test: shutdown with a pending notification leaves
+  the subscription in a recoverable state (pending or fired-with-
+  replay) and the process exits within the timeout.
+- Pipeline cancel test: shutdown during an in-flight pipeline run
+  cancels the agent run (status `stopped`), kills tool subprocesses,
+  leaves the run `running` in the DB for recovery, and exits within
+  the timeout.
+- Classification drain test: shutdown mid-job leaves the job
+  unclaimed/retryable (the `claim_classification` guard prevents
+  double-processing after restart).
+- Ordering test: no consumer connection is open when the stores
+  close (no `ResourceWarning: unclosed database`, no mid-transaction
+  close).
+- Idempotency test: `shutdown_all()` called twice (signal path +
+  atexit) still drains each consumer exactly once.
+- Integration test: full server shutdown with all consumers active
+  (dispatcher, pipeline, classification, housekeeping) exits cleanly
+  within the bounded budget.
 - Run the full suite (`python run_tests.py`) — all suites must pass.

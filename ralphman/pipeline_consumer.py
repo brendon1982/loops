@@ -53,6 +53,12 @@ CONSUMER_NAME = "pipeline-consumer"
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
 
+#: Bounded drain grace period (seconds, goal 35): the consumer thread
+#: checks the stop event between events, so a well-behaved thread exits
+#: within one poll interval. A thread still alive after the grace period
+#: is abandoned (logged) instead of blocking shutdown forever.
+STOP_GRACE_TIMEOUT = 5.0
+
 
 class PipelineConsumer:
     """Consumes ``feature.reviewable`` events and runs the pipelines.
@@ -92,18 +98,26 @@ class PipelineConsumer:
                 daemon=True)
             self._thread.start()
 
-    def stop(self, timeout: float = None) -> None:
+    def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
         """Stop the consumer thread. Safe to call when not running.
 
         The thread checks the stop event between events, so an
         in-flight pipeline run finishes before the thread exits (the
         coordinator's own ``stop()`` cancels in-flight runs through
-        its cancel event).
+        its cancel event). The join is bounded (goal 35): a thread
+        still alive after the grace period is abandoned (logged) —
+        shutdown must never block on a consumer that ignores its stop
+        event.
         """
         self._stop_event.set()
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout)
+            if thread.is_alive():
+                print("pipeline consumer: thread still running after the "
+                      "bounded drain (%.1fs); abandoning it (daemon thread, "
+                      "it exits on its own)." % (timeout,),
+                      file=sys.stderr, flush=True)
         with self._lock:
             self._thread = None
 
