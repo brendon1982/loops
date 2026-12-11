@@ -268,11 +268,21 @@ class Coordinator:
         no manual flag-clearing action is required. A feature whose
         status is ``attention`` keeps the flag until the user moves
         it back (the status transition is the user's decision).
+
+        Goal 24: this path never completes a feature. A feature whose
+        latest pipeline run is ``failed`` or ``stopped`` keeps its
+        ``needs_attention`` flag even when no goal card is ``failed``
+        (the pipeline failure is the unresolved problem), and a
+        feature whose latest run is still ``running`` is left alone.
         """
         for feature in self.store.list_features():
             if not feature["needs_attention"]:
                 continue
             if feature["status"] == "attention":
+                continue
+            run = self._latest_run(feature["id"])
+            if run is not None and run["status"] in ("failed", "stopped",
+                                                     "running"):
                 continue
             failed = sum(
                 1 for card in self.store.cards_for_feature(feature["id"])
@@ -332,8 +342,27 @@ class Coordinator:
     # -- feature status transitions -------------------------------------------
 
     def set_feature_status(self, feature_id: str, status: str) -> dict:
-        """Move a feature to ``status`` (history recorded by the store)."""
+        """Move a feature to ``status`` (history recorded by the store).
+
+        Completion guard (goal 24): a feature may only move to
+        ``complete`` when its latest pipeline run finished with status
+        ``complete``. A latest run that is ``failed``, ``stopped`` or
+        still ``running`` blocks the transition (ValueError) — a
+        failed pipeline must never be papered over by a completion.
+        """
+        if status == "complete":
+            run = self._latest_run(feature_id)
+            if run is not None and run["status"] in ("failed", "stopped",
+                                                     "running"):
+                raise ValueError(
+                    "Refusing to complete feature %s: its latest pipeline "
+                    "run is %s." % (feature_id, run["status"]))
         return self.store.update_feature(feature_id, status=status)
+
+    def _latest_run(self, feature_id: str) -> dict | None:
+        """The feature's most recent pipeline run row, or None."""
+        runs = self.store.list_pipeline_runs(feature_id)
+        return runs[-1] if runs else None
 
     def start_feature(self, feature_id: str) -> dict:
         """``draft → running``: the user (or the first goal) starts it.
@@ -438,19 +467,27 @@ class Coordinator:
         for step in pipeline:
             status = self._run_step(feature_id, run_id, step, settings)
             if status != "complete":
-                self.store.finish_pipeline_run(
-                    run_id, "failed",
-                    outcome="step %s: %s" % (step.get("name", "?"), status))
-                return "failed"
+                # Goal 24: a failed (or user-stopped) step sends the
+                # feature to ``attention`` — never to ``complete``, and
+                # never left sitting in ``reviewing`` where a later
+                # rollup re-evaluation could complete it.
+                run_status = "stopped" if status == "stopped" else "failed"
+                outcome = "step %s: %s" % (step.get("name", "?"), status)
+                self.store.finish_pipeline_run(run_id, run_status,
+                                               outcome=outcome)
+                self._flag_failed_run(feature_id, run_status, outcome)
+                return run_status
 
         # -- consolidation: the review registry plus propose_goal -----------
         consolidation_status = self._run_consolidation(
             feature_id, run_id, settings)
         if consolidation_status != "complete":
-            self.store.finish_pipeline_run(
-                run_id, "failed",
-                outcome="consolidation: %s" % consolidation_status)
-            return "failed"
+            run_status = ("stopped" if consolidation_status == "stopped"
+                          else "failed")
+            outcome = "consolidation: %s" % consolidation_status
+            self.store.finish_pipeline_run(run_id, run_status, outcome=outcome)
+            self._flag_failed_run(feature_id, run_status, outcome)
+            return run_status
 
         # -- materialization --------------------------------------------------
         proposals = self.store.list_proposals(feature_id=feature_id,
@@ -659,6 +696,21 @@ class Coordinator:
             "payload": row.get("payload"),
             "created": row.get("created"),
         })
+
+    def _flag_failed_run(self, feature_id: str, run_status: str,
+                         note: str) -> None:
+        """Send the feature to ``attention`` after a failed/stopped run.
+
+        Goal 24: when a pipeline run fails (or the user stops it), the
+        feature goes to ``attention`` with ``needs_attention=1`` and an
+        explanatory note (the existing ``_note_attention`` machinery).
+        The feature is never completed on this path.
+        """
+        self.store.update_feature(feature_id, status="attention",
+                                  needs_attention=1)
+        self._note_attention(
+            feature_id,
+            "Pipeline run %s: %s" % (run_status, note))
 
     def _note_attention(self, feature_id: str, note: str) -> None:
         """Append an explanatory note to the feature's description.

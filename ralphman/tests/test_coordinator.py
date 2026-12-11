@@ -267,9 +267,89 @@ class RollupTest(CoordinatorTestBase):
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(runs[0]["status"], "failed")
         self.assertIn("docs", runs[0]["outcome"])
-        # The feature stays reviewing (the user decides the re-run).
+        # Goal 24: the failed run sends the feature to attention with
+        # the flag set and an explanatory note — never complete, never
+        # left sitting in reviewing.
+        feature_row = self.store.get_feature(feature["id"])
+        self.assertEqual(feature_row["status"], "attention")
+        self.assertEqual(feature_row["needs_attention"], 1)
+        self.assertIn("[attention]", feature_row["description"])
+        self.assertIn("docs", feature_row["description"])
+
+    def test_stopped_step_sends_feature_to_attention(self):
+        # Goal 24: a user-stopped step follows the same rule as a
+        # failed one — attention, not complete.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+
+        def responder(index, call):
+            if call["instructions"] == "Check the lint.":
+                return FakeResult("stopped", "user stopped the run")
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(runs[0]["status"], "stopped")
+        feature_row = self.store.get_feature(feature["id"])
+        self.assertEqual(feature_row["status"], "attention")
+        self.assertEqual(feature_row["needs_attention"], 1)
+        self.assertIn("[attention]", feature_row["description"])
+
+    def test_failed_run_then_rollup_reevaluation_does_not_complete(self):
+        # Goal 24 regression: the observed sequence — a failed run
+        # leaves the feature in attention, then a rollup re-evaluation
+        # (a re-fired on_card_done) must not complete it.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+
+        def responder(index, call):
+            if call["instructions"] == "Check the docs.":
+                return FakeResult("failed", "docs step exploded")
+            return None
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
-                         "reviewing")
+                         "attention")
+        # The rollup re-fires (e.g. the card is re-done): the feature
+        # is not running, so no new round starts and nothing completes.
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "attention")
+        self.assertEqual(len(self.store.list_pipeline_runs(feature["id"])),
+                         1)
+        # The completion guard itself refuses the transition.
+        with self.assertRaises(ValueError):
+            self.coordinator.set_feature_status(feature["id"], "complete")
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "attention")
+
+    def test_refresh_attention_keeps_flag_after_failed_run(self):
+        # Goal 24: the housekeeping refresh must not clear the flag
+        # while the latest pipeline run is failed/stopped/running, even
+        # when no goal card is failed.
+        feature = self.make_feature()
+        self.store.create_pipeline_run(feature["id"], 1)
+        run_id = self.store.list_pipeline_runs(feature["id"])[0]["id"]
+        self.store.finish_pipeline_run(run_id, "failed",
+                                       outcome="step lint: failed")
+        self.store.update_feature(feature["id"], needs_attention=1)
+        self.coordinator.refresh_attention()
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 1)
+        # A clean latest run clears the flag as before.
+        run_id2 = self.store.create_pipeline_run(feature["id"], 2)
+        self.store.finish_pipeline_run(run_id2, "complete",
+                                       outcome="clean")
+        self.coordinator.refresh_attention()
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 0)
 
 
 class RoundCapTest(CoordinatorTestBase):

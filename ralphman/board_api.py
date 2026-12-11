@@ -533,6 +533,8 @@ def update_feature(feature_id: str, title: str = None,
     """
     validate_feature_id(feature_id)
     store = paths.get_board_store()
+    if status == "complete":
+        _guard_completion(store, feature_id)
     feature = store.update_feature(feature_id, title=title,
                                    description=description, status=status)
     if status is not None:
@@ -587,6 +589,8 @@ def move_feature(feature_id: str, status: str = None,
         raise ValueError(
             "Cannot move a feature out of running while one of its goal "
             "loops is in flight; stop the feature first.")
+    if status == "complete":
+        _guard_completion(store, feature_id)
     if status != feature["status"]:
         feature = store.update_feature(feature_id, status=status)
     if position is not None:
@@ -594,6 +598,26 @@ def move_feature(feature_id: str, status: str = None,
         feature = store.get_feature(feature_id)
     _publish_board("feature_moved", {"feature": feature})
     return feature
+
+
+def _guard_completion(store, feature_id: str) -> None:
+    """Refuse to complete a feature whose latest pipeline run is bad.
+
+    Goal 24: a feature may only move to ``complete`` when its latest
+    pipeline run finished with status ``complete``. A latest run that
+    is ``failed`` or ``stopped`` (or still ``running``) blocks the
+    transition — a failed pipeline must never be papered over by a
+    completion, whether the move comes from the coordinator, a rollup
+    re-evaluation, or a manual status change.
+    """
+    runs = store.list_pipeline_runs(feature_id)
+    if not runs:
+        return
+    latest = runs[-1]
+    if latest["status"] in ("failed", "stopped", "running"):
+        raise ValueError(
+            "Cannot complete feature %s: its latest pipeline run is %s."
+            % (feature_id, latest["status"]))
 
 
 def _set_feature_position(store, feature_id: str, position: float) -> None:
