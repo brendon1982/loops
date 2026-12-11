@@ -717,9 +717,11 @@ class Coordinator:
             registry=_review_registry(),
             proposal_context=None,
         )
+        # Goal 65: the step's ``tokens`` column is a token count — the
+        # runner's summed usage, never its iteration count.
         self.store.finish_pipeline_step(
             run_id, step_id, result.status,
-            tokens=getattr(result, "iterations", None),
+            tokens=getattr(result, "tokens", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
         self._publish_pipeline("pipeline_step_finished", feature_id, {
@@ -753,9 +755,10 @@ class Coordinator:
             )
         finally:
             self._proposal_context = None
+        # Goal 65: tokens, not iterations (see ``_run_step``).
         self.store.finish_pipeline_step(
             run_id, step_id, result.status,
-            tokens=getattr(result, "iterations", None),
+            tokens=getattr(result, "tokens", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
         self._publish_pipeline("pipeline_step_finished", feature_id, {

@@ -572,7 +572,12 @@ def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
 
 
 def _pipeline_step_payload(store, step: dict) -> dict:
-    """One ``pipeline_steps`` row as the API's step shape."""
+    """One ``pipeline_steps`` row as the API's step shape.
+
+    ``tokens`` is the step's agent run's summed token usage (prompt +
+    completion across every model call), or ``None`` when the endpoint
+    reported no usage (goal 65). It is never an iteration count.
+    """
     return {
         "id": step["id"],
         "name": step["name"],

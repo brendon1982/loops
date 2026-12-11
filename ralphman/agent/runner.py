@@ -26,7 +26,7 @@ from pathlib import Path
 from shared.normalization import normalize_tool_calls, normalize_tool_result
 from tools import consolidation_registry, review_registry
 
-from ralphman.loop.engine import resolve_shell
+from ralphman.loop.engine import _usage_total, resolve_shell
 from ralphman.loop.settings import Settings
 from ralphman.loop.sinks import EventSink
 
@@ -51,6 +51,12 @@ class AgentResult:
     iterations: int = 0
     steps: int = 0
     final: str = ""
+    #: The run's total token usage (``prompt_tokens +
+    #: completion_tokens`` summed across every model call), or ``None``
+    #: when no call reported usage (goal 65). Distinct from
+    #: ``iterations``: this is a token count, never a step/iteration
+    #: count.
+    tokens: int | None = None
 
 
 @dataclass
@@ -67,6 +73,9 @@ class _AgentState:
     max_iterations: int
     max_steps: int
     steps: int = 0
+    #: Running token total across every model call in the run (goal 65);
+    #: ``None`` until the first call reports usage.
+    tokens: int | None = None
     started: float = field(default_factory=time.time)
     #: The run's tool registry wiring (set by :func:`run_agent`): the
     #: dispatch/labelling functions, the tool specs bound into the chat
@@ -233,20 +242,22 @@ def run_agent(
                            {"content": outcome.get("final", "")})
                 return AgentResult(
                     STATUS_COMPLETE, iterations=iteration,
-                    steps=state.steps, final=outcome.get("final", ""))
+                    steps=state.steps, final=outcome.get("final", ""),
+                    tokens=state.tokens)
             if status == "empty":
                 state.emit(iteration, "error", None,
                            {"error": "empty model response"})
                 return AgentResult(
                     STATUS_FAILED, error="empty model response",
-                    iterations=iteration, steps=state.steps)
+                    iterations=iteration, steps=state.steps,
+                    tokens=state.tokens)
             state.emit(iteration, "iteration_end", None,
                        {"status": status})
     except Exception as exc:  # noqa: BLE001 — the runner must never raise
         state.emit(0, "error", None, {"error": f"{type(exc).__name__}: {exc}"})
         return AgentResult(
             STATUS_FAILED, error=f"{type(exc).__name__}: {exc}",
-            iterations=iteration, steps=state.steps)
+            iterations=iteration, steps=state.steps, tokens=state.tokens)
 
     state.emit(0, "max_iterations", None,
                {"max_iterations": state.max_iterations})
@@ -254,7 +265,7 @@ def run_agent(
         STATUS_FAILED,
         error=f"max iterations ({state.max_iterations}) reached "
               "without completion",
-        iterations=iteration, steps=state.steps,
+        iterations=iteration, steps=state.steps, tokens=state.tokens,
     )
 
 
@@ -297,7 +308,7 @@ def _stopped(state: _AgentState, iteration: int) -> AgentResult:
     """Emit the stop events and build the stopped result."""
     state.emit(iteration, "stopped", None, {"reason": "cancel requested"})
     return AgentResult(STATUS_STOPPED, iterations=iteration,
-                       steps=state.steps)
+                       steps=state.steps, tokens=state.tokens)
 
 
 def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
@@ -335,11 +346,18 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
 
+        usage = message.get("usage")
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,
-            "usage": message.get("usage"),
+            "usage": usage,
         })
+
+        # Accumulate the run's token total; calls whose usage is missing
+        # or malformed are skipped (goal 65).
+        call_total = _usage_total(usage)
+        if call_total is not None:
+            state.tokens = (state.tokens or 0) + call_total
 
         if calls:
             messages.append({

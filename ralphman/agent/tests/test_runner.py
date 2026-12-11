@@ -393,5 +393,126 @@ class TestUsageInModelMessage(RunnerTestBase):
         self.assertEqual(event["payload"]["tool_calls"], [])
 
 
+class TestResultTokenTotals(RunnerTestBase):
+    """``AgentResult.tokens`` is the run's summed token usage (goal 65).
+
+    Regression: the coordinator used to write the run's *iteration
+    count* into the pipeline step's ``tokens`` column, so every step
+    line reported iterations as tokens. The runner now carries a real
+    token total (``prompt_tokens + completion_tokens`` per model call)
+    and the coordinator passes that through.
+    """
+
+    def test_tokens_sum_across_every_model_call(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": {"prompt_tokens": 100, "completion_tokens": 20}},
+            {"content": "done", "tool_calls": [],
+             "usage": {"prompt_tokens": 300, "completion_tokens": 50}},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        # 120 + 350 across the two model calls — not the iteration count.
+        self.assertEqual(result.tokens, 470)
+        self.assertEqual(result.iterations, 1)
+
+    def test_tokens_span_multiple_iterations(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": {"prompt_tokens": 10, "completion_tokens": 5}},
+            {"content": "done", "tool_calls": [],
+             "usage": {"prompt_tokens": 20, "completion_tokens": 5}},
+        ])
+        result = self.run_agent(chat, sink, max_iterations=2, max_steps=4)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.iterations, 1)
+        # 15 tokens in the first iteration, 25 in the second.
+        self.assertEqual(result.tokens, 40)
+
+    def test_tokens_are_none_without_usage(self):
+        sink = MemorySink()
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        self.assertIsNone(result.tokens)
+
+    def test_malformed_usage_is_skipped(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": {"prompt_tokens": "lots",
+                       "completion_tokens": None}},
+            {"content": "done", "tool_calls": [],
+             "usage": {"prompt_tokens": 7, "completion_tokens": 3}},
+        ])
+        result = self.run_agent(chat, sink)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.tokens, 10)
+
+    def test_tokens_are_reported_on_the_failed_paths(self):
+        # Empty response.
+        chat = FakeChat([{"content": "", "tool_calls": [],
+                          "usage": {"prompt_tokens": 4, "completion_tokens": 1}}])
+        result = self.run_agent(chat, MemorySink())
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.tokens, 5)
+
+        # Step cap exhausted: the last scripted reply repeats, so two
+        # steps means two calls at 10 tokens each.
+        chat = FakeChat([{"content": "", "tool_calls": [
+            tool_call("c1", "read_file", {"path": "missing.txt"})],
+            "usage": {"prompt_tokens": 6, "completion_tokens": 4}}])
+        result = self.run_agent(chat, MemorySink(), max_steps=2)
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.tokens, 60)
+
+        # Iteration cap exhausted: one call per iteration, two
+        # iterations, 2 tokens each.
+        chat = FakeChat([{"content": "", "tool_calls": [
+            tool_call("c1", "read_file", {"path": "missing.txt"})],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1}}])
+        result = self.run_agent(chat, MemorySink(), max_iterations=2,
+                                max_steps=1)
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.tokens, 4)
+
+    def test_tokens_are_reported_when_stopped(self):
+        sink = MemorySink()
+        cancel = threading.Event()
+
+        class CancelOnSecondTurn:
+            def __init__(self):
+                self.index = 0
+
+            def __call__(self, messages):
+                self.index += 1
+                if self.index == 1:
+                    cancel.set()
+                    return {"content": "", "tool_calls": [
+                        tool_call("c1", "read_file",
+                                  {"path": "missing.txt"})],
+                        "usage": {"prompt_tokens": 11, "completion_tokens": 1}}
+                return {"content": "done", "tool_calls": []}
+
+        result = run_agent(
+            GOAL, INSTRUCTIONS, sink, self.settings(),
+            cancel_event=cancel, workspace=self.workspace,
+            chat=CancelOnSecondTurn(),
+            shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
+        )
+
+        self.assertEqual(result.status, "stopped")
+        self.assertEqual(result.tokens, 12)
+
+
 if __name__ == "__main__":
     unittest.main()

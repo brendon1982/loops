@@ -51,11 +51,14 @@ from scheduler import Scheduler  # noqa: E402
 class FakeResult:
     """Stand-in for ralphman.agent.runner.AgentResult."""
 
-    def __init__(self, status: str, error: str = ""):
+    def __init__(self, status: str, error: str = "", *, tokens=None):
         self.status = status
         self.error = error
         self.iterations = 1
         self.steps = 1
+        #: The run's summed token usage (goal 65); distinct from
+        #: ``iterations``.
+        self.tokens = tokens
 
 
 class FakeAgentRunner:
@@ -401,6 +404,62 @@ class RollupTest(CoordinatorTestBase):
         self.coordinator.refresh_attention()
         self.assertEqual(
             self.store.get_feature(feature["id"])["needs_attention"], 0)
+
+
+class PipelineStepTokenTest(CoordinatorTestBase):
+    """Goal 65 regression: a step's ``tokens`` is tokens, not iterations.
+
+    The coordinator used to pass ``tokens=result.iterations`` into
+    ``finish_pipeline_step``, so every pipeline step line in the Runs UI
+    reported the agent run's iteration count as a token count. The step
+    now stores the runner's summed token usage (and ``None`` when the
+    endpoint reported no usage).
+    """
+
+    def test_review_and_consolidation_steps_store_token_totals(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+
+        def responder(index, call):
+            # Deliberately different iteration counts from token totals:
+            # the old bug would have written 1 (or 2) into ``tokens``.
+            tokens = 1200 if call["proposal_context"] is None else 800
+            return FakeResult("complete", tokens=tokens)
+
+        self.coordinator._agent_runner = FakeAgentRunner(responder)
+        self.start_handoff()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: len(self.store.list_pipeline_runs(feature["id"])) == 1
+            and self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+
+        runs = self.store.list_pipeline_runs(feature["id"])
+        steps = self.store.list_pipeline_steps(runs[0]["id"])
+        self.assertEqual([s["name"] for s in steps],
+                         ["lint", "docs", "consolidation"])
+        self.assertEqual([s["tokens"] for s in steps],
+                         [1200, 1200, 800])
+        # The iteration count is not smuggled into the tokens column.
+        self.assertTrue(all(s["tokens"] != 1 for s in steps))
+
+    def test_step_tokens_are_null_when_the_runner_reports_no_usage(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.coordinator._agent_runner = FakeAgentRunner()
+        self.start_handoff()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: len(self.store.list_pipeline_runs(feature["id"])) == 1
+            and self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+
+        runs = self.store.list_pipeline_runs(feature["id"])
+        steps = self.store.list_pipeline_steps(runs[0]["id"])
+        self.assertTrue(steps)
+        self.assertTrue(all(s["tokens"] is None for s in steps))
 
 
 class RoundCapTest(CoordinatorTestBase):
