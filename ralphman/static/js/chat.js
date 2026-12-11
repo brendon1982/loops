@@ -42,150 +42,11 @@ function createChatModule(deps) {
   };
 
   // -- event-stream wiring ------------------------------------------------
-  // The stream is attached to the selected chat; every `message` event is
-  // appended (deduped by seq) and the turn lifecycle events drive the
-  // thinking indicator and the Stop button.
-
-  function wireStream() {
-    if (!stream) return;
-    stream.subscribe("message", (message) => {
-      if (!state.selected || message.chatId !== state.selected) return;
-      appendMessage(message);
-    });
-    stream.subscribe("turn_started", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      setTurnRunning(true);
-    });
-    // Duplicate-ladder events: show a system-style line so the user can
-    // see why the turn stalled on repeated tool calls.
-    stream.subscribe("duplicate_warning", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Repeated tool call detected: " + (payload.command || "unknown"), "warning");
-    });
-    stream.subscribe("duplicate_blocked", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
-    });
-    for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
-      stream.subscribe(type, (payload) => {
-        if (!state.selected || payload.chatId !== state.selected) return;
-        setTurnRunning(false);
-        if (type === "turn_error") {
-          // Errors stay visible until the next user action.
-          setMessage(payload.error || "The turn failed.", "error");
-        } else if (type === "turn_cancelled") {
-          // The cancellation line is informational: clear it after a
-          // short delay so the user sees it briefly, then the composer
-          // line goes back to empty.
-          setMessage("Turn stopped.");
-          setTimeout(() => {
-            if (state.selected === payload.chatId && !state.turnRunning) {
-              setMessage("");
-            }
-          }, 3000);
-        } else {
-          // turn_completed: the turn is done, so the "Thinking..."
-          // indicator is cleared.
-          setMessage("");
-        }
-        refresh();
-      });
-    }
-    // Context meter (goal 49): the engine publishes the token usage of
-    // every model call as `context_usage`. Update the header meter in
-    // place (same discipline as the chat_updated rename handling: no
-    // full re-render, no scroll jump). Events for other chats are
-    // ignored; the meter is hidden until usage is known.
-    stream.subscribe("context_usage", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      renderContextMeter(el.chatContextMeter, payload);
-    });
-    // Rename propagation: the server renamed this chat (auto-classifier
-    // or the chat_rename tool) and published the new title. Update the
-    // list item in place (no full re-render: no flicker, no scroll jump)
-    // and, when it is the open chat, the header title too.
-    stream.subscribe("chat_updated", (payload) => {
-      const chatId = payload.chatId;
-      const title = payload.title;
-      if (!chatId || !title) return;
-      const chat = state.chats.find((c) => c.id === chatId);
-      if (chat) chat.title = title;
-      list.updateListItemTitle(chatId, title);
-      if (state.selected === chatId) {
-        el.chatTitle.textContent = title;
-      }
-    });
-    // Reorder propagation (goal 71): another tab/window moved this chat.
-    // Re-sort the local catalogue by position and re-render so the list
-    // reconciles without a full refetch (same in-place discipline as the
-    // chat_updated rename handling, but the order itself changed).
-    stream.subscribe("chat_reordered", (payload) => {
-      const chatId = payload.chatId;
-      const position = payload.position;
-      if (!chatId || typeof position !== "number") return;
-      const chat = state.chats.find((c) => c.id === chatId);
-      if (!chat) return;
-      chat.position = position;
-      sortChats(state.chats);
-      renderList();
-    });
-    // Reconnect reconciliation: the stream refetched the chat after an
-    // SSE (re)connect. Re-render the messages (deduped by seq) and
-    // reconcile the turn UI against the server's authoritative state, so
-    // a terminal event missed while the connection was down cannot wedge
-    // the "Thinking..." indicator forever.
-    stream.subscribe("reconnect", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      renderMessages(payload.messages || []);
-      setTurnRunning(Boolean(payload.turnRunning));
-      if (!payload.turnRunning) setMessage("");
-      // Reconcile the context meter from the refetched record (goal 49):
-      // without this the meter keeps its stale value until the user
-      // switches chats and back. Same discipline as the chat-open path;
-      // live `context_usage` events override it afterwards.
-      renderContextMeter(el.chatContextMeter, payload.contextUsage || null);
-    });
-
-    // Safety net for missed terminal events: the server's event bus drops
-    // slow subscribers (queue overflow), and the SSE connection stays open
-    // through the drop, so a missed turn_completed would otherwise wedge
-    // the composer forever. Reconcile against the server's authoritative
-    // state periodically while a turn may be running, and again whenever
-    // the tab regains focus.
-    window.addEventListener("focus", reconcile);
-    window.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") reconcile();
-    });
-    setInterval(reconcile, RECONCILE_INTERVAL_MS);
-  }
-
-  // How often the turnRunning safety net polls the server while a turn
-  // may be running (see wireStream).
-  const RECONCILE_INTERVAL_MS = 12000;
-
-  // Safety net: ask the server for the selected chat's authoritative
-  // state and reconcile the turn UI. If the server says no turn is
-  // running but the UI thinks one is (a terminal event was missed, e.g.
-  // dropped by the server's event bus), clear the thinking indicator and
-  // re-enable Send. The refetch doubles as a message reconciliation, so
-  // it reuses the "reconnect" path (renderMessages dedupes by seq).
-  async function reconcile() {
-    if (!state.selected || !state.turnRunning) return;
-    const id = state.selected;
-    let chat;
-    try {
-      chat = await api.getChat(id);
-    } catch (err) {
-      return; // transient failure: the next cycle retries
-    }
-    // The user may have switched chats (or deleted this one) while the
-    // request was in flight.
-    if (state.selected !== id) return;
-    if (chat.turnRunning) return;
-    renderMessages(chat.messages || []);
-    setTurnRunning(false);
-    setMessage("");
-  }
+  // The stream subscriptions and the turn-state safety net (reconcile)
+  // live in chat-stream.js (loaded before this file). The module is
+  // constructed here with the shared state object (state.selected and
+  // state.turnRunning stay in state, not duplicated) and the callbacks
+  // the stream handlers drive. wire() calls streamModule.wireStream().
 
   function setTurnRunning(running) {
     state.turnRunning = running;
@@ -382,6 +243,19 @@ function createChatModule(deps) {
     el, state, api, refresh, setMessage, renderList, open, remove,
   });
 
+  // Event-stream wiring + reconcile safety net (goal CS3): the module
+  // lives in chat-stream.js. It is constructed after the list module so
+  // the chat_updated handler can patch list items in place via
+  // list.updateListItemTitle (passed through as a callback).
+  const streamModule = createChatStreamModule({
+    el, state, api, stream,
+    callbacks: {
+      appendMessage, setTurnRunning, setMessage, renderContextMeter,
+      renderMessages, renderList, refresh,
+      updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
+    },
+  });
+
   // Keyed rendering (dom.js renderList): the list is reconciled by chat
   // id, so a re-render (refresh, opening a chat) updates the existing
   // items in place instead of rebuilding them. The implementation
@@ -524,11 +398,11 @@ function createChatModule(deps) {
     // Drag-and-drop wiring (goal 71): the list is the drop target; the
     // per-item handlers live on the <li>s built by chat-list.js.
     list.wireList();
-    wireStream();
+    streamModule.wireStream();
   }
 
   return { refresh, renderList, renderMessages, open, create, remove, send,
-           stop, wire, reconcile, state };
+           stop, wire, reconcile: streamModule.reconcile, state };
 }
 
 // Registration (registry.js): the chat view refreshes when navigated to

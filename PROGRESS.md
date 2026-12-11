@@ -1,46 +1,30 @@
-# CS2: extract chat-list.js — DONE
+# Progress
 
-## What was done
+## CS3: extract chat-stream.js — DONE
 
-- Created `ralphman/static/js/chat-list.js` exposing the factory
-  `createChatListModule(deps)` (factory style, documented at the top of
-  the file). Deps: `{ el, state, api, refresh, setMessage, renderList,
-  open, remove }`.
-  - `open`/`remove` were added beyond the goal's listed deps because
-    `buildChatItem`'s click handlers call them (they live in chat.js);
-    passed by reference, resolved at click time.
-  - `state` is passed by reference; `state.dragging` stays in chat.js's
-    state object (not duplicated).
-  - The keyed dom.js `renderList` is captured at top level as
-    `domRenderList` in chat-list.js (the `renderList` dep shadows the
-    global inside the factory — same discipline as the old alias in
-    chat.js).
-- Moved from chat.js into chat-list.js verbatim: `renderList` (as
-  `renderListItems`, returned as `renderList`), `buildChatItem`,
-  `updateListItemTitle`, all DnD handlers (`onChatDragStart`,
-  `onChatDragEnd`, `onChatDragOver`, `onChatDragLeave`,
-  `clearDropIndicator`, `onChatDrop`, `chatItemFromEvent`),
-  `reorderChat` (goal 77/78 comments included), and the drag wiring
-  exposed as `wireList()`.
-- chat.js: constructs the list module after `setMessage`/`renderList`
-  are defined; its `renderList()` delegates to `list.renderList()`;
-  `wire()` calls `list.wireList()`; the `chat_updated` handler calls
-  `list.updateListItemTitle`. The old `domRenderList` alias at the top
-  of chat.js was removed (no longer needed there).
-- Load order: `chat-list.js` added after `chat-helpers.js` and before
-  `chat.js` in `ralphman/static/partials/foot.html` and in
-  `ralphman/tests/load.js`; `createChatListModule` added to the
-  `__exports` list.
-
-## Verification
-
-- `node tests/chat.test.js`: 85 passed, 0 failed (no test edits).
-- Full suite `python run_tests.py`: VERDICT: PASS (python 1524 tests,
-  js 18 files, 0 failed).
-
-## Gotchas for future iterations
-
-- The `renderList` dep name shadows dom.js's global keyed `renderList`
-  inside the factory — the keyed call must go through the top-level
-  `domRenderList` alias in chat-list.js.
-- CS3/CS4 (stream wiring, message rendering) still live in chat.js.
+- Created `ralphman/static/js/chat-stream.js` exposing
+  `createChatStreamModule(deps)` with deps `{ el, state, api, stream,
+  callbacks }`. `callbacks` carries `appendMessage`, `setTurnRunning`,
+  `setMessage`, `renderContextMeter`, `renderMessages`, `renderList`,
+  `refresh`, plus `updateListItemTitle` (chat-list's in-place title
+  patch, passed through from chat.js since the chat_updated handler
+  needs it).
+- Moved verbatim: `wireStream()` (all subscriptions: message,
+  turn_started, duplicate_warning, duplicate_blocked, the
+  turn_completed/turn_cancelled/turn_error loop, context_usage,
+  chat_updated, chat_reordered, reconnect), `reconcile()`,
+  `RECONCILE_INTERVAL_MS` (12000), and the focus / visibilitychange /
+  setInterval safety-net listeners — with all original comments
+  (duplicate-ladder, missed-terminal-event safety net, reconnect
+  reconciliation).
+- chat.js: removed wireStream/reconcile/RECONCILE_INTERVAL_MS;
+  constructs `streamModule` after the list module; `wire()` calls
+  `streamModule.wireStream()`; the returned module exposes
+  `reconcile: streamModule.reconcile` (chat.test.js calls
+  `chat.reconcile()` directly).
+- Load order: `chat-stream.js` added to `foot.html` after
+  chat-list.js and before chat.js; same position in `tests/load.js`
+  file list; `createChatStreamModule` exported via `__exports`.
+- Full suite: `python run_tests.py` → VERDICT: PASS (70 python
+  modules, 1524 tests, 18 JS files, 0 failures). chat.test.js needed
+  no edits.
