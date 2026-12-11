@@ -106,7 +106,17 @@
               <input id="setting-max-pipeline-rounds" type="number" min="1">
               <small class="hint">How many times the whole review pipeline may run per review.</small>
               <label>Review pipeline</label>
-              <div id="pipeline-steps" class="pipeline-steps"></div>
+              <div class="pipeline-editor">
+                <div class="pipeline-header" aria-hidden="true">
+                  <span>Name</span>
+                  <span>System prompt</span>
+                  <span>Model</span>
+                  <span>Max iterations</span>
+                  <span>Max steps</span>
+                  <span></span>
+                </div>
+                <div id="pipeline-steps" class="pipeline-steps"></div>
+              </div>
               <span id="pipeline-modified-dot" class="modified-dot"
                     title="Differs from the default pipeline" hidden></span>
               <small class="hint">Ordered review steps run after the loop finishes.</small>

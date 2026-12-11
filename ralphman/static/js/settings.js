@@ -213,6 +213,8 @@ function createSettingsModule(deps) {
     const nameInput = elDocument.createElement("input");
     nameInput.type = "text";
     nameInput.className = "pipeline-step-name";
+    nameInput.placeholder = "Name";
+    nameInput.setAttribute("aria-label", "Step name");
     nameInput.addEventListener("input", () => {
       step.name = nameInput.value;
     });
@@ -220,6 +222,8 @@ function createSettingsModule(deps) {
     const promptInput = elDocument.createElement("textarea");
     promptInput.rows = 3;
     promptInput.className = "pipeline-step-prompt";
+    promptInput.placeholder = "System prompt";
+    promptInput.setAttribute("aria-label", "System prompt");
     promptInput.addEventListener("input", () => {
       step.systemPrompt = promptInput.value;
     });
@@ -228,6 +232,7 @@ function createSettingsModule(deps) {
     modelInput.type = "text";
     modelInput.className = "pipeline-step-model";
     modelInput.placeholder = "(empty = default model)";
+    modelInput.setAttribute("aria-label", "Model");
     modelInput.addEventListener("input", () => {
       step.model = modelInput.value;
     });
@@ -238,6 +243,8 @@ function createSettingsModule(deps) {
       input.type = "number";
       input.min = "1";
       input.className = "pipeline-step-" + field.toLowerCase();
+      input.setAttribute("aria-label",
+        field === "maxIterations" ? "Max iterations" : "Max steps");
       input.addEventListener("input", () => {
         const raw = input.value.trim();
         if (raw === "") {
@@ -253,18 +260,21 @@ function createSettingsModule(deps) {
     upButton.type = "button";
     upButton.className = "pipeline-step-up";
     upButton.textContent = "Up";
+    upButton.setAttribute("aria-label", "Move step up");
     upButton.addEventListener("click", () => moveStep(stepIndex(row), -1));
 
     const downButton = elDocument.createElement("button");
     downButton.type = "button";
     downButton.className = "pipeline-step-down";
     downButton.textContent = "Down";
+    downButton.setAttribute("aria-label", "Move step down");
     downButton.addEventListener("click", () => moveStep(stepIndex(row), 1));
 
     const removeButton = elDocument.createElement("button");
     removeButton.type = "button";
     removeButton.className = "pipeline-step-remove";
     removeButton.textContent = "Remove";
+    removeButton.setAttribute("aria-label", "Remove step");
     removeButton.addEventListener("click", () => removeStep(stepIndex(row)));
 
     row.appendChild(nameInput);

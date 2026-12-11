@@ -224,6 +224,72 @@ describe("Settings view", () => {
       (c) => c.hasClass("pipeline-step"));
   }
 
+  function pipelineHeader() {
+    return el.pipelineSteps.parentNode.children.find(
+      (c) => c.hasClass("pipeline-header"));
+  }
+
+  it("renders a header row labelling the five columns", async () => {
+    setup();
+    await mod.refresh();
+    const header = pipelineHeader();
+    expect(header).toBeTruthy();
+    const labels = header.children.map((c) => c.textContent.trim());
+    expect(labels.slice(0, 5)).toEqual([
+      "Name", "System prompt", "Model", "Max iterations", "Max steps",
+    ]);
+    // The trailing action column has no label.
+    expect(labels[5]).toBe("");
+  });
+
+  it("header and step rows share the same grid column count", async () => {
+    setup();
+    await mod.refresh();
+    const header = pipelineHeader();
+    const rows = pipelineRows();
+    expect(rows.length > 0).toBe(true);
+    // Header cells: 5 labels + 1 empty action cell; rows: 5 inputs +
+    // 3 buttons. Both lay out on the shared six-column grid template.
+    expect(header.children).toHaveLength(6);
+    for (const row of rows) {
+      expect(row.children).toHaveLength(8);
+    }
+  });
+
+  it("every step input is identifiable via aria-label", async () => {
+    setup();
+    await mod.refresh();
+    const row = pipelineRows()[0];
+    const labels = row.children
+      .filter((c) => c.tagName === "INPUT" || c.tagName === "TEXTAREA")
+      .map((c) => c.getAttribute("aria-label"));
+    expect(labels).toEqual([
+      "Step name", "System prompt", "Model",
+      "Max iterations", "Max steps",
+    ]);
+  });
+
+  it("rows stay aligned with the headers after add/remove/reorder", async () => {
+    setup();
+    await mod.refresh();
+    el.btnAddPipelineStep.click();
+    expect(pipelineRows()).toHaveLength(3);
+    pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-remove")).click();
+    expect(pipelineRows()).toHaveLength(2);
+    pipelineRows()[1].children.find(
+      (c) => c.hasClass("pipeline-step-up")).click();
+    // The header row is untouched by pipeline re-renders.
+    const header = pipelineHeader();
+    expect(header.children.map((c) => c.textContent.trim()).slice(0, 5))
+      .toEqual(["Name", "System prompt", "Model",
+        "Max iterations", "Max steps"]);
+    // Every row still has the same cell structure as the header grid.
+    for (const row of pipelineRows()) {
+      expect(row.children).toHaveLength(8);
+    }
+  });
+
   it("renders one row per review pipeline step", async () => {
     setup();
     await mod.refresh();

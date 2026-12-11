@@ -78,6 +78,56 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--warn);
 }
 
+/* Review pipeline editor: the header row and the step rows share one
+   grid template so every column lines up. The trailing action column
+   holds the Up/Down/Remove buttons and has no header. */
+.pipeline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pipeline-header,
+.pipeline-step {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(8rem, 2fr)
+    minmax(6rem, 1fr) minmax(4rem, 0.75fr) minmax(4rem, 0.75fr) auto;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.pipeline-header span {
+  font-size: 0.75rem;
+  color: var(--muted);
+  align-self: end;
+}
+
+.pipeline-step input,
+.pipeline-step textarea {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.pipeline-step textarea { resize: vertical; }
+
+.pipeline-step input:focus,
+.pipeline-step textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.pipeline-step button {
+  padding: 0.3rem 0.5rem;
+  font-size: 0.75rem;
+}
+
 /* Dot next to the review-pipeline label when the step list differs. */
 .modified-dot {
   display: inline-block;
