@@ -59,8 +59,27 @@ def api_key_from_env() -> str:
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
 
 
+def stripped_tool_call_ids(compactions) -> set:
+    """Return the set of tool-call ids marked compacted by ``compactions``.
+
+    ``compactions`` is the list of recorded compactions from
+    :meth:`chats.ChatStore.list_compactions` (each a dict with a
+    ``tool_call_ids`` list). Missing/empty input yields an empty set;
+    malformed entries are skipped defensively.
+    """
+    ids = set()
+    for compaction in compactions or []:
+        try:
+            tool_call_ids = compaction.get("tool_call_ids") or []
+        except AttributeError:
+            continue
+        ids.update(str(t) for t in tool_call_ids)
+    return ids
+
+
 def build_chat_messages(history: list[dict], settings: dict = None,
-                        chat_context: str = None) -> list[dict]:
+                        chat_context: str = None, compactions=None,
+                        strip_compacted: bool = False) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -70,17 +89,34 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     ``chat_context`` is an optional extra line appended to the system
     message (goal 5: the current chat's title and id). The classifier
     reuses this function without it, so its trimmed history is unaffected.
+
+    ``compactions`` (goal F1) is the optional list of recorded compactions
+    (see :meth:`chats.ChatStore.list_compactions`). When present, the
+    builder knows which tool messages were compacted away; with
+    ``strip_compacted`` off (the default) the output is unchanged - the
+    builder only *identifies* the stripped messages. Goal F3 flips the
+    wiring: it passes the chat's compactions and turns stripping on, so
+    tool messages whose ``tool_call_id`` is in the compacted set are
+    dropped from the API view (the stored transcript stays whole).
     """
     system = chat_system_prompt(settings)
     if chat_context:
         system = system + "\n\n" + chat_context
     messages = [{"role": "system", "content": system}]
+    compacted = stripped_tool_call_ids(compactions) if compactions else set()
     for message in history:
+        tool_call_id = message.get("tool_call_id")
+        if (strip_compacted and compacted
+                and tool_call_id is not None
+                and str(tool_call_id) in compacted):
+            # Goal F3's stripping path: this tool result was compacted
+            # away. Not reached with the default flag (off).
+            continue
         entry = {"role": message["role"], "content": message.get("content") or ""}
         if message.get("tool_calls"):
             entry["tool_calls"] = message["tool_calls"]
-        if message.get("tool_call_id"):
-            entry["tool_call_id"] = message["tool_call_id"]
+        if tool_call_id:
+            entry["tool_call_id"] = tool_call_id
         messages.append(entry)
     return messages
 

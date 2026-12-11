@@ -94,6 +94,26 @@ def _add_usage_column(conn):
     migrations.add_column(conn, "messages", "usage", "TEXT")
 
 
+@migrations.migration(3, "create compactions table")
+def _create_compactions_table(conn):
+    # Goal F1: the storage layer for chat compaction. One row per
+    # recorded compaction: the tool-call ids whose results were stripped
+    # from the API view (JSON array text) and the summary the model
+    # wrote. The table lives in the per-chat database, so it is
+    # chat-scoped implicitly (no chat_id column). Nullable columns and
+    # no backfill: existing messages are untouched, and the table starts
+    # empty. The compact tool (goal F2) writes rows via
+    # ``ChatStore.record_compaction``.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS compactions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               tool_call_ids TEXT NOT NULL,
+               summary TEXT NOT NULL DEFAULT '',
+               created REAL NOT NULL
+           )"""
+    )
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -101,7 +121,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
-    "chat-messages", [_create_messages_table, _add_usage_column])
+    "chat-messages", [_create_messages_table, _add_usage_column,
+                      _create_compactions_table])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

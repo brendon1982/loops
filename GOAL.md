@@ -1,71 +1,70 @@
-# Goal T3: Logs screen — shared completion-only iteration totals
+# Goal F1: Compaction storage — stripped tool-result markers on the chat
 
-Third goal of the token-accounting series (T1–T3). Depends on T1
-(the shared helper) and T2 (engine/runner semantics). Fixes the Logs
-screen's independent recomputation of per-iteration token totals so
-it uses the same shared calculation as the engine, and so the number
-it shows is completion tokens, not the prompt-inclusive sum.
+First goal of the chat compaction series (F1–F4). Compaction lets the
+model drop old tool results from the API view of a conversation,
+replaced by a summary it writes itself. This goal is the storage
+layer only: recording which tool results have been compacted, and
+exposing them to the message builder. No tool, no UI, no engine
+trigger yet.
 
 ## Background
 
-`ralphman/goals_api.py::_iteration_tokens` (~lines 153-183) re-sums
-`usage.total_tokens` over the exported assistant events of one
-`iter-NN.jsonl` and serves it as `iteration_tokens` in
-`GET /api/runs/<id>`; `ralphman/static/js/runs.js` (~lines 123-175)
-renders it as "N tokens" on each iteration list item. Two problems:
-
-1. It sums `total_tokens` (= prompt + completion per call), so the
-   running context is counted once per call — the same
-   double-count as T2, on the read path.
-2. It is a second, independent implementation of the calculation
-   (the engine uses `prompt + completion` via `_usage_total`). The
-   two agree only while providers report `total_tokens` as exactly
-   `prompt + completion`; they diverge silently for providers with
-   cache-discounted or reasoning-inclusive totals.
+Token spend in a chat is dominated by tool results (each capped at
+`maxOutput`, dozens per session). The compaction design (settled):
+the model calls a `compact` tool choosing tool-result ids to drop and
+supplying a summary as a parameter; the summary rides in the compact
+tool's own result message; the chosen tool results disappear from the
+API view. Stripping must happen in `build_chat_messages`
+(`ralphman/chat_engine.py`), never by deleting stored messages — the
+UI transcript stays whole.
 
 ## What to build
 
-1. **`ralphman/goals_api.py`:**
-   - Replace the `total_tokens` summation in `_iteration_tokens`
-     with the T1 shared helper: sum `completion_tokens` across the
-     iteration's assistant events (peak-context, if wanted, is a
-     max — not a sum — and is out of scope unless trivially added).
-   - Keep the existing `None` contract: `None` when no assistant
-     event carries usable usage (runs recorded before usage
-     existed), so the UI hides the tokens part instead of showing a
-     misleading zero.
-   - Update the docstring (~lines 205-207) to describe
-     completion-only semantics.
+1. **Migration.** Add a `compacted` marker to the chat's storage.
+   Recommended shape: a nullable `compacted_summary` TEXT column on
+   the `messages` table (set on the compact tool's message when goal
+   F2 lands) **plus** a per-chat record of stripped tool-call ids.
+   Simplest durable shape for the ids: a new nullable `compactions`
+   table (`chat_id`-scoped is implicit — it lives in the per-chat DB:
+   `id`, `tool_call_id`, `summary`, `created`), or a JSON column on
+   the chats catalogue. Pick one, justify it in the goal's completion
+   comment, and follow the existing migration machinery
+   (`ralphman/migrations/`, `user_version` stamping — the `usage`
+   column from goal 47 is the pattern).
 
-2. **Consistency check:** after T2, the goal DB's `iterations.tokens`
-   (engine-recorded) and the Logs screen's recomputed
-   `iteration_tokens` (from the exported JSONL) must agree for the
-   same iteration. Add a test that runs the loop engine against a
-   fake chat with known usage, exports the run, and asserts both
-   numbers match.
+2. **Store API** (`ralphman/chats.py`):
+   - `record_compaction(chat_id, tool_call_ids, summary)` — persists
+     the marker(s) and summary;
+   - `list_compactions(chat_id)` — returns the recorded compactions
+     (ids + summary), oldest first;
+   - both tolerate an empty/unknown chat gracefully per the store's
+     existing error conventions.
 
-3. **UI (`ralphman/static/js/runs.js`):** the iteration-list label
-   (~lines 160-175) can stay "N tokens" or be clarified to
-   "N out tokens" / "N generated tokens" — pick one, keep it
-   consistent with the pipeline-step label in `board-pipeline.js`
-   after T2. No behavioural change required beyond the label.
+3. **Message builder awareness** (`ralphman/chat_engine.py::
+   build_chat_messages`): accept an optional `compactions` argument
+   (list of recorded compactions). When present, the builder marks
+   which tool messages are stripped — but does not yet strip them
+   (that is goal F3's job, which wires the builder into the turn).
+   For this goal: the builder gains the ability to *identify* stripped
+   tool messages (e.g. tag them or skip them behind a flag that
+   defaults to off), so F3 only has to flip the wiring.
 
-4. **Tests:** update any `goals_api` run-detail tests asserting
-   `iteration_tokens` to completion-only expectations, including a
-   growing-prompt case proving the prompt is not summed.
+4. **Tests:**
+   - migration on an old chat DB; old messages readable unchanged;
+   - `record_compaction` / `list_compactions` round-trip, including
+     multiple compactions accumulating;
+   - `build_chat_messages` with compactions present and the stripping
+     flag off produces the unchanged message list.
 
 ## Constraints
 
-- Do not change the per-message usage readouts (`runs.js`
-  `buildUsageMeta`, the chat meter) — single-call values are correct.
-- Do not rewrite exported `.ralph` JSONL history; old runs keep
-  their raw events and simply recompute correctly under the new
-  formula.
+- Additive migration only; no changes to message ordering, seq
+  semantics, or the batching/commit behaviour.
+- Do not delete or modify any stored message.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- The Logs screen's iteration token numbers are completion sums
-  computed through the shared helper, agree with the engine-recorded
-  `iterations.tokens` for the same iteration, and the tests prove
-  both.
+- Compactions persist per chat and are readable; the builder can
+  identify stripped tool messages but behaviour is unchanged until
+  F3 wires it.

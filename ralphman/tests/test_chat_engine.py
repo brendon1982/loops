@@ -759,5 +759,67 @@ class ChatEngineTest(unittest.TestCase):
             del os.environ["RALPH_API_KEY"]
 
 
+class BuildChatMessagesCompactionTest(unittest.TestCase):
+    """Goal F1: the builder knows about compactions but does not strip.
+
+    With compactions present and the stripping flag off (the default),
+    the message list is unchanged; with the flag on (goal F3's wiring),
+    the compacted tool messages are dropped from the API view.
+    """
+
+    HISTORY = [
+        {"role": "user", "content": "do the thing"},
+        {"role": "assistant", "content": "",
+         "tool_calls": [{"id": "call_1", "type": "function",
+                         "function": {"name": "run", "arguments": "{}"}}]},
+        {"role": "tool", "content": "result one", "tool_call_id": "call_1"},
+        {"role": "assistant", "content": "done"},
+    ]
+
+    COMPACTIONS = [{"id": 1, "tool_call_ids": ["call_1"],
+                    "summary": "ran the thing", "created": 1.0}]
+
+    def _baseline(self, history=None):
+        return chat_engine.build_chat_messages(history or self.HISTORY)
+
+    def test_compactions_present_flag_off_is_unchanged(self):
+        built = chat_engine.build_chat_messages(
+            self.HISTORY, compactions=self.COMPACTIONS)
+        self.assertEqual(built, self._baseline())
+
+    def test_no_compactions_matches_baseline(self):
+        self.assertEqual(chat_engine.build_chat_messages(self.HISTORY),
+                         self._baseline())
+        self.assertEqual(
+            chat_engine.build_chat_messages(self.HISTORY, compactions=[]),
+            self._baseline())
+
+    def test_stripping_flag_drops_compacted_tool_messages(self):
+        built = chat_engine.build_chat_messages(
+            self.HISTORY, compactions=self.COMPACTIONS, strip_compacted=True)
+        baseline = self._baseline()
+        # The compacted tool message is gone; everything else is intact.
+        self.assertEqual(len(built), len(baseline) - 1)
+        self.assertNotIn("tool", [m["role"] for m in built])
+        self.assertEqual(built, [m for m in baseline if m["role"] != "tool"])
+
+    def test_stripping_flag_without_compactions_is_unchanged(self):
+        built = chat_engine.build_chat_messages(
+            self.HISTORY, strip_compacted=True)
+        self.assertEqual(built, self._baseline())
+
+    def test_stripped_tool_call_ids_helper(self):
+        self.assertEqual(
+            chat_engine.stripped_tool_call_ids(self.COMPACTIONS),
+            {"call_1"})
+        self.assertEqual(chat_engine.stripped_tool_call_ids(None), set())
+        self.assertEqual(chat_engine.stripped_tool_call_ids([]), set())
+        self.assertEqual(
+            chat_engine.stripped_tool_call_ids(
+                [{"tool_call_ids": ["a", "b"]},
+                 {"tool_call_ids": ["b", "c"]}]),
+            {"a", "b", "c"})
+
+
 if __name__ == "__main__":
     unittest.main()
