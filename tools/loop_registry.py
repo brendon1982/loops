@@ -11,8 +11,8 @@ read_file, write_file, edit_file). The board tools (``goal_list``,
 ``goal_read``, ``goal_create``, ``goal_update``, ``goal_delete``,
 ``goal_move``, ``board_history``, ``goal_events``, ``board_query``,
 ``board_stats``, ``board_search``, ``goal_tag``, ``goal_link``,
-``goal_comment``, ``goal_watch``) are chat-only and must NOT be
-registered here.
+``goal_comment``, ``goal_watch``, ``feature_watch``) are chat-only
+and must NOT be registered here.
 """
 
 from __future__ import annotations

@@ -85,6 +85,8 @@ from tools.feature_tools import feature_update
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
 from tools.feature_pipeline_tools import feature_pipeline
 from tools.feature_pipeline_tools import pipeline_events
+from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
+from tools.feature_watch import feature_watch
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -168,6 +170,7 @@ FEATURE_TOOLS = frozenset({
     "feature_delete",
     "feature_pipeline",
     "pipeline_events",
+    "feature_watch",
 })
 
 #: Feature tools whose intent signature is per-feature
@@ -178,6 +181,7 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_pipeline",
+    "feature_watch",
 })
 
 
@@ -578,10 +582,11 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         # Implemented board tools dispatch through the table above; the
         # resolved board path is what each branch forwards to its tool
         # function. A missing/broken store degrades to an error string.
-        # ``goal_watch`` registers a watch subscription and returns
-        # immediately (goal 28), so its branch forwards the caller's
-        # ``chat_id`` (the chat the notification will be delivered to).
-        if name == "goal_watch":
+        # ``goal_watch`` / ``feature_watch`` register a watch
+        # subscription and return immediately (goals 28/31), so their
+        # branches forward the caller's ``chat_id`` (the chat the
+        # notification will be delivered to).
+        if name in ("goal_watch", "feature_watch"):
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
             if isinstance(store, str):
@@ -595,11 +600,18 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                               "board_path": resolved_board_path},
                 )
             try:
-                result = goal_watch(
-                    store, goal_id=arguments.get("goal_id", ""),
-                    until=arguments.get("until"),
-                    chat_id=chat_id,
-                )
+                if name == "goal_watch":
+                    result = goal_watch(
+                        store, goal_id=arguments.get("goal_id", ""),
+                        until=arguments.get("until"),
+                        chat_id=chat_id,
+                    )
+                else:
+                    result = feature_watch(
+                        store, feature_id=arguments.get("feature_id", ""),
+                        until=arguments.get("until"),
+                        chat_id=chat_id,
+                    )
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
             return ToolOutcome(

@@ -10,8 +10,9 @@ read_file, write_file, edit_file). The board tools (``goal_list``,
 ``goal_read``, ``goal_create``, ``goal_update``, ``goal_delete``,
 ``goal_move``, ``board_history``, ``goal_events``, ``board_query``,
 ``board_stats``, ``board_search``, ``goal_tag``, ``goal_link``,
-``goal_comment``, ``goal_watch``) are registered here ONLY — the loop
-registry (``tools/loop_registry.py``) must not include them.
+``goal_comment``, ``goal_watch``, ``feature_watch``) are registered
+here ONLY — the loop registry (``tools/loop_registry.py``) must not
+include them.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
+from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
 #: The tools the chat offers to the model. Append new chat-only tool
 #: specs here (board tools included) when they land.
@@ -36,7 +38,8 @@ TOOLS = (list(CORE_TOOL_SPECS) + list(GOAL_CORE_TOOL_SPECS)
          + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
          + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
          + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
-         + list(FEATURE_PIPELINE_TOOL_SPECS) + [CHAT_RENAME_SPEC])
+         + list(FEATURE_PIPELINE_TOOL_SPECS)
+         + list(FEATURE_WATCH_TOOL_SPECS) + [CHAT_RENAME_SPEC])
 
 execute_tool = make_execute_tool(TOOLS, board_tools=True)
 tool_metadata = make_tool_metadata(TOOLS, board_tools=True)

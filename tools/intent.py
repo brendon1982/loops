@@ -25,7 +25,8 @@ signature, so the existing warn/block/stuck ladder fires early.
   ``feature:<feature_id>``; listing operations collapse to
   ``feature:list:<status-or-filter>``. The tool names are
   `feature_create`, `feature_list`, `feature_read`, `feature_update`,
-  `feature_delete`, `feature_pipeline`, `pipeline_events`.
+  `feature_delete`, `feature_pipeline`, `pipeline_events`,
+  `feature_watch`.
 """
 
 from __future__ import annotations
@@ -265,6 +266,7 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_pipeline",
+    "feature_watch",
 })
 
 

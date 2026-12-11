@@ -1,71 +1,65 @@
-# Goal 30: Chat engine — resume entry point and placeholder injection
+# Goal 31: feature_watch tool
 
-Two pieces in `ralphman/chat_engine.py` / `ralphman/chat_api.py` that
-make late-arriving tool results deliverable and keep hydrated history
-well-formed.
+The feature-level watch tool, built on the shared register-and-return
+contract (Goal 28). An agent (or a chat user via the agent) can ask
+"tell me when this feature is done" and get a notification later —
+without blocking a turn, without holding a thread, and surviving
+restarts.
 
-## Context: the API constraint
+## Dependency
 
-OpenAI-compatible chat endpoints require every `tool_calls` entry in
-history to have a matching `tool`-role result immediately after the
-assistant message carrying the call. The chat `messages` schema
-(`ralphman/migrations/chat_migrations.py`) already stores `role`,
-`content`, `tool_calls`, and `tool_call_id`, and
-`build_chat_messages` passes them through — so the notification path
-(dangling call persisted -> event fires later -> result appended ->
-continuation turn) is representable today with no migration. The
-gaps are the turn lifecycle and the user path.
+Requires Goal 28 (subscriptions table + shared contract) and works
+with Goals 29/30 for delivery. The condition semantics depend on
+Goal 24: a failed pipeline lands the feature in `attention`, so
+watching for `attention` is how a chat learns its feature's review
+failed.
 
 ## Scope
 
-1. **Resume-with-pending-tool-call entry point**: a turn entry point
-   that starts from persisted history ending in a dispatcher-appended
-   tool pair (assistant message with the copied watch call + its
-   tool result), with no new user text. It runs the model and
-   completes normally. This is the "pipe the tool call into the
-   agent" path the dispatcher (Goal 29) invokes.
-2. **Placeholder injection on the user path**: when a turn starts and
-   the *last* assistant message has a dangling tool call (no matching
-   result yet), insert a synthetic `tool` result for it **immediately
-   after that assistant message, before appending the user message**.
-   Ordering is strict: the tool result must directly follow its call;
-   appending it after the user message would produce
-   `[assistant(tool_calls), user, tool]` and strict servers reject it.
-3. **The placeholder message content** (settled wording):
-
-   > `watch pending: subscription #<N> (<goal|feature> "<title>",
-   > waiting for <condition>) has not been satisfied yet — there is
-   > no result. The user's message below is unrelated to this watch;
-   > respond to it normally. The watch result will arrive later as a
-   > tool result for a new call. Do not register this watch again.`
-
-   The final sentence matters: without it the model may helpfully
-   re-register the same watch during the user turn, creating a
-   duplicate subscription for one intent.
-4. The placeholder is a hydration-time artifact only: it is not
-   persisted as a permanent message that would confuse later
-   hydration (decide: persist it as a real `tool` message — simplest
-   and keeps history honest — or inject transiently at build time;
-   recommendation: persist, since the real result arrives against a
-   *different* call_id and the pair stays well-formed).
+1. New tool `feature_watch` in `tools/feature_tools.py` (or a sibling
+   module), following the Goal 28 contract:
+   - `feature_watch(feature_id, until=None)` registers a subscription
+     and returns immediately ("subscription #N created; you will be
+     notified when the feature reaches <condition>").
+   - Conditions:
+     - `complete` — the feature status is `complete`
+     - `attention` — the feature status is `attention` (includes
+       failed pipelines per Goal 24)
+     - `left_running` (default) — the feature leaves `running` or
+       `reviewing` for any terminal-ish status (`complete`,
+       `attention`); catches both success and failure in one watch
+   - `until` accepts `complete`, `attention`, or `any` (alias for
+     `left_running`); invalid values return an `error: ...` string.
+2. Registration in `tools/core.py`: add to `FEATURE_TOOLS`, the
+   chat-only routing sets, dispatch and labelling in
+   `make_execute_tool` / `make_tool_metadata`, and the intent
+   signature (`feature:<feature_id>`) where the other feature tools
+   are handled. Chat-only, like the other feature tools — never
+   registered for the loops.
+3. Expiry: deleting the watched feature expires its pending
+   subscriptions (per the Goal 28 expiry rule).
+4. Result formatting on fire (consumed by Goal 29): the feature
+   record (status, needs_attention, description) plus recent feature
+   history rows and its pipeline-run summary — bounded, mirroring the
+   goal_watch output shape.
 
 ## Explicitly out of scope
 
-- How the real result gets there (Goal 29 owns dispatch and the
-  message pair).
-- Subscription state (Goal 28).
+- The dispatcher and delivery (Goals 29/30).
+- The subscriptions table (Goal 28).
+- Any change to `goal_watch` beyond what Goal 28 already did.
 
 ## Tests
 
-- Resume test: history ending in a tool pair runs a turn with no user
-  text; the model sees the tool result; the turn completes.
-- Placeholder test: a user message sent while a watch is pending
-  produces history `[assistant(tool_calls A), tool(A placeholder),
-  user, ...]` — strict ordering preserved.
-- Placeholder wording test: the injected result contains the
-  subscription id, target, condition, and the do-not-re-register
-  instruction.
-- No-dangling test: after a user turn with a pending watch, the
-  hydrated history passed to the model has no unmatched `tool_calls`
-  entry.
+- Registration test: returns immediately with the subscription id; a
+  `pending` row exists with target_kind `feature` and the right
+  condition; no polling occurs.
+- Condition tests: each condition's predicate matches the documented
+  DB state (complete / attention / left_running).
+- Expiry test: deleting the watched feature expires pending
+  subscriptions.
+- Routing test: the tool is chat-only (registered in the chat
+  registry, unknown to the loop registries), with the correct intent
+  signature.
+- Error tests: unknown feature id, invalid `until` value.
 - Run the full suite (`python run_tests.py`) — all suites must pass.

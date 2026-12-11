@@ -69,6 +69,14 @@ DEFAULT_CONDITIONS = {
     "feature": "left_running",
 }
 
+#: Condition aliases per target kind: ``any`` is the user-facing alias
+#: for a feature's default ``left_running`` (goal 31); a goal's ``any``
+#: is a vocabulary entry of its own and is not aliased.
+CONDITION_ALIASES = {
+    "goal": {},
+    "feature": {"any": "left_running"},
+}
+
 #: The subscription statuses (mirrors the table's CHECK constraint).
 STATUS_PENDING = "pending"
 STATUS_FIRED = "fired"
@@ -88,6 +96,7 @@ def validate_condition(target_kind: str, condition) -> str:
     allowed = CONDITIONS_BY_KIND[target_kind]
     condition = (str(condition or "").strip().lower()
                  or DEFAULT_CONDITIONS[target_kind])
+    condition = CONDITION_ALIASES[target_kind].get(condition, condition)
     if condition not in allowed:
         return ("error: invalid condition %r for a %s watch "
                 "(allowed: %s)" % (condition, target_kind,
