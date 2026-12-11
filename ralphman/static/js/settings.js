@@ -56,45 +56,61 @@ function createSettingsModule(deps) {
     state.pipeline = Array.isArray(settings.reviewPipeline)
       ? settings.reviewPipeline.map((step) => Object.assign({}, step))
       : [];
+    // Every step gets a stable client-side id: the keyed render uses it
+    // as the row key, so rows survive add/remove/reorder re-renders.
+    for (const step of state.pipeline) {
+      if (step._key === undefined) step._key = nextStepKey();
+    }
     renderPipeline();
   }
 
   // -- review pipeline editor -------------------------------------------
 
-  function renderPipeline() {
-    el.pipelineSteps.textContent = "";
-    state.pipeline.forEach((step, index) => {
-      el.pipelineSteps.appendChild(buildPipelineRow(step, index));
-    });
+  // Stable keys for pipeline rows. The ids never leave the client
+  // (collect() strips them), so a simple counter is enough.
+  let stepKeyCounter = 0;
+  function nextStepKey() {
+    stepKeyCounter += 1;
+    return "step-" + stepKeyCounter;
   }
 
-  function buildPipelineRow(step, index) {
+  // Keyed rendering (dom.js renderList): the rows are reconciled by the
+  // step's stable _key, so add/remove/reorder re-renders reuse the
+  // existing row nodes instead of rebuilding them.
+  function renderPipeline() {
+    renderList(el.pipelineSteps, state.pipeline, (step) => step._key,
+      (step) => buildPipelineRow(step));
+  }
+
+  // One pipeline row: the step's inputs plus the Up/Down/Remove buttons.
+  // Built once per step key; later renders call `update` to mutate the
+  // node in place. The handlers read the step's current index from its
+  // dataset, so a reused row keeps working after reorder/remove.
+  function buildPipelineRow(step) {
     const row = elDocument.createElement("div");
     row.className = "pipeline-step";
+    row.dataset.stepKey = step._key;
 
     const nameInput = elDocument.createElement("input");
     nameInput.type = "text";
     nameInput.className = "pipeline-step-name";
-    nameInput.value = step.name || "";
     nameInput.addEventListener("input", () => {
-      state.pipeline[index].name = nameInput.value;
+      step.name = nameInput.value;
     });
 
     const promptInput = elDocument.createElement("textarea");
     promptInput.rows = 3;
     promptInput.className = "pipeline-step-prompt";
-    promptInput.value = step.systemPrompt || "";
     promptInput.addEventListener("input", () => {
-      state.pipeline[index].systemPrompt = promptInput.value;
+      step.systemPrompt = promptInput.value;
     });
 
     const modelInput = elDocument.createElement("input");
     modelInput.type = "text";
     modelInput.className = "pipeline-step-model";
     modelInput.placeholder = "(empty = default model)";
-    modelInput.value = step.model || "";
     modelInput.addEventListener("input", () => {
-      state.pipeline[index].model = modelInput.value;
+      step.model = modelInput.value;
     });
 
     const capsInputs = {};
@@ -103,13 +119,12 @@ function createSettingsModule(deps) {
       input.type = "number";
       input.min = "1";
       input.className = "pipeline-step-" + field.toLowerCase();
-      input.value = step[field] === undefined ? "" : String(step[field]);
       input.addEventListener("input", () => {
         const raw = input.value.trim();
         if (raw === "") {
-          delete state.pipeline[index][field];
+          delete step[field];
         } else {
-          state.pipeline[index][field] = Number(raw);
+          step[field] = Number(raw);
         }
       });
       capsInputs[field] = input;
@@ -119,21 +134,19 @@ function createSettingsModule(deps) {
     upButton.type = "button";
     upButton.className = "pipeline-step-up";
     upButton.textContent = "Up";
-    upButton.disabled = index === 0;
-    upButton.addEventListener("click", () => moveStep(index, -1));
+    upButton.addEventListener("click", () => moveStep(stepIndex(row), -1));
 
     const downButton = elDocument.createElement("button");
     downButton.type = "button";
     downButton.className = "pipeline-step-down";
     downButton.textContent = "Down";
-    downButton.disabled = index === state.pipeline.length - 1;
-    downButton.addEventListener("click", () => moveStep(index, 1));
+    downButton.addEventListener("click", () => moveStep(stepIndex(row), 1));
 
     const removeButton = elDocument.createElement("button");
     removeButton.type = "button";
     removeButton.className = "pipeline-step-remove";
     removeButton.textContent = "Remove";
-    removeButton.addEventListener("click", () => removeStep(index));
+    removeButton.addEventListener("click", () => removeStep(stepIndex(row)));
 
     row.appendChild(nameInput);
     row.appendChild(promptInput);
@@ -144,7 +157,31 @@ function createSettingsModule(deps) {
     row.appendChild(upButton);
     row.appendChild(downButton);
     row.appendChild(removeButton);
-    return row;
+
+    function update(next) {
+      // The input values mirror the step object, which the input
+      // handlers keep in sync with the user's edits, so writing them
+      // back is idempotent and never clobbers an in-progress edit.
+      nameInput.value = next.name || "";
+      promptInput.value = next.systemPrompt || "";
+      modelInput.value = next.model || "";
+      for (const field of PIPELINE_STEP_INT_FIELDS) {
+        capsInputs[field].value =
+          next[field] === undefined ? "" : String(next[field]);
+      }
+      const index = stepIndex(row);
+      upButton.disabled = index === 0;
+      downButton.disabled = index === state.pipeline.length - 1;
+    }
+
+    update(step);
+    return { key: step._key, node: row, update };
+  }
+
+  // The step object a row currently represents: the row's key is stable,
+  // the index in state.pipeline is not (reorder/remove move it).
+  function stepIndex(row) {
+    return state.pipeline.findIndex((s) => s._key === row.dataset.stepKey);
   }
 
   function moveStep(index, delta) {
@@ -162,7 +199,8 @@ function createSettingsModule(deps) {
   }
 
   function addStep() {
-    state.pipeline.push({ name: "", systemPrompt: "", model: "" });
+    state.pipeline.push({ name: "", systemPrompt: "", model: "",
+      _key: nextStepKey() });
     renderPipeline();
   }
 
@@ -191,6 +229,7 @@ function createSettingsModule(deps) {
       loopPrompt: el.settingLoopPrompt.value.trim(),
       maxPipelineRounds: Number(el.settingMaxPipelineRounds.value),
       reviewPipeline: state.pipeline.map((step) => {
+        // The client-side row key never leaves the client.
         const clean = {
           name: (step.name || "").trim(),
           systemPrompt: (step.systemPrompt || "").trim(),

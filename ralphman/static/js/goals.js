@@ -26,34 +26,49 @@ function createGoalsModule(deps) {
     render();
   }
 
+  // Keyed rendering (dom.js renderList): the goal list is reconciled by
+  // file name, so a re-render (refresh, opening the editor) updates the
+  // existing items in place instead of rebuilding them.
   function render() {
-    el.goalList.innerHTML = "";
     if (state.goals.length === 0) {
+      clear(el.goalList);
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No goal files. Click 'New Goal' to create one.";
       el.goalList.appendChild(li);
       return;
     }
-    for (const goal of state.goals) {
-      const li = document.createElement("li");
-      if (goal.name === state.selected) li.classList.add("selected");
-      // A real <button> inside the <li> keeps the item keyboard-focusable
-      // and activatable with Enter/Space (native button behavior).
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "item-button";
-      const name = document.createElement("span");
-      name.textContent = goal.name;
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = formatSize(goal.size);
-      button.appendChild(name);
-      button.appendChild(meta);
-      button.addEventListener("click", () => open(goal.name));
-      li.appendChild(button);
-      el.goalList.appendChild(li);
+    renderList(el.goalList, state.goals, (goal) => goal.name,
+      (goal) => buildGoalItem(goal));
+  }
+
+  // One goal list item: the item button with the file name and size.
+  // Built once per file name; later renders call `update` to mutate the
+  // node in place.
+  function buildGoalItem(goal) {
+    const li = document.createElement("li");
+    li.dataset.goalName = goal.name;
+    // A real <button> inside the <li> keeps the item keyboard-focusable
+    // and activatable with Enter/Space (native button behavior).
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item-button";
+    const name = document.createElement("span");
+    button.appendChild(name);
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    button.appendChild(meta);
+    button.addEventListener("click", () => open(li.dataset.goalName));
+    li.appendChild(button);
+
+    function update(next) {
+      li.classList.toggle("selected", next.name === state.selected);
+      name.textContent = next.name;
+      meta.textContent = formatSize(next.size);
     }
+
+    update(goal);
+    return { key: goal.name, node: li, update };
   }
 
   function formatSize(bytes) {

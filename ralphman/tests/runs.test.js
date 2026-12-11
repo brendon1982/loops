@@ -111,6 +111,121 @@ describe("Logs panel (loop history)", () => {
     expect(li.hasClass("selected")).toBeTruthy();
   });
 
+  it("re-render keeps the same run list item nodes", async () => {
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261207-190000-000000", iterations: [1, 2, 3], modified: 2 },
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] },
+    }]);
+    await runs.refresh();
+    const before = [...dom.getElementById("run-list").children];
+    // A second refresh with the same catalogue: the keyed render must
+    // reuse the existing li nodes (identity preserved), not rebuild them.
+    await runs.refresh();
+    const after = [...dom.getElementById("run-list").children];
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("adding and removing runs reconciles the list by id", async () => {
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261207-190000-000000", iterations: [1, 2, 3], modified: 2 },
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] },
+    }]);
+    await runs.refresh();
+    const [newest, oldest] = dom.getElementById("run-list").children;
+    // Removing the newest run: its li is dropped, the older one survives.
+    // (The list route is re-armed with the post-delete catalogue; the
+    // module's refresh() re-renders from the fetched data.)
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [{ id: "20261207-180000-000000", iterations: [1], modified: 1 }] },
+    }]);
+    await runs.refresh();
+    let items = dom.getElementById("run-list").children;
+    expect(items).toHaveLength(1);
+    expect(items[0].dataset.runId).toBe("20261207-180000-000000");
+    // Adding a new run: the new li is appended, the existing one is kept.
+    // (The list is re-armed with the post-add catalogue; refresh() then
+    // re-renders from the fetched data.)
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261208-100000-000000", iterations: [1], modified: 3 },
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] },
+    }]);
+    await runs.refresh();
+    items = dom.getElementById("run-list").children;
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.runId).toBe("20261208-100000-000000");
+    expect(items[1].dataset.runId).toBe("20261207-180000-000000");
+  });
+
+  it("re-render keeps the same iteration list item nodes", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const before = [...dom.getElementById("iteration-list").children];
+    expect(before).toHaveLength(2);
+    // Re-rendering the same iteration list: the keyed render must reuse
+    // the existing li nodes (identity preserved), not rebuild them.
+    // (openRun() clears the list before re-fetching, so the re-render is
+    // driven through the module's own render path with the same data.)
+    runs.openRun(SAMPLE_RUN.id);
+    await flush();
+    const after = [...dom.getElementById("iteration-list").children];
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("adding and removing iterations reconciles the list by number", async () => {
+    // The run detail route returns the shrinking/growing iteration list
+    // in order: first [1, 2], then [1], then [1, 2, 3].
+    let runCalls = 0;
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: () => {
+        runCalls++;
+        const iterations = runCalls === 1 ? [1, 2] : runCalls === 2 ? [1] : [1, 2, 3];
+        return { ...SAMPLE_RUN, iterations };
+      } },
+      { method: "GET", url: /\/iterations\/1$/,
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const [first, second] = dom.getElementById("iteration-list").children;
+    // Removing iteration 2: its li is dropped, iteration 1's li survives.
+    await runs.openRun(SAMPLE_RUN.id);
+    await flush();
+    let items = dom.getElementById("iteration-list").children;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toBe(first);
+    // Adding iteration 3: the new li is appended, the existing one is kept.
+    await runs.openRun(SAMPLE_RUN.id);
+    await flush();
+    items = dom.getElementById("iteration-list").children;
+    expect(items).toHaveLength(3);
+    expect(items[0]).toBe(first);
+    expect(items[2].dataset.iteration).toBe("3");
+    expect(second).toBeTruthy();
+  });
+
   it("shows an empty state when there are no runs", async () => {
     setup([{ method: "GET", url: "/api/runs", body: { runs: [] } }]);
     await runs.refresh();

@@ -189,6 +189,48 @@ describe("Settings view", () => {
     expect(names).toEqual(["code", "architecture"]);
   });
 
+  it("re-render keeps the same pipeline row nodes for unchanged steps", async () => {
+    setup();
+    await mod.refresh();
+    const before = pipelineRows();
+    // Re-rendering the same pipeline (e.g. after a reorder that moves
+    // nothing): the keyed render must reuse the existing row nodes
+    // (identity preserved), not rebuild them. render() re-renders the
+    // pipeline from the current settings; the steps keep their _key so
+    // the rows are reconciled, not rebuilt.
+    const steps = mod.state.pipeline.map((s) => Object.assign({}, s));
+    mod.render(Object.assign({}, SETTINGS, { reviewPipeline: steps }));
+    const after = pipelineRows();
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("adding, removing and reordering steps reconciles rows by key", async () => {
+    setup();
+    await mod.refresh();
+    const [first, second] = pipelineRows();
+    // Removing the first step: its row is dropped, the second survives.
+    pipelineRows()[0].children.find(
+      (c) => c.hasClass("pipeline-step-remove")).click();
+    let rows = pipelineRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toBe(second);
+    // Adding a step: the new row is appended, the existing one is kept.
+    el.btnAddPipelineStep.click();
+    rows = pipelineRows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toBe(second);
+    // Reordering: the moved row keeps its identity, only the order changes.
+    const added = rows[1];
+    rows[1].children.find(
+      (c) => c.hasClass("pipeline-step-up")).click();
+    rows = pipelineRows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toBe(added);
+    expect(rows[1]).toBe(second);
+  });
+
   it("edits to step fields flow into the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },

@@ -24,39 +24,55 @@ function createRunsModule(deps) {
     }
   }
 
+  // Keyed rendering (dom.js renderList): the run list is reconciled by
+  // run id, so a re-render (refresh, selecting a run) updates the
+  // existing items in place instead of rebuilding them.
   function renderRunList() {
-    el.runList.innerHTML = "";
     if (state.runs.length === 0) {
+      clear(el.runList);
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No runs found in .ralph.";
       el.runList.appendChild(li);
       return;
     }
-    for (const run of state.runs) {
-      const li = document.createElement("li");
-      if (run.id === state.selectedRun) li.classList.add("selected");
-      // A real <button> inside the <li> keeps the item keyboard-focusable
-      // and activatable with Enter/Space (native button behavior).
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "item-button";
-      const name = document.createElement("span");
-      name.className = "run-name";
-      name.textContent = formatRunId(run.id);
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = run.iterations + (run.iterations === 1 ? " iteration" : " iterations");
-      button.appendChild(name);
-      button.appendChild(meta);
-      button.addEventListener("click", () => openRun(run.id));
-      li.appendChild(button);
-      el.runList.appendChild(li);
+    renderList(el.runList, state.runs, (run) => run.id,
+      (run) => buildRunItem(run));
+  }
+
+  // One run list item: the item button with the formatted run id and the
+  // iteration count. Built once per run id; later renders call `update`
+  // to mutate the node in place.
+  function buildRunItem(run) {
+    const li = document.createElement("li");
+    li.dataset.runId = run.id;
+    // A real <button> inside the <li> keeps the item keyboard-focusable
+    // and activatable with Enter/Space (native button behavior).
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item-button";
+    const name = document.createElement("span");
+    name.className = "run-name";
+    button.appendChild(name);
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    button.appendChild(meta);
+    button.addEventListener("click", () => openRun(li.dataset.runId));
+    li.appendChild(button);
+
+    function update(next) {
+      li.classList.toggle("selected", next.id === state.selectedRun);
+      name.textContent = formatRunId(next.id);
+      meta.textContent = next.iterations
+        + (next.iterations === 1 ? " iteration" : " iterations");
     }
+
+    update(run);
+    return { key: run.id, node: li, update };
   }
 
   function renderRunListError(message) {
-    el.runList.innerHTML = "";
+    clear(el.runList);
     const li = document.createElement("li");
     li.className = "empty error";
     li.textContent = message;
@@ -77,7 +93,9 @@ function createRunsModule(deps) {
     el.runDetail.hidden = false;
     el.runTitle.textContent = "Run " + formatRunId(id);
     el.runConfig.textContent = "Loading...";
-    el.iterationList.innerHTML = "";
+    // The iteration list is reconciled by iteration number in
+    // renderIterationList (dom.js renderList), so stale items from a
+    // previously opened run are removed there; no manual wipe needed.
     el.iterationDetail.hidden = true;
     renderRunList();
     try {
@@ -92,21 +110,35 @@ function createRunsModule(deps) {
     }
   }
 
+  // Keyed rendering (dom.js renderList): the iteration list is
+  // reconciled by iteration number, so a re-render updates the existing
+  // items in place instead of rebuilding them.
   function renderIterationList(iterations) {
-    el.iterationList.innerHTML = "";
-    for (const it of iterations) {
-      const li = document.createElement("li");
-      li.dataset.iteration = String(it);
-      // A real <button> inside the <li> keeps the item keyboard-focusable
-      // and activatable with Enter/Space (native button behavior).
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "item-button";
-      button.textContent = "Iteration " + it;
-      button.addEventListener("click", () => openIteration(it));
-      li.appendChild(button);
-      el.iterationList.appendChild(li);
+    renderList(el.iterationList, iterations, (it) => it,
+      (it) => buildIterationItem(it));
+  }
+
+  // One iteration list item. Built once per iteration number; later
+  // renders call `update` to mutate the node in place.
+  function buildIterationItem(it) {
+    const li = document.createElement("li");
+    li.dataset.iteration = String(it);
+    // A real <button> inside the <li> keeps the item keyboard-focusable
+    // and activatable with Enter/Space (native button behavior).
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item-button";
+    button.textContent = "Iteration " + it;
+    button.addEventListener("click", () => openIteration(Number(li.dataset.iteration)));
+    li.appendChild(button);
+
+    function update(next) {
+      li.dataset.iteration = String(next);
+      button.textContent = "Iteration " + next;
     }
+
+    update(it);
+    return { key: it, node: li, update };
   }
 
   function markSelectedIteration(iteration) {

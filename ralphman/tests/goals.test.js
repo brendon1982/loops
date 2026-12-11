@@ -227,6 +227,46 @@ describe("Goals panel", () => {
     expect(JSON.parse(put.options.body)).toEqual({ content: original });
   });
 
+  it("re-render keeps the same goal list item nodes", async () => {
+    setup([{
+      method: "GET", url: "/api/goals",
+      body: { goals: [{ name: "GOAL.md", size: 2048, modified: 1 },
+                      { name: "todo.txt", size: 512, modified: 2 }] },
+    }]);
+    await goals.refresh();
+    const before = [...dom.getElementById("goal-list").children];
+    // A second refresh with the same catalogue: the keyed render must
+    // reuse the existing li nodes (identity preserved), not rebuild them.
+    await goals.refresh();
+    const after = [...dom.getElementById("goal-list").children];
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("adding and removing goals reconciles the list by file name", async () => {
+    setup([{
+      method: "GET", url: "/api/goals",
+      body: { goals: [{ name: "GOAL.md", size: 2048, modified: 1 },
+                      { name: "todo.txt", size: 512, modified: 2 }] },
+    }]);
+    await goals.refresh();
+    // Removing todo.txt: its li is dropped, GOAL.md's li survives.
+    goals.state.goals = [{ name: "GOAL.md", size: 2048, modified: 1 }];
+    goals.render();
+    let items = dom.getElementById("goal-list").children;
+    expect(items).toHaveLength(1);
+    expect(items[0].dataset.goalName).toBe("GOAL.md");
+    // Adding notes.txt: the new li is appended, GOAL.md's li is kept.
+    goals.state.goals = [{ name: "GOAL.md", size: 2048, modified: 1 },
+                         { name: "notes.txt", size: 100, modified: 3 }];
+    goals.render();
+    items = dom.getElementById("goal-list").children;
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.goalName).toBe("GOAL.md");
+    expect(items[1].dataset.goalName).toBe("notes.txt");
+  });
+
   it("surfaces API errors in the editor message", async () => {
     setup([{ method: "GET", url: "/api/goals/missing.txt", status: 404,
              body: { error: "Goal file not found: missing.txt" } }]);

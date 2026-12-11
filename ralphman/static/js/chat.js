@@ -4,6 +4,11 @@
 // messages shown oldest-to-newest (oldest at the top of the scroll area,
 // newest at the bottom) with a composer to send messages.
 
+// dom.js's keyed renderList, captured at top level: the module's own
+// renderList() (the sidebar-list entry point) shadows the global inside
+// createChatModule, so the keyed call goes through this alias.
+const domRenderList = renderList;
+
 function createChatModule(deps) {
   const { api, el, confirm: confirmFn, stream } = deps;
 
@@ -310,61 +315,77 @@ function createChatModule(deps) {
     if (stream && state.selected) stream.attach(state.selected);
   }
 
+  // Keyed rendering (dom.js renderList): the list is reconciled by chat
+  // id, so a re-render (refresh, opening a chat) updates the existing
+  // items in place instead of rebuilding them.
   function renderList() {
-    el.chatList.innerHTML = "";
     if (state.chats.length === 0) {
+      clear(el.chatList);
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = "No chats yet. Click 'New Chat' to start one.";
       el.chatList.appendChild(li);
       return;
     }
-    for (const chat of state.chats) {
-      const li = document.createElement("li");
-      if (chat.id === state.selected) li.classList.add("selected");
-      // A real <button> inside the <li> keeps the item keyboard-focusable
-      // and activatable with Enter/Space (native button behavior).
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "item-button";
-      // Two-line layout: the name and the date stack in a column inside
-      // the item button (name on the first line, date on the second,
-      // right-aligned against the Delete button); the Delete button
-      // stays a sibling of the button.
-      const stack = document.createElement("span");
-      stack.className = "chat-item-stack";
-      const title = document.createElement("span");
-      title.className = "chat-item-title";
-      title.textContent = chat.title || "Chat";
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = formatDate(chat.updated);
-      stack.appendChild(title);
-      stack.appendChild(meta);
-      button.appendChild(stack);
-      button.addEventListener("click", () => open(chat.id));
-      const del = document.createElement("button");
-      del.className = "danger chat-delete";
-      del.textContent = "Delete";
-      del.addEventListener("click", (event) => {
-        if (event && event.stopPropagation) event.stopPropagation();
-        remove(chat.id);
-      });
-      li.appendChild(button);
-      li.appendChild(del);
-      el.chatList.appendChild(li);
+    domRenderList(el.chatList, state.chats, (chat) => chat.id,
+      (chat) => buildChatItem(chat));
+  }
+
+  // One chat list item: the two-line item button plus the Delete button.
+  // Built once per chat id; later renders call `update` to mutate the
+  // node in place (the click handlers read the id from the node's
+  // dataset, so a reused item keeps working).
+  function buildChatItem(chat) {
+    const li = document.createElement("li");
+    li.dataset.chatId = chat.id;
+    // A real <button> inside the <li> keeps the item keyboard-focusable
+    // and activatable with Enter/Space (native button behavior).
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "item-button";
+    // Two-line layout: the name and the date stack in a column inside
+    // the item button (name on the first line, date on the second,
+    // right-aligned against the Delete button); the Delete button
+    // stays a sibling of the button.
+    const stack = document.createElement("span");
+    stack.className = "chat-item-stack";
+    const title = document.createElement("span");
+    title.className = "chat-item-title";
+    stack.appendChild(title);
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    stack.appendChild(meta);
+    button.appendChild(stack);
+    button.addEventListener("click", () => open(li.dataset.chatId));
+    const del = document.createElement("button");
+    del.className = "danger chat-delete";
+    del.textContent = "Delete";
+    del.addEventListener("click", (event) => {
+      if (event && event.stopPropagation) event.stopPropagation();
+      remove(li.dataset.chatId);
+    });
+    li.appendChild(button);
+    li.appendChild(del);
+
+    function update(next) {
+      li.classList.toggle("selected", next.id === state.selected);
+      title.textContent = next.title || "Chat";
+      meta.textContent = formatDate(next.updated);
     }
+
+    update(chat);
+    return { key: chat.id, node: li, update };
   }
 
   // Update one chat list item's title in place, without re-rendering the
   // list (a full renderList() would flicker and could jump the scroll).
-  // The item is located by its button's click closure indirectly: the
-  // list is rendered in catalogue order, so the item's index matches the
-  // chat's index in state.chats.
+  // The item is located by its keyed dataset marker (the keyed render
+  // stamps every item with its chat id).
   function updateListItemTitle(chatId, title) {
     const index = state.chats.findIndex((c) => c.id === chatId);
     if (index === -1) return;
-    const li = el.chatList.children[index];
+    const li = el.chatList.children.find(
+      (c) => c.dataset.chatId === String(chatId));
     if (!li) return;
     const titleSpan = li.find((c) => c.hasClass("chat-item-title"));
     if (titleSpan) titleSpan.textContent = title;

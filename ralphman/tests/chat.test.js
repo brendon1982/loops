@@ -338,6 +338,51 @@ describe("Chat view", () => {
       .toBe(dom.getElementById("chat-messages").scrollHeight);
   });
 
+  it("re-render keeps the same list item nodes for unchanged chats", async () => {
+    setup();
+    await chat.refresh();
+    const before = [...dom.getElementById("chat-list").children];
+    // A second refresh with the same catalogue: the keyed render must
+    // reuse the existing li nodes (identity preserved), not rebuild them.
+    await chat.refresh();
+    const after = [...dom.getElementById("chat-list").children];
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  it("adding and removing chats reconciles the list by id", async () => {
+    // The list route returns the post-delete catalogue after the first
+    // call (the fake fetch matches routes in order).
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
+      } },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    const [firstItem, secondItem] = dom.getElementById("chat-list").children;
+    // Removing c1: its li is dropped, c2's li survives in place.
+    firstItem.children.find((c) => c.hasClass("chat-delete")).click();
+    await flush();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
+    await flush();
+    await flush();
+    const items = dom.getElementById("chat-list").children;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toBe(secondItem);
+    // Adding a new chat: the new li is appended, the existing one is kept.
+    chat.state.chats = [{ id: "c3", title: "Third", created: 500, updated: 600 },
+      ...chat.state.chats];
+    chat.renderList();
+    const afterAdd = dom.getElementById("chat-list").children;
+    expect(afterAdd).toHaveLength(2);
+    expect(afterAdd[0].dataset.chatId).toBe("c3");
+    expect(afterAdd[1]).toBe(secondItem);
+  });
+
   it("deleting a chat from the list removes it", async () => {
     // The fake fetch matches routes in order, so the list route returns
     // the post-delete catalogue after the first call.
