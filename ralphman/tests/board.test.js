@@ -262,9 +262,10 @@ describe("Board view", () => {
       .find((c) => c.hasClass("board-feature-attention"));
     expect(attention).toBeTruthy();
     expect(attention.textContent).toContain("needs attention");
+    // Keyed rendering keeps the node and hides it instead of removing it.
     const none = featureDiv("draft", "f1").children
       .find((c) => c.hasClass("board-feature-attention"));
-    expect(none).toBeFalsy();
+    expect(none.hidden).toBe(true);
   });
 
   it("shows the goal count and per-column summary", async () => {
@@ -298,9 +299,10 @@ describe("Board view", () => {
       .find((c) => c.hasClass("board-feature-rounds"));
     expect(rounds).toBeTruthy();
     expect(rounds.textContent).toContain("2 pipeline rounds");
+    // Keyed rendering keeps the node and hides it instead of removing it.
     const none = featureDiv("draft", "f1").children
       .find((c) => c.hasClass("board-feature-rounds"));
-    expect(none).toBeFalsy();
+    expect(none.hidden).toBe(true);
   });
 
   it("nests the feature's goals as compact rows with column state", async () => {
@@ -342,9 +344,10 @@ describe("Board view", () => {
     const stop = featureDiv("running", "f2").children
       .find((c) => c.hasClass("board-card-stop"));
     expect(stop).toBeTruthy();
+    // Keyed rendering keeps the node and hides it instead of removing it.
     const draftStop = featureDiv("draft", "f1").children
       .find((c) => c.hasClass("board-card-stop"));
-    expect(draftStop).toBeFalsy();
+    expect(draftStop.hidden).toBe(true);
   });
 
   // -- drag and drop ----------------------------------------------------------
@@ -499,9 +502,11 @@ describe("Board view", () => {
     expect(openButton).toBeTruthy();
     expect(moveButton).toBeTruthy();
     // A wip goal has no move button (only backlog-equivalent states).
+    // Keyed rendering keeps the node and hides it instead of removing it.
     await board.openFeature("f2");
     const wipRow = goalRow(dom.getElementById("feature-goals"), "g3");
-    expect(wipRow.children.find((c) => c.hasClass("board-goal-move"))).toBeFalsy();
+    expect(wipRow.children.find((c) => c.hasClass("board-goal-move")).hidden)
+      .toBe(true);
   });
 
   it("the goal row's Open button opens the goal dialog", async () => {
@@ -1206,6 +1211,165 @@ describe("Board view", () => {
     expect(dom.getElementById("btn-system-stop").disabled).toBe(false);
     expect(dom.getElementById("system-status").textContent)
       .toContain("Working");
+  });
+
+  // -- keyed rendering (dom.js renderList) ----------------------------------
+
+  it("a re-render triggered by an SSE event preserves card node identity", async () => {
+    setup();
+    await board.refresh();
+    const card = featureDiv("draft", "f1");
+    const goals = card.children.find((c) => c.hasClass("board-feature-goals"));
+    const goalRowNode = goals.children[0];
+    // An SSE event refetches and re-renders the board (the trigger is
+    // unchanged); the keyed render must reuse the same DOM nodes.
+    streamStub.emit("board", { type: "feature_updated",
+      data: { featureId: "f1" } });
+    await flush();
+    expect(featureDiv("draft", "f1")).toBe(card);
+    const goalsAfter = card.children
+      .find((c) => c.hasClass("board-feature-goals"));
+    expect(goalsAfter).toBe(goals);
+    expect(goalsAfter.children[0]).toBe(goalRowNode);
+  });
+
+  it("an updated feature card is mutated in place, not rebuilt", async () => {
+    let listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1,
+        { description: "A draft feature." }),
+    ] };
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => listBody },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    const card = featureDiv("draft", "f1");
+    // The server changed the feature: new title, description, attention
+    // flag and a goal. The same node must reflect all of it.
+    listBody = { features: [
+      feature("f1", "draft", "Renamed", 1,
+        { description: "Now with a description.", needs_attention: 1,
+          cards: [goal("g1", "Backlog goal", "backlog")] }),
+    ] };
+    await board.refresh();
+    expect(featureDiv("draft", "f1")).toBe(card);
+    expect(card.children.find((c) => c.hasClass("board-card-title")).textContent)
+      .toBe("Renamed");
+    expect(card.children.find((c) => c.hasClass("board-card-desc")).textContent)
+      .toBe("Now with a description.");
+    expect(card.children.find(
+      (c) => c.hasClass("board-feature-attention")).hidden).toBe(false);
+    const goals = card.children.find((c) => c.hasClass("board-feature-goals"));
+    expect(goals.children).toHaveLength(1);
+    expect(goals.children[0].dataset.goalId).toBe("g1");
+  });
+
+  it("a moved feature appears in the new column and not the old", async () => {
+    let listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1),
+    ] };
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => listBody },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    const card = featureDiv("draft", "f1");
+    // The server moved the feature: the keyed render moves the same node
+    // into the running column (and the Stop button appears on it).
+    listBody = { features: [
+      feature("f1", "running", "Draft feature", 1),
+    ] };
+    await board.refresh();
+    // The draft column is empty and the card is now in running.
+    expect(dom.getElementById("board-col-draft").children).toHaveLength(0);
+    expect(featureDiv("running", "f1")).toBe(card);
+    expect(card.dataset.column).toBe("running");
+    expect(card.hasClass("board-feature-running")).toBe(true);
+    expect(card.children.find((c) => c.hasClass("board-card-stop")).hidden)
+      .toBe(false);
+  });
+
+  it("a deleted feature's node is gone after the re-render", async () => {
+    let listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1),
+      feature("f2", "draft", "Running feature", 2),
+    ] };
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => listBody },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    const kept = featureDiv("draft", "f1");
+    // f2 is deleted server-side: its node is dropped, f1's survives.
+    listBody = { features: [feature("f1", "draft", "Draft feature", 1)] };
+    await board.refresh();
+    expect(dom.getElementById("board-col-draft").children).toHaveLength(1);
+    expect(featureDiv("draft", "f1")).toBe(kept);
+  });
+
+  it("a nested goal row survives a re-render and updates in place", async () => {
+    let listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1, {
+        cards: [goal("g1", "Backlog goal", "backlog")],
+      }),
+    ] };
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => listBody },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    const goals = featureDiv("draft", "f1").children
+      .find((c) => c.hasClass("board-feature-goals"));
+    const row = goals.children[0];
+    // The goal moved to todo and a second goal was added: the first row
+    // is the same node, updated in place.
+    listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1, {
+        cards: [goal("g1", "Backlog goal", "todo"),
+                goal("g2", "New goal", "backlog")],
+      }),
+    ] };
+    await board.refresh();
+    expect(goals.children).toHaveLength(2);
+    expect(goals.children[0]).toBe(row);
+    expect(row.hasClass("board-goal-todo")).toBe(true);
+    expect(goals.children[1].dataset.goalId).toBe("g2");
+  });
+
+  it("the feature dialog's goal list keeps row identity across re-renders", async () => {
+    let listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1, {
+        cards: [goal("g1", "Backlog goal", "backlog")],
+      }),
+    ] };
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => listBody },
+      { method: "GET", url: "/api/board/features/f1",
+        body: () => listBody.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY } },
+      { method: "POST", url: "/api/board/cards/g1/move",
+        body: () => listBody.features[0] },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    const row = goalRow(dom.getElementById("feature-goals"), "g1");
+    // The goal moves to todo server-side; clicking the row's Move button
+    // exercises the real re-render path (moveGoal -> refresh ->
+    // renderFeatureGoals): the row node must survive, updated in place.
+    listBody = { features: [
+      feature("f1", "draft", "Draft feature", 1, {
+        cards: [goal("g1", "Backlog goal", "todo")],
+      }),
+    ] };
+    const moveButton = row.children
+      .find((c) => c.hasClass("board-goal-move"));
+    moveButton.click();
+    await flush();
+    expect(calls("POST", "/api/board/cards/g1/move")).toHaveLength(1);
+    expect(goalRow(dom.getElementById("feature-goals"), "g1")).toBe(row);
+    expect(row.hasClass("board-goal-todo")).toBe(true);
   });
 });
 

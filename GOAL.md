@@ -1,91 +1,81 @@
-# Goal: dom.js — a tiny DOM helper layer for the client
+# Goal: Board keyed rendering — stop rebuilding every card on every event
 
-The client (`ralphman/static/js/`) is dependency-free by design: plain
-browser scripts, no build step, no libraries. Every view module
-hand-rolls element construction (`document.createElement` + property
-assignment + `appendChild`) and every list render is a full
-`innerHTML = ""` + rebuild. As the UI grows, that boilerplate is the
-main tax on new views, and the full-rebuild pattern throws away node
-identity (scroll position, hover, in-flight drag) on every render.
+`board.js` (~1,500 lines) renders the features-first board: five
+columns of feature cards, each with a nested goal list, plus the
+feature dialog (goals / pipeline / history tabs) and the goal dialog.
+Every render is a full wipe-and-rebuild: `renderBoard()` does
+`list.innerHTML = ""` and recreates every card, and `refresh()` —
+which calls `renderBoard()` — is triggered by **every SSE event on the
+board channel** (the server-authoritative reconciliation design). The
+result: during an active scheduler run, every card in every column is
+destroyed and recreated on every event, discarding scroll position,
+hover state, and any in-flight drag, and churning the DOM for no
+visible benefit.
 
-This goal adds a small helper module that makes the common case easy
-and consistent, so future modules (and the agents writing them) have
-one shape to copy. It is deliberately NOT a framework: no reactivity,
-no virtual DOM, no spec beyond the function signatures below.
+The previous goal added `dom.js` with a keyed `renderList()`. This
+goal migrates the board's list renders to it so node identity is
+preserved across re-renders.
 
 ## What to build
 
-1. **A new file `ralphman/static/js/dom.js`**, loaded in
-   `partials/foot.html` *before* every module that will use it (first
-   script tag after `api.js` is fine — it has no dependencies of its
-   own). It exposes a small set of globals (the codebase uses plain
-   scripts with global factory functions, not ES modules — follow that
-   convention):
+1. **Migrate `renderBoard()`** (and the nested goal list inside each
+   feature card, built by `buildGoalRow`) to `renderList()` keyed by
+   feature id / goal id. Use the `buildItem` → `{ key, node, update }`
+   contract from `dom.js`: existing cards are updated in place (title,
+   description snippet, needs-attention indicator, goal count, round
+   counter, nested goal rows, Stop-button visibility), new cards are
+   built, removed cards are dropped.
 
-   - `h(tag, props, ...children)` — create an element. `props` is an
-     optional object supporting at least: `class` (string), `text`
-     (string, set as textContent), `hidden` (boolean), `dataset`
-     (object of key/value pairs), any other key set as a property on
-     the element (so `draggable`, `type`, `disabled`, `value` just
-     work), and `on` (object of event-name → handler, wired with
-     `addEventListener`). Children may be nodes or strings (strings
-     become text nodes). Return the element.
-   - `renderList(container, items, keyFn, buildItem)` — keyed list
-     rendering. Reconciles `container`'s children against `items` by
-     key: reuse existing nodes whose key matches (updating them via
-     `buildItem`'s update path or re-calling it — see the design note
-     below), append new ones, remove stale ones, and preserve order.
-     Keys are strings; `keyFn(item)` returns the key. Items without a
-     stable key must not be passed to this function.
-   - `clear(container)` — remove all children (the `innerHTML = ""`
-     replacement where a full wipe is genuinely wanted).
-   - Keep the surface at these four functions. No `text()`, no
-     `on()` shorthand, no fragment helper unless a real call site in
-     this codebase needs it — add only what the migration goals use.
+2. **Migrate the feature dialog's lists** where they follow the same
+   pattern and it is cheap: the goal list (`el.featureGoals`), the
+   pipeline runs/steps (`el.featurePipeline`), and the history rows
+   (`el.featureHistory`). Key by goal id / run id / step id / history
+   row id respectively. If any of these turns out to be entangled
+   with in-place SSE reconciliation (`onPipelineEvent` already
+   reconciles pipeline events in place when the dialog is open), leave
+   that one alone and note it in the goal's completion comment — do
+   not force it.
 
-2. **Design note for `renderList` (pin this down in the goal
-   implementation, document it in a comment):** the simplest correct
-   contract is `buildItem(item)` returns `{ key, node, update(item) }`
-   where `update` mutates an existing node in place; on first render
-   `buildItem` is called, on subsequent renders `update` is called for
-   reused nodes. If that proves awkward for the board's call sites, an
-   alternative is `buildItem(item)` always rebuilding and `renderList`
-   only deciding *whether* to rebuild (rebuild when the item's
-   serialized form changed) — but prefer the update contract, since
-   the whole point is preserving node identity. Whatever you choose,
-   document it at the top of `dom.js` so later goals follow it.
+3. **Do NOT change the trigger.** `refresh()` stays as it is: every
+   board SSE event refetches and re-renders. Keyed rendering alone
+   removes the DOM-thrash cost; changing the reconciliation design
+   (handling `feature_created`/`feature_updated`/etc. incrementally
+   from the SSE payloads instead of refetching) is a separate, later
+   change and is explicitly out of scope here.
 
-3. **Tests.** Add `ralphman/tests/dom.test.js` using the existing
-   harness (`describe`/`it`/`expect`, `buildDom`, `run`). Cover at
-   least: `h()` with class/text/hidden/dataset/on/property props and
-   mixed node+string children; `renderList` first render, reuse on
-   second render (node identity preserved — assert the same node
-   object is still in the container), append, remove, reorder, and
-   empty-list handling. The fake DOM in `harness.js` supports most of
-   this already; **you are explicitly allowed and expected to extend
-   `harness.js`** if a DOM behaviour the helpers rely on is missing or
-   wrong (e.g. node identity across reordering). Keep harness changes
-   minimal and in the harness's existing style.
+4. **Do NOT touch the event threads.** The goal dialog's events
+   (`el.goalEvents`) and history use seq-dedupe append logic
+   (`appendEvent`) with full rebuilds only on open/reconnect — that is
+   correct for those and stays as it is.
+
+5. **Tests.** Extend `ralphman/tests/board.test.js` (it already
+   renders features/goals against the fake DOM): assert that after a
+   re-render triggered by an SSE event, an existing feature card's DOM
+   node is the *same object* as before (identity preserved), that a
+   moved feature appears in the new column and not the old, and that
+   a deleted feature's node is gone. **You are explicitly allowed and
+   expected to extend `harness.js`** if the fake DOM lacks a behaviour
+   these tests need (e.g. node identity across reordering); keep
+   harness changes minimal and in its existing style.
 
 ## Constraints
 
-- No dependencies, no build step, no ES modules — plain script with
-  globals, matching the existing client convention.
-- Hard size cap: `dom.js` stays under ~150 lines including comments.
-  If it grows past that, the API is wrong — cut surface, don't grow.
-- No reactivity, no diffing beyond keyed list reconciliation, no
-  templating language.
-- This goal changes **no existing behaviour**: no existing module is
-  migrated in this goal. It only adds the toolkit and its tests.
-- The JS suite (`node ralphman/tests/run-all.js`, via
-  `python run_tests.py js`) must pass, including the new
-  `dom.test.js`.
+- No behaviour change for users: same cards, same labels, same drag
+  behaviour, same dialog contents. The only observable difference is
+  that nodes survive re-renders.
+- No change to the SSE reconciliation design (see "do NOT change the
+  trigger" above).
+- `board.js` may grow or shrink in line count; do not split the file
+  in this goal (a later goal will).
+- The JS suite must pass, including the new board tests.
 
 ## Definition of done
 
-- `ralphman/static/js/dom.js` exists with `h`, `renderList`, `clear`
-  (and only what a real call site forced you to add).
-- `foot.html` loads it before the modules.
-- `ralphman/tests/dom.test.js` exists and passes; any `harness.js`
-  extensions are in the harness's style.
+- `renderBoard()` and the nested goal list use `renderList()` with
+  stable keys; no `innerHTML = ""` remains in the board-column render
+  path.
+- Feature-dialog lists migrated where cheap (or explicitly noted as
+  left alone, with the reason).
+- New tests in `board.test.js` prove node identity across re-render
+  and correct add/move/remove.
 - Full test suite passes (`python run_tests.py`).

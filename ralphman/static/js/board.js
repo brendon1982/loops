@@ -101,14 +101,60 @@ function createBoardModule(deps) {
 
   // -- board rendering ------------------------------------------------------
 
+  // Keyed rendering (dom.js renderList): every board SSE event refetches
+  // and re-renders, but existing cards are updated in place — the node
+  // objects survive, so scroll position, hover state and in-flight drags
+  // are not destroyed by the churn.
+  //
+  // The five columns are reconciled as ONE keyed list, not five separate
+  // renderList calls: a feature that moves between columns must keep its
+  // node, and per-column renderList calls would each only see their own
+  // container's children (the draft column would drop the moved card
+  // before the running column ever saw it). Instead we build one flat
+  // item list in column order, reconcile it against a pool of all cards
+  // currently on the board, and place each node into its column.
   function renderBoard() {
+    const items = [];
+    for (const column of COLUMNS) {
+      for (const feature of state.columns[column] || []) {
+        items.push({ feature, column });
+      }
+    }
+    // The pool: every keyed card currently parented to a board column.
+    const pool = new Map();
     for (const column of COLUMNS) {
       const list = el.boardColumns[column];
       if (!list) continue;
-      list.innerHTML = "";
-      for (const feature of state.columns[column]) {
-        list.appendChild(buildFeatureCard(feature, column));
+      for (const child of [...list.children]) {
+        pool.set(child._domKey, child);
+        list.removeChild(child);
       }
+    }
+    // Reconcile in column order; each node lands in its column container.
+    let anchor = null; // next placed node that must follow the new order
+    for (const { feature, column } of items) {
+      const key = String(feature.id);
+      let node = pool.get(key);
+      if (node) {
+        pool.delete(key);
+        node._domData = feature;
+        node._domUpdate(feature, column);
+      } else {
+        const built = buildFeatureCard(feature, column);
+        node = built.node;
+        node._domKey = key;
+        node._domData = feature;
+        node._domUpdate = built.update;
+      }
+      const list = el.boardColumns[column];
+      if (!list) continue;
+      const next = anchor ? anchor.nextSibling : null;
+      if (node !== next) list.insertBefore(node, next);
+      anchor = node;
+    }
+    // Whatever is left in the pool is stale: drop it.
+    for (const node of pool.values()) {
+      node.parentNode && node.parentNode.removeChild(node);
     }
     renderSystem();
   }
@@ -116,6 +162,9 @@ function createBoardModule(deps) {
   // One feature card: title, description snippet, needs-attention
   // indicator, goal count + per-column summary, round counter, the
   // nested goal list, and the Stop button while a loop is in flight.
+  // Built once per feature id; later renders call `update` to mutate
+  // the node in place (the dragstart handler reads the current feature
+  // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
     const div = document.createElement("div");
     div.className = "board-card board-feature board-feature-" + column;
@@ -124,59 +173,66 @@ function createBoardModule(deps) {
     // Every feature card is draggable; the server refuses a move out of
     // `running` while a goal loop is in flight (goal 11 policy).
     div.draggable = true;
-    div.addEventListener("dragstart", (event) => onDragStart(event, feature, column));
+    div.addEventListener("dragstart", (event) => {
+      onDragStart(event, findFeature(div.dataset.featureId), div.dataset.column);
+    });
     div.addEventListener("dragend", onDragEnd);
     const title = document.createElement("div");
     title.className = "board-card-title";
-    title.textContent = feature.title || "(untitled)";
     div.appendChild(title);
-    if (feature.needs_attention) {
-      const attention = document.createElement("div");
-      attention.className = "board-feature-attention";
-      attention.textContent = "\u26a0 needs attention";
-      div.appendChild(attention);
-    }
-    if (feature.description) {
-      const desc = document.createElement("div");
-      desc.className = "board-card-desc";
-      desc.textContent = truncate(feature.description, DESC_MAX);
-      div.appendChild(desc);
-    }
+    const attention = document.createElement("div");
+    attention.className = "board-feature-attention";
+    attention.textContent = "\u26a0 needs attention";
+    attention.hidden = true;
+    div.appendChild(attention);
+    const desc = document.createElement("div");
+    desc.className = "board-card-desc";
+    div.appendChild(desc);
     const summary = document.createElement("div");
     summary.className = "board-feature-summary";
-    summary.textContent = goalSummary(feature);
     div.appendChild(summary);
-    const rounds = roundCount(feature);
-    if (rounds > 0) {
-      const roundLine = document.createElement("div");
-      roundLine.className = "board-feature-rounds";
-      roundLine.textContent = rounds === 1
-        ? "1 pipeline round" : rounds + " pipeline rounds";
-      div.appendChild(roundLine);
-    }
+    const roundLine = document.createElement("div");
+    roundLine.className = "board-feature-rounds";
+    div.appendChild(roundLine);
     // The nested goal list: a compact row per goal (title, column
     // state, failed indicator). Clicking a goal opens the goal dialog.
+    // Keyed by goal id, like the columns themselves.
     const goals = document.createElement("div");
     goals.className = "board-feature-goals";
-    for (const goal of feature.cards || []) {
-      goals.appendChild(buildGoalRow(goal));
-    }
     div.appendChild(goals);
-    if (column === "running") {
-      // The Stop button appears only while this feature's loop runs.
-      const stop = document.createElement("button");
-      stop.type = "button";
-      stop.className = "danger board-card-stop";
-      stop.textContent = "Stop";
-      stop.addEventListener("click", (event) => {
-        event.stopPropagation();
-        stopFeature(feature.id);
-      });
-      div.appendChild(stop);
-    }
+    // The Stop button appears only while this feature's loop runs.
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.className = "danger board-card-stop";
+    stop.textContent = "Stop";
+    stop.addEventListener("click", (event) => {
+      event.stopPropagation();
+      stopFeature(div.dataset.featureId);
+    });
+    div.appendChild(stop);
     // Clicking the card opens the feature dialog.
-    div.addEventListener("click", () => openFeature(feature.id));
-    return div;
+    div.addEventListener("click", () => openFeature(div.dataset.featureId));
+
+    function update(next, nextColumn) {
+      div.dataset.column = nextColumn;
+      div.className = "board-card board-feature board-feature-" + nextColumn;
+      title.textContent = next.title || "(untitled)";
+      attention.hidden = !next.needs_attention;
+      desc.textContent = next.description
+        ? truncate(next.description, DESC_MAX) : "";
+      desc.hidden = !next.description;
+      summary.textContent = goalSummary(next);
+      const rounds = roundCount(next);
+      roundLine.textContent = rounds === 1
+        ? "1 pipeline round" : rounds + " pipeline rounds";
+      roundLine.hidden = rounds <= 0;
+      renderList(goals, next.cards || [], (goal) => goal.id,
+        (goal) => buildGoalRow(goal));
+      stop.hidden = nextColumn !== "running";
+    }
+
+    update(feature, column);
+    return { key: feature.id, node: div, update };
   }
 
   // "3 goals: 1 done, 2 todo" — the per-column goal summary. Empty
@@ -206,32 +262,38 @@ function createBoardModule(deps) {
     return max;
   }
 
-  // One nested goal row: title, column state, failed indicator.
+  // One nested goal row: title, column state, failed indicator. Built
+  // once per goal id; later renders call `update` to mutate it in place.
   function buildGoalRow(goal) {
     const row = document.createElement("div");
     row.className = "board-goal-row board-goal-" + (goal.column || "?");
     row.dataset.goalId = goal.id;
     const title = document.createElement("span");
     title.className = "board-goal-title";
-    title.textContent = goal.title || "(untitled)";
     row.appendChild(title);
     const column = document.createElement("span");
     column.className = "board-goal-column";
-    column.textContent = GOAL_COLUMN_LABELS[goal.column] || goal.column || "?";
     row.appendChild(column);
-    if (goal.column === "failed") {
-      const failed = document.createElement("span");
-      failed.className = "board-goal-failed";
-      failed.textContent = "\u2716 failed";
-      row.appendChild(failed);
-    }
+    const failed = document.createElement("span");
+    failed.className = "board-goal-failed";
+    failed.textContent = "\u2716 failed";
+    row.appendChild(failed);
     // Clicking the goal opens the goal dialog (the feature card's own
     // click handler must not fire).
     row.addEventListener("click", (event) => {
       event.stopPropagation();
-      openGoal(goal.id);
+      openGoal(row.dataset.goalId);
     });
-    return row;
+
+    function update(next) {
+      row.className = "board-goal-row board-goal-" + (next.column || "?");
+      title.textContent = next.title || "(untitled)";
+      column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
+      failed.hidden = next.column !== "failed";
+    }
+
+    update(goal);
+    return { key: goal.id, node: row, update };
   }
 
   // -- drag and drop --------------------------------------------------------
@@ -476,58 +538,69 @@ function createBoardModule(deps) {
   }
 
   // The goal list inside the feature dialog: one row per goal with
-  // per-goal actions (open the goal dialog, move).
+  // per-goal actions (open the goal dialog, move). Keyed by goal id so
+  // rows survive re-renders (the dialog re-renders on every refresh).
   function renderFeatureGoals(feature) {
-    el.featureGoals.innerHTML = "";
     const cards = feature.cards || [];
     if (cards.length === 0) {
+      clear(el.featureGoals);
       el.featureGoals.appendChild(textNode("board-history-empty",
         "No goals yet. Ask the chat bot to create some."));
       return;
     }
-    for (const goal of cards) {
-      const row = document.createElement("div");
-      row.className = "board-goal-row board-goal-" + (goal.column || "?");
-      row.dataset.goalId = goal.id;
-      const title = document.createElement("span");
-      title.className = "board-goal-title";
-      title.textContent = goal.title || "(untitled)";
-      row.appendChild(title);
-      const column = document.createElement("span");
-      column.className = "board-goal-column";
-      column.textContent = GOAL_COLUMN_LABELS[goal.column] || goal.column || "?";
-      row.appendChild(column);
-      if (goal.column === "failed") {
-        const failed = document.createElement("span");
-        failed.className = "board-goal-failed";
-        failed.textContent = "\u2716 failed";
-        row.appendChild(failed);
-      }
-      // Open the goal dialog.
-      const openButton = document.createElement("button");
-      openButton.type = "button";
-      openButton.className = "board-goal-open";
-      openButton.textContent = "Open";
-      openButton.addEventListener("click", (event) => {
-        event.stopPropagation();
-        openGoal(goal.id);
-      });
-      row.appendChild(openButton);
-      // Move: backlog-equivalent states only (backlog/todo); the server
-      // is authoritative for the rest.
-      if (goal.column === "backlog" || goal.column === "todo") {
-        const moveButton = document.createElement("button");
-        moveButton.type = "button";
-        moveButton.className = "board-goal-move";
-        moveButton.textContent = "Move";
-        moveButton.addEventListener("click", (event) => {
-          event.stopPropagation();
-          moveGoal(goal.id, "todo");
-        });
-        row.appendChild(moveButton);
-      }
-      el.featureGoals.appendChild(row);
+    renderList(el.featureGoals, cards, (goal) => goal.id,
+      (goal) => buildFeatureGoalRow(goal));
+  }
+
+  // One dialog goal row: the nested-row content plus the Open/Move
+  // buttons. Built once per goal id; `update` mutates it in place.
+  function buildFeatureGoalRow(goal) {
+    const row = document.createElement("div");
+    row.className = "board-goal-row board-goal-" + (goal.column || "?");
+    row.dataset.goalId = goal.id;
+    const title = document.createElement("span");
+    title.className = "board-goal-title";
+    row.appendChild(title);
+    const column = document.createElement("span");
+    column.className = "board-goal-column";
+    row.appendChild(column);
+    const failed = document.createElement("span");
+    failed.className = "board-goal-failed";
+    failed.textContent = "\u2716 failed";
+    row.appendChild(failed);
+    // Open the goal dialog.
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "board-goal-open";
+    openButton.textContent = "Open";
+    openButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openGoal(row.dataset.goalId);
+    });
+    row.appendChild(openButton);
+    // Move: backlog-equivalent states only (backlog/todo); the server
+    // is authoritative for the rest.
+    const moveButton = document.createElement("button");
+    moveButton.type = "button";
+    moveButton.className = "board-goal-move";
+    moveButton.textContent = "Move";
+    moveButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      moveGoal(row.dataset.goalId, "todo");
+    });
+    row.appendChild(moveButton);
+
+    function update(next) {
+      row.className = "board-goal-row board-goal-" + (next.column || "?");
+      title.textContent = next.title || "(untitled)";
+      column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
+      failed.hidden = next.column !== "failed";
+      // The Move button exists only for backlog-equivalent states.
+      moveButton.hidden = !(next.column === "backlog" || next.column === "todo");
     }
+
+    update(goal);
+    return { key: goal.id, node: row, update };
   }
 
   // Move a goal (card) to a column via the card move endpoint.
@@ -929,30 +1002,42 @@ function createBoardModule(deps) {
       const data = await api.featureHistory(featureId);
       renderFeatureHistory(data.history || []);
     } catch (err) {
-      el.featureHistory.innerHTML = "";
+      clear(el.featureHistory);
       el.featureHistory.appendChild(textNode("board-history-empty",
         err.message));
     }
   }
 
+  // Keyed by history row id: rows survive re-renders like every other
+  // board list.
   function renderFeatureHistory(rows) {
-    el.featureHistory.innerHTML = "";
     if (!rows || rows.length === 0) {
+      clear(el.featureHistory);
       el.featureHistory.appendChild(textNode("board-history-empty",
         "No history yet."));
       return;
     }
-    for (const row of rows) {
-      const div = document.createElement("div");
-      div.className = "board-history-row";
-      const from = row.from_column ? COLUMN_LABELS[row.from_column] || row.from_column : "\u2014";
-      const to = COLUMN_LABELS[row.to_column] || row.to_column;
-      const reason = REASON_LABELS[row.reason] || row.reason || "?";
-      const text = formatDate(row.created) + " \u2014 " + from + " \u2192 " + to
-        + " (" + reason + ")";
-      div.appendChild(textNode("board-history-text", text));
-      el.featureHistory.appendChild(div);
+    renderList(el.featureHistory, rows, (row) => row.id,
+      (row) => buildFeatureHistoryRow(row));
+  }
+
+  function buildFeatureHistoryRow(row) {
+    const div = document.createElement("div");
+    div.className = "board-history-row";
+    const text = textNode("board-history-text", "");
+    div.appendChild(text);
+
+    function update(next) {
+      const from = next.from_column
+        ? COLUMN_LABELS[next.from_column] || next.from_column : "\u2014";
+      const to = COLUMN_LABELS[next.to_column] || next.to_column;
+      const reason = REASON_LABELS[next.reason] || next.reason || "?";
+      text.textContent = formatDate(next.created) + " \u2014 " + from
+        + " \u2192 " + to + " (" + reason + ")";
     }
+
+    update(row);
+    return { key: row.id, node: div, update };
   }
 
   function setFeatureTab(tab) {
