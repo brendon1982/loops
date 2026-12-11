@@ -1,59 +1,61 @@
-# Goal 44: Unified history renderer + feature dialog description fixes
+# Goal 45: Chat list — tooltip with the full chat name
 
-Two small coherence fixes across the dialogs, grouped because they
-touch the same renderers and markup.
+Chat names in the chat list are ellipsised by CSS
+(`.chat-item-title { overflow: hidden; text-overflow: ellipsis;
+white-space: nowrap; }` in `ralphman/static/css/chat.css`), so long
+names are cut off with no way to read them. Add the native browser
+tooltip (`title` attribute) showing the full chat name when hovering
+a chat list item.
 
-## Part 1 — one history renderer for goals and features
+Scope is deliberately limited to the chat list; other ellipsised
+titles (board goal rows, feature cards) are out of scope and can
+reference this pattern later.
 
-The goal dialog's History tab (`renderHistory` in board.js) renders
-date, from → to, reason, **plus exit_status and error**. The feature
-dialog's History tab (`buildFeatureHistoryRow`) renders only date,
-from → to, reason — dropping exit_status and error even though the
-rows carry them (feature history lives in the same `card_history`
-table). Unify:
+## Design
 
-1. Extract a single shared history-row renderer used by both tabs.
-2. Both render: formatted date, from → to (with the appropriate column
-   label maps — goal columns vs feature statuses), reason, and
-   append `· exit_status` and `· error` when present.
-3. Keep the existing keyed-render behaviour (`renderList` with row id
-   keys) for both.
+- Attach the `title` attribute to the whole `.item-button` (not just
+  the `.chat-item-title` span), so hovering anywhere on the item —
+  name line or date line — shows the full name. The Delete button is
+  a sibling of the item button, so there is no conflict.
+- Native tooltip is fine (no custom styling, no conditional
+  "only when truncated" measurement).
+- Plain property assignment (`button.title = ...`); no HTML injection
+  risk.
 
-## Part 2 — feature description surfaced properly
+## The one care point: two update sites
 
-The feature dialog never shows the feature's description outside the
-edit form, and the edit form uses a single-line `<input>` for a
-description that is often multi-paragraph (the board card truncates it
-to 160 chars, which is fine for the card but the dialog should show
-the full text).
+The item's title text is set in **two** places in
+`ralphman/static/js/chat.js`, and the tooltip must be kept in sync in
+**both**:
 
-1. Add a description block to the feature dialog under the title,
-   rendered from the feature record (full text, hidden when empty).
-   It refreshes with the dialog like the other sections.
-2. Change `#feature-edit-description` in
-   `ralphman/static/partials/view-board.html` from `<input>` to
-   `<textarea>` (rows=4, matching the goal edit form's goal textarea).
-3. The board card keeps its 160-char truncation — unchanged.
+1. `buildChatItem`'s `update()` closure (~line 388) — sets
+   `title.textContent` on build and keyed re-render.
+2. `updateListItemTitle` (~line 400) — patches the title span in
+   place when a `chat_updated` rename event arrives (auto-classifier
+   or the `chat_rename` tool), without re-rendering the list.
+
+If the tooltip is only set in site 1, a renamed chat shows a stale
+tooltip until the list happens to re-render. Set the tooltip in both
+places (or factor a tiny helper that sets text + tooltip together and
+call it from both).
 
 ## Scope
 
-- `ralphman/static/js/board.js`: shared history renderer; feature
-  dialog description block; edit-form wiring for the textarea.
-- `ralphman/static/partials/view-board.html`: description block
-  markup; input → textarea.
-- `ralphman/static/css/board.css`: minor styling for the description
-  block (preserve whitespace / wrap long lines).
+1. `ralphman/static/js/chat.js`: set the tooltip in both update sites
+   (or via a shared helper); value is the chat's title, falling back
+   to "Chat" exactly as the text does.
+2. No CSS changes needed (the native tooltip is browser-rendered).
+3. No API changes.
 
 ## Explicitly out of scope
 
-- Changes to the goal dialog's tabs (Goals 42–43).
-- Surfacing `worktree_path` (deliberately hidden — internal detail).
-- Any API changes (the data is already returned).
+- Tooltips on board goal rows / feature card titles.
+- Custom-styled tooltips or "only when truncated" logic.
+- The open chat's header title (`#chat-title`).
 
 ## Acceptance criteria
 
-- Goal and feature History tabs render identically-shaped rows,
-  including exit_status and error when present.
-- The feature dialog shows the full description under the title, and
-  the edit form uses a multi-line textarea that round-trips the text.
-- Board cards are unchanged.
+- Hovering any chat list item shows the full chat name as a tooltip.
+- After a rename (via `chat_updated`), the tooltip shows the new name
+  without requiring a list re-render.
+- Short names still render exactly as today.

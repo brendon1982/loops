@@ -234,6 +234,11 @@ class FakeElement {
       this._ownerDocument.activeElement = null;
     }
   }
+  // The native tooltip (the `title` attribute). A real browser reflects
+  // the attribute into a `title` property; mirror that so code that sets
+  // `el.title = ...` is observable via both the property and the attribute.
+  get title() { return this.attributes.title || ""; }
+  set title(value) { this.attributes.title = String(value); }
   get className() { return Array.from(this.classList.set).join(" "); }
   set className(value) {
     this.classList.set.clear();

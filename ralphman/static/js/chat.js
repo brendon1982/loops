@@ -385,12 +385,22 @@ function createChatModule(deps) {
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selected);
-      title.textContent = next.title || "Chat";
+      setItemTitle(button, title, next.title);
       meta.textContent = formatDate(next.updated);
     }
 
     update(chat);
     return { key: chat.id, node: li, update };
+  }
+
+  // Set a chat list item's title text and its native tooltip together.
+  // The tooltip lives on the whole item button (not just the title span)
+  // so hovering anywhere on the item shows the full name; the text is
+  // ellipsised by CSS, so the tooltip is the only way to read long names.
+  function setItemTitle(button, titleSpan, title) {
+    const text = title || "Chat";
+    titleSpan.textContent = text;
+    button.title = text;
   }
 
   // Update one chat list item's title in place, without re-rendering the
@@ -404,7 +414,10 @@ function createChatModule(deps) {
       (c) => c.dataset.chatId === String(chatId));
     if (!li) return;
     const titleSpan = li.find((c) => c.hasClass("chat-item-title"));
-    if (titleSpan) titleSpan.textContent = title;
+    if (!titleSpan) return;
+    const button = li.find((c) => c.hasClass("item-button"));
+    if (button) setItemTitle(button, titleSpan, title);
+    else titleSpan.textContent = title || "Chat";
   }
 
   function chatTitle(id) {

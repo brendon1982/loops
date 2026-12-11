@@ -135,6 +135,19 @@ describe("Chat view", () => {
     expect(del.tagName).toBe("BUTTON");
   });
 
+  it("sets the full-name tooltip on each chat list item button", async () => {
+    setup();
+    await chat.refresh();
+    const items = dom.getElementById("chat-list").children;
+    // The tooltip lives on the whole item button (not just the title
+    // span), so hovering anywhere on the item shows the full name.
+    expect(items[0].children[0].title).toBe("First");
+    expect(items[1].children[0].title).toBe("Second");
+    // The title span itself carries no tooltip.
+    const titleSpan = items[0].find((c) => c.hasClass("chat-item-title"));
+    expect(titleSpan.title).toBe("");
+  });
+
   it("opens a chat when its button is activated", async () => {
     setup();
     await chat.refresh();
@@ -1297,6 +1310,10 @@ describe("Chat view", () => {
       .toBe("Second");
     // The module's state carries the new title too.
     expect(chat.state.chats[0].title).toBe("Renamed");
+    // The tooltip is kept in sync with the in-place rename, without a
+    // list re-render.
+    expect(items[0].children[0].title).toBe("Renamed");
+    expect(items[1].children[0].title).toBe("Second");
   });
 
   it("chat_updated updates the open chat's header title", async () => {
