@@ -95,11 +95,9 @@ function createBoardModule(deps) {
   };
 
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
+  // The column labels live in board-pipeline.js (the feature dialog's
+  // history tab is the only consumer).
   const COLUMNS = ["draft", "running", "reviewing", "complete", "attention"];
-  const COLUMN_LABELS = {
-    draft: "Draft", running: "Running", reviewing: "Reviewing",
-    complete: "Complete", attention: "Attention",
-  };
   // Goal columns, in board order (mirrors board.COLUMNS).
   const GOAL_COLUMNS = ["backlog", "todo", "wip", "done", "failed"];
   const GOAL_COLUMN_LABELS = {
@@ -131,17 +129,40 @@ function createBoardModule(deps) {
     editingFeature: false,
     featureTab: "goals",
     dragging: null,        // { id, from } while a drag is in flight
-    // Pipeline section state (goal 16): the loaded pipeline payload,
-    // per-step transcript state (loaded flag, dedupe by seq, expanded
-    // seqs), and the expanded run ids.
-    pipeline: null,        // the last /pipeline payload for the dialog
-    pipelineSteps: {},     // stepId -> { loaded, seenSeqs, lastSeq }
-    expandedRuns: new Set(),
     // Seq-keyed expansion state for collapsible event bubbles. Shared
     // by the goal dialog's event thread (board-goal-dialog.js) and the
     // pipeline transcript, exactly as in the pre-split code.
     expandedSeqs: new Set(),
   };
+
+  // The feature dialog's pipeline section (goal 59): its own module
+  // owns the pipeline payload, the per-step transcript state and the
+  // expanded run ids; board.js keeps the selection
+  // (`selectedFeature`), the tab state, the SSE wiring and the dialog
+  // shell, and delegates through this facade. The shared builders it
+  // needs (setMessage, buildEventNode) live in board-helpers.js; the
+  // history-row builder and the duration formatter stay here (the goal
+  // dialog uses them too) and are handed over here.
+  const pipeline = createPipelineModule({
+    api,
+    el,
+    expandedSeqs: state.expandedSeqs,
+    shared: {
+      getSelectedFeature: () => state.selectedFeature,
+      getFeatureTab: () => state.featureTab,
+      setFeatureTab: (tab) => { state.featureTab = tab; },
+      findFeature,
+      refresh,
+      renderFeatureDialog,
+      openGoal: (cardId) => goalDialog.open(cardId),
+    },
+    boardHelpers: {
+      setMessage,
+      buildEventNode,
+      buildHistoryRow,
+      formatDurationSeconds,
+    },
+  });
 
   // The goal dialog (goal 58): its own module owns the dialog's state
   // and rendering; board.js keeps the selection (`selectedGoal`), the
@@ -539,24 +560,14 @@ function createBoardModule(deps) {
       state.selectedFeature = featureId;
       state.editingFeature = false;
       // Reset the pipeline section state for the newly opened feature.
-      state.pipeline = null;
-      state.pipelineSteps = {};
-      state.expandedRuns = new Set();
+      pipeline.reset();
       renderFeatureDialog(feature);
-      setFeatureTab("goals");
+      pipeline.setFeatureTab("goals");
       setMessage("");
       // The per-feature pipeline channel follows the feature dialog.
       attachStreams();
       // Load the rich pipeline payload (runs + steps + proposals).
-      try {
-        state.pipeline = await api.featurePipeline(featureId);
-      } catch (err) {
-        // The summary payload (feature.pipeline) is the fallback.
-        state.pipeline = feature.pipeline || { runs: [], proposals: [] };
-      }
-      if (state.selectedFeature === featureId) {
-        renderFeaturePipeline(feature);
-      }
+      await pipeline.load(featureId, feature);
     } catch (err) {
       setMessage(err.message, "error");
     }
@@ -565,9 +576,7 @@ function createBoardModule(deps) {
   function closeFeature() {
     state.selectedFeature = null;
     state.editingFeature = false;
-    state.pipeline = null;
-    state.pipelineSteps = {};
-    state.expandedRuns = new Set();
+    pipeline.reset();
     if (el.featureDialog) el.featureDialog.toggleAttribute("hidden", true);
     // Back to the board channel (the feature channel is gone).
     attachStreams();
@@ -585,8 +594,8 @@ function createBoardModule(deps) {
     renderFeatureDescription(feature);
     renderFeatureEditForm(feature);
     renderFeatureGoals(feature);
-    renderFeaturePipeline(feature);
-    loadFeatureHistory(feature.id);
+    pipeline.renderFeaturePipeline(feature);
+    pipeline.loadFeatureHistory(feature.id);
   }
 
   // The full description under the title (the board card truncates it;
@@ -720,31 +729,15 @@ function createBoardModule(deps) {
 
   // -- feature dialog: pipeline section (goal 16) ---------------------------
   //
-  // The rich pipeline view: rounds (newest first) with per-step
-  // feedback and expandable chat-style transcripts, the proposals
-  // (with links to materialized goals), and the attention state with
-  // its resolve affordance. Data comes from the dedicated
-  // ``/pipeline`` endpoint (runs carry their steps and proposals);
-  // live updates ride the ``feature-<id>`` SSE channel and append
-  // without a full re-render (dedupe by seq, the goal-events
-  // discipline).
-
-  // Outcome summaries: "2 findings \u2192 2 goals" / "clean" / the raw
-  // failure text. The proposal count comes from the run's proposals.
-  function outcomeSummary(run) {
-    const outcome = run.outcome || "";
-    if (outcome === "clean") return "clean";
-    if (outcome === "findings") {
-      const count = (run.proposals || []).length;
-      return count + (count === 1 ? " finding \u2192 1 goal"
-        : " findings \u2192 " + count + " goals");
-    }
-    if (outcome === "cap") return "round cap exceeded";
-    return outcome || "\u2014";
-  }
+  // The pipeline section, its history tab and the tab switcher live in
+  // board-pipeline.js (goal 59); board.js delegates through the
+  // `pipeline` facade. What stays here is the shared duration
+  // formatter (the goal dialog's iteration rail uses it too) and the
+  // shared history-row builder (both dialogs use it).
 
   // "12s" / "1m 5s" / "2h 5m" from a duration in seconds. Shared by
-  // the pipeline step meta line and the goal dialog's iteration rail.
+  // the pipeline step meta line (board-pipeline.js) and the goal
+  // dialog's iteration rail.
   function formatDurationSeconds(seconds) {
     const total = Math.round(seconds);
     if (total < 60) return total + "s";
@@ -753,369 +746,6 @@ function createBoardModule(deps) {
     if (minutes < 60) return minutes + "m " + rest + "s";
     const hours = Math.floor(minutes / 60);
     return hours + "h " + (minutes % 60) + "m";
-  }
-
-  // "12s" / "1m 5s" from the step's started/finished timestamps.
-  function formatDuration(started, finished) {
-    if (!started || !finished) return "";
-    return formatDurationSeconds(Math.max(0, finished - started));
-  }
-
-  // One step's meta line: name, status, duration, tokens/steps, error.
-  function stepMetaText(step) {
-    const parts = [step.name || "step"];
-    parts.push(step.status || "?");
-    const duration = formatDuration(step.started, step.finished);
-    if (duration) parts.push(duration);
-    if (step.tokens) parts.push(step.tokens + " tokens");
-    if (step.steps) parts.push(step.steps + " steps");
-    if (step.error) parts.push("\u2716 " + step.error);
-    return parts.join(" \u00b7 ");
-  }
-
-  // The attention state: why the feature needs attention (the
-  // coordinator's explanatory note in the description) plus the
-  // resolve affordance (move the feature back to running).
-  function buildAttentionBlock(feature) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-attention";
-    const failed = (feature.cards || [])
-      .filter((card) => card.column === "failed");
-    let why = "";
-    if (feature.status === "attention") {
-      why = "The feature needs attention.";
-      const note = attentionNote(feature);
-      if (note) why += " " + note;
-    } else if (failed.length > 0) {
-      why = failed.length + (failed.length === 1
-        ? " goal failed" : " goals failed") + ": "
-        + failed.map((card) => card.title || "(untitled)").join(", ")
-        + ". Resolve the failed goal(s) to clear the flag.";
-    }
-    if (why) {
-      div.appendChild(textNode("board-pipeline-attention-why", "\u26a0 " + why));
-    }
-    if (feature.status === "attention") {
-      const resolve = document.createElement("button");
-      resolve.type = "button";
-      resolve.className = "board-pipeline-resolve";
-      resolve.textContent = "Resolve";
-      resolve.addEventListener("click", () => {
-        resolveAttention(feature.id);
-      });
-      div.appendChild(resolve);
-    }
-    return div;
-  }
-
-  // The coordinator's explanatory note ("[attention] ..." appended to
-  // the feature's description by the coordinator).
-  function attentionNote(feature) {
-    const description = feature.description || "";
-    const index = description.indexOf("[attention]");
-    if (index === -1) return "";
-    return description.slice(index + "[attention]".length).trim();
-  }
-
-  // The resolve affordance: move the feature back to running (the
-  // server is authoritative; the flag clears automatically once no
-  // failed cards remain).
-  async function resolveAttention(featureId) {
-    try {
-      await api.moveFeature(featureId, "running");
-      setMessage("");
-      await refresh();
-      if (state.selectedFeature === featureId) {
-        const feature = await api.getFeature(featureId);
-        renderFeatureDialog(feature);
-      }
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
-  // Full render of the pipeline section from the /pipeline payload.
-  function renderFeaturePipeline(feature) {
-    el.featurePipeline.innerHTML = "";
-    if (feature.needs_attention || feature.status === "attention") {
-      el.featurePipeline.appendChild(buildAttentionBlock(feature));
-    }
-    const pipeline = state.pipeline || {};
-    const runs = pipeline.runs || [];
-    if (runs.length === 0) {
-      el.featurePipeline.appendChild(textNode("board-history-empty",
-        "No pipeline runs yet."));
-      return;
-    }
-    for (const run of runs) {
-      el.featurePipeline.appendChild(buildPipelineRun(feature, run));
-    }
-  }
-
-  // One round: the header line (round, status, outcome summary) and,
-  // when expanded, the steps and the run's proposals.
-  function buildPipelineRun(feature, run) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-run";
-    div.dataset.runId = String(run.id);
-    const line = document.createElement("button");
-    line.type = "button";
-    line.className = "board-pipeline-run-line";
-    line.textContent = "Round " + (run.round || 0) + " \u2014 "
-      + (run.status || "?") + " \u00b7 " + outcomeSummary(run);
-    const body = document.createElement("div");
-    body.className = "board-pipeline-run-body";
-    const expanded = state.expandedRuns.has(run.id);
-    body.hidden = !expanded;
-    line.setAttribute("aria-expanded", expanded ? "true" : "false");
-    // The steps and proposals are built once and kept in the body;
-    // expanding only toggles visibility (the transcript inside each
-    // step still loads lazily on first expand).
-    for (const step of run.steps || []) {
-      body.appendChild(buildPipelineStep(feature, run, step));
-    }
-    for (const proposal of run.proposals || []) {
-      body.appendChild(buildProposalRow(feature, proposal));
-    }
-    line.addEventListener("click", () => {
-      body.hidden = !body.hidden;
-      line.setAttribute("aria-expanded", body.hidden ? "false" : "true");
-      if (body.hidden) state.expandedRuns.delete(run.id);
-      else state.expandedRuns.add(run.id);
-    });
-    div.appendChild(line);
-    div.appendChild(body);
-    return div;
-  }
-
-  // One step: the meta line and the expandable transcript container.
-  // The transcript loads lazily on first expand (the paged endpoint).
-  function buildPipelineStep(feature, run, step) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-step";
-    div.dataset.stepId = String(step.id);
-    const line = document.createElement("button");
-    line.type = "button";
-    line.className = "board-pipeline-step-line";
-    line.textContent = stepMetaText(step);
-    const transcript = document.createElement("div");
-    transcript.className = "board-pipeline-transcript";
-    transcript.hidden = true;
-    line.setAttribute("aria-expanded", "false");
-    line.addEventListener("click", () => {
-      transcript.hidden = !transcript.hidden;
-      line.setAttribute("aria-expanded", transcript.hidden ? "false" : "true");
-      if (!transcript.hidden) loadStepTranscript(feature.id, run.id, step.id);
-    });
-    div.appendChild(line);
-    div.appendChild(transcript);
-    return div;
-  }
-
-  // One proposal row: title, rationale, status; materialized proposals
-  // link to the goal dialog.
-  function buildProposalRow(feature, proposal) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-proposal";
-    div.dataset.proposalId = String(proposal.id);
-    const title = document.createElement("div");
-    title.className = "board-pipeline-proposal-title";
-    title.textContent = proposal.title || "(untitled)";
-    div.appendChild(title);
-    if (proposal.rationale) {
-      div.appendChild(textNode("board-pipeline-proposal-rationale",
-        proposal.rationale));
-    }
-    const status = document.createElement("div");
-    status.className = "board-pipeline-proposal-status";
-    status.textContent = proposal.status || "proposed";
-    div.appendChild(status);
-    if (proposal.status === "materialized" && proposal.materialized_card_id) {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "board-pipeline-proposal-open";
-      open.textContent = "Open goal";
-      open.addEventListener("click", (event) => {
-        event.stopPropagation();
-        goalDialog.open(proposal.materialized_card_id);
-      });
-      div.appendChild(open);
-    }
-    return div;
-  }
-
-  // Load (once) and render one step's transcript into its container.
-  async function loadStepTranscript(featureId, runId, stepId) {
-    const key = String(stepId);
-    const stepState = state.pipelineSteps[key]
-      || (state.pipelineSteps[key] = {
-        loaded: false, seenSeqs: new Set(), lastSeq: 0,
-      });
-    if (stepState.loaded) return;
-    stepState.loaded = true;
-    const container = findStepTranscript(stepId);
-    if (!container) return;
-    try {
-      const data = await api.pipelineStepEvents(featureId, runId, stepId, 0);
-      for (const event of data.events || []) {
-        appendPipelineEvent(container, stepState, event);
-      }
-      if (!container.children.length) {
-        container.appendChild(textNode("board-history-empty",
-          "No events recorded."));
-      }
-    } catch (err) {
-      container.appendChild(textNode("board-history-empty", err.message));
-    }
-  }
-
-  // Find a step's transcript container in the rendered section.
-  function findStepTranscript(stepId) {
-    const step = el.featurePipeline.querySelector(
-      '[data-step-id="' + stepId + '"]');
-    if (!step) return null;
-    return step.children.find((c) => c.hasClass("board-pipeline-transcript"))
-      || null;
-  }
-
-  // Append one pipeline event to a transcript, deduped by seq (the SSE
-  // channel and the paged replay can overlap).
-  function appendPipelineEvent(container, stepState, event) {
-    if (event.seq !== undefined) {
-      if (stepState.seenSeqs.has(event.seq)) return;
-      stepState.seenSeqs.add(event.seq);
-      if (event.seq > stepState.lastSeq) stepState.lastSeq = event.seq;
-    }
-    const div = buildEventNode(event, state.expandedSeqs);
-    if (!div) return;
-    // Drop the "No events recorded." placeholder when real events land.
-    const placeholder = container.children.find(
-      (c) => c.hasClass("board-history-empty"));
-    if (placeholder && container.children.length === 1) {
-      container.innerHTML = "";
-    }
-    container.appendChild(div);
-  }
-
-  // -- live pipeline updates (goal 16) ---------------------------------------
-  //
-  // The ``feature-<id>`` channel carries the pipeline run/step/proposal
-  // events. Run/step status changes update the rendered rows in place;
-  // new transcript events append to an expanded transcript (dedupe by
-  // seq). Anything the dialog cannot reconcile in place triggers a
-  // reload of the pipeline payload.
-
-  function onPipelineEvent(eventType, payload) {
-    if (!state.selectedFeature || !payload) return;
-    if (payload.featureId && payload.featureId !== state.selectedFeature) {
-      return;
-    }
-    switch (eventType) {
-      case "pipeline_run_started":
-        // A new round: reload so the run (with its steps) renders.
-        reloadPipeline(state.selectedFeature);
-        break;
-      case "pipeline_run_finished":
-        updateRunLine(payload);
-        break;
-      case "pipeline_step_finished":
-        updateStepLine(payload);
-        break;
-      case "proposal_materialized":
-        updateProposalStatus(payload);
-        break;
-      default:
-        break;
-    }
-  }
-
-  // Reload the pipeline payload and re-render the section.
-  async function reloadPipeline(featureId) {
-    try {
-      state.pipeline = await api.featurePipeline(featureId);
-      if (state.selectedFeature === featureId
-          && state.featureTab === "pipeline") {
-        const feature = findFeature(featureId);
-        if (feature) renderFeaturePipeline(feature);
-      }
-    } catch (err) {
-      // Keep the last known payload; the next refresh reconciles.
-    }
-  }
-
-  function updateRunLine(payload) {
-    const run = ((state.pipeline || {}).runs || [])
-      .find((r) => r.id === payload.runId);
-    if (run) {
-      run.status = payload.status;
-      run.outcome = payload.outcome;
-    }
-    const div = el.featurePipeline.querySelector(
-      '[data-run-id="' + payload.runId + '"]');
-    if (!div) return;
-    const line = div.children.find((c) => c.hasClass("board-pipeline-run-line"));
-    if (line) {
-      line.textContent = "Round " + ((run && run.round) || 0) + " \u2014 "
-        + (payload.status || "?") + " \u00b7 " + outcomeSummary(run || {});
-    }
-  }
-
-  function updateStepLine(payload) {
-    const div = el.featurePipeline.querySelector(
-      '[data-step-id="' + payload.stepId + '"]');
-    if (!div) return;
-    const line = div.children.find(
-      (c) => c.hasClass("board-pipeline-step-line"));
-    if (!line) return;
-    const parts = [payload.name || "step", payload.status || "?"];
-    if (payload.error) parts.push("\u2716 " + payload.error);
-    line.textContent = parts.join(" \u00b7 ");
-  }
-
-  function updateProposalStatus(payload) {
-    const div = el.featurePipeline.querySelector(
-      '[data-proposal-id="' + payload.proposalId + '"]');
-    if (!div) return;
-    const status = div.children.find(
-      (c) => c.hasClass("board-pipeline-proposal-status"));
-    if (status) status.textContent = "materialized";
-    if (!div.children.find(
-        (c) => c.hasClass("board-pipeline-proposal-open"))) {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "board-pipeline-proposal-open";
-      open.textContent = "Open goal";
-      open.addEventListener("click", (event) => {
-        event.stopPropagation();
-        goalDialog.open(payload.cardId);
-      });
-      div.appendChild(open);
-    }
-  }
-
-  // Append a live transcript event to every expanded transcript whose
-  // step matches the event's step id (the event carries no feature id,
-  // so the rendered transcripts are the filter).
-  function onPipelineEventRow(event) {
-    if (!state.selectedFeature || !event || event.stepId === undefined) {
-      return;
-    }
-    const stepState = state.pipelineSteps[String(event.stepId)];
-    if (!stepState || !stepState.loaded) return;
-    const container = findStepTranscript(event.stepId);
-    if (!container || container.hidden) return;
-    appendPipelineEvent(container, stepState, event);
-  }
-
-  async function loadFeatureHistory(featureId) {
-    try {
-      const data = await api.featureHistory(featureId);
-      renderFeatureHistory(data.history || []);
-    } catch (err) {
-      clear(el.featureHistory);
-      el.featureHistory.appendChild(textNode("board-history-empty",
-        err.message));
-    }
   }
 
   // The shared history-row renderer, used by both the goal and the
@@ -1145,30 +775,6 @@ function createBoardModule(deps) {
     return { key: row.id, node: div, update };
   }
 
-  // Keyed by history row id: rows survive re-renders like every other
-  // board list.
-  function renderFeatureHistory(rows) {
-    if (!rows || rows.length === 0) {
-      clear(el.featureHistory);
-      el.featureHistory.appendChild(textNode("board-history-empty",
-        "No history yet."));
-      return;
-    }
-    renderList(el.featureHistory, rows, (row) => row.id,
-      (row) => buildHistoryRow(row, COLUMN_LABELS));
-  }
-
-  function setFeatureTab(tab) {
-    state.featureTab = tab === "pipeline" ? "pipeline"
-      : tab === "history" ? "history" : "goals";
-    el.featureTabGoals.classList.toggle("active", state.featureTab === "goals");
-    el.featureTabPipeline.classList.toggle("active", state.featureTab === "pipeline");
-    el.featureTabHistory.classList.toggle("active", state.featureTab === "history");
-    el.featureGoals.toggleAttribute("hidden", state.featureTab !== "goals");
-    el.featurePipeline.toggleAttribute("hidden", state.featureTab !== "pipeline");
-    el.featureHistory.toggleAttribute("hidden", state.featureTab !== "history");
-  }
-
   // -- SSE wiring ----------------------------------------------------------------
 
   function wireStream() {
@@ -1191,7 +797,7 @@ function createBoardModule(deps) {
       if (type === "pipeline_run_started" || type === "pipeline_run_finished"
           || type === "pipeline_step_finished"
           || type === "proposal_materialized") {
-        onPipelineEvent(type, data);
+        pipeline.onPipelineEvent(type, data);
       }
       if (type === "scheduler_status" && data) {
         state.system = {
@@ -1227,13 +833,13 @@ function createBoardModule(deps) {
                              "pipeline_step_finished",
                              "proposal_materialized"]) {
       stream.subscribe(eventType, (payload) => {
-        onPipelineEvent(eventType, payload);
+        pipeline.onPipelineEvent(eventType, payload);
       });
     }
     // Live transcript rows: the feature channel carries the raw
     // pipeline_events rows (stepId + the goal-event shape).
     stream.subscribe("pipeline_event", (event) => {
-      onPipelineEventRow(event);
+      pipeline.onPipelineEventRow(event);
     });
   }
 
@@ -1329,9 +935,9 @@ function createBoardModule(deps) {
     el.btnFeatureStop.addEventListener("click", () => {
       if (state.selectedFeature) stopFeature(state.selectedFeature);
     });
-    el.featureTabGoals.addEventListener("click", () => setFeatureTab("goals"));
-    el.featureTabPipeline.addEventListener("click", () => setFeatureTab("pipeline"));
-    el.featureTabHistory.addEventListener("click", () => setFeatureTab("history"));
+    el.featureTabGoals.addEventListener("click", () => pipeline.setFeatureTab("goals"));
+    el.featureTabPipeline.addEventListener("click", () => pipeline.setFeatureTab("pipeline"));
+    el.featureTabHistory.addEventListener("click", () => pipeline.setFeatureTab("history"));
     // Goal dialog: the dialog module wires its own buttons (close /
     // edit / save / tabs); Stop is a board-level action and stays here.
     goalDialog.wire();
@@ -1356,11 +962,15 @@ function createBoardModule(deps) {
     refresh, renderBoard, openFeature, closeFeature,
     openGoal: goalDialog.open, closeGoal: goalDialog.close,
     moveFeature, moveGoal, startSystem, stopSystem, stopFeature, stopGoal,
-    setFeatureTab, setGoalTab: goalDialog.setGoalTab,
+    setFeatureTab: pipeline.setFeatureTab, setGoalTab: goalDialog.setGoalTab,
     state, wire, refreshSystem,
-    // Exposed for tests and the live-update wiring.
-    resolveAttention, onPipelineEvent, onPipelineEventRow,
-    loadStepTranscript, reloadPipeline,
+    // Exposed for tests and the live-update wiring (the pipeline
+    // section lives in board-pipeline.js, goal 59).
+    resolveAttention: pipeline.resolveAttention,
+    onPipelineEvent: pipeline.onPipelineEvent,
+    onPipelineEventRow: pipeline.onPipelineEventRow,
+    loadStepTranscript: pipeline.loadStepTranscript,
+    reloadPipeline: pipeline.reloadPipeline,
   };
 }
 
