@@ -755,6 +755,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         "content": result,
                     })
                 _add("tool", result, tool_call_id=call_id)
+                # Goal F4: refresh the turn's history after every tool
+                # result is persisted so the next iteration's nudge check
+                # sees the freshly stored tool result (the turn-start
+                # history would miss it and wrongly report nothing
+                # compactable). Cheap: the compact branch above already
+                # does the same.
+                history = store.list_messages(chat_id)
             if stop_requested:
                 # The ladder hit the chat stop threshold: end the turn with
                 # an explanatory message instead of looping forever.
@@ -790,12 +797,20 @@ def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
         if message.get("role") != "tool" or not message.get("tool_call_id"):
             continue
         tool_call_id = str(message["tool_call_id"])
-        if groups and groups[-1] == tool_call_id:
-            continue
-        groups.append(tool_call_id)
+        if groups and groups[-1][0] == tool_call_id:
+            groups[-1][1].append(message)
+        else:
+            groups.append((tool_call_id, [message]))
     if not groups:
         return []
-    return [t for t in groups[:-1] if t not in already]
+    # The keep-recent guard: the most recent group is excluded. Within
+    # the older groups every distinct id is compactable (the compact
+    # tool refuses the whole latest group, not individual ids).
+    older_ids = []
+    for tool_call_id, _messages in groups[:-1]:
+        if tool_call_id not in older_ids:
+            older_ids.append(tool_call_id)
+    return [t for t in older_ids if t not in already]
 
 
 def _compact_nudge_text(percent: int) -> str:

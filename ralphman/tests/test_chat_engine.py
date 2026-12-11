@@ -42,11 +42,13 @@ TEST_POLL_INTERVAL = 0.01
 
 def fake_chat_fn(responses):
     """Build a chat_fn that returns the given responses in order."""
-    calls = {"count": 0, "messages": []}
+    calls = {"count": 0, "messages": [], "all_messages": []}
 
     def chat_fn(base_url, api_key, model, messages, **kwargs):
         calls["count"] += 1
-        calls["messages"] = messages
+        # Snapshot: the engine mutates the list between calls.
+        calls["messages"] = list(messages)
+        calls["all_messages"].append(list(messages))
         return responses[min(calls["count"] - 1, len(responses) - 1)]
 
     return chat_fn, calls
@@ -218,6 +220,30 @@ class ChatEngineTest(unittest.TestCase):
             chat_fn=chat_fn,
         )
         self.assertIn("RalphMan chat", calls["messages"][0]["content"])
+
+    def test_system_prompt_mentions_compact_tool(self):
+        # Goal F4: the compact-tool note rides on every system message,
+        # even a user-configured prompt, so the model always knows the
+        # tool exists (the user-initiated "compact this conversation"
+        # path).
+        settings = dict(SETTINGS, chatSystemPrompt="Answer in French.")
+        chat = self.store.create_chat("Compact note")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=chat["id"],
+            user_text="hello",
+            settings=settings,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+        )
+        system = calls["messages"][0]["content"]
+        self.assertIn("compact tool", system)
+        self.assertIn(chat_engine.COMPACT_TOOL_NOTE, system)
 
     def test_new_chat_uses_configured_system_prompt(self):
         # A brand-new chat (no stored messages) must still flow the
@@ -744,6 +770,201 @@ class ChatEngineTest(unittest.TestCase):
         tool_message = [m for m in messages if m["role"] == "tool"][0]
         self.assertIn("SQLite WAL", tool_message["content"])
         self.assertNotIn("error", tool_message["content"])
+
+    # -- Goal F4: the context-pressure nudge -------------------------------
+
+    def _usage(self, prompt_tokens, completion_tokens=10):
+        return {"prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens}
+
+    def _seed_older_tool_result(self):
+        """Seed a turn whose tool result is older than the keep-recent
+        guard, so a later turn has something compactable (the nudge's
+        precondition). Mirrors the compact tool's own test seeding."""
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "old1", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing-old.txt"}'}},
+            ]},
+            {"content": "seeded"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        self._turn(chat_fn, text="seed turn")
+
+    def test_nudge_injected_when_percent_at_or_above_threshold(self):
+        # Goal F4: turn 1 leaves an older tool result behind; in turn 2
+        # the first model call reports 85% of the window, so the second
+        # call must see the advisory nudge as a user message (the turn-1
+        # result is no longer the most recent group - compactable).
+        self._seed_older_tool_result()
+        usage = self._usage(108800)  # 85% of 128000
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, calls = fake_chat_fn(responses)
+        self._turn(chat_fn, text="second turn")
+        second_call_messages = calls["all_messages"][1]
+        nudges = [m for m in second_call_messages
+                  if m["role"] == "user"
+                  and "compact tool" in (m.get("content") or "")]
+        self.assertEqual(len(nudges), 1)
+        self.assertIn("85%", nudges[0]["content"])
+        # The nudge is also in the transcript so the user sees why.
+        stored = [m for m in self.store.list_messages(self.chat["id"])
+                  if m["role"] == "user"
+                  and "compact tool" in (m.get("content") or "")]
+        self.assertEqual(len(stored), 1)
+
+    def test_nudge_not_injected_below_threshold(self):
+        # 50% of the window: below the default 80 threshold, no nudge.
+        usage = self._usage(64000)
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, calls = fake_chat_fn(responses)
+        self._turn(chat_fn)
+        for messages in calls["all_messages"]:
+            nudges = [m for m in messages
+                      if m["role"] == "user"
+                      and "compact tool" in (m.get("content") or "")]
+            self.assertEqual(nudges, [])
+
+    def test_nudge_injected_at_most_once_per_turn(self):
+        # Every call reports 90%: the nudge fires once, not per call.
+        self._seed_older_tool_result()
+        usage = self._usage(115200)
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "", "tool_calls": [
+                {"id": "c2", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, calls = fake_chat_fn(responses)
+        self._turn(chat_fn, text="second turn")
+        stored = [m for m in self.store.list_messages(self.chat["id"])
+                  if m["role"] == "user"
+                  and "compact tool" in (m.get("content") or "")]
+        self.assertEqual(len(stored), 1)
+
+    def test_nudge_skipped_when_nothing_compactable(self):
+        # High pressure but no tool results older than the keep-recent
+        # guard: the nudge must not fire (nothing to compact).
+        usage = self._usage(115200)
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, calls = fake_chat_fn(responses)
+        self._turn(chat_fn)
+        # The only tool result is the most recent group: not compactable.
+        for messages in calls["all_messages"]:
+            nudges = [m for m in messages
+                      if m["role"] == "user"
+                      and "compact tool" in (m.get("content") or "")]
+            self.assertEqual(nudges, [])
+
+    def test_nudge_threshold_setting_is_honoured(self):
+        # 50% pressure with compactAtPercent=40: the nudge fires.
+        self._seed_older_tool_result()
+        usage = self._usage(64000)
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, calls = fake_chat_fn(responses)
+        settings = dict(SETTINGS, compactAtPercent=40)
+        self._turn(chat_fn, text="second turn", settings=settings)
+        nudges = [m for m in calls["all_messages"][1]
+                  if m["role"] == "user"
+                  and "compact tool" in (m.get("content") or "")]
+        self.assertEqual(len(nudges), 1)
+        self.assertIn("50%", nudges[0]["content"])
+
+    def test_meter_recovers_after_compaction(self):
+        # Goal F4 item 4: after a mid-turn compaction the next model
+        # call's usage (and the context_usage event) reflects the
+        # stripped conversation - the percent drops visibly.
+        big = self._usage(100000)   # 78% of 128000
+        small = self._usage(20000)  # 16% after stripping
+        responses1 = [
+            {"content": "", "tool_calls": [
+                {"id": "call1", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing1.txt"}'}},
+            ], "usage": big},
+            {"content": "noted", "usage": big},
+        ]
+        chat_fn1, _ = fake_chat_fn(responses1)
+        self._turn(chat_fn1, text="first turn")
+        responses2 = [
+            {"content": "", "tool_calls": [
+                {"id": "call3", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing3.txt"}'}},
+            ], "usage": big},
+            {"content": "", "tool_calls": [
+                {"id": "callc1", "type": "function",
+                 "function": {"name": "compact",
+                              "arguments": json.dumps({
+                                  "tool_call_ids": ["call1"],
+                                  "summary": "the file was missing",
+                              })}},
+            ], "usage": big},
+            {"content": "compacted", "usage": small},
+        ]
+        chat_fn2, _ = fake_chat_fn(responses2)
+        events = []
+        self._turn(chat_fn2, text="second turn",
+                   emit=lambda event_type, payload: events.append(
+                       (event_type, payload)))
+        percents = [p["percent"] for t, p in events
+                    if t == "context_usage"]
+        self.assertEqual(percents, [78, 78, 16])
+        self.assertLess(percents[-1], percents[0])
+
+    def test_system_prompt_mentions_the_compact_tool(self):
+        # Goal F4 item 2: the system message carries the compact-tool
+        # note so the model knows the tool exists (user-initiated path).
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn)
+        system = calls["messages"][0]["content"]
+        self.assertIn("compact tool", system)
+
+    def test_system_prompt_note_rides_on_configured_prompt(self):
+        # The note is appended even when chatSystemPrompt is custom.
+        settings = dict(SETTINGS, chatSystemPrompt="You are a pirate.")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        self.assertTrue(system.startswith("You are a pirate."))
+        self.assertIn("compact tool", system)
 
     def test_compact_tool_records_compaction_and_echoes_summary(self):
         # Goal F2: the engine wires chat_id + the compact callable into
