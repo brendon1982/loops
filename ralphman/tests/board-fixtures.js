@@ -1,0 +1,216 @@
+"use strict";
+
+// Shared fixtures and boot helpers for the board view test files
+// (board-render.test.js, board-feature-dialog.test.js,
+// board-pipeline.test.js, board-goal-dialog.test.js). Extracted from
+// the former board.test.js so every split file boots the board module
+// the same way; the fixtures are identical to the originals.
+
+const { describe, it, buildDom, installFetch } = require("./harness.js");
+const { loadClientModules, assembleIndexHtml } = require("./load.js");
+
+const INDEX_HTML = assembleIndexHtml();
+
+function feature(id, status, title, position, extra) {
+  return Object.assign({
+    id, title, description: "", status, position,
+    needs_attention: 0, worktree_path: null,
+    created: 100, updated: 100,
+    cards: [], pipeline: { runs: [], proposals: [] },
+  }, extra || {});
+}
+
+function goal(id, title, column) {
+  return { id, title, column };
+}
+
+const FEATURES = {
+  features: [
+    feature("f1", "draft", "Draft feature", 1, {
+      description: "A draft feature.",
+      cards: [goal("g1", "Backlog goal", "backlog"),
+              goal("g2", "Todo goal", "todo")],
+    }),
+    feature("f2", "running", "Running feature", 2, {
+      cards: [goal("g3", "Wip goal", "wip")],
+    }),
+    feature("f3", "reviewing", "Reviewing feature", 3, {
+      cards: [goal("g4", "Done goal", "done")],
+      pipeline: {
+        runs: [{ id: 1, round: 2, status: "running", started: 100,
+                 finished: null, outcome: null }],
+        proposals: [],
+      },
+    }),
+    feature("f4", "complete", "Complete feature", 4, {
+      cards: [goal("g5", "Done goal", "done")],
+    }),
+    feature("f5", "attention", "Attention feature", 5, {
+      needs_attention: 1,
+      cards: [goal("g6", "Failed goal", "failed")],
+    }),
+  ],
+};
+
+const CARD_G1 = Object.assign({}, FEATURES.features[0].cards[0], {
+  description: "", goal_db: "goal-g1.db",
+  goal: { title: "Backlog goal", body: "Do the thing.", prompt: "" },
+});
+
+const EVENTS = {
+  cardId: "g3", afterSeq: 0, lastSeq: 2,
+  events: [
+    { seq: 1, iteration: 1, kind: "model_message", step: 1,
+      payload: { content: "Let me look.", tool_calls: [] }, created: 100 },
+    { seq: 2, iteration: 1, kind: "tool_call", step: 2,
+      payload: { name: "run_command", arguments: { command: "ls" } },
+      created: 101 },
+  ],
+};
+
+const HISTORY = [
+  { id: 1, card_id: "g3", from_column: null, to_column: "backlog",
+    reason: "create", exit_status: null, error: null, created: 100 },
+  { id: 2, card_id: "g3", from_column: "backlog", to_column: "todo",
+    reason: "user", exit_status: null, error: null, created: 200 },
+  { id: 3, card_id: "g3", from_column: "todo", to_column: "wip",
+    reason: "scheduler", exit_status: null, error: null, created: 300 },
+];
+
+const FEATURE_HISTORY = [
+  { id: 1, card_id: "f1", from_column: null, to_column: "draft",
+    reason: "create", exit_status: null, error: null, created: 100 },
+  { id: 2, card_id: "f1", from_column: "draft", to_column: "running",
+    reason: "status", exit_status: null, error: null, created: 200 },
+];
+
+const SYSTEM_STOPPED = {
+  running: false, currentCardId: null, blockedCards: [],
+  coordinator: { running: false, currentFeatureId: null },
+};
+
+const SYSTEM_RUNNING = {
+  running: true, currentCardId: "g3", blockedCards: [],
+  coordinator: { running: true, currentFeatureId: "f2" },
+};
+
+// A minimal stand-in for events.js's createEventStream(): records the
+// board channels it was attached to and dispatches emitted events to
+// the board module's subscribers, mirroring the real stream's contract.
+function createStreamStub() {
+  const handlers = {};
+  const channels = [];
+  return {
+    channels,
+    attachChannel(channel) { channels.push(channel); },
+    subscribe(type, fn) {
+      (handlers[type] = handlers[type] || []).push(fn);
+    },
+    unsubscribe(type, fn) {
+      const list = handlers[type];
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i !== -1) list.splice(i, 1);
+    },
+    emit(type, payload) {
+      for (const fn of (handlers[type] || []).slice()) fn(payload);
+    },
+    close() {},
+  };
+}
+
+// Boots the board module against a fresh fake DOM and fetch stub, then
+// returns the handles every board test file needs. `routes` replaces the
+// default fixture routes when provided.
+function bootBoard(routes) {
+  const dom = buildDom(INDEX_HTML);
+  const ctx = loadClientModules();
+  ctx.document = dom;
+  const fetchMock = installFetch(routes || [
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+    { method: "GET", url: "/api/board/features/f1/history",
+      body: { history: FEATURE_HISTORY } },
+    { method: "GET", url: "/api/board/features/f2", body: FEATURES.features[1] },
+    { method: "GET", url: "/api/board/features/f2/history",
+      body: { history: FEATURE_HISTORY } },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
+    { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+  ]);
+  const el = {
+    boardColumns: {
+      draft: dom.getElementById("board-col-draft"),
+      running: dom.getElementById("board-col-running"),
+      reviewing: dom.getElementById("board-col-reviewing"),
+      complete: dom.getElementById("board-col-complete"),
+      attention: dom.getElementById("board-col-attention"),
+    },
+    boardMessage: dom.getElementById("board-message"),
+    // Feature dialog.
+    featureDialog: dom.getElementById("feature-dialog"),
+    featureDialogTitle: dom.getElementById("feature-dialog-title"),
+    featureEditForm: dom.getElementById("feature-edit-form"),
+    featureEditTitle: dom.getElementById("feature-edit-title"),
+    featureEditDescription: dom.getElementById("feature-edit-description"),
+    featureGoals: dom.getElementById("feature-goals"),
+    featurePipeline: dom.getElementById("feature-pipeline"),
+    featureHistory: dom.getElementById("feature-history"),
+    featureTabGoals: dom.getElementById("feature-tab-goals"),
+    featureTabPipeline: dom.getElementById("feature-tab-pipeline"),
+    featureTabHistory: dom.getElementById("feature-tab-history"),
+    btnFeatureEdit: dom.getElementById("btn-feature-edit"),
+    btnSaveFeature: dom.getElementById("btn-feature-save"),
+    btnFeatureStop: dom.getElementById("btn-feature-stop"),
+    btnFeatureClose: dom.getElementById("btn-feature-close"),
+    // Goal dialog.
+    goalDialog: dom.getElementById("goal-dialog"),
+    goalDialogTitle: dom.getElementById("goal-dialog-title"),
+    goalEditForm: dom.getElementById("goal-edit-form"),
+    goalEditTitle: dom.getElementById("goal-edit-title"),
+    goalEditDescription: dom.getElementById("goal-edit-description"),
+    goalEditGoal: dom.getElementById("goal-edit-goal"),
+    goalDetail: dom.getElementById("goal-detail"),
+    goalDetailBody: dom.getElementById("goal-detail-body"),
+    goalDetailProgress: dom.getElementById("goal-detail-progress"),
+    goalDetailPrompt: dom.getElementById("goal-detail-prompt"),
+    goalDetailPromptText: dom.getElementById("goal-detail-prompt-text"),
+    goalDetailTags: dom.getElementById("goal-detail-tags"),
+    goalDetailLinks: dom.getElementById("goal-detail-links"),
+    goalDetailComments: dom.getElementById("goal-detail-comments"),
+    goalEventsWrap: dom.getElementById("goal-events-wrap"),
+    goalEventsRail: dom.getElementById("goal-events-rail"),
+    goalEvents: dom.getElementById("goal-events"),
+    goalHistory: dom.getElementById("goal-history"),
+    goalThinking: dom.getElementById("goal-thinking"),
+    goalTabGoal: dom.getElementById("goal-tab-goal"),
+    goalTabEvents: dom.getElementById("goal-tab-events"),
+    goalTabHistory: dom.getElementById("goal-tab-history"),
+    btnGoalEdit: dom.getElementById("btn-goal-edit"),
+    btnSaveGoal: dom.getElementById("btn-goal-save"),
+    btnGoalStop: dom.getElementById("btn-goal-stop"),
+    btnGoalClose: dom.getElementById("btn-goal-close"),
+    // System switch.
+    btnSystemStart: dom.getElementById("btn-system-start"),
+    btnSystemStop: dom.getElementById("btn-system-stop"),
+    systemStatus: dom.getElementById("system-status"),
+  };
+  // The confirmation dialogue is a <confirm-dialog> custom element in
+  // the assembled page; its internals live in its shadow root.
+  const confirmDialog = dom.querySelector("confirm-dialog");
+  const streamStub = createStreamStub();
+  const board = ctx.createBoardModule({
+    api: ctx.api, el,
+    confirm: (message, options) => confirmDialog.ask(message, options),
+    stream: streamStub,
+  });
+  board.wire();
+  return { dom, ctx, board, confirmDialog, fetchMock, streamStub };
+}
+
+module.exports = {
+  INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING,
+  createStreamStub, bootBoard,
+};

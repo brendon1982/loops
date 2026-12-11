@@ -1,79 +1,79 @@
-# Goal 60: Extract the feature dialog from board.js into board-feature-dialog.js
+# Goal 61: Split board.test.js to mirror the new board modules
 
-Depends on goals 57, 58, 59. Fourth step of the board.js split (goals
-57-61). Frontend-only change (`ralphman/static/js/` +
-`static/partials/foot.html` + `ralphman/tests/load.js`). No behavior
-changes.
+Depends on goals 57-60 (the board.js split is complete). Final step of
+the board.js split (goals 57-61). Test-only change
+(`ralphman/tests/`). No source or behavior changes.
 
 ## Why
 
-After goals 57-59 remove the helpers, goal dialog, and pipeline section,
-the feature dialog shell is the next cohesive chunk to extract. This
-leaves `board.js` as the board-rendering core: columns, feature cards,
-nested goal rows, drag-and-drop, system controls, SSE refresh, and
-top-level wiring — a manageable size the loop can read in one pass.
+`ralphman/tests/board.test.js` is 1,642 lines with 92 `it()` cases in a
+single `describe("Board view")` block (lines ~122-1663). After the source
+split, the test file is the next oversized artifact — the loop hits the
+same step-exhaustion problem reading it. Split it to mirror the new
+module structure so no single test file is oversized.
 
 ## Current structure (verified)
 
-Section markers in `board.js` (verify line numbers against current code):
-
-- `// -- feature dialog` (~536): `openFeature` / feature selection,
-  `closeFeature`, `renderFeatureDialog`, `renderFeatureEditForm`,
-  `toggleFeatureEdit`, `saveFeatureEdit`, `renderFeatureGoals`,
-  `buildFeatureGoalRow`.
-- The feature dialog button/tab listeners in `wire()` (~2122):
-  `btnFeatureClose`, `btnFeatureEdit`, `btnSaveFeature`, `btnFeatureStop`,
-  `featureTabGoals`, `featureTabPipeline`, `featureTabHistory`.
-
-State it touches: `state.selectedFeature`. The pipeline/history tabs
-inside the feature dialog are owned by the pipeline module (goal 59); the
-tab switcher (`setFeatureTab`) may live in either the feature dialog or
-the pipeline module depending on how goal 59 resolved it.
+- `board.test.js`: 1,642 lines, 92 `it()` cases, one `describe` block.
+- Shared setup at the top (~100 lines): `feature()`, `goal()`, `FEATURES`
+  fixtures, and the `loadClientModules` / `assembleIndexHtml` boot
+  helpers plus stream stubs.
+- Test infrastructure is already modular: `harness.js` (fake DOM, fetch
+  stubs, `sharedCustomElements`) and `load.js` (loads the client modules
+  into a vm context, mirroring how `server.py` assembles index.html).
+- `run-all.js` discovers every `*.test.js` file automatically, so new
+  files are picked up with no runner changes.
+- The 92 cases cluster along the same seams as the source split (sampled
+  titles): board rendering / columns / drag-and-drop / system controls /
+  SSE re-render; feature dialog (description, edit form, goal list, stop);
+  pipeline (rendering, transcripts, pipeline SSE, history); goal dialog
+  (events, iteration rail, history, tags, links, comments, editing).
 
 ## What to build
 
-1. **Create `ralphman/static/js/board-feature-dialog.js`** — `"use strict";`,
-   plain browser script. Define
-   `function createFeatureDialogModule(deps) { ... }` following the
-   factory convention. It needs: `api`, `setMessage`, `findFeature`, the
-   shared `el` entries for the feature dialog, and access to
-   `selectedFeature`.
+1. **Extract shared fixtures** from the top of `board.test.js`
+   (`feature()`, `goal()`, `FEATURES`, the boot/stream-stub helpers) into
+   `ralphman/tests/board-fixtures.js` (or similar), required by the split
+   test files. Keep the fixtures identical.
 
-2. **Coordinate with the pipeline module**: the feature dialog module
-   should call the pipeline module's render hook for the pipeline/history
-   tabs, OR the tab switching stays in board.js. Pick the smallest clean
-   seam; behavior identical. Do not duplicate the pipeline rendering.
+2. **Split the cases** into files along the existing seams, e.g.:
+   - `board-render.test.js` — columns, feature cards, goal rows,
+     drag-and-drop, system controls, SSE re-render.
+   - `board-feature-dialog.test.js` — feature dialog: description, edit
+     form, goal list, stop.
+   - `board-pipeline.test.js` — pipeline rendering, transcripts, pipeline
+     SSE events, history.
+   - `board-goal-dialog.test.js` — goal dialog: events, iteration rail,
+     history, tags, links, comments, editing.
 
-3. **Move the feature dialog listeners** from `wire()` into the module
-   (or keep them in board.js delegating to the module — your call,
-   behavior identical).
+   Adjust the file names / groupings to match the actual case clusters.
+   Each new file requires `board-fixtures.js` and the shared harness.
 
-4. **Wire the script tag**: add
-   `<script src="js/board-feature-dialog.js"></script>` to
-   `ralphman/static/partials/foot.html` BEFORE `js/board.js`.
+3. **Migrate every case** — do not lose or weaken any test. The total
+   `it()` count across the new files must equal 92 (no additions
+   required, none allowed to be dropped).
 
-5. **Wire the test loader**: add `"board-feature-dialog.js"` to the file
-   list in `loadClientModules()` in `ralphman/tests/load.js`, before
-   `"board.js"`.
+4. **Delete `board.test.js`** once its cases are fully migrated.
 
-6. **Verify**: `cd ralphman && node tests/run-all.js` — all tests pass.
-   `board.test.js` tests the feature dialog (description, edit form, goal
-   list row identity, stop button) and must pass UNCHANGED.
+5. **Verify**: `cd ralphman && node tests/run-all.js` — all test files
+   pass. Also check `ralphman/tests/test_module_split.py` (a Python smoke
+   test for the earlier server.py split): if it references any JS file
+   names, confirm it still passes; otherwise it is unaffected.
 
 ## Constraints
 
-- No behavior changes. DOM ids and API calls identical.
-- Fix the source, not the tests.
-- Follow existing code style and comment conventions.
+- Pure reorganization — no test logic changes. Every original assertion
+  must survive verbatim.
+- Do not modify `harness.js` or `load.js` beyond what the fixtures
+  extraction requires.
+- Follow existing test style and comment conventions.
 
 ## Definition of done
 
-- `ralphman/static/js/board-feature-dialog.js` exists with the feature
-  dialog factory; `board.js` no longer defines the feature-dialog
-  functions.
-- `foot.html` and `tests/load.js` load `board-feature-dialog.js` before
-  `board.js`.
-- `cd ralphman && node tests/run-all.js` fully green (12/12 files),
-  `board.test.js` unchanged.
-- `board.js` is now the board-rendering core (columns, cards, goal rows,
-  drag-and-drop, system controls, SSE, wiring) at a readable size.
+- `board.test.js` is gone; its 92 cases live in the new per-module test
+  files plus a shared `board-fixtures.js`.
+- `cd ralphman && node tests/run-all.js` fully green, with the same total
+  pass count as before the split (12 files -> the new file count, all
+  passing).
+- No assertion lost or weakened (diff the migrated cases against the
+  original if in doubt).

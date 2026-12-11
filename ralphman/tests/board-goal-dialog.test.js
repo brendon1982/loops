@@ -1,0 +1,532 @@
+"use strict";
+
+// Tests for the board view's goal dialog (static/js/board-goal-dialog.js):
+// events, the iteration rail, history, editing, and the Goal tab
+// (goal 42) with tags, links and comments. Split out of board.test.js.
+
+const assert = require("assert");
+const { describe, it, expect, flush, run } = require("./harness.js");
+const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, bootBoard } =
+  require("./board-fixtures.js");
+
+describe("Board view: goal dialog", () => {
+  let dom, ctx, board, confirmDialog, fetchMock, streamStub;
+
+  function setup(routes) {
+    ({ dom, ctx, board, confirmDialog, fetchMock, streamStub } =
+      bootBoard(routes));
+  }
+
+  function calls(method, urlPart) {
+    return fetchMock.calls.filter((c) => c.method === method
+      && String(c.url).includes(urlPart));
+  }
+
+  function featureDiv(column, id) {
+    return dom.getElementById("board-col-" + column)
+      .children.find((c) => c.dataset.featureId === id);
+  }
+
+  function goalRow(container, id) {
+    return container.children.find((c) => c.dataset.goalId === id);
+  }
+
+// -- goal dialog ---------------------------------------------------------
+
+it("clicking a nested goal row opens the goal dialog", async () => {
+  setup();
+  await board.refresh();
+  const goals = featureDiv("draft", "f1").children
+    .find((c) => c.hasClass("board-feature-goals"));
+  goals.children[0].click();
+  await flush();
+  expect(board.state.selectedGoal).toBe("g1");
+  expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
+  // The feature card's own click handler must not have fired.
+  expect(board.state.selectedFeature).toBeNull();
+});
+
+it("opening a backlog goal shows the edit form with its values", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-dialog-title").textContent)
+    .toBe("Backlog goal");
+  expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-edit-title").value).toBe("Backlog goal");
+  expect(dom.getElementById("goal-edit-goal").value)
+    .toBe("Backlog goal\nDo the thing.");
+});
+
+it("opening a non-backlog goal hides the edit form", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
+});
+
+it("saving the goal edit form calls PUT with the form values", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "PUT", url: "/api/board/cards/g1", body: CARD_G1 },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  dom.getElementById("goal-edit-title").value = "Renamed";
+  dom.getElementById("goal-edit-description").value = "New desc";
+  dom.getElementById("btn-goal-save").click();
+  await flush();
+  const putCalls = calls("PUT", "/api/board/cards/g1");
+  expect(putCalls).toHaveLength(1);
+  // The goal textarea round-trips the raw goal text (title line + body).
+  expect(JSON.parse(putCalls[0].options.body)).toEqual({
+    title: "Renamed", description: "New desc",
+    goal: "Backlog goal\nDo the thing.",
+  });
+});
+
+it("saving an empty goal title shows a client-side error", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  dom.getElementById("goal-edit-title").value = "   ";
+  dom.getElementById("btn-goal-save").click();
+  await flush();
+  expect(calls("PUT", "/api/board/cards/g1")).toHaveLength(0);
+  expect(dom.getElementById("board-message").textContent)
+    .toContain("title must not be empty");
+});
+
+it("opening a goal replays its events into the thread", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  const events = dom.getElementById("goal-events").children;
+  expect(events).toHaveLength(2);
+  expect(events[0].textContent).toContain("Let me look.");
+  expect(events[1].textContent).toContain("run_command");
+});
+
+it("tool calls render as collapsed bubbles that expand on click", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  const bubble = dom.getElementById("goal-events").children[1];
+  // The bubble is [label, toggle, detail]: buildCollapsible prepends a
+  // stable iter/step label line.
+  const toggle = bubble.children[1];
+  const detail = bubble.children[2];
+  expect(toggle.hasClass("board-event-summary")).toBeTruthy();
+  expect(detail.hidden).toBe(true);
+  toggle.click();
+  expect(detail.hidden).toBe(false);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  toggle.click();
+  expect(detail.hidden).toBe(true);
+});
+
+it("appends live SSE card events and dedupes by seq", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // A live event with a new seq is appended.
+  streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
+    step: 3, payload: { name: "run_command", exit_code: 0, result: "ok" },
+    created: 102 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  // A duplicate seq (overlap between the SSE channel and the replay)
+  // is skipped.
+  streamStub.emit("card_event", { seq: 2, iteration: 1, kind: "tool_call",
+    step: 2, payload: { name: "run_command" }, created: 101 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+});
+
+it("attaches the card channel while a goal is selected and the board channel otherwise", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  expect(streamStub.channels).toContain("board");
+  await board.openGoal("g3");
+  expect(streamStub.channels).toContain("card-g3");
+  board.closeGoal();
+  expect(streamStub.channels).toContain("board");
+});
+
+it("shows the thinking indicator for running kinds and clears it on terminal kinds", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(dom.getElementById("goal-thinking").hidden).toBeTruthy();
+  streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_call",
+    step: 3, payload: { name: "run_command" }, created: 102 });
+  expect(dom.getElementById("goal-thinking").hidden).toBeFalsy();
+  streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "complete",
+    step: 4, payload: { content: "done" }, created: 103 });
+  expect(dom.getElementById("goal-thinking").hidden).toBeTruthy();
+});
+
+it("the goal dialog's history tab renders transitions, reasons and timestamps", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("goal-tab-history").click();
+  await flush();
+  expect(dom.getElementById("goal-history").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-events-wrap").hidden).toBeTruthy();
+  const rows = dom.getElementById("goal-history").children;
+  expect(rows).toHaveLength(3);
+  // Newest at the bottom, chat-style: the create row is on top.
+  expect(rows[0].textContent).toContain("created");
+  expect(rows[0].textContent).toContain("\u2192");
+  expect(rows[1].textContent).toContain("moved by user");
+  expect(rows[2].textContent).toContain("scheduler");
+  // Timestamps are rendered (locale-independent: just check a year).
+  expect(/\d{4}/.test(rows[0].textContent)).toBeTruthy();
+});
+
+it("history rows show exit status and error when present", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: [
+      { id: 1, card_id: "g3", from_column: "todo", to_column: "failed",
+        reason: "scheduler", exit_status: "failed", error: "loop crashed",
+        created: 400 },
+    ] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("goal-tab-history").click();
+  await flush();
+  const rows = dom.getElementById("goal-history").children;
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain("failed");
+  expect(rows[0].textContent).toContain("loop crashed");
+});
+
+it("an empty history shows a placeholder", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: [] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("goal-tab-history").click();
+  await flush();
+  expect(dom.getElementById("goal-history").textContent)
+    .toContain("No history yet.");
+});
+
+it("closing the goal dialog hides it", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("btn-goal-close").click();
+  expect(board.state.selectedGoal).toBeNull();
+  expect(dom.getElementById("goal-dialog").hidden).toBeTruthy();
+});
+
+// -- the goal dialog's "Goal" tab (goal 42) --------------------------------
+
+it("opening a goal shows the Goal tab by default with the full body", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  expect(dom.getElementById("goal-detail").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-events-wrap").hidden).toBeTruthy();
+  expect(dom.getElementById("goal-history").hidden).toBeTruthy();
+  expect(dom.getElementById("goal-tab-goal").hasClass("active")).toBe(true);
+  expect(dom.getElementById("goal-tab-events").hasClass("active")).toBe(false);
+  const body = dom.getElementById("goal-detail-body");
+  expect(body.textContent).toContain("Do the thing.");
+});
+
+it("the Goal tab renders the progress record and its timestamp", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" },
+          progress: { text: "Halfway there.", updated: 500 } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  const progress = dom.getElementById("goal-detail-progress");
+  expect(progress.textContent).toContain("Latest progress");
+  expect(progress.textContent).toContain("Halfway there.");
+  expect(/\d{4}/.test(progress.textContent)).toBeTruthy();
+});
+
+it("an empty progress record shows the empty state", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  expect(dom.getElementById("goal-detail-progress").textContent)
+    .toContain("No progress recorded yet.");
+});
+
+it("the system prompt renders collapsed inside a disclosure", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "You are Ralph." } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  const disclosure = dom.getElementById("goal-detail-prompt");
+  expect(disclosure.getAttribute("open")).toBe(null);
+  expect(dom.getElementById("goal-detail-prompt-text").textContent)
+    .toContain("You are Ralph.");
+});
+
+it("the Goal tab loads tags, links and comments on activation", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: ["ui", "bug"] } },
+    { method: "GET", url: "/api/board/cards/g3/links", body: { links: [
+      { id: 1, from_id: "g3", to_id: "g1", kind: "depends_on",
+        created: 100, direction: "out",
+        card: { id: "g1", title: "Backlog goal", column: "backlog" } },
+    ] } },
+    { method: "GET", url: "/api/board/cards/g3/comments", body: { comments: [
+      { id: 1, card_id: "g3", author: "user", text: "First note.", created: 100 },
+    ] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  // Not fetched yet: the tab is the default, but the extras load on
+  // activation (setGoalTab("goal") on open triggers the load).
+  await flush();
+  const tags = dom.getElementById("goal-detail-tags");
+  expect(tags.textContent).toContain("ui");
+  expect(tags.textContent).toContain("bug");
+  const links = dom.getElementById("goal-detail-links");
+  expect(links.textContent).toContain("depends on");
+  expect(links.textContent).toContain("Backlog goal");
+  const comments = dom.getElementById("goal-detail-comments");
+  expect(comments.textContent).toContain("user");
+  expect(comments.textContent).toContain("First note.");
+});
+
+it("backlog cards get editable tag chips; other columns are read-only", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g1/tags", body: { tags: ["ui"] } },
+    { method: "GET", url: "/api/board/cards/g1/links", body: { links: [] } },
+    { method: "GET", url: "/api/board/cards/g1/comments", body: { comments: [] } },
+    { method: "POST", url: "/api/board/cards/g1/tags",
+      body: (url) => ({ cardId: "g1", tags: ["ui", "new"] }) },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  await flush();
+  const tags = dom.getElementById("goal-detail-tags");
+  const chip = tags.children[1].children[0];
+  expect(chip.hasClass("board-goal-tag-chip")).toBe(true);
+  const remove = chip.children.find((c) => c.hasClass("board-goal-tag-remove"));
+  expect(remove).toBeTruthy();
+  const input = tags.children[1].children
+    .find((c) => c.hasClass("board-goal-tag-input"));
+  expect(input).toBeTruthy();
+  // Adding via the input calls the tags endpoint with the new name.
+  input.value = "new";
+  input.click(); // no-op; the Add button below is the real trigger
+  const addButton = tags.children[1].children
+    .find((c) => c.tagName === "BUTTON" && !c.hasClass("board-goal-tag-remove"));
+  addButton.click();
+  await flush();
+  const postCalls = calls("POST", "/api/board/cards/g1/tags");
+  expect(postCalls).toHaveLength(1);
+  expect(JSON.parse(postCalls[0].options.body)).toEqual({ add: ["new"] });
+  expect(dom.getElementById("goal-detail-tags").textContent).toContain("new");
+});
+
+it("removing a tag chip calls the tags endpoint with remove", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g1/tags", body: { tags: ["ui"] } },
+    { method: "GET", url: "/api/board/cards/g1/links", body: { links: [] } },
+    { method: "GET", url: "/api/board/cards/g1/comments", body: { comments: [] } },
+    { method: "POST", url: "/api/board/cards/g1/tags",
+      body: () => ({ cardId: "g1", tags: [] }) },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  await flush();
+  const chip = dom.getElementById("goal-detail-tags").children[1].children[0];
+  chip.children.find((c) => c.hasClass("board-goal-tag-remove")).click();
+  await flush();
+  const postCalls = calls("POST", "/api/board/cards/g1/tags");
+  expect(postCalls).toHaveLength(1);
+  expect(JSON.parse(postCalls[0].options.body)).toEqual({ remove: ["ui"] });
+});
+
+it("clicking a link row opens the linked goal's dialog", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
+    { method: "GET", url: "/api/board/cards/g3/links", body: { links: [
+      { id: 1, from_id: "g3", to_id: "g1", kind: "depends_on",
+        created: 100, direction: "out",
+        card: { id: "g1", title: "Backlog goal", column: "backlog" } },
+    ] } },
+    { method: "GET", url: "/api/board/cards/g3/comments", body: { comments: [] } },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  const row = dom.getElementById("goal-detail-links").children[1].children[0];
+  row.click();
+  await flush();
+  expect(board.state.selectedGoal).toBe("g1");
+  expect(dom.getElementById("goal-dialog-title").textContent)
+    .toBe("Backlog goal");
+});
+
+it("adding a comment posts to the comments endpoint and refreshes the thread", async () => {
+  let commentRows = [
+    { id: 1, card_id: "g3", author: "user", text: "First note.", created: 100 },
+  ];
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
+    { method: "GET", url: "/api/board/cards/g3/links", body: { links: [] } },
+    { method: "GET", url: "/api/board/cards/g3/comments",
+      body: () => ({ comments: commentRows }) },
+    { method: "POST", url: "/api/board/cards/g3/comments",
+      // The harness passes only (url) to body functions, so read the
+      // posted text from the recorded fetch calls instead.
+      body: () => {
+        const post = fetchMock.calls.filter((c) => c.method === "POST"
+          && c.url === "/api/board/cards/g3/comments");
+        const text = JSON.parse(post[post.length - 1].options.body).text;
+        commentRows = commentRows.concat([
+          { id: 2, card_id: "g3", author: "user", text, created: 200 },
+        ]);
+        return { id: 2, card_id: "g3", author: "user", text, created: 200 };
+      } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  const comments = dom.getElementById("goal-detail-comments");
+  const box = comments.children[comments.children.length - 1];
+  const textarea = box.children[0];
+  textarea.value = "Second note.";
+  box.children[1].click();
+  await flush();
+  const postCalls = calls("POST", "/api/board/cards/g3/comments");
+  expect(postCalls).toHaveLength(1);
+  expect(JSON.parse(postCalls[0].options.body)).toEqual({ text: "Second note." });
+  // The thread refreshed: both comments render, oldest first.
+  const text = dom.getElementById("goal-detail-comments").textContent;
+  assert.ok(text.indexOf("First note.") < text.indexOf("Second note."),
+    "expected the older comment to render before the newer one");
+  expect(textarea.value).toBe("");
+});
+
+it("the Events and History tabs still work from the Goal tab", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("goal-tab-events").click();
+  expect(dom.getElementById("goal-detail").hidden).toBeTruthy();
+  expect(dom.getElementById("goal-events-wrap").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  dom.getElementById("goal-tab-history").click();
+  await flush();
+  expect(dom.getElementById("goal-history").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-history").children).toHaveLength(3);
+  dom.getElementById("goal-tab-goal").click();
+  expect(dom.getElementById("goal-detail").hidden).toBeFalsy();
+});
+});
+
+run();
