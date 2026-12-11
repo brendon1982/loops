@@ -1,49 +1,58 @@
-# Goal H3: Shared parseUsage helper for chat and runs usage readouts
+# Goal H4: Multi-container renderList variant — de-duplicate board.js's keyed reconcile
 
-Third goal of the helper-adoption series (H1–H5), from
-`investigations/helper-adoption-recon/` (chat.md, runs.md). Independent
-of H1–H2; can run in parallel or any order.
+Fourth goal of the helper-adoption series (H1–H5), from
+`investigations/helper-adoption-recon/` (board.md, dom.md). Needs a
+design pass before implementation. Schedule after H1 so the `_domKey`
+contract isn't edited mid-sweep.
 
 ## Background
 
-`chat.js` `buildUsageReadout` (~L285-303) and `runs.js`
-`buildUsageMeta` (~L340-353) both parse an OpenAI-style usage dict
-(`prompt_tokens`/`completion_tokens`, guarding non-numeric values) and
-format with `formatTokens`. The *rendered strings* differ (chat adds a
-cached suffix and a hover title; runs uses ↑/↓ arrows) and should stay
-per-view — but the parsing/guarding is duplicated.
+`board.js` `renderBoard` (~L225-275) hand-rolls the renderList
+reconcile algorithm — pool Map, `_domKey`/`_domData`/`_domUpdate`
+stamps, anchor insertion, stale removal — because the five columns are
+separate containers and dom.js `renderList` (~L52-84) only reconciles
+one container. This is a near-duplication of the subtlest algorithm in
+the codebase; keeping two copies risks drift in the anchor-ordering
+logic.
 
 ## What to build
 
-1. **New `parseUsage(usage)` in `tool-bubble.js`** — the natural home:
-   it already hosts the shared `toolCall*` formatters and is loaded by
-   both views. Returns `{prompt, completion, cached}` (numbers,
-   non-numeric fields coerced/guarded the same way both call sites do
-   today) or `null` when the input is missing/unusable. Match the
-   *stricter* of the two current guard behaviours; note any difference
-   between the two call sites' current handling in the completion
-   comment.
+1. **Design first.** Choose between:
+   - a `containerOf(item)` option on the existing `renderList` (one
+     algorithm, callers supply placement), or
+   - a new `renderListInto({containers, items, keyFn, buildItem,
+     placeFn})` variant in dom.js.
+   Write the decision (with the anchor-ordering semantics across
+   containers spelled out) as a comment on the completion comment or
+   in the goal's comments before implementing.
 
-2. **Adopt in `chat.js` `buildUsageReadout`**: parse via `parseUsage`,
-   keep the cached suffix and hover title logic local.
+2. **Implement the chosen variant in dom.js**, keeping the existing
+   single-container `renderList` behaviour and its `_domKey` contract
+   intact (the variant may delegate to shared internals rather than
+   copy the algorithm).
 
-3. **Adopt in `runs.js` `buildUsageMeta`**: parse via `parseUsage`,
-   keep the ↑/↓ arrow formatting local.
+3. **Adopt in `board.js` `renderBoard`**: replace the ~40-line
+   hand-rolled reconcile with the variant. The five-column placement
+   (which column each goal/feature belongs in) becomes the
+   `containerOf`/`placeFn` argument.
 
-4. **Tests**: add `parseUsage` cases to the tool-bubble test file
-   (valid dict, missing fields, non-numeric values, null/undefined
-   input). Existing chat/runs readout tests should pass unchanged —
-   the rendered strings must not change.
+4. **Tests**:
+   - dom tests for the variant: items moving between containers,
+     removal of stale items, anchor ordering preserved, update path
+     (`_domUpdate`) still invoked for existing keys;
+   - board render tests must pass unchanged — the rendered DOM and
+     ordering must be identical.
 
 ## Constraints
 
-- The rendered output of both readouts must be byte-identical to
-  today's.
-- Do not unify the rendered strings themselves — that was explicitly
-  rejected in recon (different chrome per view).
+- The single-container `renderList` API and behaviour must not change
+  for its existing consumers (chat, runs, goals, board dialogs).
+- No behaviour change in `renderBoard`: same DOM, same ordering, same
+  update-vs-rebuild decisions.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- One `parseUsage` in tool-bubble.js, tested; both readouts use it;
-  rendered output unchanged; the suite is green.
+- board.js's hand-rolled reconcile is gone, replaced by a tested
+  dom.js variant; the single-container renderList is untouched for its
+  consumers; the suite is green.

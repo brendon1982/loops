@@ -220,51 +220,22 @@ function createBoardModule(deps) {
   // node, and per-column renderList calls would each only see their own
   // container's children (the draft column would drop the moved card
   // before the running column ever saw it). Instead we build one flat
-  // item list in column order, reconcile it against a pool of all cards
-  // currently on the board, and place each node into its column.
+  // item list in column order and hand it to dom.js renderListInto, which
+  // reconciles it against a pool of all cards currently on the board and
+  // places each node into the column containerOf() returns.
   function renderBoard() {
     const items = [];
     for (const column of COLUMNS) {
       for (const feature of state.columns[column] || []) {
-        items.push({ feature, column });
+        items.push({ feature, column, args: [feature, column] });
       }
     }
-    // The pool: every keyed card currently parented to a board column.
-    const pool = new Map();
-    for (const column of COLUMNS) {
-      const list = el.boardColumns[column];
-      if (!list) continue;
-      for (const child of [...list.children]) {
-        pool.set(child._domKey, child);
-        list.removeChild(child);
-      }
-    }
-    // Reconcile in column order; each node lands in its column container.
-    let anchor = null; // next placed node that must follow the new order
-    for (const { feature, column } of items) {
-      const key = String(feature.id);
-      let node = pool.get(key);
-      if (node) {
-        pool.delete(key);
-        node._domData = feature;
-        node._domUpdate(feature, column);
-      } else {
-        const built = buildFeatureCard(feature, column);
-        node = built.node;
-        node._domKey = key;
-        node._domData = feature;
-        node._domUpdate = built.update;
-      }
-      const list = el.boardColumns[column];
-      if (!list) continue;
-      const next = anchor ? anchor.nextSibling : null;
-      if (node !== next) list.insertBefore(node, next);
-      anchor = node;
-    }
-    // Whatever is left in the pool is stale: drop it.
-    for (const node of pool.values()) {
-      node.parentNode && node.parentNode.removeChild(node);
-    }
+    renderListInto(
+      COLUMNS.map((column) => el.boardColumns[column]),
+      items,
+      (item) => item.feature.id,
+      (item) => buildFeatureCard(item.feature, item.column),
+      (item) => el.boardColumns[item.column]);
     renderSystem();
   }
 

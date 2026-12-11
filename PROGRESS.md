@@ -1,34 +1,55 @@
-# Progress — Goal H3: Shared parseUsage helper
+# Progress — Goal H4: multi-container renderList variant
 
-## Done
+## Status: COMPLETE
 
-1. **`parseUsage(usage)` added to `ralphman/static/js/tool-bubble.js`**
-   (shared-helpers section, next to the `toolCall*` formatters).
-   Returns `{prompt, completion, cached}` numbers or `null` for
-   missing/non-object input or non-numeric/negative prompt/completion
-   counts. `cached` comes from `prompt_tokens_details.cached_tokens`,
-   defaulting to 0. The completion comment notes that both call sites
-   guarded identically (chat's stricter-looking `details ? ... : 0`
-   handling matches runs' absence of cached entirely; the numeric
-   coercion behaviour is the same at both).
+## What was done
 
-2. **`chat.js` `buildUsageReadout`** now parses via `parseUsage`; the
-   cached suffix and hover title logic stay local. Rendered strings
-   unchanged.
+1. **Design decision** (documented as a comment above `renderListInto`
+   in `ralphman/static/js/dom.js`): chose a new `renderListInto` variant
+   over a `containerOf` option on `renderList`. Rationale: the pool
+   semantics differ (single-container pool = one container's children vs.
+   union of several containers' children); threading pool-collection and
+   placement through the hot loop for the single-container case would
+   complicate the untouched API. Both functions share the same small
+   contract (`_domKey`/`_domData`/`_domUpdate` stamps + anchor rule).
+   Anchor-ordering semantics spelled out: items reconciled in given
+   order; each node placed before `anchor.nextSibling` (the node after
+   the previously placed node in ITS container); callers pass items
+   grouped by container in container order; at a group boundary the
+   anchor is the last child of the previous container so the node is
+   appended to the new one; cross-container moves detach via
+   insertBefore, preserving node identity.
 
-3. **`runs.js` `buildUsageMeta`** now parses via `parseUsage`; the
-   ↑/↓ arrow formatting stays local. Rendered strings unchanged.
+2. **Implementation** (`dom.js`): added `renderListInto(containers,
+   items, keyFn, buildItem, containerOf)`. Update-argument contract:
+   existing entries are updated with `update(...(item.args || [item]))`
+   so board.js's `update(feature, column)` signature is preserved.
+   Single-container `renderList` untouched.
 
-4. **Tests**: new `ralphman/tests/tool-bubble.test.js` (no dedicated
-   tool-bubble test file existed) with 9 `parseUsage` cases: valid
-   dict, cached details, missing details, numeric-string coercion,
-   missing fields, non-numeric values, negative counts, null/undefined
-   /non-object input. `load.js` exports `parseUsage`.
+3. **Adoption** (`board.js` `renderBoard`): the ~40-line hand-rolled
+   reconcile (pool Map, stamps, anchor loop, stale removal) replaced by
+   one `renderListInto` call; items carry `args: [feature, column]`.
+   `renderSystem()` call unchanged.
+
+4. **Tests**:
+   - `dom.test.js`: new `renderListInto()` describe block — placement
+     per container, cross-container move keeping node identity, stale
+     removal from the right container, anchor ordering within each
+     container, update-not-rebuild path, `containerOf` returning null,
+     empty item list, args-spread update, item-as-arg update.
+   - `load.js`: exports `renderListInto`.
+   - `board-render.test.js`: passes unchanged (29/29) — same DOM, same
+     ordering, same update-vs-rebuild decisions.
 
 ## Verification
 
-- `node tool-bubble.test.js` — 9 passed
-- `node chat.test.js` — 80 passed (unchanged)
-- `node runs.test.js` — 31 passed (unchanged)
-- `node run-all.js` — 17/17 files, RESULT: PASS
-- `python run_tests.py` — RESULT: PASS (js: PASS)
+- `node run-all.js`: 17/17 JS test files pass.
+- `python run_tests.py`: RESULT: PASS (js: PASS).
+
+## Notes for future iterations
+
+- The `args` convention is the only place `renderListInto` deviates from
+  `renderList`'s update contract; if a future consumer wants a different
+  update signature, prefer `args` over changing the spread behaviour.
+- `goals/goal-h4-multicontainer-renderlist.md` was deleted by the feeder
+  when the goal was installed; nothing to do.

@@ -81,6 +81,77 @@ function renderList(container, items, keyFn, buildItem) {
   for (const node of existing.values()) node.parentNode && node.parentNode.removeChild(node);
 }
 
+// renderListInto(containers, items, keyFn, buildItem, containerOf) — the
+// multi-container sibling of renderList. Same keyed reconcile, but the
+// items live in SEVERAL containers and `containerOf(item)` says which one
+// each item belongs in (e.g. board.js's five columns).
+//
+// Design note (goal H4): this is a variant, not a `containerOf` option on
+// renderList, because the pool semantics differ — renderList's pool is
+// exactly one container's children, while renderListInto's pool is the
+// union of all `containers`' children. Sharing the algorithm via an
+// option would mean threading pool-collection and placement through the
+// hot loop for the single-container case too; instead both functions
+// share the same small contract (the _domKey/_domData/_domUpdate stamps
+// and the anchor rule below) and the reconcile body stays one shape.
+//
+// Anchor-ordering semantics across containers: items are reconciled in
+// the order given, and each node is placed just before `anchor.nextSibling`
+// — the node following the previously placed node in ITS container. This
+// is only well-defined when callers pass items grouped by container (in
+// container order), which is the contract: within a group each node lands
+// before the next already-placed node of the same container, so the group
+// ends up in item order; at a group boundary the anchor is the last child
+// of the previous container, so `anchor.nextSibling` is null and the node
+// is appended to the new container. A node that moves between containers
+// is detached from its old parent by insertBefore and lands in the new
+// one — its identity (and any in-flight drag/scroll state) survives.
+// Stale keys are removed from whichever container still parents them.
+//
+// Update arguments: an existing entry's update is called with the item's
+// `args` array when present (`update(...item.args)`), else with the item
+// itself. board.js passes items of shape { feature, column, args: [feature,
+// column] } so the card's update(next, nextColumn) signature is preserved.
+function renderListInto(containers, items, keyFn, buildItem, containerOf) {
+  // The pool: every keyed node currently parented to one of the
+  // containers. Nothing else may live in these containers.
+  const existing = new Map();
+  for (const container of containers) {
+    if (!container) continue;
+    for (const child of [...container.children]) {
+      existing.set(child._domKey, child);
+      container.removeChild(child);
+    }
+  }
+  let anchor = null; // next placed node that must be followed in its container
+  for (const item of items) {
+    const key = String(keyFn(item));
+    let entry = existing.get(key);
+    if (entry) {
+      existing.delete(key);
+      entry._domData = item;
+      // The update receives the item's arguments (see the contract note
+      // above): board.js's card update takes (feature, column).
+      entry._domUpdate(...(item.args || [item]));
+    } else {
+      const built = buildItem(item);
+      entry = built.node;
+      entry._domKey = key;
+      entry._domData = item;
+      entry._domUpdate = built.update;
+    }
+    const container = containerOf(item);
+    if (!container) continue;
+    // Move the node to just before the next already-placed node of the
+    // same container (insertBefore detaches it from a previous parent).
+    const next = anchor ? anchor.nextSibling : null;
+    if (entry !== next) container.insertBefore(entry, next);
+    anchor = entry;
+  }
+  // Whatever is left in `existing` is stale: drop it.
+  for (const node of existing.values()) node.parentNode && node.parentNode.removeChild(node);
+}
+
 // clear(container) — remove all children (the innerHTML = "" replacement
 // where a full wipe is genuinely wanted).
 function clear(container) {
