@@ -11,6 +11,7 @@ import json
 import sys
 from urllib.parse import unquote
 
+import chat_classifier
 import chat_engine
 import chats
 from chats import ChatNotFoundError
@@ -123,6 +124,15 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                                        or turn_manager_module.shutdown_event.is_set()),
             )
             turn.state = "completed"
+            # Auto-classify the chat after its first turn (goal 2): a
+            # cheap guard plus a daemon-thread spawn; classification
+            # never blocks or breaks the turn. Failures here must not
+            # affect the completed turn either.
+            try:
+                chat_classifier.maybe_classify_chat(store, chat_id, settings)
+            except Exception as exc:  # noqa: BLE001 - never touch the turn
+                print("chat classify dispatch %s failed: %s" % (chat_id, exc),
+                      file=sys.stderr, flush=True)
         except chat_engine.TurnCancelled:
             # The engine already published turn_cancelled on its exit path.
             turn.state = "cancelled"

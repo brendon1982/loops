@@ -354,8 +354,13 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         finally:
             conn.close()
 
-    def test_old_code_catalogue_database_is_migrated_without_change(self):
-        """A catalogue created by the old bootstrap is stamped, schema intact."""
+    def test_old_code_catalogue_database_is_migrated(self):
+        """A catalogue created by the old bootstrap is stamped and migrated.
+
+        Migration 0001 leaves the schema untouched; migration 0002 adds
+        the ``classified`` column (goal 2's auto-classifier guard) with a
+        DEFAULT, so existing rows are backfilled and no data is lost.
+        """
         self.store.close()
         # Recreate the catalogue the way the old bootstrap code did: plain
         # CREATE TABLE IF NOT EXISTS, no user_version stamp. (The setUp
@@ -378,10 +383,16 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(_table_ddl(conn, "chats"), ddl_before)
+                # Migration 0002 added the classified column; the rest of
+                # the schema is unchanged.
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
+                self.assertEqual(cols, ["id", "title", "created", "updated",
+                                        "classified"])
+                self.assertNotEqual(ddl_before, _table_ddl(conn, "chats"))
                 row = conn.execute(
-                    "SELECT title FROM chats WHERE id='old1'").fetchone()
+                    "SELECT title, classified FROM chats WHERE id='old1'").fetchone()
                 self.assertEqual(row[0], "Legacy")  # no data loss
+                self.assertEqual(row[1], 0)  # backfilled by the DEFAULT
             finally:
                 conn.close()
             self.assertEqual(store.list_chats()[0]["id"], "old1")

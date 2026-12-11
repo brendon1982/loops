@@ -43,6 +43,16 @@ def _create_chats_table(conn):
     )
 
 
+@migrations.migration(2, "add classified flag to chats catalogue")
+def _add_classified_column(conn):
+    # The once-per-chat auto-classifier guard (goal 2): a DB column (not
+    # an in-memory set) so the guarantee survives restarts and concurrent
+    # workers cannot double-classify. Existing rows are backfilled with 0
+    # (not yet classified) by the DEFAULT.
+    migrations.add_column(conn, "chats", "classified",
+                          "INTEGER NOT NULL DEFAULT 0")
+
+
 @migrations.migration(1, "create messages table")
 def _create_messages_table(conn):
     conn.execute(
@@ -58,7 +68,8 @@ def _create_messages_table(conn):
 
 
 #: The catalogue database schema (``data/chats.db``).
-CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table])
+CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
+                                           _add_classified_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema("chat-messages", [_create_messages_table])

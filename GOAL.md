@@ -1,68 +1,94 @@
-# Goal 1: Chat rename propagation — shared rename helper + chat_updated SSE event + UI update
+# Goal 2: Auto-classify chat titles — one-shot agent call after the first turn
 
-Chats get renamed by the auto-classifier (goal 2) and by the
-`chat_rename` tool (goal 3), but there is currently no way for a
-rename to reach the UI: `ChatStore.rename_chat()` exists in
-`ralphman/chats.py` but nothing calls it outside tests, there is no
-event for it, and the frontend has no handler. This goal builds the
-propagation path both rename sources will share.
+Chats are used as a backlog catalogue of work ideas, but every chat
+keeps its auto-generated title ("New Chat" / "Chat N"). After a chat's
+first turn completes, run a one-shot model call that classifies the
+conversation and renames the chat — transparently, in the background,
+exactly once per chat.
 
 ## Context — the problem
 
-- `ralphman/chats.py::ChatStore.rename_chat(chat_id, title)` is
-  implemented (including `_flush_now()`), but no production code path
-  calls it.
-- The event bus (`ralphman/events.py`) has no chat-rename event type.
-  The board already has the exact pattern to mirror:
-  `board_api._publish_board("card_updated", {"card": card})` publishes
-  on the board channel and `static/js/board.js` reconciles on receipt.
-- The frontend (`static/js/events.js` `KNOWN_EVENTS`,
-  `static/js/chat.js`) has no rename handling; the chat list item
-  title and the selected chat's header (`el.chatTitle`) only update on
-  a full refresh / chat open.
+- `ChatStore.create_chat()` titles new chats `"Chat %d"`; the UI
+  creates them as "New Chat". Nothing ever renames them.
+- The reusable primitive for a one-shot model call already exists:
+  `shared/api_client.py::chat(base_url, api_key, model, messages,
+  tools, ...)`. The review pipeline's `run_agent` loop is deliberately
+  NOT reused (agreed: no refactor of the pipeline; the shared
+  `api_client.chat` is the shared layer).
+- Supporting pieces the classifier needs already exist and are
+  importable: `chat_engine.api_key_from_env()`,
+  `chat_engine.build_chat_messages()`, and the settings dict from
+  `chat_api.get_settings()` (baseUrl / model / maxTokens).
+- Depends on goal 1: the rename must go through goal 1's shared
+  rename helper (store rename + `chat_updated` SSE event) so the UI
+  updates smoothly.
 
 ## What to build
 
-1. **Shared rename helper**: a small function (e.g. in
-   `ralphman/chat_api.py`, or a new `ralphman/chat_rename.py` if that
-   reads cleaner) that does `store.rename_chat(chat_id, title)` and
-   then publishes a `chat_updated` event on the chat's bus channel
-   with the updated chat record (at minimum `{"chatId": ..., "title": ...}`).
-   Both the classifier (goal 2) and the `chat_rename` tool (goal 3)
-   must go through this helper so the two paths cannot drift.
+1. **Trigger point (option B — turn completion)**: in
+   `chat_api.send_chat_message`'s worker (`run()`), after
+   `run_chat_turn` returns successfully, check whether this chat still
+   needs classification and, if so, dispatch it. Keep the check cheap
+   and the logic out of the inline hot path: put it in a small
+   dedicated function (e.g. `maybe_classify_chat(store, chat_id,
+   settings)`) that the worker calls. The guard is "has this chat ever
+   been classified" — see below.
 
-2. **SSE event type**: add `chat_updated` to the chat event vocabulary.
-   The event is published on the chat's own channel (the same channel
-   `message` / `turn_completed` events use), so only subscribers of
-   that chat see it.
+2. **Once-per-chat guard**: add a `classified` flag to the chat
+   catalogue via a chat migration (`ralphman/migrations/chat_migrations.py`
+   pattern; `user_version` bump). The classifier sets it after a
+   successful rename. A DB column (not an in-memory set) so the
+   guarantee survives restarts and concurrent workers cannot
+   double-classify.
 
-3. **UI handling** (`static/js/events.js`, `static/js/chat.js`):
-   - Add `chat_updated` to `KNOWN_EVENTS`.
-   - On receipt: update the matching chat list item's title in place
-     (no full re-render needed, but a `refresh()` is acceptable if
-     simpler), and if it is the selected chat, update `el.chatTitle`.
-     The update should be smooth — no flicker, no scroll jump.
+3. **The classifier itself** (new module, e.g.
+   `ralphman/chat_classifier.py`):
+   - Build the message list from the chat's stored history (reuse
+     `chat_engine.build_chat_messages()` or a trimmed variant — the
+     first user message plus the first assistant reply is usually
+     enough; cap the input sensibly).
+   - One `shared.api_client.chat()` call with `tools=[]` and a prompt
+     like "Give this conversation a short title (max ~6 words, no
+     quotes). Reply with the title only."
+   - Use the same settings plumbing the chat turn uses
+     (`chat_api.get_settings()`, `api_key_from_env()`).
+   - On success: rename via goal 1's shared helper.
+   - On any failure: log to stderr and leave the chat unnamed.
+     Classification must NEVER break or delay a turn.
+
+4. **Background execution**: the classifier runs on a one-shot daemon
+   thread (spawned by the dispatch function), so the turn worker
+   returns immediately and the rename lands whenever the model
+   replies. No thread pool, no polling worker.
 
 ## Constraints
 
-- **No HTTP route.** Renames originate server-side (classifier, tool);
-  the UI only receives. Do not add `PUT /api/chats/<id>` or similar.
-- Do not change `ChatStore.rename_chat()` semantics.
-- Follow the existing event-publishing pattern from `board_api.py`
-  and the existing reconciliation style in `static/js/chat.js`.
+- Do not refactor `agent/runner.py` or the coordinator pipeline.
+- Do not classify chats with zero messages or still-running first
+  turns; the trigger fires only after the first turn completes.
+- A chat the user has already renamed manually (title differs from
+  the auto-generated default) must not be reclassified — treat
+  "title is still the default" as part of the guard alongside the
+  `classified` column.
+- Stdlib + existing shared modules only.
 
 ## Tests
 
-- A test that the helper renames the chat in the store AND publishes
-  `chat_updated` on the chat channel with the new title.
-- JS harness tests (`ralphman/tests/events.test.js`, `chat.test.js`):
-  a `chat_updated` event updates the list item title, and updates the
-  selected chat's header when it matches.
+- A test that after the first turn completes, the classifier runs
+  exactly once (fake chat function returning a title) and the chat is
+  renamed with the `chat_updated` event published.
+- A test that a second turn does not re-trigger classification.
+- A test that a model failure leaves the title unchanged, the turn
+  unaffected, and `classified` unset (so a later turn can retry).
+- A test that a manually renamed chat is not classified.
 - The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] A rename performed through the shared helper is visible in the
-      UI within one event cycle, for both the list and the open chat.
-- [ ] No HTTP rename route exists.
+- [ ] After the first turn of a chat completes, the chat is renamed
+      to a model-generated title within seconds, without blocking the
+      turn.
+- [ ] Classification happens at most once per chat, survives restarts,
+      and never breaks a turn.
+- [ ] The rename reaches the UI via goal 1's event path.
 - [ ] All existing tests pass.

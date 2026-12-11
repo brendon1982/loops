@@ -271,7 +271,11 @@ class ChatStore:
             conn.close()
 
     def list_chats(self) -> list[dict]:
-        """Return all chats, oldest first (by creation time)."""
+        """Return all chats, oldest first (by creation time).
+
+        The internal ``classified`` flag (the auto-classifier guard, goal
+        2) is deliberately not exposed: the catalogue is a UI contract.
+        """
         with self._catalogue() as conn:
             rows = conn.execute(
                 "SELECT id, title, created, updated FROM chats "
@@ -311,6 +315,52 @@ class ChatStore:
         if row is None:
             raise ChatNotFoundError("Chat not found: %s" % chat_id)
         return dict(row)
+
+    def is_classified(self, chat_id: str) -> bool:
+        """Return whether the chat has already been auto-classified.
+
+        Backs the once-per-chat guard of the auto-classifier (goal 2).
+        A DB column (not an in-memory set) so the guarantee survives
+        restarts and concurrent workers cannot double-classify.
+        """
+        with self._catalogue() as conn:
+            row = conn.execute(
+                "SELECT classified FROM chats WHERE id = ?", (chat_id,),
+            ).fetchone()
+        return bool(row and row["classified"])
+
+    def mark_classified(self, chat_id: str) -> None:
+        """Set the chat's ``classified`` flag (idempotent).
+
+        Called by the auto-classifier after a successful rename. The
+        UPDATE is conditional on the flag being unset, so two racing
+        classifiers cannot both claim the chat: the loser's UPDATE
+        matches zero rows and :meth:`claim_classification` returns False.
+        """
+        with self._catalogue() as conn:
+            conn.execute(
+                "UPDATE chats SET classified = 1 WHERE id = ? AND classified = 0",
+                (chat_id,),
+            )
+
+    def claim_classification(self, chat_id: str) -> bool:
+        """Atomically claim the chat for classification. True if claimed.
+
+        Returns False when the chat is already classified (or missing),
+        so concurrent workers cannot double-classify: exactly one caller
+        wins the conditional UPDATE.
+        """
+        with self._catalogue() as conn:
+            cursor = conn.execute(
+                "UPDATE chats SET classified = 1 WHERE id = ? AND classified = 0",
+                (chat_id,),
+            )
+            claimed = cursor.rowcount > 0
+        if claimed:
+            # The claim must be durable immediately: another process (or
+            # a restarted server) must not re-classify the same chat.
+            self._flush_now()
+        return claimed
 
     def rename_chat(self, chat_id: str, title: str) -> dict:
         title = (title or "").strip()
