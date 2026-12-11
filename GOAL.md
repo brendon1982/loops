@@ -1,63 +1,65 @@
-# Goal 41: Register `search_file` in both tool registries
+# Goal 43: `search_file` prompt tuning and end-to-end verification
 
-Goal 40 created the `search_file` tool module. This goal makes it
-callable by the Ralph loop and the chat, and updates the system prompts
-so the model actually reaches for it instead of grep/sed chains.
+Goals 40–42 built and registered the `search_file` tool. This goal is
+the soft layer: tune the prompt nudge so the small model actually uses
+the tool for locate-and-show tasks, verify end-to-end, and keep the
+docs consistent.
 
-Depends on Goal 40 (`tools/search_file.py` must exist).
+Depends on Goals 40, 41, and 42.
 
 ## What to build
 
-### 1. Register in both registries
+### 1. Refine the prompt nudge
 
-`tools/core.py` documents the three registration points every tool must
-hit. Apply them for `search_file`:
+Goal 41 added a first-pass nudge to the loop prompt. Refine it based on
+the observed failure mode: the model drifts across many slightly
+different greps instead of committing to a hypothesis. The nudge should
+steer toward:
 
-1. **`TOOLS` list** — import `TOOL_SPEC` from `tools/search_file.py`
-   and append it to `CORE_TOOL_SPECS` (the list currently holding
-   `RUN_COMMAND_SPEC`, `READ_FILE_SPEC`, `WRITE_FILE_SPEC`,
-   `EDIT_FILE_SPEC`). Both registries build from `CORE_TOOL_SPECS`, so
-   this makes the tool visible to the loop and the chat at once.
-2. **`make_execute_tool()` dispatch** — add an `if name ==
-   "search_file":` branch that calls `search_file(...)` with the
-   arguments (`pattern`, `path`, `context_lines`, `max_matches`,
-   `regex`) and the `workspace`, returning a `ToolOutcome` with
-   `command=f"search_file {pattern}"` and metadata naming the tool and
-   path. Mirror the `read_file` branch's shape.
-3. **`make_tool_metadata()` labelling** — add an `elif` branch
-   producing a human-readable label naming the pattern and path, so
-   console output and stuck notes name what really ran.
+- using `search_file` (with `context_lines`) instead of grep/sed chains
+  for locating code;
+- after a few searches for the same concept, reading the region
+  directly with `read_file` rather than issuing more searches;
+- optionally, a one-line example of the preferred call shape.
 
-### 2. Update the system prompts
+Keep it concise — steer, do not bloat. If the chat prompt enumerates
+tools, keep it consistent with the loop prompt.
 
-- `ralph/prompts.py` `DEFAULT_PROMPT`: add `search_file` to the tool
-  list and add a nudge. Suggested wording: *"Prefer `search_file` over
-  grep/sed chains for locating code; after 3 searches for the same
-  concept, read the region directly with `read_file`."*
-- The chat system prompt (`ralphman/chat_engine.py`
-  `CHAT_SYSTEM_PROMPT`) mentions the tool set; update it to include
-  `search_file` if it enumerates tools.
+### 2. End-to-end verification
 
-### 3. Tests
+Run a short loop iteration (or a manual test harness) where the task
+requires finding a function in a large file (e.g. locate `wireStream`
+in `ralphman/static/js/board.js` and understand its body). Confirm:
 
-- The registry spec tests (which verify every tool in `TOOLS` is
-  routable and well-formed) must pass with `search_file` added.
-- A dispatch smoke test: calling `execute_tool("search_file", {...})`
-  returns a `ToolOutcome` with the expected result shape.
-- A metadata labelling test: `tool_metadata("search_file", {...})`
-  produces a label naming the pattern/path.
+- the model reaches for `search_file` rather than grep/sed chains;
+- the result includes the surrounding code (context lines), not just
+  the match line;
+- the duplicate ladder does not false-positive on a single legitimate
+  search.
+
+Record the observation in PROGRESS.md (which tool the model chose and
+how many steps it took).
+
+### 3. Documentation consistency
+
+- If `README.md` or `PROMPT.md` enumerate the tool set, add
+  `search_file` so the docs match the registered tools.
+- Ensure the tool description in `TOOL_SPEC` (from Goal 40) reads well
+  alongside the others.
 
 ## Constraints
 
-- Do NOT modify `tools/intent.py` or `tools/test_intent.py` — the
-  intent signature is Goal 42.
-- Do NOT change `run_command` or remove any existing tool. `run_command`
-  stays for `node`, `git`, and test runners.
-- Keep the prompt nudge concise; the goal is to steer, not to bloat the
-  prompt.
+- Do NOT change the tool implementation (Goal 40), registration
+  (Goal 41), or intent signature (Goal 42) — this goal only tunes
+  prompts, verifies, and documents.
+- Do NOT remove or weaken any existing tool guidance.
+- The end-to-end check is observational; do not add new automated test
+  infrastructure unless it is trivial.
 
 ## Acceptance criteria
 
-- Both registries list and route `search_file`; spec tests pass.
-- A dispatch smoke test and a metadata test pass.
-- The loop and chat system prompts mention `search_file`.
+- The loop (and chat) prompt nudge is refined and concise.
+- An end-to-end run shows `search_file` being used for a locate-and-show
+  task, with the observation recorded.
+- `README.md` / `PROMPT.md` (where tools are listed) include
+  `search_file`.

@@ -24,10 +24,12 @@ CHAT_SYSTEM_PROMPT = (
     "You are a helpful assistant in the RalphMan chat. You have tools "
     "for running commands, reading and editing files, searching files "
     "for patterns, managing the shared task board, and inspecting loop "
-    "runs. Use them when they help answer the user. Prefer the "
-    "search_file tool over grep/sed chains for locating code. The "
-    "current chat's title is provided in the system context; use the "
-    "chat_rename tool to rename it when the user asks."
+    "runs. Use them when they help answer the user. For locating code, "
+    "prefer the file-search tool with context lines instead of grep/sed "
+    "chains; after 2-3 searches for the same concept, stop searching and "
+    "read the likely region directly. The current chat's title is "
+    "provided in the system context; use the chat_rename tool to rename "
+    "it when the user asks."
 )
 
 # Chat duplicate ladder: warn/block match the loop, but the stop count is

@@ -27,8 +27,11 @@ You have six tools:
 
 Prefer `read_file`, `write_file`, and `edit_file` over shell equivalents;
 they are bounded, structured, and safer than heredocs or `str.replace`
-scripts. Prefer `search_file` over grep/sed chains for locating code;
-after 3 searches for the same concept, read the region directly with
+scripts. To locate code, use `search_file` with `context_lines` instead of
+grep/sed chains, e.g.
+`search_file(pattern="wireStream", path="app.js", context_lines=15)`.
+Commit to one hypothesis per search: if 2-3 searches for the same concept
+have not found it, stop searching and read the likely region directly with
 `read_file`.
 
 Work in small, verifiable steps:

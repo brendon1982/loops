@@ -123,11 +123,14 @@ DEFAULTS = {
     "verbose": True,
     "chatSystemPrompt": (
         "You are a helpful assistant in the RalphMan chat. You have tools "
-        "for running commands, reading and editing files, managing the "
-        "shared task board, and inspecting loop runs. Use them when they "
-        "help answer the user. The current chat's title is provided in the "
-        "system context; use the chat_rename tool to rename it when the "
-        "user asks."
+        "for running commands, reading and editing files, searching files "
+        "for patterns, managing the shared task board, and inspecting loop "
+        "runs. Use them when they help answer the user. For locating code, "
+        "prefer the file-search tool with context lines instead of grep/sed "
+        "chains; after 2-3 searches for the same concept, stop searching and "
+        "read the likely region directly. The current chat's title is "
+        "provided in the system context; use the chat_rename tool to "
+        "rename it when the user asks."
     ),
     "chatDuplicateStopAt": 8,
     # The loop's instruction text (the system prompt base). Seeded into
@@ -152,9 +155,12 @@ DEFAULTS = {
         "\n"
         "Prefer `read_file`, `write_file`, and `edit_file` over shell "
         "equivalents; they are bounded, structured, and safer than heredocs "
-        "or `str.replace` scripts. Prefer `search_file` over grep/sed "
-        "chains for locating code; after 3 searches for the same concept, "
-        "read the region directly with `read_file`.\n"
+        "or `str.replace` scripts. To locate code, use `search_file` with "
+        "`context_lines` instead of grep/sed chains, e.g. "
+        "`search_file(pattern=\"wireStream\", path=\"app.js\", "
+        "context_lines=15)`. Commit to one hypothesis per search: if 2-3 "
+        "searches for the same concept have not found it, stop searching "
+        "and read the likely region directly with `read_file`.\n"
         "\n"
         "Work in small, verifiable steps:\n"
         "1. Inspect the current state before changing anything.\n"

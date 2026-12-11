@@ -2,9 +2,9 @@
 
 A minimal Ralph loop. Each outer iteration starts a fresh model conversation;
 durable memory lives in `GOAL.md`, `PROGRESS.md`, and the workspace. The model
-has four tools: `run_command` (non-interactive shell command), `read_file`,
-`write_file`, and `edit_file`. Each tool is implemented in its own module
-under `tools/`.
+has five tools: `run_command` (non-interactive shell command), `read_file`,
+`write_file`, `edit_file`, and `search_file` (pattern search with context
+lines). Each tool is implemented in its own module under `tools/`.
 
 No Python packages are required. Python 3.10+ is enough.
 
@@ -39,7 +39,7 @@ Each iteration:
 1. Loads `PROMPT.md`, `GOAL.md`, and `PROGRESS.md`.
 2. Starts a new chat with the local OpenAI-compatible endpoint.
 3. Gives the model the tools in `tools/` (`run_command`, `read_file`,
-   `write_file`, `edit_file`).
+   `write_file`, `edit_file`, `search_file`).
 4. Executes requested tool calls in this directory and returns their results.
 5. Stops the iteration when the model stops calling tools.
 6. Repeats with fresh context until `<promise>COMPLETE</promise>`,
@@ -62,14 +62,17 @@ Per-iteration transcripts and the exact system prompt are written to
   separators). Distinct operations - different line ranges, different content
   (even of equal length), or different edit hunks - get distinct keys, so
   legitimate work is never mistaken for a duplicate.
+- `search_file` uses the intent signature `search:<path>:<pattern>`: the
+  same pattern on the same path is the duplicate the ladder should catch;
+  different patterns are genuinely different searches and never collapse.
 
 The volatile `duration:` line is removed before comparison, so timing alone
 cannot hide a duplicate. A changed result resets the count for that key.
 
 Every tool call also carries a human-readable **label** naming the actual
 target - the command for `run_command`, `read_file <path>` (with the line
-range when supplied), `write_file <path> (mode=<mode>)`, or
-`edit_file <path> (<n> hunk(s))`. The label is what appears in console
+range when supplied), `write_file <path> (mode=<mode>)`,
+`edit_file <path> (<n> hunk(s))`, or `search_file <pattern>`. The label is what appears in console
 output, the JSONL `command` field, the blocked-result `command:` line, the
 reflection message, and the `## Stuck` section of `PROGRESS.md`, so the
 feedback always names the real target. The JSONL events also record the
@@ -315,7 +318,7 @@ The client code is split into small modules under `ralphman/static/js/`
 | --- | --- |
 | `ralph/` | The v1 loop package (`api`, `cli`, `context`, `duplicates`, `iteration`, `main`, `normalization`, `progress_notes`, `prompts`). **Frozen disaster-recovery island**: self-contained, referenced by nothing, and its few remaining `tools/` imports are documented exceptions (see below). Future changes go to `ralphman/loop/` |
 | `ralphman/loop/` | The v2 board/scheduler loop engine (a loop-concerns-only package under RalphMan): emits events to a sink (SQLite in production), reuses `tools/` and the duplicate-detection ladder from `ralph/` |
-| `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `registry.py`, `intent.py` |
+| `tools/` | Tool implementations: `run_command.py`, `read_file.py`, `write_file.py`, `edit_file.py`, `search_file.py`, `loop_registry.py`, `loop_registry_v2.py`, `chat_registry.py`, `intent.py` |
 | `tools/test_tools.py` | Unit tests for all tools |
 | `PROMPT.md` | System prompt; edit for project-specific rules |
 | `GOAL.md` | The objective and acceptance criteria |
