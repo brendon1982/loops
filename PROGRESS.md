@@ -1,31 +1,32 @@
-# Progress — Goal 79
+# Progress — helper-adoption recon
 
-## Done
+## Done (complete)
+- Read all 20 production files under `ralphman/static/js/` plus targeted
+  greps (`·`, `hidden`, `aria-expanded`, `untitled`, `innerHTML`,
+  `createElement`, helper call sites).
+- Wrote all 19 per-module findings files in
+  `investigations/helper-adoption-recon/` (one per production JS file)
+  plus `INDEX.md` (module table with opportunity counts and top
+  opportunity, plus 5 suggested future refactor goals in dependency
+  order and a "deliberately not scheduled" list).
+- Verified `git status ralphman/` is clean — no production files
+  modified.
 
-1. **Fixed `updateListItemTitle`** (`ralphman/static/js/chat.js`): replaced
-   the two harness-only calls with browser-valid DOM queries:
-   - `li.find((c) => c.hasClass("chat-item-title"))` →
-     `li.querySelector(".chat-item-title")`
-   - `li.find((c) => c.hasClass("item-button"))` →
-     `li.querySelector(".item-button")`
-   The rest of the function (setItemTitle tooltip path, textContent
-   fallback) is unchanged.
+## Key findings recap
+- Trivial sweep items: `innerHTML=""`→`clear` (chat, board-goal-dialog,
+  board-pipeline, runs, feeder), hidden→`setHidden` (chat, runs, goals,
+  board, settings, board-goal-dialog rail), hand-rolled `" · "`→
+  `metaLine` (board-goal-dialog comments, board-pipeline run lines,
+  board-helpers buildHistoryRow).
+- New helpers needed: `renderEmptyItem` (list-empty variant, shared by
+  chat/runs/goals), shared `parseUsage` (chat/runs, home tool-bubble.js),
+  multi-container renderList variant (board.js renderBoard).
+- Relocations: `createSeqTracker` + `loadGuarded` should move from
+  board-helpers.js to dom.js; then adopt loadGuarded in runs/chat.
+- Needs-design, deferred: runs.js event-label/note-text table
+  unification (schemas differ), shared edit-form helper, shared DnD.
+- Clean/no-opportunity modules: format, tool-bubble, api, registry,
+  confirm, nav, board-feature-dialog (one deferred item).
 
-2. **Swept the client code** (`ralphman/static/js/`): no remaining
-   `.find(` / `.hasClass(` calls on querySelector results. All other
-   `.find(` uses are on plain arrays (`state.chats`, `state.columns`,
-   registry arrays); `hasClass` no longer appears anywhere in client code.
-
-3. **Hardened the test** (`ralphman/tests/chat.test.js`,
-   "chat_updated renames the list item without throwing in the browser DOM"):
-   before emitting `chat_updated`, every chat-list item is wrapped in a
-   Proxy whose `get` throws a TypeError for properties a real Element does
-   not have (`find`, `findAll`, `hasClass`, `text`, `fullText`). The
-   originals are restored afterwards.
-   - Verified: on the pre-fix code the test fails ("expected length 0,
-     got 1" — the swallowed TypeError); on the fixed code it passes.
-
-## Verification
-
-- `node tests/chat.test.js`: 79 passed, 0 failed.
-- `python run_tests.py`: 16/16 test files passed, RESULT: PASS.
+## State
+Goal fully achieved. Workspace ready to commit.
