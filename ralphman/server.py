@@ -348,6 +348,9 @@ def main():
     # Start the watch dispatcher (goal 29): the consumer thread that
     # evaluates pending watch subscriptions and fires them per chat.
     scheduler_service.get_watch_dispatcher().start()
+    # Start the chat consumer (goal 34): the consumer thread that runs
+    # chat classification off the durable queue with bounded retries.
+    scheduler_service.get_chat_consumer().start()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()

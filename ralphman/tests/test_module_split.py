@@ -18,6 +18,8 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import board_api  # noqa: E402
 import chat_api  # noqa: E402
+import chat_classifier  # noqa: E402
+import chat_consumer  # noqa: E402
 import coordinator  # noqa: E402
 import events_log  # noqa: E402
 import goals_api  # noqa: E402
@@ -45,6 +47,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "LOOP_PID_FILE", "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
             "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
             "scheduler", "coordinator", "log_exporter",
+            "pipeline_consumer", "watch_dispatcher", "chat_consumer",
         ])
 
     def test_coordinator(self):
@@ -84,7 +87,21 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "EventLog", "publish", "publish_transition", "read_events",
             "ack", "set_default_log", "get_default_log",
             "GOAL_TRANSITION_TOPIC", "FEATURE_TRANSITION_TOPIC",
-            "PIPELINE_FINISHED_TOPIC", "RETENTION_DAYS", "MAX_ROWS",
+            "PIPELINE_FINISHED_TOPIC", "FEATURE_REVIEWABLE_TOPIC",
+            "CHAT_CLASSIFY_TOPIC", "RETENTION_DAYS", "MAX_ROWS",
+        ])
+
+    def test_chat_classifier(self):
+        self.assert_names(chat_classifier, [
+            "maybe_classify_chat", "classify_chat", "clean_title",
+            "is_default_title", "build_classify_messages",
+            "release_claim", "MAX_CLASSIFY_MESSAGES",
+        ])
+
+    def test_chat_consumer(self):
+        self.assert_names(chat_consumer, [
+            "ChatConsumer", "CONSUMER_NAME", "POLL_INTERVAL",
+            "MAX_ATTEMPTS",
         ])
 
     def test_sse(self):

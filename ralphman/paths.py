@@ -87,6 +87,13 @@ pipeline_consumer = None
 # configure() stops any running instance first.
 watch_dispatcher = None
 
+# The in-server chat consumer (goal 34): the consumer thread that reads
+# ``chat.classify`` jobs off the durable queue and runs the chat
+# auto-classifier with bounded retries. Built lazily by
+# scheduler_service.get_chat_consumer(); configure() stops any running
+# instance first.
+chat_consumer = None
+
 
 def get_chat_store() -> ChatStore:
     """Return the module-level ChatStore, constructing it on first use.
@@ -182,7 +189,7 @@ def configure(root=None, instance=None, data_dir=None,
     global CHAT_DB_FILE, chat_store
     global settings_store
     global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
-    global pipeline_consumer, watch_dispatcher
+    global pipeline_consumer, watch_dispatcher, chat_consumer
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -239,6 +246,12 @@ def configure(root=None, instance=None, data_dir=None,
     if watch_dispatcher is not None:
         watch_dispatcher.stop()
     watch_dispatcher = None
+    # Stop the chat consumer (goal 34) before repointing the chat store:
+    # it reads the store to classify chats, and its consumer thread must
+    # not outlive the store it watches.
+    if chat_consumer is not None:
+        chat_consumer.stop()
+    chat_consumer = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
     board_store = board_module.BoardStore(BOARD_DB_FILE,
                                           journal_mode=journal_mode)

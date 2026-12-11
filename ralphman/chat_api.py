@@ -124,10 +124,11 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                                        or turn_manager_module.shutdown_event.is_set()),
             )
             turn.state = "completed"
-            # Auto-classify the chat after its first turn (goal 2): a
-            # cheap guard plus a daemon-thread spawn; classification
-            # never blocks or breaks the turn. Failures here must not
-            # affect the completed turn either.
+            # Auto-classify the chat after its first turn (goal 2,
+            # goal 34): a cheap guard plus a durable-queue publish; the
+            # chat consumer thread does the model call, so the turn
+            # worker spawns nothing. Failures here must not affect the
+            # completed turn either.
             try:
                 chat_classifier.maybe_classify_chat(store, chat_id, settings)
             except Exception as exc:  # noqa: BLE001 - never touch the turn

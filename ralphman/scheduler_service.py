@@ -14,12 +14,14 @@ import threading
 import paths
 
 try:
+    from ralphman import chat_consumer as chat_consumer_module
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
     from ralphman import pipeline_consumer as pipeline_consumer_module
     from ralphman import scheduler as scheduler_module
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import chat_consumer as chat_consumer_module
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
     import pipeline_consumer as pipeline_consumer_module
@@ -217,6 +219,32 @@ def _start_pipeline_consumer() -> None:
     consumer thread runs whenever the system runs.
     """
     get_pipeline_consumer().start()
+
+
+def get_chat_consumer() -> chat_consumer_module.ChatConsumer:
+    """Return the module-level ChatConsumer, constructing it on first use.
+
+    The consumer is the goal 34 handoff: a daemon thread inside this
+    process reading ``chat.classify`` jobs off the durable queue and
+    running the chat auto-classifier with bounded retries. It is built
+    against the module-level chat store (tests may replace
+    ``paths.chat_store`` before the first call, or replace
+    ``paths.chat_consumer`` directly).
+    """
+    if paths.chat_consumer is None:
+        paths.chat_consumer = chat_consumer_module.ChatConsumer(
+            paths.get_chat_store())
+    return paths.chat_consumer
+
+
+def _start_chat_consumer() -> None:
+    """Start the chat consumer's thread (idempotent).
+
+    Called from ``system_start`` alongside the scheduler and the
+    coordinator: classification is a durable queued job (goal 34), so
+    the consumer thread runs whenever the system runs.
+    """
+    get_chat_consumer().start()
 
 
 def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
@@ -448,6 +476,9 @@ def system_start() -> tuple[bool, str]:
     # Goal 29: the watch dispatcher's consumer thread runs whenever the
     # system runs (the hook path is the primary firing mechanism).
     _start_watch_dispatcher()
+    # Goal 34: the chat consumer's thread runs whenever the system runs
+    # — chat classification is a durable queued job with retry.
+    _start_chat_consumer()
     import board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
@@ -481,6 +512,13 @@ def system_stop() -> tuple[bool, str]:
     if consumer is not None and consumer.is_running:
         consumer.stop()
         messages.append("Pipeline consumer stopped.")
+    # Goal 34: the chat consumer thread is stopped with the system (an
+    # in-flight classification finishes first — the thread checks the
+    # stop event between events).
+    chat_consumer = paths.chat_consumer
+    if chat_consumer is not None and chat_consumer.is_running:
+        chat_consumer.stop()
+        messages.append("Chat consumer stopped.")
     # Goal 29: the dispatcher's sweep backstop lives in the
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is

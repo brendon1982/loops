@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
-"""Auto-classifier: rename a chat after its first turn (goal 2).
+"""Auto-classifier: rename a chat after its first turn (goal 2, goal 34).
 
 Chats are used as a backlog catalogue of work ideas, but every chat
 keeps its auto-generated title ("New Chat" / "Chat N"). After a chat's
 first turn completes, :func:`maybe_classify_chat` (called from the turn
 worker in ``chat_api.send_chat_message``) checks whether the chat still
-needs classification and, if so, dispatches a one-shot model call on a
-daemon thread that renames the chat.
+needs classification and, if so, publishes a ``chat.classify`` job on
+the durable queue (goal 27). The consumer side lives in
+:mod:`chat_consumer`, which claims the chat and runs the one-shot model
+call with bounded retries.
 
 Design notes
 ------------
 
+* **Durable job, not a thread** (goal 34): the dispatch is a cheap
+  guard plus one durable-queue publish. The model call runs on the
+  chat consumer's thread; a restart mid-classification re-reads the
+  job from the durable log instead of leaving the chat unclassified
+  forever.
 * **Once per chat**: the guard is a DB column (``chats.classified``,
   migration 0002) plus "the title is still the auto-generated default".
   A chat the user renamed manually is never reclassified. The claim is
   an atomic conditional UPDATE (:meth:`chats.ChatStore.claim_classification`)
-  so concurrent workers cannot double-classify, and the column survives
+  taken by the *consumer* (not the producer), so concurrent consumers
+  and log replays cannot double-classify, and the column survives
   restarts.
 * **Never breaks or delays a turn**: the dispatch is a cheap guard plus
-  a thread spawn; the model call itself runs on a one-shot daemon
-  thread. Any failure is logged to stderr and the chat is left unnamed
-  (the claim is released so a later turn can retry).
+  a durable publish; the turn worker spawns nothing. Any failure is
+  logged to stderr and the chat is left unnamed (the consumer releases
+  the claim after its bounded retries so a later turn can re-enqueue).
 * **Rename path**: on success the rename goes through the shared
   ``chat_api.rename_chat`` helper (goal 1) so the store update and the
   ``chat_updated`` SSE event cannot drift from the manual rename path.
@@ -32,7 +40,6 @@ from __future__ import annotations
 
 import re
 import sys
-import threading
 
 #: How many leading messages the classifier feeds the model. The first
 #: user message plus the first assistant reply is usually enough to
@@ -56,16 +63,12 @@ CLASSIFY_PROMPT = (
 #: renamed by the user and is still a classification candidate.
 DEFAULT_TITLE_PATTERN = re.compile(r"^Chat \d+$")
 
-#: In-flight classifier threads, keyed by chat id. The set (not just the
-#: thread) is what the guard checks: a thread can finish before the
-#: worker's next turn, but the claim column covers that case.
-_inflight_lock = threading.Lock()
-_inflight: set[str] = set()
-
 #: Test-only seam (mirrors ``chat_fn`` injection elsewhere): when set, a
-#: callable, :func:`maybe_classify_chat` passes it to the classifier
-#: thread instead of ``shared.api_client.chat``. Production never sets
-#: it; tests use it to fake the model call without touching the network.
+#: callable, :func:`chat_classifier.classify_chat` uses it instead of
+#: ``shared.api_client.chat``. Production never sets it; tests use it to
+#: fake the model call without touching the network. The chat consumer
+#: (goal 34) resolves it per attempt, so tests can swap the fake between
+#: retries.
 _test_chat_fn = None
 
 
@@ -121,17 +124,18 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
                   api_key: str = None) -> bool:
     """Run the one-shot classification and rename. Returns True on success.
 
-    ``chat_fn`` defaults to ``shared.api_client.chat`` and can be
-    replaced in tests. On any failure the exception is logged to stderr
-    and False is returned; the caller releases the claim so a later turn
-    can retry.
+    ``chat_fn`` defaults to ``shared.api_client.chat``; when it is None
+    the test seam :data:`_test_chat_fn` is honoured (if set), otherwise
+    the real client is used. On any failure the exception is logged to
+    stderr and False is returned; the caller (the chat consumer, goal
+    34) retries and eventually releases the claim.
     """
     try:
         import chat_engine
         from shared.api_client import chat as default_chat_fn
 
         if chat_fn is None:
-            chat_fn = default_chat_fn
+            chat_fn = _test_chat_fn or default_chat_fn
         if api_key is None:
             api_key = chat_engine.api_key_from_env()
         base_url = str(settings.get("baseUrl", "")).rstrip("/")
@@ -159,8 +163,13 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
         return False
 
 
-def _release_claim(store, chat_id: str) -> None:
-    """Undo a failed classification so a later turn can retry."""
+def release_claim(store, chat_id: str) -> None:
+    """Undo a failed classification so a later turn can retry.
+
+    Called by the chat consumer (goal 34) after its bounded retries are
+    exhausted: the claim is dropped so the next turn's
+    :func:`maybe_classify_chat` guard passes and re-enqueues the job.
+    """
     try:
         with store._catalogue() as conn:
             conn.execute(
@@ -170,30 +179,20 @@ def _release_claim(store, chat_id: str) -> None:
               % (chat_id, exc), file=sys.stderr, flush=True)
 
 
-def _run(store, chat_id: str, settings: dict, chat_fn) -> None:
-    """Classifier thread body: classify, rename, release on failure."""
-    try:
-        if not classify_chat(store, chat_id, settings, chat_fn=chat_fn):
-            _release_claim(store, chat_id)
-    finally:
-        with _inflight_lock:
-            _inflight.discard(chat_id)
-
-
-def maybe_classify_chat(store, chat_id: str, settings: dict,
-                        chat_fn=None) -> bool:
-    """Dispatch the classifier after a turn completes. True if dispatched.
+def maybe_classify_chat(store, chat_id: str, settings: dict = None) -> bool:
+    """Enqueue the classification job after a turn completes. True if enqueued.
 
     Called from the turn worker (``chat_api.send_chat_message``) after
     ``run_chat_turn`` returns successfully. The guard is cheap: one
     catalogue read plus the default-title check. When the chat still
-    needs classification, the claim is taken atomically and the model
-    call runs on a one-shot daemon thread, so the turn worker returns
-    immediately.
+    needs classification, a ``chat.classify`` job is published on the
+    durable queue (goal 27/34) and the turn worker returns immediately —
+    no thread is spawned and no claim is taken here (the consumer
+    claims, so a replayed job cannot double-classify).
 
     Returns False (and does nothing) when the chat is already
-    classified, the title is no longer the default (manual rename), a
-    classifier is already in flight, or the chat has no messages.
+    classified, the title is no longer the default (manual rename), or
+    the chat has no messages.
     """
     try:
         chat = store.get_chat(chat_id)
@@ -203,19 +202,16 @@ def maybe_classify_chat(store, chat_id: str, settings: dict,
         return False
     if not store.list_messages(chat_id):
         return False
-    with _inflight_lock:
-        if chat_id in _inflight:
-            return False
-        _inflight.add(chat_id)
-    if not store.claim_classification(chat_id):
-        # Lost the race (another worker classified first): not an error.
-        with _inflight_lock:
-            _inflight.discard(chat_id)
-        return False
-    if _test_chat_fn is not None:
-        chat_fn = _test_chat_fn
-    thread = threading.Thread(
-        target=_run, args=(store, chat_id, settings, chat_fn),
-        name="chat-classify-%s" % chat_id, daemon=True)
-    thread.start()
+    # Same dual-import pattern as ``chat_consumer``: prefer the
+    # package-qualified module so the producer and the consumer always
+    # share one ``events_log`` instance (and one default log) in tests;
+    # the server (ralphman/ itself on sys.path) falls back to the plain
+    # import.
+    try:
+        from ralphman import events_log
+    except ImportError:
+        import events_log
+    events_log.publish(
+        events_log.CHAT_CLASSIFY_TOPIC, events_log.CHAT_CLASSIFY_TOPIC,
+        {"chatId": chat_id})
     return True

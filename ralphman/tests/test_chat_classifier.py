@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Tests for the chat auto-classifier (goal 2).
+"""Tests for the chat auto-classifier (goal 2) and its queued job (goal 34).
 
 Covers the trigger point (``chat_api.send_chat_message``'s worker calls
-``chat_classifier.maybe_classify_chat`` after a successful turn), the
+``chat_classifier.maybe_classify_chat`` after a successful turn, which
+publishes a ``chat.classify`` job on the durable queue), the
 once-per-chat guard (the ``classified`` DB column plus the
 default-title check), the rename path (goal 1's shared helper: store
-rename + ``chat_updated`` SSE event) and the failure behaviour (title
-unchanged, claim released so a later turn can retry).
+rename + ``chat_updated`` SSE event), the consumer's bounded retry
+(goal 34), the claim guard's idempotency (two consumers / a replayed
+job never double-classify) and the failure behaviour (title unchanged,
+claim released so a later turn can re-enqueue).
 
-The classifier's model call is faked by passing ``chat_fn`` through
-``chat_api.chat_classifier``'s dispatch seam; the turn itself is faked
-by replacing ``chat_api.chat_engine.run_chat_turn`` (the same seam
-``test_chat_endpoints.py`` uses).
+The classifier's model call is faked through ``chat_classifier``'s
+``_test_chat_fn`` seam; the turn itself is faked by replacing
+``chat_api.chat_engine.run_chat_turn`` (the same seam
+``test_chat_endpoints.py`` uses). The durable queue is pointed at a
+throwaway board database via ``events_log.set_default_log``.
 
 Run with:  python -m unittest ralphman.tests.test_chat_classifier -v
 """
@@ -30,8 +34,20 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import chat_api  # noqa: E402
 import chat_classifier  # noqa: E402
+import chat_consumer  # noqa: E402
 import events as event_bus_module  # noqa: E402
+import events_log  # noqa: E402
 import paths  # noqa: E402
+
+# ``chat_consumer`` imports the package-qualified ``ralphman.chat_classifier``
+# and ``ralphman.events_log`` (its try-branch succeeds whenever the
+# parent dir is importable), so the top-level modules and the consumer's
+# can be two distinct module objects with separate globals (the same
+# dual-import pattern ``test_coordinator.py`` documents). Alias the
+# consumer's objects so the ``_test_chat_fn`` seam and
+# ``set_default_log`` below reach the consumer's calls.
+chat_classifier = chat_consumer.chat_classifier  # noqa: E402
+events_log = chat_consumer.events_log  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
                "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
@@ -61,6 +77,15 @@ class ChatClassifierTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                         data_dir=os.path.join(self.tmpdir, "data"),
                         journal_mode="OFF")
+        # The durable queue (goal 27/34) points at this test's board db.
+        # The board store is constructed first so the ``events_log``
+        # table exists (the turn worker's publish goes through the
+        # default log, which must find the schema).
+        paths.get_board_store()
+        self.log = events_log.EventLog(
+            os.path.join(self.tmpdir, "data", "board.db"),
+            journal_mode="OFF")
+        events_log.set_default_log(self.log)
         # Test seam: the classifier's model call. Tests replace it with a
         # fake; the default would hit the network.
         self._orig_classify_fn = chat_classifier._test_chat_fn
@@ -69,6 +94,7 @@ class ChatClassifierTest(unittest.TestCase):
     def tearDown(self):
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         chat_classifier._test_chat_fn = self._orig_classify_fn
+        events_log.set_default_log(None)
         chat_api.turn_manager_module.manager._turns.clear()
         for name, value in self._orig.items():
             setattr(paths, name, value)
@@ -87,17 +113,37 @@ class ChatClassifierTest(unittest.TestCase):
         chat_api.chat_engine.run_chat_turn = fake_turn
 
     def _wait_turn(self, chat_id, timeout=5.0):
-        """Wait until no turn is running for ``chat_id``. True if it ended."""
+        """Wait until the turn worker thread has fully finished.
+
+        ``is_running`` flips to False the moment ``run()`` sets
+        ``turn.state = "completed"`` — which happens *before* the
+        worker's post-turn classification dispatch (the durable
+        publish). Waiting on the worker thread instead guarantees the
+        publish has landed before the test reads the queue.
+        """
+        manager = chat_api.turn_manager_module.manager
+        turn = manager.get_turn(chat_id)
+        thread = turn.thread if turn is not None else None
+        if thread is not None:
+            thread.join(timeout)
+            return not thread.is_alive()
         return _wait_until(
-            lambda: not chat_api.turn_manager_module.manager.is_running(chat_id),
-            timeout=timeout)
+            lambda: not manager.is_running(chat_id), timeout=timeout)
 
     def _send(self, chat_id, text="hello there"):
         return chat_api.send_chat_message(chat_id, text)
 
+    def _make_consumer(self, classify_fn=None, store=None):
+        """A ChatConsumer wired to this test's store and durable log."""
+        return chat_consumer.ChatConsumer(
+            store or paths.get_chat_store(), event_log=self.log,
+            settings_fn=lambda: {}, classify_fn=classify_fn,
+            poll_interval=0.02)
+
     # -- tests -------------------------------------------------------------
 
-    def test_first_turn_classifies_once_and_publishes_chat_updated(self):
+    def test_first_turn_enqueues_job_and_consumer_classifies(self):
+        """Goal 34 queue test: the turn enqueues; the consumer classifies."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -126,13 +172,20 @@ class ChatClassifierTest(unittest.TestCase):
         try:
             self._send(chat_id)
             self.assertTrue(self._wait_turn(chat_id))
-            # The classifier runs on a daemon thread: wait for the rename
-            # AND its chat_updated event (the publish follows the store
-            # write, so the event can land a moment after the title).
-            self.assertTrue(
-                _wait_until(lambda: store.get_chat(chat_id)["title"]
-                            == "Fix the login bug" and _renamed_event()),
-                "chat was not renamed (or the event not published)")
+            # The turn enqueued a durable job (no thread was spawned).
+            rows = self.log.read_events("probe",
+                                        channel=events_log.CHAT_CLASSIFY_TOPIC)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["payload"]["chatId"], chat_id)
+            # The consumer performs the classification.
+            consumer = self._make_consumer()
+            self.assertEqual(consumer.consume_once(), 1)
+            # The rename went through the shared helper: title + event.
+            self.assertEqual(store.get_chat(chat_id)["title"],
+                             "Fix the login bug")
+            self.assertTrue(_renamed_event())
+            # The job was acked: the cursor advanced past it.
+            self.assertEqual(consumer.consume_once(), 0)
         finally:
             event_bus_module.bus.unsubscribe(chat_id, q)
         # Exactly one model call, with no tools.
@@ -155,17 +208,19 @@ class ChatClassifierTest(unittest.TestCase):
         chat_classifier._test_chat_fn = fake_chat
         self._send(chat_id)
         self.assertTrue(self._wait_turn(chat_id))
-        self.assertTrue(
-            _wait_until(lambda: store.get_chat(chat_id)["title"] == "First Title"))
+        consumer = self._make_consumer()
+        self.assertEqual(consumer.consume_once(), 1)
+        self.assertEqual(store.get_chat(chat_id)["title"], "First Title")
         self.assertEqual(len(calls), 1)
-        # A second turn must not trigger classification again.
+        # A second turn must not enqueue another job (cheap guard).
         self._send(chat_id, "another question")
         self.assertTrue(self._wait_turn(chat_id))
-        time.sleep(0.2)  # give a stray classifier thread a chance to run
+        self.assertEqual(consumer.consume_once(), 0)
         self.assertEqual(len(calls), 1)
         self.assertEqual(store.get_chat(chat_id)["title"], "First Title")
 
-    def test_model_failure_leaves_title_unchanged_and_allows_retry(self):
+    def test_failing_classification_retries_then_releases_claim(self):
+        """Goal 34 retry test: bounded attempts, then give up cleanly."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -180,14 +235,19 @@ class ChatClassifierTest(unittest.TestCase):
         chat_classifier._test_chat_fn = failing_chat
         self._send(chat_id)
         self.assertTrue(self._wait_turn(chat_id))
-        # The classifier ran and failed; the turn is unaffected.
-        self.assertTrue(_wait_until(lambda: len(calls) == 1))
-        time.sleep(0.2)
-        self.assertEqual(store.get_chat(chat_id)["title"], original_title)
+        consumer = self._make_consumer()
+        self.assertEqual(consumer.consume_once(), 1)
+        # Bounded retries: exactly MAX_ATTEMPTS attempts, then give up.
+        self.assertEqual(len(calls), chat_consumer.MAX_ATTEMPTS)
+        # The turn is unaffected and the title is unchanged.
         turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
         self.assertEqual(turn.state, "completed")
-        # The claim was released so a later turn can retry.
+        self.assertEqual(store.get_chat(chat_id)["title"], original_title)
+        # The claim was released so a later turn can re-enqueue.
         self.assertFalse(store.is_classified(chat_id))
+        # The job was acked anyway (a poisoned job must not wedge the
+        # consumer): no further events.
+        self.assertEqual(consumer.consume_once(), 0)
         # A later turn with a working model renames the chat.
         def working_chat(base_url, api_key, model, messages, tools, **kwargs):
             calls.append(messages)
@@ -196,9 +256,107 @@ class ChatClassifierTest(unittest.TestCase):
         chat_classifier._test_chat_fn = working_chat
         self._send(chat_id, "second try")
         self.assertTrue(self._wait_turn(chat_id))
-        self.assertTrue(
-            _wait_until(lambda: store.get_chat(chat_id)["title"] == "Retry Title"))
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(consumer.consume_once(), 1)
+        self.assertEqual(store.get_chat(chat_id)["title"], "Retry Title")
+        self.assertEqual(len(calls), chat_consumer.MAX_ATTEMPTS + 1)
+
+    def test_two_consumers_do_not_double_classify(self):
+        """Goal 34 idempotency test: the claim guard wins the race."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        store.add_message(chat_id, "user", "hello")
+        store.add_message(chat_id, "assistant", "hi")
+        calls = []
+
+        def fake_chat(base_url, api_key, model, messages, tools, **kwargs):
+            calls.append(messages)
+            return {"content": "Once Only"}
+
+        chat_classifier._test_chat_fn = fake_chat
+        events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
+                           events_log.CHAT_CLASSIFY_TOPIC,
+                           {"chatId": chat_id})
+        # Two consumers, each with its own cursor, both read the job.
+        first = self._make_consumer()
+        second = self._make_consumer()
+        first_rows = self.log.read_events(
+            chat_consumer.CONSUMER_NAME,
+            channel=events_log.CHAT_CLASSIFY_TOPIC)
+        second_rows = self.log.read_events(
+            "chat-consumer-2", channel=events_log.CHAT_CLASSIFY_TOPIC)
+        self.assertEqual(len(first_rows), 1)
+        self.assertEqual(len(second_rows), 1)
+        # The first consumer claims and classifies; the second loses the
+        # claim and skips (no second model call).
+        first._handle_event(first_rows[0])
+        second._handle_event(second_rows[0])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(store.get_chat(chat_id)["title"], "Once Only")
+        self.assertTrue(store.is_classified(chat_id))
+
+    def test_replayed_job_after_restart_does_not_double_classify(self):
+        """Goal 34 idempotency test: a crash-before-ack replay is a no-op."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        store.add_message(chat_id, "user", "hello")
+        store.add_message(chat_id, "assistant", "hi")
+        calls = []
+
+        def fake_chat(base_url, api_key, model, messages, tools, **kwargs):
+            calls.append(messages)
+            return {"content": "Once Only"}
+
+        chat_classifier._test_chat_fn = fake_chat
+        events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
+                           events_log.CHAT_CLASSIFY_TOPIC,
+                           {"chatId": chat_id})
+        consumer = self._make_consumer()
+        # The job runs but the ack never lands (crash before ack): the
+        # cursor stays behind, so the event is re-read after restart.
+        rows = self.log.read_events(
+            chat_consumer.CONSUMER_NAME,
+            channel=events_log.CHAT_CLASSIFY_TOPIC)
+        consumer._handle_event(rows[0])
+        self.assertEqual(len(calls), 1)
+        # "Restart": a fresh consumer re-reads the same event.
+        restarted = self._make_consumer()
+        self.assertEqual(restarted.consume_once(), 1)
+        # The claim guard makes the replay a no-op: no second call.
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(store.get_chat(chat_id)["title"], "Once Only")
+
+    def test_classification_failure_never_touches_the_turn(self):
+        """Goal 34 isolation test: the completed turn is untouched."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        self._fake_turn(reply="the real reply")
+
+        def failing_chat(base_url, api_key, model, messages, tools, **kwargs):
+            raise RuntimeError("model exploded")
+
+        chat_classifier._test_chat_fn = failing_chat
+        self._send(chat_id)
+        self.assertTrue(self._wait_turn(chat_id))
+        # The turn completed with its messages intact.
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "completed")
+        self.assertIsNone(turn.error)
+        stored = store.list_messages(chat_id)
+        self.assertEqual([m["role"] for m in stored], ["user", "assistant"])
+        self.assertEqual(stored[-1]["content"], "the real reply")
+        # The consumer's failing job (with its bounded retries) leaves
+        # every bit of the turn's state alone.
+        consumer = self._make_consumer()
+        self.assertEqual(consumer.consume_once(), 1)
+        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
+        self.assertEqual(turn.state, "completed")
+        self.assertIsNone(turn.error)
+        stored = store.list_messages(chat_id)
+        self.assertEqual([m["role"] for m in stored], ["user", "assistant"])
+        self.assertEqual(stored[-1]["content"], "the real reply")
 
     def test_manually_renamed_chat_is_not_classified(self):
         store = paths.get_chat_store()
@@ -214,7 +372,12 @@ class ChatClassifierTest(unittest.TestCase):
         chat_classifier._test_chat_fn = fake_chat
         self._send(chat_id)
         self.assertTrue(self._wait_turn(chat_id))
-        time.sleep(0.2)
+        # The cheap guard never enqueues a manually renamed chat.
+        self.assertEqual(
+            self.log.read_events("probe",
+                                 channel=events_log.CHAT_CLASSIFY_TOPIC), [])
+        consumer = self._make_consumer()
+        self.assertEqual(consumer.consume_once(), 0)
         self.assertEqual(calls, [])
         self.assertEqual(store.get_chat(chat_id)["title"], "My Own Title")
         self.assertFalse(store.is_classified(chat_id))
@@ -230,9 +393,12 @@ class ChatClassifierTest(unittest.TestCase):
             return {"content": "Nope"}
 
         chat_classifier._test_chat_fn = fake_chat
-        # Direct dispatch on a chat with zero messages: no classification.
+        # Direct dispatch on a chat with zero messages: no job enqueued.
         self.assertFalse(
-            chat_classifier.maybe_classify_chat(store, chat_id, {}))
+            chat_classifier.maybe_classify_chat(store, chat_id))
+        self.assertEqual(
+            self.log.read_events("probe",
+                                 channel=events_log.CHAT_CLASSIFY_TOPIC), [])
         self.assertEqual(calls, [])
 
     def test_classified_flag_survives_store_reopen(self):

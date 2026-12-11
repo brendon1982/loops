@@ -101,6 +101,12 @@ def _card_channel(card_id: str) -> str:
 # polls each watched goal DB for rows past a high-water mark and
 # publishes them on the bus. The poller starts lazily on the first
 # ``card-<id>`` subscription and stops when the last one unsubscribes.
+#
+# Future work (noted during goal 34, deliberately out of scope there):
+# this DB polling could become a consumer of the durable queue
+# (goal 27) instead — the engine would publish card events on a topic
+# and the server would consume them. The poller works and the payoff
+# is smallest, so it stays as-is for now.
 
 _card_poll_lock = threading.Lock()
 _card_poll_thread: threading.Thread | None = None

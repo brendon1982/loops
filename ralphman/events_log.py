@@ -140,6 +140,14 @@ PIPELINE_FINISHED_TOPIC = "pipeline.finished"
 #: runs the review pipeline off the scheduler thread.
 FEATURE_REVIEWABLE_TOPIC = "feature.reviewable"
 
+#: The chat-classification handoff topic (goal 34): the turn worker
+#: publishes it after a chat's first turn completes (cheap guards only,
+#: no claim); the chat consumer thread reads it, claims the chat with
+#: ``claim_classification`` and runs the one-shot title call with
+#: bounded retries. Durable, so a restart mid-classification retries
+#: instead of leaving the chat unclassified forever.
+CHAT_CLASSIFY_TOPIC = "chat.classify"
+
 #: The board channel name (kept in sync with board_api.BOARD_CHANNEL).
 BOARD_CHANNEL = "board"
 

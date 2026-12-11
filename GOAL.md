@@ -1,54 +1,53 @@
-# Goal 33: Crash recovery by replay of the durable queue
+# Goal 34: Chat classification as a queued job
 
-`Coordinator.recover()` exists because in-flight state dies with the
-process: at startup it marks every `running` pipeline run of a
-`reviewing` feature as `failed` with a recovery outcome, flags the
-feature `attention`, and leaves the partial pipeline for the user to
-re-run. That is deliberate degradation — but with the durable queue
-(Goal 27) and durable subscriptions (Goal 28), recovery can *replay*
-instead of only degrading.
+`chat_classifier.maybe_classify_chat` is a fire-and-forget
+daemon-thread spawn after a chat turn completes. If the server
+restarts mid-classification, the chat stays unclassified forever —
+there is no retry and no record that the job was ever pending. With
+the durable queue (Goal 27) this becomes a queued job with retry.
 
 ## Scope
 
-1. **Notification replay**: undelivered watch notifications survive
-   restarts by construction (subscriptions are DB rows; the
-   dispatcher re-evaluates them). Verify and test that a restart
-   between "condition satisfied" and "notification delivered" still
-   delivers exactly once after restart (idempotent fire per Goal 29).
-2. **Pipeline round re-queueing**: a pipeline run interrupted by a
-   restart (status `running` at startup) can be re-queued on the
-   durable queue for the consumer to resume or re-run, instead of
-   only being marked failed. Decide the semantics carefully:
-   - Option A (recommended): keep the existing "user decides"
-     semantics — mark the run failed and flag attention, but also
-     publish a `pipeline.interrupted` event so the UI/agent can see
-     what happened and a re-run is one action away.
-   - Option B: auto-re-queue the round. Riskier: a step that crashed
-     the process may crash it again in a loop.
-   The card should settle on A unless there is a strong reason for B;
-   the point of this goal is that replay makes the *choice*
-   recoverable, not that it must be automatic.
-3. **Consumer cursor hygiene**: on startup, validate consumer
-   cursors against the pruned window (Goal 27's policy) and reset
-   lagging cursors per the documented rule, so a restart never
-   strands a consumer.
-4. Keep `recover()`'s existing behaviour for the cases it already
-   handles correctly; this goal adds replay capability around it,
-   not a replacement.
+1. Replace the daemon-thread spawn with a durable job: the
+   classification request is recorded (a queued job row or a
+   `classify` event on the durable queue) and a consumer performs
+   `run_chat_turn`-based classification with retry on failure.
+2. Retry semantics: a failed classification retries a bounded number
+   of times (decide: e.g. 3 attempts with the existing
+   `claim_classification` guard preventing double-classification —
+   that guard already exists in `ralphman/chats.py` and should be
+   kept as the idempotency mechanism).
+3. The cheap guard (`is_classified`) stays: already-classified chats
+   never enqueue.
+4. Failure isolation preserved: classification failures must never
+   affect the completed turn (the current code's contract) — the
+   queued job makes this stronger, since the turn no longer spawns
+   anything.
+
+## Key decisions to settle in this goal
+
+- Job representation: a dedicated jobs table vs a queue topic.
+  Recommendation: a queue topic (`chat.classify`) with the existing
+  `classified` column + `claim_classification` as the idempotency
+  guard — no new table needed.
+- Whether the card-poller push replacement (board_api's DB polling
+  for SSE card events becoming a durable-log consumer) belongs here.
+  Recommendation: **no** — keep it out; the poller works and the
+  payoff is smallest. Note it as future work in the card's history.
 
 ## Explicitly out of scope
 
-- SSE resume for UI clients (clients refetch state from the API).
-- The durable queue itself (Goal 27) and the dispatcher (Goal 29).
+- The card poller replacement (future work, noted above).
+- The durable queue itself (Goal 27).
 
 ## Tests
 
-- Notification replay test: restart between fire and delivery ->
-  exactly one delivery after restart.
-- Interrupted-run test: a `running` pipeline run at startup is
-  handled per the settled semantics (Option A: failed + attention +
-  `pipeline.interrupted` event published).
-- Cursor hygiene test: a cursor behind the pruned window is reset
-  per policy and the consumer continues.
-- Regression: existing `recover()` tests still pass.
+- Queue test: a completed first turn enqueues a classification job;
+  the consumer classifies the chat; `classified` is set.
+- Retry test: a failing classification retries up to the bounded
+  count, then gives up without affecting anything else.
+- Idempotency test: two consumers (or a restart mid-job) do not
+  double-classify (`claim_classification` guard).
+- Isolation test: a classification failure never touches the
+  completed turn's state.
 - Run the full suite (`python run_tests.py`) — all suites must pass.
