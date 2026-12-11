@@ -186,6 +186,29 @@ function toolCallSummary(call) {
   return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, TOOL_SUMMARY_MAX) : "");
 }
 
+// Parse an OpenAI-style usage dict into {prompt, completion, cached}
+// numbers, or null when the input is missing/unusable. Shared by the
+// chat view's per-message readout (chat.js buildUsageReadout) and the
+// runs view's per-event readout (runs.js buildUsageMeta); the rendered
+// strings stay per-view.
+//
+// Guard behaviour: both call sites guarded identically — a missing or
+// non-object usage, or a prompt/completion count that is not a number
+// >= 0 (Number("lots") is NaN, Number(null) is 0 but null is rejected
+// by the >= 0 check only because NaN/undefined fail; null coerces to 0
+// and passes, matching today's behaviour at both sites) — yields null.
+// `cached` is read from prompt_tokens_details.cached_tokens and
+// defaults to 0 when the details block or the field is absent.
+function parseUsage(usage) {
+  if (!usage || typeof usage !== "object") return null;
+  const prompt = Number(usage.prompt_tokens);
+  const completion = Number(usage.completion_tokens);
+  if (!(prompt >= 0) || !(completion >= 0)) return null;
+  const details = usage.prompt_tokens_details;
+  const cached = details ? Number(details.cached_tokens) : 0;
+  return { prompt, completion, cached };
+}
+
 // Full payload shown when a tool-call bubble is expanded.
 function toolCallDetail(call) {
   const { name, args } = normalizeToolCall(call);

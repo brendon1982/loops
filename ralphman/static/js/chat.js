@@ -283,12 +283,9 @@ function createChatModule(deps) {
   // absent or malformed (non-numeric counts): never zeros, never
   // garbage — the same discipline as the context meter.
   function buildUsageReadout(usage) {
-    if (!usage || typeof usage !== "object") return null;
-    const prompt = Number(usage.prompt_tokens);
-    const completion = Number(usage.completion_tokens);
-    if (!(prompt >= 0) || !(completion >= 0)) return null;
-    const details = usage.prompt_tokens_details;
-    const cached = details ? Number(details.cached_tokens) : 0;
+    const parsed = parseUsage(usage);
+    if (!parsed) return null;
+    const { prompt, completion, cached } = parsed;
     const readout = document.createElement("span");
     readout.className = "chat-message-usage";
     let text = formatTokens(prompt) + " in / " + formatTokens(completion)

@@ -1,65 +1,49 @@
-# Goal H2: Relocate generic helpers out of board scope, adopt loadGuarded in runs/chat
+# Goal H3: Shared parseUsage helper for chat and runs usage readouts
 
-Second goal of the helper-adoption series (H1–H5), from
-`investigations/helper-adoption-recon/` (board-helpers.md, runs.md,
-chat.md). Depends on H1 landing first (H1 touches the same files'
-render paths; keep the sweeps from colliding).
+Third goal of the helper-adoption series (H1–H5), from
+`investigations/helper-adoption-recon/` (chat.md, runs.md). Independent
+of H1–H2; can run in parallel or any order.
 
 ## Background
 
-`board-helpers.js` is the shared *board* scope, but two of its helpers
-have zero board dependencies and are already used (or should be used)
-outside the board:
-
-- `createSeqTracker` (~L56): its own doc comment says it is shared by
-  the goal dialog, pipeline transcripts *and the chat message list* —
-  and `chat.js` does use it (`state.seqTracker`). Today the dependency
-  direction is backwards: a view depending on the board scope.
-- `loadGuarded(fetcher, apply, isStale)` (~L78): pure async control
-  flow (fetch → stale-check → apply → catch). `runs.js`
-  `openRun`/`openIteration` and `chat.js` `open` hand-roll the same
-  shape.
+`chat.js` `buildUsageReadout` (~L285-303) and `runs.js`
+`buildUsageMeta` (~L340-353) both parse an OpenAI-style usage dict
+(`prompt_tokens`/`completion_tokens`, guarding non-numeric values) and
+format with `formatTokens`. The *rendered strings* differ (chat adds a
+cached suffix and a hover title; runs uses ↑/↓ arrows) and should stay
+per-view — but the parsing/guarding is duplicated.
 
 ## What to build
 
-1. **Move `createSeqTracker` and `loadGuarded` from
-   `board-helpers.js` to `dom.js`.** dom.js loads first (check
-   `foot.html`/template partials and `tests/load.js` load order — both
-   already load dom.js before board-helpers.js, so this is
-   load-order safe). Update the doc comments; no call-site changes
-   needed for existing board/chat consumers (shared-scope globals).
+1. **New `parseUsage(usage)` in `tool-bubble.js`** — the natural home:
+   it already hosts the shared `toolCall*` formatters and is loaded by
+   both views. Returns `{prompt, completion, cached}` (numbers,
+   non-numeric fields coerced/guarded the same way both call sites do
+   today) or `null` when the input is missing/unusable. Match the
+   *stricter* of the two current guard behaviours; note any difference
+   between the two call sites' current handling in the completion
+   comment.
 
-2. **Adopt `loadGuarded` in `runs.js`**:
-   - `openRun` (~L106-137) and `openIteration` (~L189-208) with
-     `isStale = () => state.selectedRun !== id` (and the iteration
-     equivalent).
-   - Adaptation required: runs' error path shows the error in the
-     config pane, whereas `loadGuarded` applies null on failure.
-     Either extend `loadGuarded` with an optional `onError` callback
-     or keep a thin catch in runs — pick one, justify it in the
-     completion comment. Do not change the visible error behaviour.
+2. **Adopt in `chat.js` `buildUsageReadout`**: parse via `parseUsage`,
+   keep the cached suffix and hover title logic local.
 
-3. **Adopt `loadGuarded` in `chat.js` `open`** (~L719-744) — a clean
-   fit. Do **not** convert `reconcile` (~L177-193): its
-   catch-and-retry semantics differ (it returns silently on transient
-   failure), so it is not a clean fit — leave it.
+3. **Adopt in `runs.js` `buildUsageMeta`**: parse via `parseUsage`,
+   keep the ↑/↓ arrow formatting local.
 
-4. **Tests**: update `runs.test.js` / `chat.test.js` stubs if they
-   assert on the fetch/stale-check internals; add a `loadGuarded`
-   error-path case to `dom.test.js` covering whatever adaptation you
-   chose in step 2.
+4. **Tests**: add `parseUsage` cases to the tool-bubble test file
+   (valid dict, missing fields, non-numeric values, null/undefined
+   input). Existing chat/runs readout tests should pass unchanged —
+   the rendered strings must not change.
 
 ## Constraints
 
-- Pure relocation + adoption; no behaviour changes to the board views.
-- Do not move `displayName` (its `"(untitled)"` fallback is board
-  copy) or `setMessage` (board-specific by design).
+- The rendered output of both readouts must be byte-identical to
+  today's.
+- Do not unify the rendered strings themselves — that was explicitly
+  rejected in recon (different chrome per view).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `createSeqTracker` and `loadGuarded` live in dom.js; board-helpers
-  no longer defines them; chat/runs no longer depend on board-helpers
-  for them.
-- `runs.js` openRun/openIteration and `chat.js` open use `loadGuarded`
-  with unchanged visible behaviour; the suite is green.
+- One `parseUsage` in tool-bubble.js, tested; both readouts use it;
+  rendered output unchanged; the suite is green.

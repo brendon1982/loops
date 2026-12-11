@@ -354,11 +354,9 @@ function createRunsModule(deps) {
   // carries no usable usage record. Compact (k) formatting, matching the
   // chat meter (goal 49).
   function buildUsageMeta(event) {
-    const usage = event.usage;
-    if (!usage || typeof usage !== "object") return null;
-    const prompt = Number(usage.prompt_tokens);
-    const completion = Number(usage.completion_tokens);
-    if (!(prompt >= 0) || !(completion >= 0)) return null;
+    const parsed = parseUsage(event.usage);
+    if (!parsed) return null;
+    const { prompt, completion } = parsed;
     const meta = document.createElement("span");
     meta.className = "event-meta event-usage";
     meta.textContent = "\u2191 " + formatTokens(prompt)

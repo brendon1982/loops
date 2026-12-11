@@ -93,7 +93,7 @@ function loadClientModules() {
     "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
-    "toolCallHint, toolCallSummary, toolCallDetail, " +
+    "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
