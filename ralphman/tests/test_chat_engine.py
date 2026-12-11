@@ -779,9 +779,9 @@ class ChatEngineTest(unittest.TestCase):
                 "total_tokens": prompt_tokens + completion_tokens}
 
     def _seed_older_tool_result(self):
-        """Seed a turn whose tool result is older than the keep-recent
-        guard, so a later turn has something compactable (the nudge's
-        precondition). Mirrors the compact tool's own test seeding."""
+        """Seed a turn that leaves a tool result behind, so a later turn
+        has something compactable (the nudge's precondition). Mirrors
+        the compact tool's own test seeding."""
         responses = [
             {"content": "", "tool_calls": [
                 {"id": "old1", "type": "function",
@@ -794,10 +794,10 @@ class ChatEngineTest(unittest.TestCase):
         self._turn(chat_fn, text="seed turn")
 
     def test_nudge_injected_when_percent_at_or_above_threshold(self):
-        # Goal F4: turn 1 leaves an older tool result behind; in turn 2
-        # the first model call reports 85% of the window, so the second
-        # call must see the advisory nudge as a user message (the turn-1
-        # result is no longer the most recent group - compactable).
+        # Goal F4: turn 1 leaves a tool result behind; in turn 2 the
+        # first model call reports 85% of the window, so the second call
+        # must see the advisory nudge as a user message (the turn-1
+        # result is compactable).
         self._seed_older_tool_result()
         usage = self._usage(108800)  # 85% of 128000
         responses = [
@@ -866,20 +866,15 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(len(stored), 1)
 
     def test_nudge_skipped_when_nothing_compactable(self):
-        # High pressure but no tool results older than the keep-recent
-        # guard: the nudge must not fire (nothing to compact).
+        # High pressure but zero tool results stored: the nudge must not
+        # fire (nothing to compact).
         usage = self._usage(115200)
         responses = [
-            {"content": "", "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
             {"content": "done", "usage": usage},
         ]
         chat_fn, calls = fake_chat_fn(responses)
         self._turn(chat_fn)
-        # The only tool result is the most recent group: not compactable.
+        # No tool results at all: nothing is compactable.
         for messages in calls["all_messages"]:
             nudges = [m for m in messages
                       if m["role"] == "user"
@@ -986,15 +981,9 @@ class ChatEngineTest(unittest.TestCase):
         chat_fn1, _ = fake_chat_fn(responses1)
         self._turn(chat_fn1, text="first turn")
         before = self.store.list_messages(self.chat["id"])
-        # Turn 2: the model runs one more tool call (so the turn-1
-        # results are no longer the most recent group — the keep-recent
-        # guard), then compacts both earlier results.
+        # Turn 2: the model compacts both earlier results (a compact may
+        # run at any point — the old keep-recent guard is gone).
         responses2 = [
-            {"content": "", "tool_calls": [{
-                "id": "call3",
-                "type": "function",
-                "function": {"name": "read_file",
-                             "arguments": '{"path": "missing3.txt"}'}}]},
             {"content": "", "tool_calls": [{
                 "id": "callc1",
                 "type": "function",
@@ -1031,20 +1020,15 @@ class ChatEngineTest(unittest.TestCase):
         self.assertEqual(len(assistant_with_call), 1)
         # Stored messages are never deleted or modified by compaction.
         after = self.store.list_messages(self.chat["id"])
-        self.assertEqual(len(after), len(before) + 6)  # user + 3x assistant + 3x tool
+        self.assertEqual(len(after), len(before) + 4)  # user + 2x assistant + 2x tool
         for old, new in zip(before, after[:len(before)]):
             self.assertEqual(old["content"], new["content"])
             self.assertEqual(old["role"], new["role"])
 
     def test_compact_tool_refuses_when_nothing_compactable(self):
-        # Goal C1: with only the most recent tool-result group stored
-        # (nothing older than the keep-recent guard), the compact call
-        # is refused with an error result; nothing is recorded.
+        # Goal C1: with zero tool results stored, the compact call is
+        # refused with an error result; nothing is recorded.
         responses = [
-            {"content": "", "tool_calls": [{
-                "id": "call1", "type": "function",
-                "function": {"name": "read_file",
-                             "arguments": '{"path": "missing.txt"}'}}]},
             {"content": "", "tool_calls": [{
                 "id": "callc1",
                 "type": "function",
@@ -1065,6 +1049,36 @@ class ChatEngineTest(unittest.TestCase):
         self.assertIn("error", compact_result["content"])
         self.assertIn("nothing to compact", compact_result["content"])
 
+    def test_compact_tool_compacts_the_current_turns_results(self):
+        # The old keep-recent guard is gone: a compact may run at any
+        # point, including on the very tool results of the current turn.
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1", "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing.txt"}'}}]},
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "summary": "the file was missing",
+                             })},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn, text="only turn")
+        self.assertEqual(result["reply"], "done")
+        compactions = self.store.list_compactions(self.chat["id"])
+        self.assertEqual(len(compactions), 1)
+        self.assertEqual(compactions[0]["tool_call_ids"], ["call1"])
+        messages = self.store.list_messages(self.chat["id"])
+        compact_result = [m for m in messages if m["role"] == "tool"
+                          and m["tool_call_id"] == "callc1"][0]
+        self.assertNotIn("error", compact_result["content"])
+        self.assertIn("the file was missing", compact_result["content"])
+
     def test_mid_turn_compaction_strips_the_next_model_call(self):
         # Goal F3: a compact tool call mid-turn takes effect on the
         # *next* model call in the same turn. The fake records every
@@ -1082,14 +1096,8 @@ class ChatEngineTest(unittest.TestCase):
         chat_fn1, _ = fake_chat_fn(responses)
         self._turn(chat_fn1, text="first turn")
         before = self.store.list_messages(self.chat["id"])
-        # Turn 2: a fresh tool result (so the turn-1 result is no longer
-        # the most recent group - the keep-recent guard), then compact
-        # the turn-1 result, then reply.
+        # Turn 2: compact the turn-1 result, then reply.
         responses2 = [
-            {"content": "", "tool_calls": [{
-                "id": "call3", "type": "function",
-                "function": {"name": "read_file",
-                             "arguments": '{"path": "missing3.txt"}'}}]},
             {"content": "", "tool_calls": [{
                 "id": "callc1", "type": "function",
                 "function": {"name": "compact",
@@ -1108,18 +1116,14 @@ class ChatEngineTest(unittest.TestCase):
 
         result = self._turn(recording_chat_fn, text="second turn")
         self.assertEqual(result["reply"], "compacted")
-        self.assertEqual(len(seen), 3)
+        self.assertEqual(len(seen), 2)
         # Call 1 (before the compaction): the turn-1 result is present.
         first_tool_ids = [m.get("tool_call_id") for m in seen[0]
                           if m["role"] == "tool"]
         self.assertIn("call1", first_tool_ids)
-        # Call 2 (after the read_file, before the compact): still there.
-        second_tool_ids = [m.get("tool_call_id") for m in seen[1]
-                           if m["role"] == "tool"]
-        self.assertIn("call1", second_tool_ids)
-        # Call 3 (after the compact): the compacted result is stripped
+        # Call 2 (after the compact): the compacted result is stripped
         # from the API view - no orphan tool message, no orphan call.
-        third = seen[2]
+        third = seen[1]
         third_tool_ids = [m.get("tool_call_id") for m in third
                           if m["role"] == "tool"]
         self.assertNotIn("call1", third_tool_ids)
@@ -1161,10 +1165,10 @@ class ChatEngineTest(unittest.TestCase):
         self.assertIn("the file was missing", anchored[0]["content"])
         # The stored transcript is unchanged: every message from before
         # the turn is still there, byte-identical, plus the new ones
-        # (user + 3x assistant + 4x tool: call3, callc1, and the third
-        # turn's user + assistant).
+        # (user + 2x assistant + 1x tool: callc1, and the third turn's
+        # user + assistant).
         after = self.store.list_messages(self.chat["id"])
-        self.assertEqual(len(after), len(before) + 8)
+        self.assertEqual(len(after), len(before) + 6)
         for old, new in zip(before, after[:len(before)]):
             self.assertEqual(old["content"], new["content"])
             self.assertEqual(old["role"], new["role"])
@@ -1344,11 +1348,11 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
              {"role": "user", "content": "three things"},
              {"role": "assistant", "content": "done"}])
 
-    def test_all_or_nothing_compaction_strips_everything_but_recent_group(self):
+    def test_all_or_nothing_compaction_strips_everything(self):
         # Goal C2: one compaction recording every eligible id strips
         # all those tool messages and their (empty-content) assistant
-        # messages; the most recent group survives with its assistant
-        # message intact - no orphan entries anywhere.
+        # messages - no orphan entries anywhere. The keep-recent guard
+        # is gone: the most recent group is compactable too.
         history = [
             {"role": "user", "content": "three things"},
             {"role": "assistant", "content": "",
@@ -1372,32 +1376,20 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
             {"role": "assistant", "content": "done"},
         ]
         # The compact tool records every eligible id at once (goal C1):
-        # everything except the most recent group (call_3).
+        # everything, including the most recent group.
         compactions = [{"id": 1,
-                        "tool_call_ids": ["call_1", "call_2"],
-                        "summary": "ran two things",
+                        "tool_call_ids": ["call_1", "call_2", "call_3"],
+                        "summary": "ran three things",
                         "created": 1.0}]
         built = chat_engine.build_chat_messages(
             history, compactions=compactions, strip_compacted=True)
-        # Both compacted tool results and both emptied assistant
-        # messages are gone; the most recent group survives intact.
+        # Every compacted tool result and every emptied assistant
+        # message is gone.
         self.assertEqual(
             built,
             [{"role": "system", "content": built[0]["content"]},
              {"role": "user", "content": "three things"},
-             {"role": "assistant", "content": "",
-              "tool_calls": [{"id": "call_3", "type": "function",
-                              "function": {"name": "run",
-                                           "arguments": "{}"}}]},
-             {"role": "tool", "content": "result three",
-              "tool_call_id": "call_3"},
              {"role": "assistant", "content": "done"}])
-        # The surviving assistant message's tool_calls array is intact:
-        # no orphan entries, no edited-down array.
-        survivor = [m for m in built if m["role"] == "assistant"
-                    and m.get("tool_calls")][0]
-        self.assertEqual(survivor["tool_calls"],
-                         history[5]["tool_calls"])
 
     def test_stripped_tool_call_ids_helper(self):
         self.assertEqual(

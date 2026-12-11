@@ -450,7 +450,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         ``compact_fn`` (optional) is the wired callable ``compact(summary)
         -> dict`` the ``compact`` tool (goal C1, chat registry only)
         operates on: built per turn from the engine's store, it collects
-        every eligible tool-result id (all but the most recent group) and
+        every eligible tool-result id (all not yet compacted) and
         records the compaction through goal F1's API. When ``None`` the
         tool reports an error instead of compacting.
         """

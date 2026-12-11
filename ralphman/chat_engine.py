@@ -39,8 +39,7 @@ COMPACT_TOOL_NOTE = (
     "A compact tool is available for managing context: when the user "
     "asks to compact the conversation, or when a context-pressure "
     "nudge arrives, call it with a short summary. It drops all prior "
-    "tool results (the most recent ones are kept) and replaces them "
-    "with your summary."
+    "tool results and replaces them with your summary."
 )
 
 #: The context-pressure nudge (goal F4). Injected as a user-style message
@@ -138,12 +137,12 @@ def build_chat_messages(history: list[dict], settings: dict = None,
        so the API list stays group-consistent (the hard constraint:
        OpenAI-compatible endpoints reject orphan tool messages or
        orphan ``tool_calls`` entries).
-    3. The most recent tool-result group (not in any compaction) stays
-       with its assistant message intact.
+    3. Tool results not in any compaction stay with their assistant
+       message intact.
     4. The compact tool's own result message (carrying the summary) is
        never stripped: its ``tool_call_id`` is never in the compacted
-       set (the compact tool refuses to compact its own group), so it
-       keeps its assistant message intact by construction.
+       set (the compact tool never records its own group), so it keeps
+       its assistant message intact by construction.
     """
     system = chat_system_prompt(settings)
     # Goal F4: the compact-tool note rides on every system message, even
@@ -384,15 +383,16 @@ def _make_compact_fn(store, chat_id: str):
     """Build the ``compact_fn`` callable for one chat turn (goal C1).
 
     The callable ``compact(summary) -> dict`` is all-or-nothing: it
-    collects every eligible tool-result id (all stored tool messages
-    except the most recent group — the keep-recent guard from goal F2
-    stays) and records the compaction through goal F1's store API
-    (``ChatStore.record_compaction``). It never deletes or modifies
-    stored messages. Raises ``ValueError`` when nothing is compactable
-    (the tool turns exceptions into ``error:`` results); on success
-    returns the stored record plus a ``stripped_chars`` estimate (the
-    character count of the stripped tool results) for the confirmation
-    message.
+    collects every eligible tool-result id (every stored tool message
+    not already compacted — the old keep-recent guard from goal F2 was
+    removed: a compact may run at any point, the only refusal is when
+    there are zero tool results to strip) and records the compaction
+    through goal F1's store API (``ChatStore.record_compaction``). It
+    never deletes or modifies stored messages. Raises ``ValueError``
+    when nothing is compactable (the tool turns exceptions into
+    ``error:`` results); on success returns the stored record plus a
+    ``stripped_chars`` estimate (the character count of the stripped
+    tool results) for the confirmation message.
     """
     def compact(summary: str) -> dict:
         messages = store.list_messages(chat_id)
@@ -400,36 +400,24 @@ def _make_compact_fn(store, chat_id: str):
         tool_messages = [m for m in messages
                          if m.get("role") == "tool"
                          and m.get("tool_call_id")]
-        # Keep-recent guard: the most recent tool-result group (the
-        # current turn's in-flight results) survives — the model may
-        # still need them. A group is a maximal run of tool messages
-        # sharing one tool_call_id (the same id can legitimately appear
-        # in consecutive results, e.g. a watch placeholder).
-        groups = []
-        for message in tool_messages:
-            if groups and groups[-1][0] == message["tool_call_id"]:
-                groups[-1][1].append(message)
-            else:
-                groups.append((message["tool_call_id"], [message]))
-        if len(groups) < 2:
-            raise ValueError(
-                "nothing to compact: no tool results older than the most "
-                "recent group. The current turn's results are kept — you "
-                "may still need them.")
-        # Every stored tool message outside the most recent group is
-        # eligible; ids already compacted are skipped (re-recording
-        # them would be a no-op at best).
+        # Every stored tool result is eligible — a compact may run at
+        # any point in time (the old keep-recent guard from goal F2 was
+        # removed). Ids already compacted are skipped (re-recording
+        # them would be a no-op at best). Distinct ids are collected in
+        # chronological order; the same id can legitimately appear in
+        # consecutive results (e.g. a watch placeholder) and is then
+        # recorded once.
         try:
             compactions = store.list_compactions(chat_id)
         except Exception:  # noqa: BLE001 - a vanished chat is not our error
             compactions = []
         already = stripped_tool_call_ids(compactions)
         ids = []
-        for tool_call_id, group_messages in groups[:-1]:
-            if tool_call_id in already:
+        for message in tool_messages:
+            tool_call_id = message["tool_call_id"]
+            if tool_call_id in already or tool_call_id in ids:
                 continue
-            if tool_call_id not in ids:
-                ids.append(tool_call_id)
+            ids.append(tool_call_id)
         if not ids:
             raise ValueError(
                 "nothing to compact: every older tool result is already "
@@ -579,7 +567,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # compact tool when the last known context pressure reached the
         # ``compactAtPercent`` threshold. At most once per turn, and
         # skipped entirely when nothing is compactable (no tool results
-        # older than the keep-recent guard). The nudge is advisory: it
+        # at all, or every one already compacted). The nudge is advisory: it
         # is injected as a user-style message into the API list and the
         # transcript (so the user sees why); the model decides whether
         # to compact. The engine never force-compacts.
@@ -682,8 +670,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         # Chat context for the ``compact`` tool (goal
                         # C1): the callable built per turn from this
                         # turn's store — it collects every eligible
-                        # tool-result id (all but the most recent group)
-                        # and records the compaction via goal F1's API.
+                        # tool-result id (all not yet compacted) and
+                        # records the compaction via goal F1's API.
                         # Other tools ignore the kwarg.
                         tool_kwargs["compact_fn"] = (
                             _make_compact_fn(store, chat_id))
@@ -789,31 +777,22 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
     """Return the tool-call ids the compact tool could strip right now.
 
-    Mirrors the compact tool's keep-recent guard (goal F2): the most
-    recent tool-result group cannot be selected, so it never counts as
-    compactable. Ids already compacted (goal F1's records) are excluded.
-    A group is a maximal run of tool messages sharing one tool_call_id.
+    Mirrors the compact tool's eligibility rule: every stored tool
+    result is compactable (the old keep-recent guard from goal F2 was
+    removed — a compact may run at any point). Ids already compacted
+    (goal F1's records) are excluded. Distinct ids are returned in
+    chronological order.
     """
     already = stripped_tool_call_ids(compactions)
-    groups = []
+    ids = []
     for message in history:
         if message.get("role") != "tool" or not message.get("tool_call_id"):
             continue
         tool_call_id = str(message["tool_call_id"])
-        if groups and groups[-1][0] == tool_call_id:
-            groups[-1][1].append(message)
-        else:
-            groups.append((tool_call_id, [message]))
-    if not groups:
-        return []
-    # The keep-recent guard: the most recent group is excluded. Within
-    # the older groups every distinct id is compactable (the compact
-    # tool refuses the whole latest group, not individual ids).
-    older_ids = []
-    for tool_call_id, _messages in groups[:-1]:
-        if tool_call_id not in older_ids:
-            older_ids.append(tool_call_id)
-    return [t for t in older_ids if t not in already]
+        if tool_call_id in already or tool_call_id in ids:
+            continue
+        ids.append(tool_call_id)
+    return ids
 
 
 def _compact_nudge_text(percent: int) -> str:

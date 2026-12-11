@@ -1,9 +1,10 @@
 """The `compact` tool: all-or-nothing compaction with a summary (goal C1).
 
 The model calls ``compact(summary="...")`` with no id selection: the
-engine strips **all** prior tool results except the most recent
-tool-result group (the keep-recent guard from goal F2 stays) and
-replaces everything stripped with the summary. The tool never deletes
+engine strips **all** prior tool results (every stored tool result not
+already compacted — the old keep-recent guard from goal F2 was removed:
+a compact may run at any point) and replaces everything stripped with
+the summary. The tool never deletes
 or modifies stored messages: it records the compaction through goal
 F1's store API (``chats.ChatStore.record_compaction``). Goal F3 wires
 the API view to drop the recorded tool results; the summary rides in
@@ -20,9 +21,9 @@ Validation (the tool must never half-apply):
 * the summary is required, non-empty, and capped
   (:data:`MAX_SUMMARY_CHARS`); an unbounded summary defeats the
   purpose of compaction;
-* there must be at least one compactable tool-result group (i.e.
-  something older than the keep-recent guard). If nothing is
-  compactable the call is refused with an error result.
+* there must be at least one compactable tool result (i.e. something
+  not already compacted). If nothing is compactable the call is
+  refused with an error result.
 
 Pure module: the tool function takes the current ``chat_id`` and a
 ``compact_fn`` callable (``compact(summary) -> dict``) built per turn
@@ -55,9 +56,8 @@ TOOL_SPEC = {
         "description": (
             "Compact the conversation: drop all prior tool results "
             "from future context and replace them with your summary. "
-            "The most recent tool results are kept — you may still "
-            "need them. Nothing is deleted from storage; the stripped "
-            "results are simply hidden from later context."
+            "Nothing is deleted from storage; the stripped results "
+            "are simply hidden from later context."
         ),
         "parameters": {
             "type": "object",
@@ -83,9 +83,9 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     ``chat_id`` is the id of the chat the turn belongs to; ``compact_fn``
     is the wired callable ``compact(summary) -> dict`` (the engine
     builds it from the turn's store: it collects every eligible
-    tool-result id — all stored tool messages except the most recent
-    group — and records the compaction through goal F1's API). Returns
-    a small confirmation result, or an ``error:`` string.
+    tool-result id — all stored tool messages not already compacted —
+    and records the compaction through goal F1's API). Returns a small
+    confirmation result, or an ``error:`` string.
     """
     if chat_id is None or compact_fn is None:
         return ("error: compact is not available in this context "

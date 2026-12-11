@@ -1,9 +1,9 @@
 """Unit tests for the `compact` tool (goal C1: all-or-nothing).
 
 The model calls ``compact(summary="...")`` with no id selection: the
-engine strips all prior tool results except the most recent
-tool-result group (the keep-recent guard from goal F2 stays) and
-replaces everything stripped with the summary. The engine-built
+engine strips all prior tool results (every stored tool result not
+already compacted — the old keep-recent guard from goal F2 was removed)
+and replaces everything stripped with the summary. The engine-built
 callable (``chat_engine._make_compact_fn``) collects the eligible ids
 and records the compaction; it refuses with a ``ValueError`` when
 nothing is compactable. The tool module itself checks the summary
@@ -100,8 +100,8 @@ class ToolFunctionTests(unittest.TestCase):
 
     def test_nothing_compactable_reports_error(self):
         def compact_fn(summary):
-            raise ValueError("nothing to compact: no tool results older "
-                             "than the most recent group.")
+            raise ValueError("nothing to compact: no tool results stored "
+                             "in this chat.")
 
         result = compact("c1", compact_fn, {"summary": "s"})
         self.assertIn("error", result)
@@ -172,29 +172,31 @@ class CompactFnTests(unittest.TestCase):
     def test_happy_path_records_all_eligible_ids(self):
         self._seed()
         record = self.compact_fn("the summary")
-        # All older groups are stripped; the most recent (C) survives.
-        self.assertEqual(record["tool_call_ids"], ["A", "B"])
+        # Every stored tool result is stripped (the keep-recent guard
+        # is gone: a compact may run at any point).
+        self.assertEqual(record["tool_call_ids"], ["A", "B", "C"])
         self.assertEqual(record["summary"], "the summary")
         self.assertEqual(record["stripped_chars"], len("result A")
-                         + len("result B"))
+                         + len("result B") + len("result C"))
         compactions = self.store.list_compactions(self.chat_id)
         self.assertEqual(len(compactions), 1)
-        self.assertEqual(compactions[0]["tool_call_ids"], ["A", "B"])
+        self.assertEqual(compactions[0]["tool_call_ids"], ["A", "B", "C"])
         # Messages are untouched: the tool never deletes or modifies.
         roles = [m["role"] for m in self.store.list_messages(self.chat_id)]
         self.assertEqual(roles.count("tool"), 3)
 
-    def test_only_most_recent_group_refuses(self):
-        # One group only: nothing older than the keep-recent guard.
+    def test_single_group_compacts(self):
+        # One group only: still compactable — the old keep-recent guard
+        # refused this case; a compact may run at any point now.
         self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
             {"id": "A", "type": "function",
              "function": {"name": "read_file", "arguments": "{}"}}])
         self.store.add_message(self.chat_id, "tool", "result A",
                                tool_call_id="A")
-        with self.assertRaises(ValueError) as ctx:
-            self.compact_fn("the summary")
-        self.assertIn("nothing to compact", str(ctx.exception))
-        self.assertEqual(self.store.list_compactions(self.chat_id), [])
+        record = self.compact_fn("the summary")
+        self.assertEqual(record["tool_call_ids"], ["A"])
+        self.assertEqual(self.store.list_compactions(self.chat_id)[0][
+            "tool_call_ids"], ["A"])
 
     def test_empty_chat_refuses(self):
         with self.assertRaises(ValueError) as ctx:
@@ -204,17 +206,18 @@ class CompactFnTests(unittest.TestCase):
     def test_already_compacted_ids_are_skipped(self):
         self._seed()
         first = self.compact_fn("first")
-        self.assertEqual(first["tool_call_ids"], ["A", "B"])
-        # A second compaction finds nothing new: A and B are already
-        # compacted and C is the most recent group.
+        self.assertEqual(first["tool_call_ids"], ["A", "B", "C"])
+        # A second compaction finds nothing new: every id is already
+        # compacted.
         with self.assertRaises(ValueError) as ctx:
             self.compact_fn("second")
         self.assertIn("already compacted", str(ctx.exception))
         self.assertEqual(len(self.store.list_compactions(self.chat_id)), 1)
 
     def test_group_with_repeated_id_counts_once(self):
-        # A group is a maximal run of tool messages sharing one id
-        # (e.g. a watch placeholder); the id is stripped once.
+        # The same id can legitimately appear in consecutive results
+        # (e.g. a watch placeholder); the id is recorded once but every
+        # message carrying it is stripped.
         self.store.add_message(self.chat_id, "tool", "result A1",
                                tool_call_id="A")
         self.store.add_message(self.chat_id, "tool", "result A2",
@@ -222,9 +225,10 @@ class CompactFnTests(unittest.TestCase):
         self.store.add_message(self.chat_id, "tool", "result C",
                                tool_call_id="C")
         record = self.compact_fn("the summary")
-        self.assertEqual(record["tool_call_ids"], ["A"])
+        self.assertEqual(record["tool_call_ids"], ["A", "C"])
         self.assertEqual(record["stripped_chars"],
-                         len("result A1") + len("result A2"))
+                         len("result A1") + len("result A2")
+                         + len("result C"))
 
 
 class ChatRegistryDispatchTests(unittest.TestCase):
@@ -265,11 +269,10 @@ class ChatRegistryDispatchTests(unittest.TestCase):
         self.assertIn("stuff", outcome.result)
         self.assertEqual(
             self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
-            ["A", "B"])
+            ["A", "B", "C"])
 
     def test_dispatch_nothing_compactable_reports_error(self):
-        self.store.add_message(self.chat_id, "tool", "result A",
-                               tool_call_id="A")
+        # Zero tool results stored: the only remaining refusal.
         outcome = _execute(TOOL_NAME, {"summary": "stuff"},
                            chat_id=self.chat_id, compact_fn=self.compact_fn)
         self.assertIn("error", outcome.result)
