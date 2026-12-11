@@ -1,0 +1,240 @@
+"""The `search_file` tool: find where a pattern is and show the code around it.
+
+Fuses the "grep -n then sed -n" shell chain into one call: locate matches for
+a literal (or regex) pattern and return each match plus surrounding context
+lines, so the model sees whole function bodies instead of bare signature
+lines. Output is bounded by construction: matches are capped at
+`max_matches` and the header reports the true total so the model knows to
+narrow the search.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+TOOL_NAME = "search_file"
+
+TOOL_SPEC = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME,
+        "description": (
+            "Search a file or directory in the workspace for a pattern and "
+            "return each match with surrounding context lines. Literal "
+            "substring match by default; set regex=True to treat the pattern "
+            "as a regular expression. Results are capped at max_matches and "
+            "the header reports the true total when truncated."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "description": "The text (or regex) to find.",
+                },
+                "path": {
+                    "type": "string",
+                    "description": (
+                        "File or directory relative to the workspace. When "
+                        "omitted, search the whole workspace. When a "
+                        "directory, recurse into it."
+                    ),
+                },
+                "context_lines": {
+                    "type": "integer",
+                    "description": (
+                        "Lines of surrounding code to return around each "
+                        "match (default 5)."
+                    ),
+                },
+                "max_matches": {
+                    "type": "integer",
+                    "description": (
+                        "Cap on the number of matches returned (default 20)."
+                    ),
+                },
+                "regex": {
+                    "type": "boolean",
+                    "description": (
+                        "When true, treat pattern as a regular expression; "
+                        "when false (default), match it as a literal "
+                        "substring."
+                    ),
+                },
+            },
+            "required": ["pattern"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+DEFAULT_CONTEXT_LINES = 5
+DEFAULT_MAX_MATCHES = 20
+
+# Directories skipped during recursion: heavy or irrelevant to source search.
+SKIP_DIRS = {".git", "__pycache__", "node_modules"}
+
+
+def _is_binary(data: bytes) -> bool:
+    """Heuristic matching common practice: NUL byte means binary."""
+    return b"\x00" in data
+
+
+def _match_lines(lines: list[str], pattern: str, regex: bool):
+    """Return the 0-based indices of lines matching `pattern`.
+
+    Raises `re.error` when `regex` is True and the pattern is invalid.
+    """
+    if regex:
+        compiled = re.compile(pattern)
+        return [i for i, line in enumerate(lines) if compiled.search(line)]
+    return [i for i, line in enumerate(lines) if pattern in line]
+
+
+def _merge_windows(indices: list[int], total_lines: int, context: int):
+    """Merge match indices into (start, end) 0-based inclusive windows.
+
+    Overlapping (or adjacent) context windows are merged so no line is
+    printed twice.
+    """
+    windows: list[list[int]] = []
+    for idx in indices:
+        start = max(0, idx - context)
+        end = min(total_lines - 1, idx + context)
+        if windows and start <= windows[-1][1] + 1:
+            windows[-1][1] = max(windows[-1][1], end)
+        else:
+            windows.append([start, end])
+    return windows
+
+
+def _search_one_file(
+    target: Path,
+    display_path: str,
+    pattern: str,
+    regex: bool,
+    context: int,
+    remaining: int,
+):
+    """Search one file. Returns (header, body, matches_used) or None if skipped."""
+    try:
+        data = target.read_bytes()
+    except OSError:
+        return None
+    if _is_binary(data):
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("utf-8", errors="replace")
+
+    lines = text.splitlines()
+    try:
+        indices = _match_lines(lines, pattern, regex)
+    except re.error as exc:
+        return f"error: invalid regex: {exc}"
+
+    total = len(indices)
+    if total == 0:
+        return None
+
+    take = indices[:remaining]
+    # Merge only the windows of the matches actually returned, so the
+    # output stays bounded by max_matches.
+    windows = _merge_windows(take, len(lines), context)
+
+    header = f"path: {display_path}, matches: {len(take)} of {total}"
+    if len(take) < total:
+        header += " (truncated)"
+
+    body_parts = []
+    for start, end in windows:
+        for lineno in range(start, end + 1):
+            body_parts.append(f"{lineno + 1}: {lines[lineno]}")
+        body_parts.append("--")
+    if body_parts and body_parts[-1] == "--":
+        body_parts.pop()
+
+    return header, "\n".join(body_parts), len(take)
+
+
+def search_file(
+    pattern: str,
+    workspace: Path,
+    path: str | None = None,
+    context_lines: int | None = None,
+    max_matches: int | None = None,
+    regex: bool = False,
+) -> str:
+    """Search `path` (file or directory) under `workspace` for `pattern`.
+
+    Returns a model-visible result string: a header per file with the match
+    count, then the matched regions with context lines.
+    """
+    if pattern is None or not pattern:
+        return "error: pattern must not be empty"
+    if context_lines is None:
+        context_lines = DEFAULT_CONTEXT_LINES
+    if max_matches is None:
+        max_matches = DEFAULT_MAX_MATCHES
+    if context_lines < 0:
+        return "error: context_lines must be at least 0"
+    if max_matches < 1:
+        return "error: max_matches must be at least 1"
+
+    if regex:
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            return f"error: invalid regex: {exc}"
+
+    workspace = workspace.resolve()
+    if path is None or not path.strip():
+        target = workspace
+    else:
+        target = (workspace / path).resolve()
+        try:
+            target.relative_to(workspace)
+        except ValueError:
+            return f"error: path escapes the workspace: {path}"
+    if not target.exists():
+        return f"error: no such file or directory: {path}"
+
+    if target.is_file():
+        candidates = [target]
+    else:
+        candidates = []
+        for root, dirs, files in os.walk(target):
+            root_path = Path(root)
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            for name in sorted(files):
+                candidates.append(root_path / name)
+
+    sections = []
+    remaining = max_matches
+    total_found = 0
+    for candidate in candidates:
+        if remaining <= 0:
+            break
+        try:
+            display = str(candidate.relative_to(workspace))
+        except ValueError:
+            display = str(candidate)
+        result = _search_one_file(
+            candidate, display, pattern, regex, context_lines, remaining
+        )
+        if result is None:
+            continue
+        if isinstance(result, str):
+            return result
+        header, body, used = result
+        total_found += used
+        remaining -= used
+        sections.append(header + "\n" + body)
+
+    if not sections:
+        return f"no matches for pattern: {pattern}"
+
+    return "\n\n".join(sections)
