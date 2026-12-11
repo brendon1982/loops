@@ -239,7 +239,40 @@ describe("Event stream", () => {
     const stream = ctx.createEventStream({ api: ctx.api });
     stream.attachChannel("chats");
     expect(sources[0].listeners["chat_reordered"]).toBeTruthy();
+    expect(sources[0].listeners["chat_updated"]).toBeTruthy();
     expect(sources[0].listeners["card_created"]).toBeFalsy();
+  });
+
+  it("dispatches chat_updated on the global chats channel", () => {
+    // Regression: the rename is published on the chat's own channel AND
+    // the global "chats" channel, because the list item can be renamed
+    // while the single EventSource is attached to the "chats" channel
+    // (no chat selected) or a board channel. Without the listener on
+    // the chats channel the list only picked the new title up on the
+    // next refresh (e.g. re-selecting the chat).
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("chat_updated", (payload) => seen.push(payload));
+    stream.attachChannel("chats");
+    sources[0].fire("chat_updated", { chatId: "c1", title: "Renamed" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].chatId).toBe("c1");
+    expect(seen[0].title).toBe("Renamed");
+  });
+
+  it("dispatches chat_updated on the board channel", () => {
+    // The board channel also carries the chat-list events: the chat
+    // view's list is still mounted while the board owns the single
+    // EventSource, so a rename must reach the list without a switch.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("chat_updated", (payload) => seen.push(payload));
+    stream.attachChannel("board");
+    sources[0].fire("chat_updated", { chatId: "c1", title: "Renamed" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].title).toBe("Renamed");
   });
 
   it("dispatches chat_updated events on the chat stream", () => {

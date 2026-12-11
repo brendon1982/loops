@@ -73,6 +73,11 @@ DEFAULTS = {
     # is a user setting; the chat uses it to compute context pressure
     # (the ``context_usage`` event, goal 48).
     "contextWindow": 128000,
+    # Context-pressure nudge threshold (goal F4): when the chat's last
+    # known context usage reaches this percent of ``contextWindow``, the
+    # chat engine injects one advisory nudge per turn telling the model
+    # to call the compact tool. Chat-only, like ``boardQueryLimit``.
+    "compactAtPercent": 80,
     "pollInterval": 0.25,
     "killGraceTimeout": 5.0,
     "taskkillTimeout": 10.0,
@@ -256,7 +261,7 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
-               "searchLineMaxChars")
+               "searchLineMaxChars", "compactAtPercent")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -451,6 +456,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:
         raise ValueError("Chat duplicate stop threshold must be at least 1.")
+    if result["compactAtPercent"] < 1 or result["compactAtPercent"] > 100:
+        raise ValueError("Compact at percent must be between 1 and 100.")
     if result["boardQueryLimit"] < 1:
         raise ValueError("Board query limit must be at least 1.")
     if result["boardSearchLimit"] < 1:

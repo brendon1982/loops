@@ -85,6 +85,28 @@ class ChatRenameTest(unittest.TestCase):
         # Only subscribers of the renamed chat's channel see the event.
         self.assertTrue(other_q.empty())
 
+    def test_rename_also_publishes_on_the_global_chats_channel(self):
+        # Regression: the list item can be renamed while the client's
+        # single EventSource is attached elsewhere (no chat selected,
+        # or a board channel). The rename must also reach the global
+        # "chats" channel so the list updates without a re-select.
+        store = paths.get_chat_store()
+        chat = store.create_chat("Old Title")
+        chat_id = chat["id"]
+        global_q = event_bus_module.bus.subscribe(chat_api.CHATS_CHANNEL)
+        try:
+            chat_api.rename_chat(chat_id, "New Title")
+        finally:
+            event_bus_module.bus.unsubscribe(
+                chat_api.CHATS_CHANNEL, global_q)
+        self.assertFalse(global_q.empty())
+        event = global_q.get_nowait()
+        self.assertEqual(event["type"], "chat_updated")
+        # The bus wrapper carries the channel name as chatId; the
+        # payload itself identifies the renamed chat.
+        self.assertEqual(event["payload"]["chatId"], chat_id)
+        self.assertEqual(event["payload"]["title"], "New Title")
+
     def test_rename_unknown_chat_raises_and_publishes_nothing(self):
         q = event_bus_module.bus.subscribe("nope")
         try:

@@ -23,7 +23,12 @@ const KNOWN_EVENTS = [
 // the one attached to the reordered chat's own channel. The chat view
 // attaches the single EventSource to "chats" whenever no chat is
 // selected, so these are registered on channel streams too.
-const CHAT_CHANNEL_EVENTS = ["chat_reordered"];
+// ``chat_updated`` belongs here as well: the rename is published on the
+// chat's own channel AND the global channel, because the list item can
+// be renamed while the stream is attached elsewhere (no chat selected,
+// or a board channel) — without the global copy the list only picked
+// the new title up on the next refresh (e.g. re-selecting the chat).
+const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 
 // Event types the server publishes on board-scoped channels: card
 // lifecycle and scheduler status on "board", goal-DB event rows
@@ -170,7 +175,8 @@ function createEventStream(deps) {
     // chat_reordered subscriber fires whichever channel is live.
     const eventTypes = channel === "chats"
       ? CHAT_CHANNEL_EVENTS
-      : BOARD_EVENTS;
+      : (channel === "board" ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
+                             : BOARD_EVENTS);
     for (const eventType of eventTypes) {
       state.source.addEventListener(eventType, (event) => {
         let payload = {};

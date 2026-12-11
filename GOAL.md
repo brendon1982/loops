@@ -1,83 +1,61 @@
-# Goal F3: Strip compacted tool results from the API message view
+# Goal F4: Context-pressure nudge — trigger compaction before the wall
 
-Third goal of the compaction series (F1–F4). Depends on F1 (storage)
-and F2 (the tool that records compactions).
+Final goal of the compaction series (F1–F4). Depends on F2 (the
+`compact` tool) and F3 (stripping works).
 
-With compactions recorded, the API view of the conversation must
-actually shrink: `build_chat_messages` drops the compacted tool
-results (and any assistant `tool_calls` entries that pointed only at
-stripped results) and keeps the summary anchored in the compact tool's
-result message. The stored transcript is untouched — the UI still
-shows everything.
-
-## The hard constraint: group atomicity
-
-OpenAI-compatible endpoints reject conversations where a `tool`
-message lacks a matching `tool_calls` entry in the preceding assistant
-message, or vice versa. Stripping therefore works in **groups**: an
-assistant message's `tool_calls` array and its tool results move
-together.
-
-Rules for the builder:
-
-1. A stripped tool result's message is omitted from the API list.
-2. If an assistant message's `tool_calls` array contains entries
-   whose results were all stripped, those entries are removed from
-   the array; if that empties the array and the message's content is
-   empty, the whole assistant message is omitted.
-3. If *some* entries of an array survive, the array is edited down to
-   the survivors (the message itself stays).
-4. The compact tool's own message (carrying the summary) is never
-   stripped and always keeps its assistant message intact.
-5. Multiple compactions accumulate: each recorded compaction applies.
+Goals 48/49 already publish `context_usage` (prompt tokens vs the
+`contextWindow` setting) and render the meter. This goal closes the
+loop: when context pressure crosses a threshold, the engine nudges
+the model to compact *before* the conversation hits the wall — and
+the user can trigger it by asking.
 
 ## What to build
 
-1. **`build_chat_messages`** (`ralphman/chat_engine.py`): accept the
-   recorded compactions (F1's `list_compactions`) and apply the rules
-   above. F1 added the identification ability; this goal flips the
-   behaviour on and implements the group editing.
+1. **Threshold nudge** (`ralphman/chat_engine.py::run_chat_turn`):
+   before each model call, if the last known usage percent is at or
+   above a threshold (new setting `compactAtPercent`, default ~80,
+   following the `contextWindow`/`maxTokens` settings pattern), inject
+   a user-style message into the API list (and the transcript, so the
+   user sees why): something like "Context is at 82% of the window.
+   Call the compact tool to summarize and drop old tool results before
+   continuing." Injected at most once per turn (a flag), and skipped
+   entirely when there is nothing compactable (no tool results older
+   than the keep-recent guard).
 
-2. **Turn wiring** (`run_chat_turn`): load the chat's compactions at
-   turn start and pass them to the builder. Mid-turn compaction (the
-   model calls `compact` during a tool round) must take effect on the
-   *next* model call in the same turn: after a successful compact tool
-   execution, refresh the turn's compaction list and rebuild (or
-   surgically update) the in-memory `messages` list accordingly. The
-   simplest correct approach: rebuild the API message list from the
-   store + compactions after each compact tool result, replacing the
-   in-memory list.
+2. **System-prompt line:** append to the chat system prompt (via
+   `chat_system_prompt` or the chat-context line) a short note that a
+   `compact` tool exists for managing context, so the model knows to
+   reach for it when the user asks ("compact this conversation") or
+   when nudged.
 
-3. **UI rendering** (minimal): the chat view should show stripped
-   tool results as collapsed/"compacted" rather than vanishing — the
-   transcript stays whole for the user. `get_chat` / the message
-   events can carry the compaction info (e.g. a `compacted` flag on
-   the message or a per-chat compaction list); `chat.js` renders a
-   small marker on the bubble. Keep this minimal — a one-line
-   indicator, no new interactions.
+3. **User-initiated path:** no new server route. The user asks the
+   model ("please compact the conversation") and the system-prompt
+   note plus the tool make that work. Document this in the goal's
+   completion comment; a dedicated UI button is explicitly out of
+   scope.
 
-4. **Tests:**
-   - builder: single compaction strips the right messages and edits
-     the assistant array correctly (all-stripped, partially-stripped,
-     empty-content cases);
-   - builder: two accumulated compactions both apply;
-   - turn: a fake model that calls `compact` mid-turn sees the
-     stripped list on its next call (assert on the messages the fake
-     `chat_fn` receives);
-   - the stored transcript is unchanged after a turn with
-     compaction;
-   - UI: a compacted tool bubble renders the marker.
+4. **Meter feedback:** after a compaction the next `context_usage`
+   event shows the dropped percent — verify the meter visibly recovers
+   (no code change expected; if the percent is computed from stale
+   usage, fix the computation to use the post-compaction call's
+   usage).
+
+5. **Tests:**
+   - nudge injected when percent >= threshold, not below it;
+   - nudge injected at most once per turn;
+   - nudge skipped when nothing is compactable;
+   - setting default/validation for `compactAtPercent`;
+   - the system prompt mentions the compact tool.
 
 ## Constraints
 
-- Never delete or modify stored messages; stripping is API-view only.
-- The API message list must always be group-consistent (no orphan
-  tool messages or orphan tool_calls entries) — this is the invariant
-  the tests must prove hardest.
+- The nudge is advisory: the model decides whether to compact. Never
+  force-compact server-side in this goal.
+- Do not change the `context_usage` event contract.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- After a compaction, subsequent model calls in the same turn and all
-  later turns see the stripped conversation with the summary anchored;
-  the UI transcript remains complete with compacted markers.
+- A chat approaching its context window gets at most one nudge per
+  turn telling the model to compact, the model knows the tool exists,
+  and after compaction the meter shows the recovered headroom.

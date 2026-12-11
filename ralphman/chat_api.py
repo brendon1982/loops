@@ -142,10 +142,20 @@ def rename_chat(chat_id: str, title: str) -> dict:
     HTTP route: renames originate server-side; the UI only receives.
     """
     chat = paths.get_chat_store().rename_chat(chat_id, title)
-    event_bus_module.bus.publish(chat_id, "chat_updated", {
+    payload = {
         "chatId": chat["id"],
         "title": chat["title"],
-    })
+    }
+    # Publish on the chat's own channel (the open chat's header updates
+    # in place) AND on the global "chats" channel (goal 78): the list
+    # item can be renamed while the client's single EventSource is
+    # attached elsewhere — no chat selected, or a board channel — and
+    # without the global copy the list only picked the new title up on
+    # the next refresh (e.g. re-selecting the chat). ``chat_reordered``
+    # is global-only; this one is dual because the open chat's header
+    # also updates in place from the per-chat copy.
+    event_bus_module.bus.publish(chat_id, "chat_updated", payload)
+    event_bus_module.bus.publish(CHATS_CHANNEL, "chat_updated", payload)
     return chat
 
 

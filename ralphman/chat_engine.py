@@ -32,6 +32,29 @@ CHAT_SYSTEM_PROMPT = (
     "it when the user asks."
 )
 
+#: The compact-tool note (goal F4), appended to the system prompt after
+#: the configured/default prompt so the model always knows the compact
+#: tool exists - even when ``chatSystemPrompt`` is user-configured.
+COMPACT_TOOL_NOTE = (
+    "A compact tool is available for managing context: when the user "
+    "asks to compact the conversation, or when a context-pressure "
+    "nudge arrives, call it with the tool_call_ids of older tool "
+    "results you no longer need plus a short summary."
+)
+
+#: The context-pressure nudge (goal F4). Injected as a user-style message
+#: when the last known context usage reaches ``compactAtPercent`` of the
+#: window and something is compactable. Advisory only: the model decides
+#: whether to call the compact tool; the engine never force-compacts.
+COMPACT_NUDGE_TEXT = (
+    "Context is at {percent}% of the window. Call the compact tool to "
+    "summarize and drop old tool results before continuing."
+)
+
+#: Fallback threshold when the ``compactAtPercent`` setting is missing or
+#: invalid (the engine reads settings dicts that tests build by hand).
+COMPACT_AT_PERCENT_DEFAULT = 80
+
 # Chat duplicate ladder: warn/block match the loop, but the stop count is
 # much higher so a user who legitimately repeats a command is not cut off.
 CHAT_DUPLICATE_WARN_AT = 2
@@ -113,6 +136,10 @@ def build_chat_messages(history: list[dict], settings: dict = None,
        keeps its assistant message intact by construction.
     """
     system = chat_system_prompt(settings)
+    # Goal F4: the compact-tool note rides on every system message, even
+    # a user-configured prompt, so the model always knows the tool
+    # exists (the user-initiated "compact this conversation" path).
+    system = system + "\n\n" + COMPACT_TOOL_NOTE
     if chat_context:
         system = system + "\n\n" + chat_context
     messages = [{"role": "system", "content": system}]
@@ -531,6 +558,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         history, settings, chat_context=chat_context,
         compactions=compactions, strip_compacted=True)
 
+    # Goal F4: context-pressure nudge state. ``last_usage_percent`` is
+    # the percent from the most recent model call that carried usage;
+    # ``nudge_injected`` keeps the nudge to at most once per turn.
+    last_usage_percent = None
+    nudge_injected = False
+
     reply = ""
     # The chat does not limit how many tool-call rounds a turn may take:
     # the loop keeps running until the model returns a reply without tool
@@ -540,6 +573,22 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if should_cancel():
             emit("turn_cancelled", {"chatId": chat_id})
             raise TurnCancelled("Turn cancelled.")
+        # Goal F4: before each model call, nudge the model toward the
+        # compact tool when the last known context pressure reached the
+        # ``compactAtPercent`` threshold. At most once per turn, and
+        # skipped entirely when nothing is compactable (no tool results
+        # older than the keep-recent guard). The nudge is advisory: it
+        # is injected as a user-style message into the API list and the
+        # transcript (so the user sees why); the model decides whether
+        # to compact. The engine never force-compacts.
+        if (not nudge_injected
+                and last_usage_percent is not None
+                and last_usage_percent >= _resolve_compact_at_percent(settings)):
+            if _compactable_tool_call_ids(history, compactions):
+                nudge_text = _compact_nudge_text(last_usage_percent)
+                messages.append({"role": "user", "content": nudge_text})
+                _add("user", nudge_text)
+                nudge_injected = True
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
@@ -555,6 +604,19 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # UI can show context pressure. The percent is computed here so
         # the UI stays dumb. When usage is unknown (fake clients,
         # endpoints that omit it) nothing is emitted — never zeros.
+        # Goal F4: remember the percent for the next call's nudge check.
+        # The percent is computed from this call's fresh usage, so after
+        # a mid-turn compaction the next call's usage (and the meter)
+        # reflects the stripped conversation - the meter recovers.
+        if usage:
+            try:
+                _nudge_prompt_tokens = int(usage.get("prompt_tokens"))
+            except (TypeError, ValueError):
+                _nudge_prompt_tokens = None
+            _nudge_window = int(settings.get("contextWindow") or 0)
+            if (_nudge_prompt_tokens is not None and _nudge_window >= 1):
+                last_usage_percent = round(
+                    _nudge_prompt_tokens * 100 / _nudge_window)
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
             messages.append({
@@ -712,6 +774,49 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     _add("assistant", reply, usage=usage)
     emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}
+
+
+def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
+    """Return the tool-call ids the compact tool could strip right now.
+
+    Mirrors the compact tool's keep-recent guard (goal F2): the most
+    recent tool-result group cannot be selected, so it never counts as
+    compactable. Ids already compacted (goal F1's records) are excluded.
+    A group is a maximal run of tool messages sharing one tool_call_id.
+    """
+    already = stripped_tool_call_ids(compactions)
+    groups = []
+    for message in history:
+        if message.get("role") != "tool" or not message.get("tool_call_id"):
+            continue
+        tool_call_id = str(message["tool_call_id"])
+        if groups and groups[-1] == tool_call_id:
+            continue
+        groups.append(tool_call_id)
+    if not groups:
+        return []
+    return [t for t in groups[:-1] if t not in already]
+
+
+def _compact_nudge_text(percent: int) -> str:
+    """The nudge wording for one percent value (goal F4)."""
+    return COMPACT_NUDGE_TEXT.format(percent=percent)
+
+
+def _resolve_compact_at_percent(settings: dict) -> int:
+    """Return the validated ``compactAtPercent`` threshold.
+
+    Falls back to :data:`COMPACT_AT_PERCENT_DEFAULT` when the setting is
+    missing or malformed (the engine must never break a turn over a
+    settings value; ``ralphman/settings.py`` validates it on save).
+    """
+    try:
+        value = int((settings or {}).get("compactAtPercent"))
+    except (TypeError, ValueError):
+        return COMPACT_AT_PERCENT_DEFAULT
+    if value < 1:
+        return COMPACT_AT_PERCENT_DEFAULT
+    return value
 
 
 def _load_compactions(store, chat_id: str) -> list:
