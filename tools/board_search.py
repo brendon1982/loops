@@ -7,10 +7,13 @@ strings; no exception escapes a tool.
 
 ``board_search`` runs an FTS5 ``MATCH`` query against the ``card_search``
 virtual table in the board catalogue database. The index covers card
-``title``/``description`` (source ``card``) and the goal ``title``/``body``
-of each card's goal database (source ``goal``); it is maintained by the
-store (``BoardStore.rebuild_search_index`` and the per-card refresh
-hooks), not by the tool.
+``title``/``description`` (source ``card``), the goal ``title``/``body``
+of each card's goal database (source ``goal``), the card's comment
+texts (source ``comment``), feature ``title``/``description`` (source
+``feature``), and feature pipeline data — step errors and proposal
+titles/bodies (source ``pipeline``); it is maintained by the store
+(``BoardStore.rebuild_search_index`` and the per-card / per-feature
+refresh hooks), not by the tool.
 
 Query handling
 --------------
@@ -61,13 +64,15 @@ TOOL_SPEC_SEARCH = {
         "name": "board_search",
         "description": (
             "Full-text search over goal titles, descriptions, "
-            "goal text, and feature titles/descriptions (FTS5). The "
-            "query is an FTS5 MATCH expression (supports phrases, "
-            "AND/OR/NOT, and prefix terms like 'sched*'). Optionally "
-            "filter by board column (feature results are exempt). "
-            "Returns matching goals and features ordered by relevance, "
-            "each with its id, title, column (goals only), matched "
-            "source (goal, goal text, or feature), and a snippet of the "
+            "goal text, card comments, feature titles/descriptions, "
+            "and feature pipeline data (step errors, proposal "
+            "titles/bodies) (FTS5). The query is an FTS5 MATCH "
+            "expression (supports phrases, AND/OR/NOT, and prefix "
+            "terms like 'sched*'). Optionally filter by board column "
+            "(feature results are exempt). Returns matching goals "
+            "and features ordered by relevance, each with its id, "
+            "title, column (goals only), matched source (card, goal, "
+            "comment, feature, or pipeline), and a snippet of the "
             "matched text."
         ),
         "parameters": {
@@ -144,16 +149,17 @@ def _run_match(conn: sqlite3.Connection, query: str, column: str,
     # rejects it there); cards are merged by rank in Python.
     # Note: this SQLite build only accepts the 6-argument snippet()
     # form (no column-name argument).
-    # Cards and features are matched in one pass: card/goal rows join
-    # the cards table (the column filter applies to cards only); feature
-    # rows (source 'feature', feature id in card_id) stand alone and are
-    # exempt from the column filter.
+    # Cards and features are matched in one pass: card/goal/comment
+    # rows join the cards table (the column filter applies to cards
+    # only); feature-side rows (sources 'feature' and 'pipeline',
+    # feature id in card_id) stand alone and are exempt from the column
+    # filter.
     sql = (
         "SELECT s.card_id AS card_id, s.source AS source, rank, "
         "snippet(card_search, 2, '[', ']', '...', ?) AS snippet, "
         "cards.column AS column "
         "FROM card_search AS s LEFT JOIN cards ON cards.id = s.card_id "
-        "WHERE card_search MATCH ? AND (s.source = 'feature' "
+        "WHERE card_search MATCH ? AND (s.source IN ('feature', 'pipeline') "
         "OR cards.id IS NOT NULL)"
     )
     # Bind parameters in order of appearance in the SQL: the snippet
@@ -161,7 +167,8 @@ def _run_match(conn: sqlite3.Connection, query: str, column: str,
     # column filter, then the row limit.
     params = [SNIPPET_TOKENS, query]
     if column:
-        sql += " AND (s.source = 'feature' OR cards.column = ?)"
+        sql += " AND (s.source IN ('feature', 'pipeline') " \
+               "OR cards.column = ?)"
         params.append(column)
     sql += " ORDER BY rank LIMIT ?"
     params.append((limit + 1) * 2)  # rows, not entities: one may match twice
@@ -234,7 +241,10 @@ def board_search(store, query: str, column: str = None,
         lines.append("  (no matches)")
         return "\n".join(lines)
     for row in rows:
-        is_feature = "feature" in row["sources"]
+        # Feature-side sources carry a feature id in card_id; everything
+        # else is a card.
+        is_feature = any(source in ("feature", "pipeline")
+                         for source in row["sources"])
         lines.append(
             "  - id=%s title=%r %s source=%s\n    %s" % (
                 row["card_id"], _title_of(store, row["card_id"], is_feature),
@@ -248,10 +258,18 @@ def board_search(store, query: str, column: str = None,
 
 
 def _title_of(store, entity_id: str, is_feature: bool = False) -> str:
-    """Best-effort title for the result line ('?' when unavailable)."""
-    try:
-        if is_feature:
+    """Best-effort title for the result line ('?' when unavailable).
+
+    A feature-side match (source ``feature`` or ``pipeline``) may name a
+    feature whose row was deleted while its pipeline index rows linger;
+    fall back to the card lookup so the line still shows something.
+    """
+    if is_feature:
+        try:
             return store.get_feature(entity_id)["title"]
+        except Exception:  # noqa: BLE001 — fall through to the card lookup
+            pass
+    try:
         return store.get_card(entity_id)["title"]
     except Exception:  # noqa: BLE001 — the index row is the source of truth
         return "?"

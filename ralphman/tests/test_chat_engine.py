@@ -527,7 +527,7 @@ class ChatEngineTest(unittest.TestCase):
         # Regression test for the original bug: the chat used to call
         # ``ralph.chat``, which hardcoded the core-only loop tool list,
         # so the model never saw the board tools. The engine must pass
-        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 24 tools,
+        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 26 tools,
         # board and feature tools included) on every model call.
         from tools.chat_registry import TOOLS
         seen = []
@@ -539,7 +539,7 @@ class ChatEngineTest(unittest.TestCase):
         self._turn(chat_fn)
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 24)
+        self.assertEqual(len(TOOLS), 26)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("goal_list", names)
         self.assertIn("goal_create", names)

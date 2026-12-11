@@ -440,6 +440,62 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
     def test_refresh_of_unknown_card_is_noop(self):
         self.store.refresh_card_search("nope")  # must not raise
 
+    # -- comment indexing (goal 26) ------------------------------------------
+
+    def test_add_comment_indexes_comment_row(self):
+        card = self.store.create_card("Alpha", description="about alpha")
+        self.store.add_comment(card["id"], "user", "the review failed")
+        rows = self._index_rows(card["id"])
+        self.assertEqual([r[1] for r in rows], ["card", "comment"])
+        comment_row = [r for r in rows if r[1] == "comment"][0]
+        self.assertIn("the review failed", comment_row[2])
+
+    def test_comments_are_found_by_fts_match(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "wibbly context")
+        conn = inspect_connect(self.board_path, row_factory=False)
+        try:
+            hits = conn.execute(
+                "SELECT card_id, source FROM card_search "
+                "WHERE card_search MATCH ?", ("wibbly",)).fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(hits, [(card["id"], "comment")])
+
+    def test_add_comment_joins_all_comment_texts(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "first note")
+        self.store.add_comment(card["id"], "user", "second note")
+        rows = [r for r in self._index_rows(card["id"]) if r[1] == "comment"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("first note", rows[0][2])
+        self.assertIn("second note", rows[0][2])
+
+    def test_refresh_card_search_picks_up_new_comment(self):
+        card = self.store.create_card("Alpha")
+        self.store.refresh_card_search(card["id"])  # no comment yet
+        self.assertEqual(
+            [r[1] for r in self._index_rows(card["id"])], ["card"])
+        self.store.add_comment(card["id"], "user", "late note")
+        self.store.refresh_card_search(card["id"])
+        rows = self._index_rows(card["id"])
+        self.assertEqual([r[1] for r in rows], ["card", "comment"])
+        self.assertIn("late note", rows[1][2])
+
+    def test_delete_card_unindexes_comments(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "doomed note")
+        self.store.delete_card(card["id"])
+        self.assertEqual(self._index_rows(card["id"]), [])
+
+    def test_rebuild_search_index_includes_comments(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "rebuilt note")
+        count = self.store.rebuild_search_index()
+        self.assertEqual(count, 2)  # card row + comment row
+        rows = self._index_rows(card["id"])
+        self.assertEqual([r[1] for r in rows], ["card", "comment"])
+
     def test_rebuild_search_index_counts_rows(self):
         a = self.store.create_card("Alpha", description="a")
         b = self.store.create_card("Beta")
@@ -1341,6 +1397,81 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
         finally:
             conn.close()
         self.assertEqual(count, 1)
+
+    # -- pipeline indexing (goal 26) ------------------------------------------
+
+    def _seed_pipeline(self, feature, *, error=None, proposal=None):
+        """Create a run (+ optional failed step and proposal) for feature."""
+        run_id = self.store.create_pipeline_run(feature["id"], 1)
+        step_id = self.store.create_pipeline_step(run_id, "review", "prompt")
+        if error is not None:
+            self.store.finish_pipeline_step(run_id, step_id, "failed",
+                                            error=error)
+        else:
+            self.store.finish_pipeline_step(run_id, step_id, "complete")
+        if proposal is not None:
+            title, body = proposal
+            self.store.record_proposal(feature["id"], run_id, title, body)
+        return run_id
+
+    def test_pipeline_step_error_is_indexed_after_refresh(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, error="the review round exploded")
+        self.store.refresh_feature_search(feature["id"])
+        rows = self._index_rows(feature["id"])
+        self.assertEqual([r[1] for r in rows], ["feature", "pipeline"])
+        pipeline_row = [r for r in rows if r[1] == "pipeline"][0]
+        self.assertIn("the review round exploded", pipeline_row[2])
+
+    def test_proposal_title_and_body_are_indexed(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, proposal=("Split the parser",
+                                               "the parser grew a tail"))
+        self.store.refresh_feature_search(feature["id"])
+        rows = [r for r in self._index_rows(feature["id"])
+                if r[1] == "pipeline"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("Split the parser", rows[0][2])
+        self.assertIn("the parser grew a tail", rows[0][2])
+
+    def test_pipeline_without_errors_or_proposals_is_not_indexed(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature)  # successful step, no proposal
+        self.store.refresh_feature_search(feature["id"])
+        rows = self._index_rows(feature["id"])
+        self.assertEqual([r[1] for r in rows], ["feature"])
+
+    def test_pipeline_errors_are_found_by_fts_match(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, error="wibbly failure")
+        self.store.refresh_feature_search(feature["id"])
+        self.assertIn((feature["id"], "pipeline"), self._match("wibbly"))
+
+    def test_refresh_feature_search_replaces_stale_pipeline_row(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, error="old failure")
+        self.store.refresh_feature_search(feature["id"])
+        # A later edit refreshes the row; the old error text is gone.
+        self.store.update_feature(feature["id"], description="tweaked")
+        rows = [r for r in self._index_rows(feature["id"])
+                if r[1] == "pipeline"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("old failure", rows[0][2])
+        self.assertNotIn("tweaked", rows[0][2])  # feature text is separate
+
+    def test_delete_feature_removes_pipeline_index_rows(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, error="doomed failure")
+        self.store.refresh_feature_search(feature["id"])
+        self.store.delete_feature(feature["id"])
+        self.assertEqual(self._index_rows(feature["id"]), [])
+
+    def test_rebuild_search_index_includes_pipeline_rows(self):
+        feature = self.store.create_feature("Flow")
+        self._seed_pipeline(feature, error="rebuilt failure")
+        count = self.store.rebuild_search_index()
+        self.assertEqual(count, 2)  # feature row + pipeline row
+        self.assertIn((feature["id"], "pipeline"), self._match("rebuilt"))
 
 
 class JournalModeSeamTest(unittest.TestCase):

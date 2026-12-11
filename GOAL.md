@@ -1,45 +1,36 @@
-# Goal 25: New chat tool for feature pipeline visibility
+# Goal 26: Improve board_search indexing (comments, pipeline data)
 
-The chat tool set cannot see a feature's review pipeline at all. The
-HTTP API can (`GET /api/board/features/<id>/pipeline`, plus the
-pipeline summary embedded in `list_features`/`get_feature`), but the
-chat tools have no equivalent — `feature_read` shows only the record,
-cards, and history. This is why a failed pipeline round was invisible
-through the tools without dropping to raw `board_query`.
+`board_search` (FTS5 over `card_search`) currently indexes only:
 
-## Decision (settled)
+- card title + description (source `card`)
+- goal title/body/prompt from the goal DB (source `goal`)
+- feature title + description (source `feature`)
 
-Build this as a **separate tool**, not as a section inside
-`feature_read`: a feature that goes through many review rounds can
-produce a voluminous pipeline transcript, and folding it into
-`feature_read` would pollute that tool's output.
+So comments, pipeline events, and proposals are invisible to search —
+a user (or agent) looking for "the review that failed" or a phrase that
+only appears in a comment finds nothing.
 
 ## Scope
 
-1. New tool `feature_pipeline(store, feature_id, ...)` in
-   `tools/feature_tools.py` (or a sibling module), mirroring the data
-   the API's `_feature_pipeline_payload` exposes:
-   - every pipeline run (round, status, outcome, started/finished)
-   - each run's steps (name, status, tokens, steps, error)
-   - the run's proposals (title, status, materialized card id)
-   - optional paging/limit knobs so a long history stays bounded
-     (follow the `history_limit` convention from `goal_read` /
-     `feature_read`).
-2. Optionally a companion `pipeline_events` tool (paged event
-   transcript for one run/step, mirroring `goal_events` and the API's
-   `pipeline_step_events`) — include it if it stays small; otherwise
-   file it as follow-up.
-3. Register the tool in `tools/core.py` (`FEATURE_TOOLS` and the
-   chat-only routing sets), add dispatch + labelling in
-   `make_execute_tool` / `make_tool_metadata`, and add the intent
-   signature (`feature:<feature_id>`) where the other feature tools
-   are handled.
-4. Tests in `tools/test_feature_tools.py` (or a new test module):
-   happy path against a seeded board, unknown feature id, limit
-   handling, and registry routing (the tool must be chat-only, like
-   the other feature tools).
+1. Index card **comments** into `card_search` (new source, e.g.
+   `comment`): `ralphman/board.py::_index_card` (or a sibling) should
+   add the comment texts; `add_comment` / `remove`-style paths and
+   `refresh_card_search` must keep the index in sync.
+2. Index **pipeline data** for features: at minimum the pipeline step
+   errors and proposal titles/bodies (source e.g. `pipeline`), so a
+   failed review round is findable by its error text or proposal
+   title. Full pipeline event transcripts are probably too noisy to
+   index — decide and document the cut.
+3. Keep the existing sources and behaviour intact; the search result
+   shape (`board_search` output) should gain the new sources without
+   breaking current callers.
+4. Tests: seeding a comment / pipeline row makes it findable via
+   `board_search`; deleting/updating the source row removes or
+   refreshes the index row; existing search tests still pass.
 
 ## Out of scope
 
-- Search indexing of pipeline data (Goal 26).
-- Any write operations on pipeline rows (read-only visibility).
+- The `feature_pipeline` chat tool itself (Goal 25) — search finds the
+  data; the tool renders it.
+- Indexing goal-DB `iterations` / `progress` / `exported` tables
+  (separate, lower priority).
