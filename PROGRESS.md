@@ -57,3 +57,9 @@
 - `python -m unittest tests.test_coordinator_api tests.test_scheduler_service` — OK.
 - `python run_tests.py` (full suite) — exit 0, all modules PASS,
   12/12 JS test files passed.
+
+### Next step
+
+None — goal 32 is complete and committed locally
+(`da99cc6 Goal 32: scheduler-to-coordinator handoff via the durable
+queue`). The next iteration should move on to the following goal.
