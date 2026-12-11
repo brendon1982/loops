@@ -1,106 +1,85 @@
-# Goal MD-A: Markdown render utility (marked + DOMPurify) with tests
+# Goal C1: Rework the `compact` tool to all-or-nothing (no id selection)
 
-Build the shared Markdown rendering utility that later goals will wire
-into the chat and other model-text surfaces. This goal delivers the
-utility, its test-harness support, and its unit tests ONLY — no UI
-wiring. Do not change how chat.js or any view renders messages.
+First goal of the compact-rework series (C1–C2).
 
-## Background
+## The problem this solves
 
-- The project is dependency-free by convention, with one agreed
-  exception: two vendored browser libraries now live in
-  `ralphman/static/js/vendor/`:
-  - `marked.umd.js` (UMD build; exposes global `marked`)
-  - `purify.min.js` (DOMPurify UMD build; exposes global `DOMPurify`)
-- These are loaded as plain `<script>` tags (see
-  `ralphman/static/partials/foot.html`). There is no bundler, no npm,
-  no ES modules anywhere. Match that style.
-- Client JS modules are plain scripts that declare top-level functions;
-  shared pure helpers live in `ralphman/static/js/format.js`.
-- Tests run under Node via `ralphman/tests/load.js`, which loads the
-  client modules into a `vm` context with a fake DOM
-  (`ralphman/tests/harness.js`). The vendor scripts are NOT currently
-  loaded there — that is part of this goal.
+The `compact` tool (goal F2) requires the model to pass `tool_call_id`s
+of the tool results to strip. But the model cannot see those ids —
+they are API pairing metadata not surfaced back into the model's
+context. The tool is therefore undrivable by the model as specified.
+
+Position-based selection was considered and rejected (positions in the
+model's view may not align with stored message order once the engine
+injects watch placeholders, nudges, etc.). Content-based matching
+(tool name + arguments) was also rejected as fragile.
+
+## The new design (settled)
+
+**All-or-nothing.** The model calls `compact(summary="...")` with no
+id selection. The engine strips **all** tool results except the most
+recent tool-result group (the keep-recent guard from F2 stays). The
+summary is required and replaces everything stripped.
+
+This is deliberately aggressive: tool results are the highest token
+cost in a conversation (each capped at `maxOutput`, dozens per
+session), and compaction only fires when context pressure is high
+(F4's nudge). The model is already near the wall and needs to drop
+things. The keep-recent guard ensures the current turn's in-flight
+results survive.
 
 ## What to build
 
-1. **Vendor script tags in `foot.html`.** Add, before the existing
-   module scripts:
+1. **`tools/compact.py`** — rework the tool:
+   - Remove the `tool_call_ids` parameter. The only parameter is
+     `summary` (string, required, capped at `MAX_SUMMARY_CHARS`).
+   - Rewrite the tool description: "Compact the conversation: drop
+     all prior tool results from future context and replace them with
+     your summary. The most recent tool results are kept — you may
+     still need them. Nothing is deleted from storage."
+   - Simplify the validation: the only checks are (a) summary is
+     present and within the cap, and ( (b) there is at least one
+     compactable tool-result group (i.e. something older than the
+     keep-recent guard). If nothing is compactable, return an error
+     result saying so.
+   - The success path: collect all eligible tool-result ids (every
+     stored tool message whose group is not the most recent group),
+     record the compaction via `record_compaction(chat_id, ids,
+     summary)`, and return the confirmation with `stripped_chars`.
 
-   ```html
-   <script src="js/vendor/marked.umd.js"></script>
-   <script src="js/vendor/purify.min.js"></script>
-   ```
+2. **`_make_compact_fn` in `ralphman/chat_engine.py`** — simplify:
+   - Remove the unknown-id and already-compacted validation (no ids
+     to validate).
+   - Keep the keep-recent guard logic (most recent group survives).
+   - Keep the `stripped_chars` estimate.
+   - The function now takes `(summary)` instead of `(ids, summary)`.
 
-   Add a short comment noting these are vendored third-party builds
-   (pinned versions/date if discoverable from the file headers) and
-   must not be edited.
+3. **`tools/core.py` dispatch** — update the `compact` branch to call
+   `compact(chat_id, compact_fn, arguments)` with the new signature
+   (the arguments dict now only has `summary`).
 
-2. **New module `ralphman/static/js/markdown.js`** with a single
-   exported-style top-level function (plain script style, like
-   `format.js`):
-
-   ```js
-   // renderMarkdown(text) — untrusted text in, sanitized HTML string out.
-   // The ONLY sanctioned path from model/user text to innerHTML.
-   function renderMarkdown(text) {
-     // marked.parse first, DOMPurify.sanitize second, never the reverse.
-     // Configure marked conservatively (e.g. no raw HTML passthrough if
-     // the vendored build supports it) as defence in depth.
-   }
-   ```
-
-   Requirements:
-   - `renderMarkdown` must be null-safe (`null`/`undefined` -> `""`).
-   - Output must be safe: `<script>`, event-handler attributes, and
-     `javascript:` URLs must not survive (DOMPurify handles this; do
-     not hand-roll sanitization).
-   - Load `markdown.js` in `foot.html` after the vendor scripts and
-     before its eventual consumers.
-
-3. **Test harness support (`ralphman/tests/load.js`).** Load the two
-   vendor scripts into the vm context before the client modules, and
-   expose `renderMarkdown` (and, if convenient for tests, `marked` /
-   `DOMPurify`) via `__exports`. The vendor UMD builds detect the
-   absence of `module`/`exports` and attach to the context global —
-   verify this works in the vm context; if the UMD wrapper misbehaves
-   there, adapt (e.g. run the vendor file with a small shim that
-   captures the global) rather than editing the vendor files.
-
-4. **Unit tests — new `ralphman/tests/markdown.test.js`**, following
-   the style of the existing `*.test.js` files and registered in
-   `ralphman/tests/run-all.js`. Cover at least:
-   - Headings, bold, italic, inline code, fenced code blocks.
-   - Unordered and ordered lists.
-   - Links render; `javascript:` URL links are neutralized.
-   - Raw `<script>` and `<img onerror=...>` in the input do not
-     produce live script/handlers in the output.
-   - Null/undefined/empty input returns `""`.
-   - A basic end-to-end: a realistic multi-paragraph model message
-     renders to expected HTML structure.
-
-5. **Full suite green.** `python run_tests.py` (or the project's
-   standard test entry point) must pass, including the new tests and
-   all existing ones.
+4. **Tests** — update `tools/test_compact.py` (or wherever the compact
+   tool tests live):
+   - happy path: summary provided, eligible groups exist, compaction
+     recorded with all eligible ids;
+   - nothing compactable (only the most recent group exists): error
+     result;
+   - summary over the cap: error result;
+   - summary missing: error result;
+   - the tool spec has no `tool_call_ids` parameter.
 
 ## Constraints
 
-- Do NOT modify `ralphman/static/js/vendor/*` — they are vendored
-  builds; treat them as read-only.
-- Do NOT wire `renderMarkdown` into chat.js or any view in this goal.
-  A later goal (MD-B) does the UI wiring.
-- Do not add npm/package.json or any build step.
-- Keep the utility pure: no DOM access, no state, no globals beyond
-  the function declaration itself (same contract as `format.js`).
+- The tool remains chat-registry-only (`tools/chat_registry.py`).
+- No changes to the store API (`record_compaction` / `list_compactions`)
+  — the signature stays the same, just called with all eligible ids.
+- No changes to F3's stripping logic beyond what naturally follows
+  (it strips whatever ids are recorded; all-or-nothing just means more
+  ids per record).
+- Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `foot.html` loads the vendor scripts and `markdown.js` in the right
-  order, with the vendoring comment.
-- `renderMarkdown` exists in `markdown.js`, is null-safe, and is the
-  single parse-then-sanitize path.
-- `load.js` loads the vendor scripts into the vm context and exports
-  `renderMarkdown`; `markdown.test.js` covers the cases above and is
-  registered in `run-all.js`.
-- The full test suite passes.
-- No view code changed; no vendor files edited.
+- The model can call `compact(summary="...")` and it strips all prior
+  tool results (except the most recent group), recording the
+  compaction. No id selection required.

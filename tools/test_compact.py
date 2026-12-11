@@ -1,11 +1,13 @@
-"""Unit tests for the `compact` tool (goal F2).
+"""Unit tests for the `compact` tool (goal C1: all-or-nothing).
 
-The tool lets the model choose which earlier tool results to compact
-away, with a summary supplied as a parameter. Validation lives in the
-engine-built callable (``chat_engine._make_compact_fn``): unknown ids,
-already-compacted ids, and the most recent tool-result group are all
-refused with actionable feedback and no side effects. The tool module
-itself checks the argument shape and the summary cap.
+The model calls ``compact(summary="...")`` with no id selection: the
+engine strips all prior tool results except the most recent
+tool-result group (the keep-recent guard from goal F2 stays) and
+replaces everything stripped with the summary. The engine-built
+callable (``chat_engine._make_compact_fn``) collects the eligible ids
+and records the compaction; it refuses with a ``ValueError`` when
+nothing is compactable. The tool module itself checks the summary
+shape and cap.
 
 Run with:  python -m unittest tools.test_compact -v
 """
@@ -50,86 +52,79 @@ def _execute(name, arguments, **kwargs):
 
 
 class ToolFunctionTests(unittest.TestCase):
-    """The pure tool function: argument shape, cap, confirmation text."""
+    """The pure tool function: summary shape, cap, confirmation text."""
 
-    def test_happy_path_confirmation_carries_summary_and_ids(self):
+    def test_happy_path_confirmation_carries_summary(self):
         seen = []
 
-        def compact_fn(ids, summary):
-            seen.append((ids, summary))
-            return {"id": 1, "tool_call_ids": ids, "summary": summary,
-                    "created": 0.0, "stripped_chars": 500}
+        def compact_fn(summary):
+            seen.append(summary)
+            return {"id": 1, "tool_call_ids": ["A", "B"],
+                    "summary": summary, "created": 0.0,
+                    "stripped_chars": 500}
 
-        result = compact("c1", compact_fn,
-                         {"tool_call_ids": ["A", "B"], "summary": "stuff"})
-        self.assertEqual(seen, [(["A", "B"], "stuff")])
-        self.assertIn("A, B", result)
+        result = compact("c1", compact_fn, {"summary": "stuff"})
+        self.assertEqual(seen, ["stuff"])
+        self.assertIn("2 tool result(s)", result)
         self.assertIn("stuff", result)
         self.assertIn("saved", result)
         self.assertNotIn("error", result)
 
     def test_missing_wiring_reports_error(self):
-        result = compact(None, None,
-                         {"tool_call_ids": ["A"], "summary": "s"})
+        result = compact(None, None, {"summary": "s"})
         self.assertIn("error", result)
         self.assertIn("not available", result)
 
-    def test_empty_or_missing_ids_rejected(self):
-        fn = lambda ids, s: {}
-        for arguments in ({"tool_call_ids": [], "summary": "s"},
-                          {"summary": "s"},
-                          {"tool_call_ids": "A", "summary": "s"}):
-            result = compact("c1", fn, arguments)
-            self.assertIn("error", result)
-
-    def test_blank_or_non_string_ids_rejected(self):
-        result = compact("c1", lambda ids, s: {},
-                         {"tool_call_ids": ["A", "  "], "summary": "s"})
+    def test_missing_summary_rejected(self):
+        result = compact("c1", lambda s: {}, {})
         self.assertIn("error", result)
-
-    def test_duplicate_ids_rejected(self):
-        result = compact("c1", lambda ids, s: {},
-                         {"tool_call_ids": ["A", "A"], "summary": "s"})
-        self.assertIn("error", result)
-        self.assertIn("duplicate", result)
+        self.assertIn("summary", result)
 
     def test_empty_summary_rejected(self):
-        result = compact("c1", lambda ids, s: {},
-                         {"tool_call_ids": ["A"], "summary": "   "})
+        result = compact("c1", lambda s: {}, {"summary": "   "})
+        self.assertIn("error", result)
+
+    def test_non_string_summary_rejected(self):
+        result = compact("c1", lambda s: {}, {"summary": 42})
         self.assertIn("error", result)
 
     def test_summary_cap_enforced(self):
-        result = compact("c1", lambda ids, s: {},
-                         {"tool_call_ids": ["A"],
-                          "summary": "x" * (MAX_SUMMARY_CHARS + 1)})
+        result = compact("c1", lambda s: {},
+                         {"summary": "x" * (MAX_SUMMARY_CHARS + 1)})
         self.assertIn("error", result)
         self.assertIn("shorter", result)
         # At the cap the summary is accepted.
-        result = compact("c1", lambda ids, s: {"stripped_chars": 0},
-                         {"tool_call_ids": ["A"],
-                          "summary": "x" * MAX_SUMMARY_CHARS})
+        result = compact("c1", lambda s: {"stripped_chars": 0},
+                         {"summary": "x" * MAX_SUMMARY_CHARS})
         self.assertNotIn("error", result)
 
-    def test_compact_fn_exception_does_not_escape(self):
-        def compact_fn(ids, summary):
-            raise ValueError("unknown tool_call_id(s): Z")
+    def test_nothing_compactable_reports_error(self):
+        def compact_fn(summary):
+            raise ValueError("nothing to compact: no tool results older "
+                             "than the most recent group.")
 
-        result = compact("c1", compact_fn,
-                         {"tool_call_ids": ["A"], "summary": "s"})
+        result = compact("c1", compact_fn, {"summary": "s"})
         self.assertIn("error", result)
-        self.assertIn("ValueError", result)
+        self.assertIn("nothing to compact", result)
 
-    def test_tool_spec_shape(self):
+    def test_compact_fn_exception_does_not_escape(self):
+        def compact_fn(summary):
+            raise RuntimeError("store exploded")
+
+        result = compact("c1", compact_fn, {"summary": "s"})
+        self.assertIn("error", result)
+        self.assertIn("RuntimeError", result)
+
+    def test_tool_spec_has_no_id_selection(self):
         self.assertEqual(TOOL_SPEC["function"]["name"], TOOL_NAME)
         parameters = TOOL_SPEC["function"]["parameters"]
-        self.assertEqual(set(parameters["properties"]),
-                         {"tool_call_ids", "summary"})
-        self.assertEqual(parameters["required"],
-                         ["tool_call_ids", "summary"])
+        self.assertEqual(set(parameters["properties"]), {"summary"})
+        self.assertEqual(parameters["required"], ["summary"])
+        self.assertNotIn("tool_call_ids", parameters["properties"])
 
 
 class CompactFnTests(unittest.TestCase):
-    """The engine-built callable: validation + recording against a store."""
+    """The engine-built callable: eligible-id collection + recording."""
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
@@ -174,9 +169,10 @@ class CompactFnTests(unittest.TestCase):
         self.store.add_message(self.chat_id, "tool", "result C",
                                tool_call_id="C")
 
-    def test_happy_path_records_compaction(self):
+    def test_happy_path_records_all_eligible_ids(self):
         self._seed()
-        record = self.compact_fn(["A", "B"], "the summary")
+        record = self.compact_fn("the summary")
+        # All older groups are stripped; the most recent (C) survives.
         self.assertEqual(record["tool_call_ids"], ["A", "B"])
         self.assertEqual(record["summary"], "the summary")
         self.assertEqual(record["stripped_chars"], len("result A")
@@ -188,40 +184,47 @@ class CompactFnTests(unittest.TestCase):
         roles = [m["role"] for m in self.store.list_messages(self.chat_id)]
         self.assertEqual(roles.count("tool"), 3)
 
-    def test_unknown_ids_refused_and_nothing_recorded(self):
-        self._seed()
+    def test_only_most_recent_group_refuses(self):
+        # One group only: nothing older than the keep-recent guard.
+        self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
+            {"id": "A", "type": "function",
+             "function": {"name": "read_file", "arguments": "{}"}}])
+        self.store.add_message(self.chat_id, "tool", "result A",
+                               tool_call_id="A")
         with self.assertRaises(ValueError) as ctx:
-            self.compact_fn(["A", "Z"], "the summary")
-        self.assertIn("Z", str(ctx.exception))
-        self.assertIn("A", str(ctx.exception))  # valid ids listed
+            self.compact_fn("the summary")
+        self.assertIn("nothing to compact", str(ctx.exception))
         self.assertEqual(self.store.list_compactions(self.chat_id), [])
 
-    def test_already_compacted_refused_with_available_list(self):
-        self._seed()
-        self.compact_fn(["A"], "first")
+    def test_empty_chat_refuses(self):
         with self.assertRaises(ValueError) as ctx:
-            self.compact_fn(["A", "B"], "second")
-        message = str(ctx.exception)
-        self.assertIn("already compacted", message)
-        self.assertIn("B", message)  # still available
-        self.assertNotIn("A", message.replace("already compacted: A", ""))
-        # Only the first compaction is recorded.
+            self.compact_fn("the summary")
+        self.assertIn("nothing to compact", str(ctx.exception))
+
+    def test_already_compacted_ids_are_skipped(self):
+        self._seed()
+        first = self.compact_fn("first")
+        self.assertEqual(first["tool_call_ids"], ["A", "B"])
+        # A second compaction finds nothing new: A and B are already
+        # compacted and C is the most recent group.
+        with self.assertRaises(ValueError) as ctx:
+            self.compact_fn("second")
+        self.assertIn("already compacted", str(ctx.exception))
         self.assertEqual(len(self.store.list_compactions(self.chat_id)), 1)
 
-    def test_most_recent_group_refused(self):
-        self._seed()
-        with self.assertRaises(ValueError) as ctx:
-            self.compact_fn(["C"], "the summary")
-        self.assertIn("most recent", str(ctx.exception))
-        self.assertEqual(self.store.list_compactions(self.chat_id), [])
-        # Older groups are fine.
-        record = self.compact_fn(["A", "B"], "the summary")
-        self.assertEqual(record["tool_call_ids"], ["A", "B"])
-
-    def test_empty_chat_refuses_with_no_valid_ids(self):
-        with self.assertRaises(ValueError) as ctx:
-            self.compact_fn(["A"], "the summary")
-        self.assertIn("(none)", str(ctx.exception))
+    def test_group_with_repeated_id_counts_once(self):
+        # A group is a maximal run of tool messages sharing one id
+        # (e.g. a watch placeholder); the id is stripped once.
+        self.store.add_message(self.chat_id, "tool", "result A1",
+                               tool_call_id="A")
+        self.store.add_message(self.chat_id, "tool", "result A2",
+                               tool_call_id="A")
+        self.store.add_message(self.chat_id, "tool", "result C",
+                               tool_call_id="C")
+        record = self.compact_fn("the summary")
+        self.assertEqual(record["tool_call_ids"], ["A"])
+        self.assertEqual(record["stripped_chars"],
+                         len("result A1") + len("result A2"))
 
 
 class ChatRegistryDispatchTests(unittest.TestCase):
@@ -256,26 +259,31 @@ class ChatRegistryDispatchTests(unittest.TestCase):
                                tool_call_id="B")
         self.store.add_message(self.chat_id, "tool", "result C",
                                tool_call_id="C")
-        outcome = _execute(
-            TOOL_NAME, {"tool_call_ids": ["A", "B"], "summary": "stuff"},
-            chat_id=self.chat_id, compact_fn=self.compact_fn)
+        outcome = _execute(TOOL_NAME, {"summary": "stuff"},
+                           chat_id=self.chat_id, compact_fn=self.compact_fn)
         self.assertNotIn("error", outcome.result)
         self.assertIn("stuff", outcome.result)
         self.assertEqual(
             self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
             ["A", "B"])
 
+    def test_dispatch_nothing_compactable_reports_error(self):
+        self.store.add_message(self.chat_id, "tool", "result A",
+                               tool_call_id="A")
+        outcome = _execute(TOOL_NAME, {"summary": "stuff"},
+                           chat_id=self.chat_id, compact_fn=self.compact_fn)
+        self.assertIn("error", outcome.result)
+        self.assertIn("nothing to compact", outcome.result)
+        self.assertEqual(self.store.list_compactions(self.chat_id), [])
+
     def test_unwired_compact_reports_error(self):
-        outcome = _execute(TOOL_NAME, {"tool_call_ids": ["A"],
-                                       "summary": "s"})
+        outcome = _execute(TOOL_NAME, {"summary": "s"})
         self.assertIn("error", outcome.result)
         self.assertIn("not available", outcome.result)
 
-    def test_metadata_labels_the_call_with_the_ids(self):
-        metadata = chat_tool_metadata(
-            TOOL_NAME, {"tool_call_ids": ["A", "B"], "summary": "s"})
-        self.assertEqual(metadata["label"], "compact A, B")
-        self.assertEqual(metadata["tool_call_ids"], ["A", "B"])
+    def test_metadata_labels_the_call(self):
+        metadata = chat_tool_metadata(TOOL_NAME, {"summary": "s"})
+        self.assertEqual(metadata["label"], "compact")
 
 
 class RegistryIsolationTests(unittest.TestCase):
@@ -294,7 +302,7 @@ class RegistryIsolationTests(unittest.TestCase):
     def test_v1_dispatch_rejects_compact(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             outcome = v1_execute_tool(
-                TOOL_NAME, {"tool_call_ids": ["A"], "summary": "s"},
+                TOOL_NAME, {"summary": "s"},
                 workspace=Path(tmpdir), shell=["/bin/sh"],
                 shell_kind="posix", timeout=5, max_output=1000,
             )
@@ -303,7 +311,7 @@ class RegistryIsolationTests(unittest.TestCase):
     def test_v2_dispatch_rejects_compact(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             outcome = v2_execute_tool(
-                TOOL_NAME, {"tool_call_ids": ["A"], "summary": "s"},
+                TOOL_NAME, {"summary": "s"},
                 workspace=Path(tmpdir), shell=["/bin/sh"],
                 shell_kind="posix", timeout=5, max_output=1000,
             )

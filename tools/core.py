@@ -447,12 +447,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         helper, goal 1). When either is ``None`` the tool reports an
         error instead of renaming.
 
-        ``compact_fn`` (optional) is the wired callable ``compact(ids,
-        summary) -> dict`` the ``compact`` tool (goal F2, chat registry
-        only) operates on: built per turn from the engine's store, it
-        validates the selection against the stored messages and records
-        the compaction through goal F1's API. When ``None`` the tool
-        reports an error instead of compacting.
+        ``compact_fn`` (optional) is the wired callable ``compact(summary)
+        -> dict`` the ``compact`` tool (goal C1, chat registry only)
+        operates on: built per turn from the engine's store, it collects
+        every eligible tool-result id (all but the most recent group) and
+        records the compaction through goal F1's API. When ``None`` the
+        tool reports an error instead of compacting.
         """
         if name not in routable:
             return ToolOutcome(
@@ -813,11 +813,7 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["label"] = (f'chat_rename "{title}"') if title \
                 else "chat_rename"
         elif name == "compact" and name in registered:
-            ids = arguments.get("tool_call_ids") or []
-            metadata["tool_call_ids"] = [str(t) for t in ids]
-            metadata["label"] = ("compact %s" % ", ".join(str(t) for t in ids)
-                                 if isinstance(ids, list) and ids
-                                 else "compact")
+            metadata["label"] = "compact"
         elif name in FEATURE_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _feature_label(name, arguments)

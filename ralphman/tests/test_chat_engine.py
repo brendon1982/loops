@@ -1023,7 +1023,7 @@ class ChatEngineTest(unittest.TestCase):
         compact_result = [m for m in tool_messages
                           if m["tool_call_id"] == "callc1"][0]
         self.assertIn("both files were missing", compact_result["content"])
-        self.assertIn("call1", compact_result["content"])
+        self.assertIn("2 tool result(s)", compact_result["content"])
         self.assertNotIn("error", compact_result["content"])
         # The assistant message carrying the compact call stays intact.
         assistant_with_call = [m for m in messages
@@ -1038,44 +1038,34 @@ class ChatEngineTest(unittest.TestCase):
             self.assertEqual(old["content"], new["content"])
             self.assertEqual(old["role"], new["role"])
 
-    def test_compact_tool_refuses_unknown_ids_without_side_effects(self):
-        # Goal F2: an unknown id is refused with the valid ids listed;
-        # nothing is recorded.
-        responses1 = [
+    def test_compact_tool_refuses_when_nothing_compactable(self):
+        # Goal C1: with only the most recent tool-result group stored
+        # (nothing older than the keep-recent guard), the compact call
+        # is refused with an error result; nothing is recorded.
+        responses = [
             {"content": "", "tool_calls": [{
                 "id": "call1", "type": "function",
                 "function": {"name": "read_file",
                              "arguments": '{"path": "missing.txt"}'}}]},
-            {"content": "turn one done"},
-        ]
-        chat_fn1, _ = fake_chat_fn(responses1)
-        self._turn(chat_fn1, text="first turn")
-        responses2 = [
-            {"content": "", "tool_calls": [{
-                "id": "call3",
-                "type": "function",
-                "function": {"name": "read_file",
-                             "arguments": '{"path": "missing3.txt"}'}}]},
             {"content": "", "tool_calls": [{
                 "id": "callc1",
                 "type": "function",
                 "function": {"name": "compact",
                              "arguments": json.dumps({
-                                 "tool_call_ids": ["nope"],
                                  "summary": "whatever",
                              })},
             }]},
             {"content": "done"},
         ]
-        chat_fn2, _ = fake_chat_fn(responses2)
-        result = self._turn(chat_fn2, text="second turn")
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn, text="only turn")
         self.assertEqual(result["reply"], "done")
         self.assertEqual(self.store.list_compactions(self.chat["id"]), [])
         messages = self.store.list_messages(self.chat["id"])
         compact_result = [m for m in messages if m["role"] == "tool"
                           and m["tool_call_id"] == "callc1"][0]
         self.assertIn("error", compact_result["content"])
-        self.assertIn("call1", compact_result["content"])  # valid ids listed
+        self.assertIn("nothing to compact", compact_result["content"])
 
     def test_mid_turn_compaction_strips_the_next_model_call(self):
         # Goal F3: a compact tool call mid-turn takes effect on the
