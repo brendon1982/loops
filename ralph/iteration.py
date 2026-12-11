@@ -138,6 +138,7 @@ def run_iteration(
                 "step": step,
                 "content": content,
                 "tool_calls": calls,
+                "usage": message.get("usage"),
             },
         )
 

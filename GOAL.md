@@ -1,56 +1,37 @@
-# Goal 65: Fix pipeline step tokens — iteration count is not tokens
+# Goal 66: Record token usage in the old ralph loop's JSONL logs
 
-Bug found during the usage investigation. `ralphman/coordinator.py`
-(around lines 722 and 758, `_run_review` and `_run_consolidation`)
-calls:
+Depends on goal 46 (already done: `shared/api_client.py::chat` — note
+the old loop calls `ralph.chat`, which resolves through the package
+namespace to the same shared client — attaches `message["usage"]`).
 
-```python
-self.store.finish_pipeline_step(
-    run_id, step_id, result.status,
-    tokens=getattr(result, "iterations", None),
-    ...)
-```
-
-The pipeline step's `tokens` column is being filled with the agent
-run's **iteration count**, not token counts. The Runs/pipeline UI
-renders this as "N tokens" (e.g. `board-pipeline.test.js` asserts
-"1200 tokens" from a fixture), so every pipeline step line has been
-reporting iterations as tokens.
-
-Depends on goal 63 (agent runner model_message events carry usage),
-which makes real numbers available.
+The legacy `ralph/` loop (the feeder path) writes `.ralph/<run>/
+iter-NN.jsonl` directly via `append_jsonl` (`ralph/iteration.py`).
+Its `assistant` event carries `{content, tool_calls}` and drops the
+usage from the model response.
 
 ## What to build
 
-1. **Real token totals on `AgentResult`.** Add a `tokens` field to
-   `ralphman/agent/runner.py::AgentResult` (default None/0),
-   accumulated the same way as goal 64: sum `prompt_tokens +
-   completion_tokens` across every model call's usage in the run,
-   skipping unknown usage. Populate it on every return path
-   (complete, failed, stopped, step limit).
+1. **`ralph/iteration.py`**: include `"usage": message.get("usage")`
+   in the `assistant` event written after each model call (around
+   line 127). When usage is absent the key is present with value None
+   — or, to keep the JSONL lean, omit the key entirely when None;
+   pick one and apply it consistently (recommendation: always include
+   the key, matching the event-payload contract used elsewhere).
 
-2. **Coordinator passes tokens, not iterations.** Both
-   `finish_pipeline_step` calls pass `tokens=result.tokens` (and keep
-   `steps=result.steps`). The `iterations` count is not stored on the
-   step today and should not be smuggled into the tokens column.
-
-3. **Tests:**
-   - agent runner with fake chats returning usage: `AgentResult.tokens`
-     is the summed total; without usage it stays None/0;
-   - coordinator with a fake runner: `finish_pipeline_step` receives
-     the runner's token total, not its iteration count;
-   - update any fixture/assertion in the JS or Python tests that
-     encoded the old (wrong) semantics.
+2. **Tests** (extend the existing ralph loop tests, which patch
+   `ralph.chat`):
+   - fake chat returning usage: the `assistant` JSONL line carries it;
+   - fake chat returning no usage: the line has `usage: None` (or no
+     key, per the choice above) and is otherwise unchanged.
 
 ## Constraints
 
-- No schema changes; the `tokens` column exists and keeps its meaning
-  (tokens).
-- Do not change `finish_pipeline_step`'s signature.
+- The JSONL format is additive-only: existing readers (the Logs view,
+  any external tooling) must keep working with old run directories.
+- Do not change any other event's shape in the JSONL.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Pipeline step lines report real token totals (or nothing when the
-  endpoint omits usage); the iteration-count-as-tokens bug is gone
-  and covered by a regression test.
+- Every `assistant` event in `.ralph` JSONL logs carries the model
+  call's usage when the endpoint provides it.
