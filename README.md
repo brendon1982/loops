@@ -241,15 +241,41 @@ python run_tests.py              # everything (Python + JS)
 run_tests.cmd                    # same, Windows
 ```
 
-Useful flags:
+**Reading the verdict (agents: read this first).** Every run ends with
+one or more unambiguous verdict lines — there is no need to grep for
+`Ran N tests` / `OK` / `FAILED`, and **you must not re-run the suite to
+double-check a result you can already see**:
+
+```text
+RESULT: PASS (65 python modules, 1417 tests, 0 failures)
+RESULT: PASS
+RESULT: PASS (js: PASS)
+```
+
+- Exit code `0` means everything that was selected passed; non-zero means
+  at least one module/suite failed (failed modules are listed, with their
+  full captured output printed before the summary table).
+- The summary table shows per-module PASS/FAIL with test counts and a
+  `total` row; the `RESULT:` lines are the authoritative verdict.
+- On a green run the per-module unittest output is captured, not echoed,
+  so `Ran N tests` / `OK` lines do not appear — that is expected, not a
+  missing summary. The counts are in the summary table instead.
+
+What to run, by intent:
 
 ```bash
+python run_tests.py              # full suite: Python + JS (pre-commit check)
+python run_tests.py --python-only  # Python modules only, no JS
+python run_tests.py js           # JS client tests only
+python run_tests.py ralphman     # only suites/modules whose name matches
+python run_tests.py ralphman loop  # several areas at once
 python run_tests.py --list       # show the suite names
-python run_tests.py ralphman     # only suites whose name matches
-python run_tests.py --python-only
-python run_tests.py --js-only
 python run_tests.py -v           # verbose unittest output
 ```
+
+A filter that matches no Python modules (e.g. `js`) automatically falls
+back to the sequential path, whose suite names include `js`, so the
+obvious invocation always does what it says.
 
 For a faster full run, `run_tests_parallel.py` shards every Python test
 module across worker processes instead of running whole suites
@@ -271,8 +297,9 @@ python run_tests_parallel.py -j 8     # 8 worker processes (default: os.cpu_coun
 
 Each module runs in its own subprocess with its output captured, so
 failures are reported per module (full output printed first, then a
-per-module PASS/FAIL summary table with wall time). The script exits
-non-zero if any module fails, so it works as a pre-commit check too.
+per-module PASS/FAIL summary table with test counts and wall time, then
+the `RESULT:` verdict lines described above). The script exits non-zero
+if any module fails, so it works as a pre-commit check too.
 
 Reach for the parallel runner for the full suite / pre-commit on
 multi-core machines; use the sequential `run_tests.py` when debugging a
@@ -305,6 +332,9 @@ The client code has behavior-based tests with a small DSL test harness
 ```bash
 node ralphman/tests/run-all.js
 ```
+
+Each test file prints `N passed, M failed`; the run ends with
+`RESULT: PASS` or `RESULT: FAIL` and exits non-zero on any failure.
 
 The client code is split into small modules under `ralphman/static/js/`
 (`api.js`, `nav.js`, `goals.js`, `chat.js`, `board.js`, `feeder.js`,
