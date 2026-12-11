@@ -15,8 +15,15 @@
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
   "duplicate_warning", "duplicate_blocked", "chat_updated",
-  "context_usage", "chat_reordered",
+  "context_usage",
 ];
+
+// Event types the server publishes on the global "chats" channel
+// (goal 78): chat-list-level events that must reach every tab, not just
+// the one attached to the reordered chat's own channel. The chat view
+// attaches the single EventSource to "chats" whenever no chat is
+// selected, so these are registered on channel streams too.
+const CHAT_CHANNEL_EVENTS = ["chat_reordered"];
 
 // Event types the server publishes on board-scoped channels: card
 // lifecycle and scheduler status on "board", goal-DB event rows
@@ -157,7 +164,14 @@ function createEventStream(deps) {
     const url = "/api/events?channel=" + encodeURIComponent(channel);
     state.source = new EventSource(url);
     state.kind = "channel";
-    for (const eventType of BOARD_EVENTS) {
+    // Board channels carry the board event set; the global "chats"
+    // channel carries the chat-list events (goal 78). Both dispatch
+    // through the same handler registry, so the chat view's
+    // chat_reordered subscriber fires whichever channel is live.
+    const eventTypes = channel === "chats"
+      ? CHAT_CHANNEL_EVENTS
+      : BOARD_EVENTS;
+    for (const eventType of eventTypes) {
       state.source.addEventListener(eventType, (event) => {
         let payload = {};
         try { payload = JSON.parse(event.data); } catch (_) { /* keep {} */ }

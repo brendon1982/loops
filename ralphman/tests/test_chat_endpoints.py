@@ -343,7 +343,7 @@ class ChatEndpointsTest(unittest.TestCase):
         _, b = _request(self.base + "/api/chats", "POST", {"title": "B"})
         _, c = _request(self.base + "/api/chats", "POST", {"title": "C"})
         events = []
-        q = chat_api.event_bus_module.bus.subscribe(b["id"])
+        q = chat_api.event_bus_module.bus.subscribe(chat_api.CHATS_CHANNEL)
         try:
             status, body = _request(
                 self.base + "/api/chats/%s/position" % b["id"], "POST",
@@ -351,7 +351,8 @@ class ChatEndpointsTest(unittest.TestCase):
         finally:
             while not q.empty():
                 events.append(q.get_nowait())
-            chat_api.event_bus_module.bus.unsubscribe(b["id"], q)
+            chat_api.event_bus_module.bus.unsubscribe(
+                chat_api.CHATS_CHANNEL, q)
         self.assertEqual(status, 200)
         self.assertEqual(body["id"], b["id"])
         self.assertEqual(body["position"], 2.5)
@@ -361,11 +362,41 @@ class ChatEndpointsTest(unittest.TestCase):
                          [a["id"], b["id"], c["id"]])
         self.assertEqual([ch["position"] for ch in listed["chats"]],
                          [1.0, 2.5, 3.0])
-        # The chat channel carried a chat_reordered event.
+        # The global "chats" channel carried a chat_reordered event
+        # (goal 78): any tab can listen there, not just the reordered
+        # chat's own channel.
         reordered = [e for e in events if e["type"] == "chat_reordered"]
         self.assertEqual(len(reordered), 1)
         self.assertEqual(reordered[0]["payload"],
                          {"chatId": b["id"], "position": 2.5})
+
+    def test_reorder_publishes_only_on_the_global_chats_channel(self):
+        # Documented decision (goal 78): the per-chat publish was
+        # dropped — the client listens on the global "chats" channel,
+        # so the reordered chat's own channel must stay silent.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_events = []
+        global_events = []
+        chat_q = chat_api.event_bus_module.bus.subscribe(created["id"])
+        global_q = chat_api.event_bus_module.bus.subscribe(
+            chat_api.CHATS_CHANNEL)
+        try:
+            status, _ = _request(
+                self.base + "/api/chats/%s/position" % created["id"],
+                "POST", {"position": 9.0})
+            self.assertEqual(status, 200)
+            while not chat_q.empty():
+                chat_events.append(chat_q.get_nowait())
+            while not global_q.empty():
+                global_events.append(global_q.get_nowait())
+        finally:
+            chat_api.event_bus_module.bus.unsubscribe(created["id"], chat_q)
+            chat_api.event_bus_module.bus.unsubscribe(
+                chat_api.CHATS_CHANNEL, global_q)
+        self.assertEqual(chat_events, [])
+        self.assertEqual([e["type"] for e in global_events],
+                         ["chat_reordered"])
 
     def test_reorder_non_numeric_position_is_400(self):
         _, created = _request(self.base + "/api/chats", "POST",

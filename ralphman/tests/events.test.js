@@ -213,6 +213,35 @@ describe("Event stream", () => {
     expect(sources[0].closed).toBeFalsy();
   });
 
+  it("dispatches chat_reordered events on the global chats channel", () => {
+    // Goal 78: chat_reordered is published on the global "chats"
+    // channel, so the channel stream must register a listener for it
+    // and dispatch the parsed payload to subscribers (the chat view's
+    // list re-sort depends on this).
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("chat_reordered", (payload) => seen.push(payload));
+    stream.attachChannel("chats");
+    expect(sources).toHaveLength(1);
+    expect(sources[0].url).toBe("/api/events?channel=chats");
+    sources[0].fire("chat_reordered", { chatId: "c1", position: 2.5 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].chatId).toBe("c1");
+    expect(seen[0].position).toBe(2.5);
+  });
+
+  it("the chats channel does not register board event listeners", () => {
+    // The "chats" channel carries only the chat-list events; board
+    // event types must not be wired on it (they are never published
+    // there).
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    stream.attachChannel("chats");
+    expect(sources[0].listeners["chat_reordered"]).toBeTruthy();
+    expect(sources[0].listeners["card_created"]).toBeFalsy();
+  });
+
   it("dispatches chat_updated events on the chat stream", () => {
     // chat_updated is a chat-channel event (published by the shared
     // rename helper); the stream must register a listener for it and

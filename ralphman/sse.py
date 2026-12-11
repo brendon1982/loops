@@ -14,6 +14,7 @@ import threading
 from urllib.parse import unquote, urlparse
 
 import board_api
+import chat_api
 import events as event_bus_module
 import paths
 from chats import ChatNotFoundError
@@ -32,8 +33,9 @@ def serve_sse(handler) -> None:
     channel: ``board`` (card create/move/delete and scheduler status
     changes), ``card-<id>`` (new event rows for that card's goal
     DB, published by the server-side poll-and-publish thread - see
-    :func:`board_api._ensure_card_poller`), or ``feature-<id>`` (the
-    feature's pipeline run/step/proposal events, goal 16). Either way
+    :func:`board_api._ensure_card_poller`), ``feature-<id>`` (the
+    feature's pipeline run/step/proposal events, goal 16), or ``chats``
+    (chat-list-level events such as ``chat_reordered``, goal 78). Either way
     the handler writes
     ``event:``/``data:`` frames until the client disconnects (write
     failure), the shutdown flag is set, or the subscriber's queue is
@@ -112,11 +114,13 @@ def serve_sse(handler) -> None:
 def validate_sse_channel(handler, channel: str) -> bool:
     """Validate a board-scoped SSE channel name; 400/404 on failure.
 
-    Returns True when the channel is valid. ``board`` is always
-    valid; ``card-<id>`` requires the card to exist and ``feature-<id>``
-    the feature to exist (404 otherwise).
+    Returns True when the channel is valid. ``board`` and ``chats``
+    (goal 78) are always valid; ``card-<id>`` requires the card to exist
+    and ``feature-<id>`` the feature to exist (404 otherwise).
     """
     if channel == board_api.BOARD_CHANNEL:
+        return True
+    if channel == chat_api.CHATS_CHANNEL:
         return True
     if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
         card_id = channel[len(board_api.CARD_CHANNEL_PREFIX):]
@@ -141,6 +145,6 @@ def validate_sse_channel(handler, channel: str) -> bool:
             handler._send_error_json("Feature not found: %s" % feature_id, 404)
         return False
     handler._send_error_json(
-        "Invalid channel: %r (allowed: board, card-<id>, feature-<id>)"
-        % channel, 400)
+        "Invalid channel: %r (allowed: board, chats, card-<id>, "
+        "feature-<id>)" % channel, 400)
     return False

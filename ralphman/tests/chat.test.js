@@ -44,9 +44,12 @@ describe("Chat view", () => {
   function createStreamStub() {
     const handlers = {};
     const attached = [];
+    const attachedChannels = [];
     return {
       attached,
+      attachedChannels,
       attach(chatId) { attached.push(chatId); },
+      attachChannel(channel) { attachedChannels.push(channel); },
       subscribe(type, fn) {
         (handlers[type] = handlers[type] || []).push(fn);
       },
@@ -1270,14 +1273,15 @@ describe("Chat view", () => {
     expect(streamStub.attached).toContain("c1");
   });
 
-  it("refresh() does not attach the stream when no chat is selected", async () => {
+  it("refresh() does not attach the chat stream when no chat is selected", async () => {
     setup();
     await chat.refresh();
-    // syncPanels() detaches the stream when the selection is cleared;
-    // a later refresh with no selection must not re-attach anything.
+    // syncPanels() moves the stream to the global "chats" channel when
+    // the selection is cleared (goal 78); a later refresh with no
+    // selection must not re-attach the chat stream.
     streamStub.attached.length = 0;
     await chat.refresh();
-    expect(streamStub.attached).toEqual([null]);
+    expect(streamStub.attached).toEqual([]);
   });
 
   it("the reconciliation net clears turnRunning when the server has no running turn", async () => {
@@ -1548,13 +1552,19 @@ describe("Chat view", () => {
     });
     chat.wire();
     await chat.refresh();
+    // No chat selected yet: the stream attached to the global "chats"
+    // channel (goal 78), so one EventSource already exists.
+    expect(sources).toHaveLength(1);
+    expect(sources[0].url).toBe("/api/events?channel=chats");
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
-    // The stream attached to the chat and the fake EventSource exists.
-    expect(sources).toHaveLength(1);
+    // Opening the chat re-created the stream on the chat channel.
+    expect(sources).toHaveLength(2);
+    expect(sources[0].closed).toBeTruthy();
+    expect(sources[1].url).toBe("/api/events?chatId=c1");
     // A context_usage frame arrives on the SSE stream: the meter updates
     // in place, no chat switch needed.
-    sources[0].fire("context_usage", {
+    sources[1].fire("context_usage", {
       chatId: "c1", promptTokens: 42000, completionTokens: 300,
       contextWindow: 128000, percent: 33,
     });
@@ -2065,6 +2075,43 @@ describe("Chat view", () => {
     expect(items[0].dataset.chatId).toBe("c2");
     expect(items[1].dataset.chatId).toBe("c1");
     expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
+  });
+
+  // -- cross-tab delivery via the global "chats" channel (goal 78) ----------
+
+  it("attaches the global chats channel when no chat is selected", async () => {
+    setup();
+    await chat.refresh();
+    // No chat selected: the single EventSource must be attached to the
+    // global "chats" channel so chat_reordered events from other tabs
+    // reach the list (goal 78). attach(null) would leave it closed.
+    expect(streamStub.attachedChannels).toContain("chats");
+    expect(streamStub.attached).not.toContain(null);
+  });
+
+  it("chat_reordered on the global channel re-sorts the list", async () => {
+    setup();
+    await chat.refresh();
+    // The stream is attached to the global "chats" channel (no chat
+    // selected) and another tab reordered c2: the event arrives on the
+    // live channel and the list re-sorts without a refresh.
+    expect(streamStub.attachedChannels).toContain("chats");
+    streamStub.emit("chat_reordered", { chatId: "c2", position: 0.5 });
+    const items = chatItems();
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.chatId).toBe("c2");
+    expect(items[1].dataset.chatId).toBe("c1");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
+  });
+
+  it("selecting a chat re-attaches the stream to the chat channel", async () => {
+    setup();
+    await chat.refresh();
+    expect(streamStub.attachedChannels).toContain("chats");
+    await chat.open("c1");
+    // With a chat selected the stream carries the chat again, so the
+    // per-chat events (messages, turn state) keep flowing.
+    expect(streamStub.attached).toContain("c1");
   });
 });
 

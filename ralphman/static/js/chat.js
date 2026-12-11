@@ -412,7 +412,11 @@ function createChatModule(deps) {
     setPanelVisible(false);
     state.seqTracker.reset();
     state.expandedSeqs.clear();
-    if (stream) stream.attach(null);
+    // No chat selected: attach the single EventSource to the global
+    // "chats" channel (goal 78) so chat_reordered events from other
+    // tabs still reach the list. attach(null) would leave the stream
+    // closed and the list deaf to reorders.
+    if (stream) stream.attachChannel("chats");
     setTurnRunning(false);
     el.chatTitle.textContent = "Chat";
     renderContextMeter(null);
@@ -434,7 +438,9 @@ function createChatModule(deps) {
     // a board interaction may have replaced the single EventSource with a
     // board channel stream, and without this re-attach the chat would
     // stay deaf to its events until the user switched chats and back.
-    // attach() is a no-op when the chat stream is already live.
+    // attach() is a no-op when the chat stream is already live. With no
+    // chat selected, syncPanels() has already attached the global
+    // "chats" channel (goal 78), so nothing to do here.
     if (stream && state.selected) stream.attach(state.selected);
   }
 
@@ -560,10 +566,10 @@ function createChatModule(deps) {
 
   // Fire the reorder exactly once (on drop). On success the dragging tab
   // applies the new position optimistically (goal 77): the `chat_reordered`
-  // event is published on the reordered chat's own bus channel, which the
-  // single-EventSource client is often not subscribed to (no chat selected,
-  // or the stream attached to a board/feature channel), so the local update
-  // must not depend on event delivery. Applying the same position twice is
+  // event is published on the global "chats" channel (goal 78), which the
+  // single-EventSource client is not subscribed to while the stream is
+  // attached to a chat or a board channel, so the local update must not
+  // depend on event delivery. Applying the same position twice is
   // idempotent — the `chat_reordered` handler and this update both just set
   // `chat.position` and re-sort. On failure the error is shown and a refresh
   // snaps the list back to the server's order (board.js's moveFeature

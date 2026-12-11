@@ -1,42 +1,66 @@
-# Progress — Goal 77: optimistic in-place reorder on drop
+# Progress — Goal 78: chat_reordered on a channel the client listens to
 
-## Done this iteration (iteration 6) — GOAL ACHIEVED
+## Done this iteration
 
-Root cause found and fixed. The two failing tests were **test bugs**, not
-client bugs: the drop event was fired without a preceding dragover, so
-`li.classList.contains("chat-drop-below")` was false and `dropPosition`
-computed the *midpoint* position (1.5) instead of the past-the-end
-position (3). The optimistic update ran correctly — it just applied
-position 1.5, which keeps c1 before c2. The iteration-5 "one flush is not
-enough" hypothesis was wrong; the probe showed the chain settles fine.
+**Server**
+- `ralphman/chat_api.py`: added `CHATS_CHANNEL = "chats"`; `reorder_chat`
+  now publishes `chat_reordered` on the global `chats` bus channel
+  INSTEAD of the per-chat channel. Decision documented in the docstring:
+  the client listens on the global channel (the chat view attaches to it
+  whenever no chat is selected), so the per-chat publish was dead weight
+  and was dropped — one delivery path.
+- `ralphman/sse.py`: `validate_sse_channel` accepts `chats` (always
+  valid, like `board`); error message and docstrings updated. Imports
+  `chat_api` for the constant (no circular import; verified).
 
-### Fix (tests only, chat.test.js)
+**Client**
+- `ralphman/static/js/events.js`: removed `chat_reordered` from
+  `KNOWN_EVENTS` (chat stream); added `CHAT_CHANNEL_EVENTS =
+  ["chat_reordered"]`; `connectChannel` registers `CHAT_CHANNEL_EVENTS`
+  when the channel is `"chats"`, `BOARD_EVENTS` otherwise.
+- `ralphman/static/js/chat.js`: `syncPanels()` now calls
+  `stream.attachChannel("chats")` instead of `stream.attach(null)` when
+  no chat is selected, so the list stays live for cross-tab reorders.
+  `refresh()` still re-attaches to the selected chat when one is
+  selected. Updated the goal-77 comment to reflect global-channel
+  delivery. Goal 77's optimistic update untouched (idempotent with the
+  event handler).
 
-- "a successful drop reorders the list optimistically without a refetch"
-  and "the optimistic update is idempotent with chat_reordered": added a
-  `dragover` at `clientY: 20` before the drop (the harness has no layout,
-  so clientY >= 12 means "below" — see the comment in `onChatDragOver`),
-  plus an assertion that the indicator is `chat-drop-below`, and a second
-  `await flush()` to let the un-awaited `reorderChat` chain settle.
-- The failure-path tests were already correct (midpoint position is still
-  a valid reorder; the API rejects it regardless).
+**Tests**
+- `test_chat_endpoints.py`: reorder test now subscribes on the `chats`
+  channel; new test asserts the per-chat channel receives NOTHING
+  (documents the drop decision).
+- `test_board_sse.py`: new `test_chats_channel_is_valid` (channel
+  accepted, subscribes, unsubscribes cleanly).
+- `events.test.js`: new tests — `chat_reordered` dispatches on the
+  `chats` channel stream; the `chats` channel does not register board
+  listeners.
+- `chat.test.js`: stream stub gained `attachChannel`/`attachedChannels`;
+  new tests — chats channel attached when no chat selected,
+  `chat_reordered` on it re-sorts the list, selecting a chat
+  re-attaches the chat stream. Updated two pre-existing tests that
+  assumed `attach(null)` (refresh-with-no-selection now expects `[]`
+  chat attaches; the real-EventSource context_usage test now expects
+  the initial `chats` source then the chat source).
 
-### Verification
+## Verification run
 
-- `node tests/chat.test.js`: **76 passed, 0 failed**.
-- `python run_tests.py`: **16/16 test files passed, RESULT: PASS**.
+- `node tests/run-all.js`: 16/16 files PASS.
+- `python run_tests.py`: JS PASS; Python 1447 tests, 1 failure:
+  `test_coordinator.SchedulerIntegrationTest.test_failed_goal_halts_queue_until_flag_clears`
+  — UNRELATED to goal 78 (coordinator/scheduler timing; goal 78 touches
+  chat_api/sse/chat.js/events.js only). It passed in isolation on a
+  stashed (clean) tree, suggesting flakiness under parallel load rather
+  than a regression.
 
-## Definition of done — met
+## Final verification (this iteration)
 
-- Dropping a chat reorders the list instantly in the dragging tab
-  (optimistic update in `reorderChat()`, chat.js), with no refresh needed;
-  failures snap back via the existing refresh path; the suite is green.
-- Client-side only; `events.js` untouched; the `chat_reordered`
-  subscription stays for goal 78 and the local update is idempotent with
-  it (both just set `chat.position` and re-sort).
+- `test_failed_goal_halts_queue_until_flag_clears` run 5x in isolation:
+  OK every time — confirmed flaky under parallel load, not a regression.
+- `python run_tests.py` full suite: **PASS** — 67 python modules,
+  1447 tests, 0 failures; JS 16/16 test files passed.
+- Committed as Goal 78.
 
-## Files changed (uncommitted at end of iteration 5, committed now)
+## Next step
 
-- `ralphman/static/js/chat.js` — optimistic update in `reorderChat()`.
-- `ralphman/tests/chat.test.js` — 3 new tests + `chatsFixture()` helper +
-  dragover-before-drop fix in the two optimistic tests.
+None — goal complete.

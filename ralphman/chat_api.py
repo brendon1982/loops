@@ -115,20 +115,35 @@ def rename_chat(chat_id: str, title: str) -> dict:
     return chat
 
 
+#: The global bus channel for chat-list-level events (goal 78). Any tab
+#: can subscribe via ``GET /api/events?channel=chats``; the chat view
+#: attaches to it whenever no chat is selected so a reorder in one tab
+#: reaches the list in every other tab.
+CHATS_CHANNEL = "chats"
+
+
 def reorder_chat(chat_id: str, position) -> dict:
-    """Set a chat's position and publish ``chat_reordered`` on its channel.
+    """Set a chat's position and publish ``chat_reordered`` globally.
 
     Goal 70: the HTTP entry point for chat reordering. Validates that
     ``position`` is a number (ValueError -> 400), writes it through the
     store's ``reorder_chat`` (ChatNotFoundError -> 404) and then
-    publishes the updated record's position on the chat's own bus
-    channel, mirroring the rename flow's ``chat_updated`` publish and
-    the board's ``card_moved`` pattern in ``board_api.py``.
+    publishes the updated record's position on the global ``chats``
+    bus channel (goal 78).
+
+    Delivery decision (goal 78): the event is published on ``chats``
+    ONLY, not on the reordered chat's own channel. The client has a
+    single EventSource, and the chat view attaches it to the ``chats``
+    channel whenever no chat is selected — the state a reorder is
+    performed from — so the global channel is the one the client is
+    actually listening to. The per-chat publish was dead weight in the
+    common case (the open chat's own stream is not where the list
+    lives) and dropping it keeps one delivery path instead of two.
     """
     if isinstance(position, bool) or not isinstance(position, (int, float)):
         raise ValueError("Position must be a number.")
     chat = paths.get_chat_store().reorder_chat(chat_id, float(position))
-    event_bus_module.bus.publish(chat_id, "chat_reordered", {
+    event_bus_module.bus.publish(CHATS_CHANNEL, "chat_reordered", {
         "chatId": chat["id"],
         "position": chat["position"],
     })

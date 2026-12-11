@@ -195,6 +195,20 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(
             event_bus_module.bus.subscriber_count("board"), 0)
 
+    def test_chats_channel_is_valid(self):
+        # Goal 78: the global "chats" channel (chat-list events such as
+        # chat_reordered) must be accepted like "board".
+        handler = FakeHandler("/api/events?channel=chats")
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed("chats"))
+            self.assertIsNone(handler.error_status)
+        finally:
+            sse.sse_shutdown.set()
+            thread.join(timeout=5)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("chats"), 0)
+
     def test_invalid_channel_is_400(self):
         handler = FakeHandler("/api/events?channel=nonsense")
         server.RalphManHandler._serve_sse(handler)
