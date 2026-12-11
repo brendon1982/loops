@@ -19,6 +19,191 @@
 // scrollBottom, textNode, renderEmpty, makeToggle and setHidden live in
 // dom.js (loaded before this file).
 
+// History-row reason labels (card_history.reason), shared by both
+// dialogs' history tabs via buildHistoryRow.
+const REASON_LABELS = {
+  create: "created", user: "moved by user", scheduler: "scheduler",
+  recovery: "recovery", stop: "stopped", status: "status change",
+};
+
+// Goal columns, in board order (mirrors board.COLUMNS). Shared by
+// board.js (the nested goal lists and the goal summary), the goal
+// dialog (history labels) and the feature dialog (goal rows).
+const GOAL_COLUMN_LABELS = {
+  backlog: "backlog", todo: "todo", wip: "wip",
+  done: "done", failed: "failed",
+};
+
+// The card title fallback used everywhere a title is rendered.
+function displayName(x) {
+  return x.title || "(untitled)";
+}
+
+// The "iter N · step M" label shared by every event bubble. The step
+// part is omitted when the event carries no step (or step 0).
+function eventLabel(event) {
+  return "iter " + (event.iteration || 0)
+    + (event.step ? " \u00b7 step " + event.step : "");
+}
+
+// Seq-dedupe tracker: the "seenSeqs Set + lastSeq + skip-if-seen +
+// track-max" pattern shared by the goal dialog's event thread, the
+// pipeline transcripts and the chat message list. `reset()` clears the
+// tracker (full re-render / dialog close); `shouldProcess(item)`
+// returns false when the item's seq was already seen (the caller
+// skips it) and otherwise records the seq and returns true. Items
+// without a seq always pass.
+function createSeqTracker() {
+  return {
+    seenSeqs: new Set(),
+    lastSeq: 0,
+    reset() {
+      this.seenSeqs.clear();
+      this.lastSeq = 0;
+    },
+    shouldProcess(item) {
+      if (item.seq === undefined) return true;
+      if (this.seenSeqs.has(item.seq)) return false;
+      this.seenSeqs.add(item.seq);
+      if (item.seq > this.lastSeq) this.lastSeq = item.seq;
+      return true;
+    },
+  };
+}
+
+// Stale-guarded loader: fetch, then check `isStale()` (the selection
+// may have changed while the request was in flight), apply the result
+// to state and render. On failure the same guard runs before the
+// fallback apply. Returns whether the result was applied.
+async function loadGuarded(fetcher, apply, isStale) {
+  try {
+    const data = await fetcher();
+    if (isStale()) return false;
+    apply(data);
+    return true;
+  } catch (err) {
+    if (isStale()) return false;
+    apply(null);
+    return true;
+  }
+}
+
+// Tab switching: toggle `.active` on the tab buttons and `hidden` on
+// the panels for the selected tab, then run the tab-specific side
+// effects via `onSelect(tab)`. `tabs` maps tab name -> { button,
+// panel }.
+function wireTabs({ tabs, onSelect }) {
+  return function setTab(tab) {
+    for (const name of Object.keys(tabs)) {
+      const entry = tabs[name];
+      entry.button.classList.toggle("active", name === tab);
+      setHidden(entry.panel, name !== tab);
+    }
+    if (onSelect) onSelect(tab);
+  };
+}
+
+// One nested goal row: title, column state, failed indicator. Built
+// once per goal id; later renders call `update` to mutate it in place
+// (the renderList keyed contract in dom.js). `options` carries the
+// view-specific extras:
+//   onRowClick(goalId) — row click handler (board.js opens the goal
+//     dialog; the feature dialog's rows carry buttons instead).
+//   onOpen(goalId) / onMove(goalId) — the Open/Move buttons (feature
+//     dialog only).
+//   canMove(column) — the Move button's visibility rule.
+function buildGoalRow(goal, options) {
+  const opts = options || {};
+  const row = document.createElement("div");
+  row.className = "board-goal-row board-goal-" + (goal.column || "?");
+  row.dataset.goalId = goal.id;
+  const title = document.createElement("span");
+  title.className = "board-goal-title";
+  row.appendChild(title);
+  const column = document.createElement("span");
+  column.className = "board-goal-column";
+  row.appendChild(column);
+  const failed = document.createElement("span");
+  failed.className = "board-goal-failed";
+  failed.textContent = "\u2716 failed";
+  row.appendChild(failed);
+  let openButton = null;
+  let moveButton = null;
+  if (opts.onOpen) {
+    // Open the goal dialog.
+    openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "board-goal-open";
+    openButton.textContent = "Open";
+    openButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      opts.onOpen(row.dataset.goalId);
+    });
+    row.appendChild(openButton);
+  }
+  if (opts.onMove) {
+    // Move: the caller's `canMove` rule decides visibility (the
+    // server is authoritative for the rest).
+    moveButton = document.createElement("button");
+    moveButton.type = "button";
+    moveButton.className = "board-goal-move";
+    moveButton.textContent = "Move";
+    moveButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      opts.onMove(row.dataset.goalId);
+    });
+    row.appendChild(moveButton);
+  }
+  if (opts.onRowClick) {
+    // Clicking the goal opens the goal dialog (the feature card's own
+    // click handler must not fire).
+    row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      opts.onRowClick(row.dataset.goalId);
+    });
+  }
+
+  function update(next) {
+    row.className = "board-goal-row board-goal-" + (next.column || "?");
+    title.textContent = displayName(next);
+    column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
+    failed.hidden = next.column !== "failed";
+    if (moveButton) {
+      moveButton.hidden = !opts.canMove(next.column);
+    }
+  }
+
+  update(goal);
+  return { key: goal.id, node: row, update };
+}
+
+// The shared history-row renderer, used by both the goal and the
+// feature dialog (feature history lives in the same card_history
+// table). `labels` picks the column-label map: goal columns vs
+// feature statuses. Renders date, from \u2192 to, reason, and appends
+// \u00b7 exit_status and \u00b7 error when present.
+function buildHistoryRow(row, labels) {
+  const div = document.createElement("div");
+  div.className = "board-history-row";
+  const text = textNode("board-history-text", "");
+  div.appendChild(text);
+
+  function update(next) {
+    const from = next.from_column
+      ? labels[next.from_column] || next.from_column : "\u2014";
+    const to = labels[next.to_column] || next.to_column;
+    const reason = REASON_LABELS[next.reason] || next.reason || "?";
+    let line = formatDate(next.created) + " \u2014 " + from
+      + " \u2192 " + to + " (" + reason + ")";
+    if (next.exit_status) line += " \u00b7 " + next.exit_status;
+    if (next.error) line += " \u00b7 " + next.error;
+    text.textContent = line;
+  }
+
+  update(row);
+  return { key: row.id, node: div, update };
+}
+
 // Thin board wrapper: resolves the #board-message element itself so
 // board.js and the dialog modules keep calling setMessage(text, severity).
 function setMessage(text, severity) {
@@ -133,8 +318,7 @@ function buildEventWrapper(event, style) {
     + " board-event-" + style;
   const label = document.createElement("div");
   label.className = "board-event-label";
-  label.textContent = "iter " + (event.iteration || 0)
-    + (event.step ? " \u00b7 step " + event.step : "");
+  label.textContent = eventLabel(event);
   wrapper.appendChild(label);
   return wrapper;
 }
@@ -205,8 +389,7 @@ function buildCollapsible(event, summaryText, detailText, expandedSeqs) {
   div.className = "board-event board-event-collapsible";
   const label = document.createElement("div");
   label.className = "board-event-label";
-  label.textContent = "iter " + (event.iteration || 0)
-    + (event.step ? " \u00b7 step " + event.step : "");
+  label.textContent = eventLabel(event);
   div.appendChild(label);
   const toggle = document.createElement("button");
   toggle.type = "button";

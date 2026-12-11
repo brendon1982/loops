@@ -98,16 +98,10 @@ function createBoardModule(deps) {
   // The column labels live in board-pipeline.js (the feature dialog's
   // history tab is the only consumer).
   const COLUMNS = ["draft", "running", "reviewing", "complete", "attention"];
-  // Goal columns, in board order (mirrors board.COLUMNS).
+  // Goal columns, in board order (mirrors board.COLUMNS). The column
+  // labels and the history-row reason labels live in board-helpers.js
+  // (shared with the dialog modules).
   const GOAL_COLUMNS = ["backlog", "todo", "wip", "done", "failed"];
-  const GOAL_COLUMN_LABELS = {
-    backlog: "backlog", todo: "todo", wip: "wip",
-    done: "done", failed: "failed",
-  };
-  const REASON_LABELS = {
-    create: "created", user: "moved by user", scheduler: "scheduler",
-    recovery: "recovery", stop: "stopped", status: "status change",
-  };
   const DESC_MAX = 160;
 
   const state = {
@@ -139,9 +133,8 @@ function createBoardModule(deps) {
   // expanded run ids; board.js keeps the selection
   // (`selectedFeature`), the tab state, the SSE wiring and the dialog
   // shell, and delegates through this facade. The shared builders it
-  // needs (setMessage, buildEventNode) live in board-helpers.js; the
-  // history-row builder and the duration formatter stay here (the goal
-  // dialog uses them too) and are handed over here.
+  // needs (setMessage, buildEventNode, buildHistoryRow) live in
+  // board-helpers.js and are read as shared globals.
   const pipeline = createPipelineModule({
     api,
     el,
@@ -155,11 +148,6 @@ function createBoardModule(deps) {
       renderFeatureDialog: (feature) => featureDialog.render(feature),
       openGoal: (cardId) => goalDialog.open(cardId),
     },
-    boardHelpers: {
-      setMessage,
-      buildEventNode,
-      buildHistoryRow,
-    },
   });
 
   // The feature dialog (goal 60): its own module owns the dialog's
@@ -168,7 +156,8 @@ function createBoardModule(deps) {
   // (`selectedFeature`), the tab state, the SSE wiring and the Stop
   // action, and delegates through this facade. The pipeline section
   // and the tab switcher live in board-pipeline.js (goal 59) and are
-  // handed in as the `pipeline` facade.
+  // handed in as the `pipeline` facade. The shared builders it needs
+  // (setMessage) live in board-helpers.js.
   const featureDialog = createFeatureDialogModule({
     api,
     el,
@@ -183,17 +172,14 @@ function createBoardModule(deps) {
       openGoal: (cardId) => goalDialog.open(cardId),
     },
     pipeline,
-    boardHelpers: {
-      setMessage,
-    },
   });
 
   // The goal dialog (goal 58): its own module owns the dialog's state
   // and rendering; board.js keeps the selection (`selectedGoal`), the
   // SSE wiring and the Stop button, and delegates through this facade.
-  // The shared builders it needs (setMessage, buildEventNode) live in
-  // board-helpers.js; the history-row builder and the duration
-  // formatter stay here (the feature dialog uses them too).
+  // The shared builders it needs (setMessage, buildEventNode,
+  // buildHistoryRow) live in board-helpers.js and are read as shared
+  // globals.
   const goalDialog = createGoalDialogModule({
     api,
     el,
@@ -206,11 +192,6 @@ function createBoardModule(deps) {
       attachStreams,
       refresh,
       setRunning,
-    },
-    boardHelpers: {
-      setMessage,
-      buildEventNode,
-      buildHistoryRow,
     },
   });
 
@@ -344,7 +325,7 @@ function createBoardModule(deps) {
     function update(next, nextColumn) {
       div.dataset.column = nextColumn;
       div.className = "board-card board-feature board-feature-" + nextColumn;
-      title.textContent = next.title || "(untitled)";
+      title.textContent = displayName(next);
       attention.hidden = !next.needs_attention;
       desc.textContent = next.description
         ? truncate(next.description, DESC_MAX) : "";
@@ -355,7 +336,9 @@ function createBoardModule(deps) {
         ? "1 pipeline round" : rounds + " pipeline rounds";
       roundLine.hidden = rounds <= 0;
       renderList(goals, next.cards || [], (goal) => goal.id,
-        (goal) => buildGoalRow(goal));
+        (goal) => buildGoalRow(goal, {
+          onRowClick: (goalId) => goalDialog.open(goalId),
+        }));
       stop.hidden = nextColumn !== "running";
     }
 
@@ -390,39 +373,9 @@ function createBoardModule(deps) {
     return max;
   }
 
-  // One nested goal row: title, column state, failed indicator. Built
-  // once per goal id; later renders call `update` to mutate it in place.
-  function buildGoalRow(goal) {
-    const row = document.createElement("div");
-    row.className = "board-goal-row board-goal-" + (goal.column || "?");
-    row.dataset.goalId = goal.id;
-    const title = document.createElement("span");
-    title.className = "board-goal-title";
-    row.appendChild(title);
-    const column = document.createElement("span");
-    column.className = "board-goal-column";
-    row.appendChild(column);
-    const failed = document.createElement("span");
-    failed.className = "board-goal-failed";
-    failed.textContent = "\u2716 failed";
-    row.appendChild(failed);
-    // Clicking the goal opens the goal dialog (the feature card's own
-    // click handler must not fire).
-    row.addEventListener("click", (event) => {
-      event.stopPropagation();
-      goalDialog.open(row.dataset.goalId);
-    });
-
-    function update(next) {
-      row.className = "board-goal-row board-goal-" + (next.column || "?");
-      title.textContent = next.title || "(untitled)";
-      column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
-      failed.hidden = next.column !== "failed";
-    }
-
-    update(goal);
-    return { key: goal.id, node: row, update };
-  }
+  // The nested goal row builder lives in board-helpers.js
+  // (buildGoalRow); board.js passes the row-click handler that opens
+  // the goal dialog.
 
   // -- drag and drop --------------------------------------------------------
 
@@ -585,36 +538,9 @@ function createBoardModule(deps) {
   //
   // The pipeline section, its history tab and the tab switcher live in
   // board-pipeline.js (goal 59); board.js delegates through the
-  // `pipeline` facade. What stays here is the shared history-row
-  // builder (both dialogs use it). The duration formatter lives in
-  // format.js.
-
-  // The shared history-row renderer, used by both the goal and the
-  // feature dialog (feature history lives in the same card_history
-  // table). `labels` picks the column-label map: goal columns vs
-  // feature statuses. Renders date, from \u2192 to, reason, and appends
-  // \u00b7 exit_status and \u00b7 error when present.
-  function buildHistoryRow(row, labels) {
-    const div = document.createElement("div");
-    div.className = "board-history-row";
-    const text = textNode("board-history-text", "");
-    div.appendChild(text);
-
-    function update(next) {
-      const from = next.from_column
-        ? labels[next.from_column] || next.from_column : "\u2014";
-      const to = labels[next.to_column] || next.to_column;
-      const reason = REASON_LABELS[next.reason] || next.reason || "?";
-      let line = formatDate(next.created) + " \u2014 " + from
-        + " \u2192 " + to + " (" + reason + ")";
-      if (next.exit_status) line += " \u00b7 " + next.exit_status;
-      if (next.error) line += " \u00b7 " + next.error;
-      text.textContent = line;
-    }
-
-    update(row);
-    return { key: row.id, node: div, update };
-  }
+  // `pipeline` facade. The shared history-row builder lives in
+  // board-helpers.js (both dialogs use it). The duration formatter
+  // lives in format.js.
 
   // -- SSE wiring ----------------------------------------------------------------
 

@@ -30,21 +30,13 @@
 //   pipeline — the pipeline module facade (board-pipeline.js): reset(),
 //             load(), setFeatureTab(), renderFeaturePipeline(),
 //             loadFeatureHistory().
-//   boardHelpers — the shared builders board.js passes in:
-//             { setMessage }. board-helpers.js provides it; textNode,
-//             clear and renderList are globals from board-helpers.js /
-//             dom.js.
+//
+// The shared builders (setMessage, buildGoalRow) live in
+// board-helpers.js and are read as shared globals, like textNode,
+// clear and renderList from dom.js.
 
 function createFeatureDialogModule(deps) {
-  const { api, el, shared, pipeline, boardHelpers } = deps;
-  const { setMessage } = boardHelpers;
-
-  // Goal columns, in board order (mirrors board.COLUMNS). Used to label
-  // the dialog goal rows.
-  const GOAL_COLUMN_LABELS = {
-    backlog: "backlog", todo: "todo", wip: "wip",
-    done: "done", failed: "failed",
-  };
+  const { api, el, shared, pipeline } = deps;
 
   // Dialog-local state (goal 60): the edit-form flag. `selectedFeature`
   // stays shared with board.js and is read through the `shared`
@@ -159,58 +151,19 @@ function createFeatureDialogModule(deps) {
       return;
     }
     renderList(el.featureGoals, cards, (goal) => goal.id,
-      (goal) => buildGoalRow(goal));
+      (goal) => buildDialogGoalRow(goal));
   }
 
-  // One dialog goal row: the nested-row content plus the Open/Move
-  // buttons. Built once per goal id; `update` mutates it in place.
-  function buildGoalRow(goal) {
-    const row = document.createElement("div");
-    row.className = "board-goal-row board-goal-" + (goal.column || "?");
-    row.dataset.goalId = goal.id;
-    const title = document.createElement("span");
-    title.className = "board-goal-title";
-    row.appendChild(title);
-    const column = document.createElement("span");
-    column.className = "board-goal-column";
-    row.appendChild(column);
-    const failed = document.createElement("span");
-    failed.className = "board-goal-failed";
-    failed.textContent = "\u2716 failed";
-    row.appendChild(failed);
-    // Open the goal dialog.
-    const openButton = document.createElement("button");
-    openButton.type = "button";
-    openButton.className = "board-goal-open";
-    openButton.textContent = "Open";
-    openButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      shared.openGoal(row.dataset.goalId);
+  // One dialog goal row: the shared buildGoalRow (board-helpers.js)
+  // with the Open/Move buttons and the Move visibility rule (Move
+  // exists only for backlog-equivalent states; the server is
+  // authoritative for the rest).
+  function buildDialogGoalRow(goal) {
+    return buildGoalRow(goal, {
+      onOpen: (goalId) => shared.openGoal(goalId),
+      onMove: (goalId) => moveGoal(goalId, "todo"),
+      canMove: (column) => column === "backlog" || column === "todo",
     });
-    row.appendChild(openButton);
-    // Move: backlog-equivalent states only (backlog/todo); the server
-    // is authoritative for the rest.
-    const moveButton = document.createElement("button");
-    moveButton.type = "button";
-    moveButton.className = "board-goal-move";
-    moveButton.textContent = "Move";
-    moveButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      moveGoal(row.dataset.goalId, "todo");
-    });
-    row.appendChild(moveButton);
-
-    function update(next) {
-      row.className = "board-goal-row board-goal-" + (next.column || "?");
-      title.textContent = next.title || "(untitled)";
-      column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
-      failed.hidden = next.column !== "failed";
-      // The Move button exists only for backlog-equivalent states.
-      moveButton.hidden = !(next.column === "backlog" || next.column === "todo");
-    }
-
-    update(goal);
-    return { key: goal.id, node: row, update };
   }
 
   // Move a goal (card) to a column via the card move endpoint.

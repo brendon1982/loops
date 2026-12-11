@@ -20,21 +20,14 @@
 //             setRunning(running). Everything else (the event thread,
 //             the iteration rail, the Goal-tab blocks, the edit form)
 //             is private to this module.
-//   boardHelpers — the shared builders board.js passes in:
-//             { setMessage, buildEventNode, buildHistoryRow }. board-
-//             helpers.js provides all three and they are handed over
-//             here. The duration formatter lives in format.js.
+//
+// The shared builders (setMessage, buildEventNode, buildHistoryRow,
+// GOAL_COLUMN_LABELS, createSeqTracker, loadGuarded, wireTabs) live in
+// board-helpers.js and are read as shared globals. The duration
+// formatter lives in format.js.
 
 function createGoalDialogModule(deps) {
-  const { api, el, shared, boardHelpers } = deps;
-  const { setMessage, buildEventNode, buildHistoryRow } = boardHelpers;
-
-  // Goal columns, in board order (mirrors board.COLUMNS). Used to
-  // label the history rows.
-  const GOAL_COLUMN_LABELS = {
-    backlog: "backlog", todo: "todo", wip: "wip",
-    done: "done", failed: "failed",
-  };
+  const { api, el, shared } = deps;
 
   // Dialog-local state (goal 58): the event thread (replay/dedupe),
   // the Events tab's iteration rail, the Goal tab's blocks, and the
@@ -44,9 +37,8 @@ function createGoalDialogModule(deps) {
   // same seq-keyed Set, so it is handed in via deps.
   const state = {
     // Goal-dialog event state (replay/dedupe, per the old side pane).
-    seenSeqs: new Set(),
+    seqTracker: createSeqTracker(),
     expandedSeqs: deps.expandedSeqs,
-    lastSeq: 0,
     // Goal-dialog Events tab (goal 43): the full event list (kept so
     // selection changes re-render without a refetch), the goal DB's
     // iterations rows, and the selected iteration (null = "All").
@@ -76,11 +68,7 @@ function createGoalDialogModule(deps) {
   // matches the selected iteration, so switching selection re-renders
   // without a refetch.
   function appendEvent(event) {
-    if (event.seq !== undefined) {
-      if (state.seenSeqs.has(event.seq)) return;
-      state.seenSeqs.add(event.seq);
-      if (event.seq > state.lastSeq) state.lastSeq = event.seq;
-    }
+    if (!state.seqTracker.shouldProcess(event)) return;
     state.goalEvents.push(event);
     if (!eventMatchesSelection(event)) return;
     const div = buildEventNode(event, state.expandedSeqs);
@@ -102,15 +90,12 @@ function createGoalDialogModule(deps) {
   // in the DOM.
   function renderEvents(events) {
     state.goalEvents = (events || []).slice();
-    state.seenSeqs.clear();
-    state.lastSeq = 0;
-    // Seed the dedupe set with the replayed seqs: the SSE channel and
-    // the paged replay can overlap, and a replayed seq must not be
+    // Seed the dedupe tracker with the replayed seqs: the SSE channel
+    // and the paged replay can overlap, and a replayed seq must not be
     // appended a second time when it arrives live.
+    state.seqTracker.reset();
     for (const event of state.goalEvents) {
-      if (event.seq === undefined) continue;
-      state.seenSeqs.add(event.seq);
-      if (event.seq > state.lastSeq) state.lastSeq = event.seq;
+      state.seqTracker.shouldProcess(event);
     }
     renderFilteredEvents();
   }
@@ -221,9 +206,8 @@ function createGoalDialogModule(deps) {
 
   // -- goal dialog: history --------------------------------------------------
 
-  // The shared history-row builder lives in board.js (the feature
-  // dialog renders the same rows with feature-status labels); it is
-  // passed in via boardHelpers.buildHistoryRow.
+  // The shared history-row builder lives in board-helpers.js (the
+  // feature dialog renders the same rows with feature-status labels).
 
   function renderHistory(rows) {
     if (!rows || rows.length === 0) {
@@ -243,21 +227,29 @@ function createGoalDialogModule(deps) {
     }
   }
 
+  // The tab switcher (goal 42): wireTabs toggles the buttons and
+  // panels; the side effects (history load / detail extras load) run
+  // in onSelect.
+  const applyGoalTab = wireTabs({
+    tabs: {
+      goal: { button: el.goalTabGoal, panel: el.goalDetail },
+      events: { button: el.goalTabEvents, panel: el.goalEventsWrap },
+      history: { button: el.goalTabHistory, panel: el.goalHistory },
+    },
+    onSelect: (tab) => {
+      state.goalTab = tab;
+      if (tab === "history" && shared.getSelectedGoal()) {
+        loadHistory(shared.getSelectedGoal());
+      }
+      if (tab === "goal" && shared.getSelectedGoal()) {
+        loadGoalDetailExtras(shared.getSelectedGoal());
+      }
+    },
+  });
+
   function setGoalTab(tab) {
-    state.goalTab = tab === "history" ? "history"
-      : (tab === "goal" ? "goal" : "events");
-    el.goalTabGoal.classList.toggle("active", state.goalTab === "goal");
-    el.goalTabEvents.classList.toggle("active", state.goalTab === "events");
-    el.goalTabHistory.classList.toggle("active", state.goalTab === "history");
-    setHidden(el.goalDetail, state.goalTab !== "goal");
-    setHidden(el.goalEventsWrap, state.goalTab !== "events");
-    setHidden(el.goalHistory, state.goalTab !== "history");
-    if (state.goalTab === "history" && shared.getSelectedGoal()) {
-      loadHistory(shared.getSelectedGoal());
-    }
-    if (state.goalTab === "goal" && shared.getSelectedGoal()) {
-      loadGoalDetailExtras(shared.getSelectedGoal());
-    }
+    applyGoalTab(tab === "history" ? "history"
+      : (tab === "goal" ? "goal" : "events"));
   }
 
   // -- goal dialog: the "Goal" tab (goal 42) ----------------------------------
@@ -496,43 +488,37 @@ function createGoalDialogModule(deps) {
     ]);
   }
 
+  // The three loaders share one shape (fetch → stale-check against
+  // the selection → set state → render, with the same fallback on
+  // failure), so they go through loadGuarded (board-helpers.js).
   async function loadGoalDetailTags(cardId) {
-    try {
-      const data = await api.cardTags(cardId);
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailTags = data.tags || [];
-      renderGoalTags();
-    } catch (err) {
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailTags = [];
-      renderGoalTags();
-    }
+    await loadGuarded(
+      () => api.cardTags(cardId),
+      (data) => {
+        state.goalDetailTags = (data && data.tags) || [];
+        renderGoalTags();
+      },
+      () => shared.getSelectedGoal() !== cardId);
   }
 
   async function loadGoalDetailLinks(cardId) {
-    try {
-      const data = await api.cardLinks(cardId);
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailLinks = data.links || [];
-      renderGoalLinks();
-    } catch (err) {
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailLinks = [];
-      renderGoalLinks();
-    }
+    await loadGuarded(
+      () => api.cardLinks(cardId),
+      (data) => {
+        state.goalDetailLinks = (data && data.links) || [];
+        renderGoalLinks();
+      },
+      () => shared.getSelectedGoal() !== cardId);
   }
 
   async function loadGoalDetailComments(cardId) {
-    try {
-      const data = await api.cardComments(cardId);
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailComments = data.comments || [];
-      renderGoalComments();
-    } catch (err) {
-      if (shared.getSelectedGoal() !== cardId) return;
-      state.goalDetailComments = [];
-      renderGoalComments();
-    }
+    await loadGuarded(
+      () => api.cardComments(cardId),
+      (data) => {
+        state.goalDetailComments = (data && data.comments) || [];
+        renderGoalComments();
+      },
+      () => shared.getSelectedGoal() !== cardId);
   }
 
   // -- goal dialog: open/close ------------------------------------------------
@@ -541,9 +527,8 @@ function createGoalDialogModule(deps) {
     if (!el.goalDialog) return;
     setHidden(el.goalDialog, !shared.getSelectedGoal());
     if (!shared.getSelectedGoal()) {
-      state.seenSeqs.clear();
+      state.seqTracker.reset();
       state.expandedSeqs.clear();
-      state.lastSeq = 0;
       state.editingGoal = false;
       state.goalDetailCard = null;
       state.goalDetailTags = [];

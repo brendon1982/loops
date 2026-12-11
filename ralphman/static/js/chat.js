@@ -33,7 +33,8 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
-    seenSeqs: new Set(), // seqs already rendered, for dedupe on replay
+    // Seqs already rendered, for dedupe on replay (board-helpers.js).
+    seqTracker: createSeqTracker(),
     // Per-chat expansion state for collapsible tool bubbles, keyed by
     // message seq. A full re-render (reconnect refetch) restores the
     // bubbles the user had expanded; opening a different chat starts
@@ -302,10 +303,7 @@ function createChatModule(deps) {
 
   // Append one message to the thread, skipping seqs already rendered.
   function appendMessage(message) {
-    if (message.seq !== undefined) {
-      if (state.seenSeqs.has(message.seq)) return;
-      state.seenSeqs.add(message.seq);
-    }
+    if (!state.seqTracker.shouldProcess(message)) return;
     let div;
     if (message.role === "assistant" && Array.isArray(message.tool_calls)
         && message.tool_calls.length > 0) {
@@ -412,7 +410,7 @@ function createChatModule(deps) {
       return;
     }
     setPanelVisible(false);
-    state.seenSeqs.clear();
+    state.seqTracker.reset();
     state.expandedSeqs.clear();
     if (stream) stream.attach(null);
     setTurnRunning(false);
@@ -684,7 +682,7 @@ function createChatModule(deps) {
   // bottom, regardless of where the scroll position was before.
   function renderMessages(messages) {
     el.chatMessages.innerHTML = "";
-    state.seenSeqs.clear();
+    state.seqTracker.reset();
     for (const message of messages) {
       appendMessage(message);
     }

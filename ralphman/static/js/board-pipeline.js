@@ -23,14 +23,14 @@
 //             refresh(), renderFeatureDialog(feature). Everything else
 //             (the pipeline payload, the per-step transcript state, the
 //             expanded run ids) is private to this module.
-//   boardHelpers — the shared builders board.js passes in:
-//             { setMessage, buildEventNode, buildHistoryRow }. board-
-//             helpers.js provides all three and they are handed over
-//             here. The duration formatter lives in format.js.
+//
+// The shared builders (setMessage, buildEventNode, buildHistoryRow,
+// createSeqTracker, wireTabs, displayName) live in board-helpers.js
+// and are read as shared globals. The duration formatter lives in
+// format.js.
 
 function createPipelineModule(deps) {
-  const { api, el, shared, boardHelpers } = deps;
-  const { setMessage, buildEventNode, buildHistoryRow } = boardHelpers;
+  const { api, el, shared } = deps;
 
   // The class of the empty-placeholder <pre> the pipeline section puts in
   // its empty containers ("No pipeline runs yet." / "No events recorded.").
@@ -53,7 +53,9 @@ function createPipelineModule(deps) {
   // so it is handed in via deps.
   const state = {
     pipeline: null,        // the last /pipeline payload for the dialog
-    pipelineSteps: {},     // stepId -> { loaded, seenSeqs, lastSeq }
+    // stepId -> { loaded, tracker } — the per-step transcript state:
+    // the loaded flag plus the seq-dedupe tracker (board-helpers.js).
+    pipelineSteps: {},
     expandedRuns: new Set(),
     expandedSeqs: deps.expandedSeqs,
   };
@@ -140,7 +142,7 @@ function createPipelineModule(deps) {
     } else if (failed.length > 0) {
       why = failed.length + (failed.length === 1
         ? " goal failed" : " goals failed") + ": "
-        + failed.map((card) => card.title || "(untitled)").join(", ")
+        + failed.map((card) => displayName(card)).join(", ")
         + ". Resolve the failed goal(s) to clear the flag.";
     }
     if (why) {
@@ -264,7 +266,7 @@ function createPipelineModule(deps) {
     div.dataset.proposalId = String(proposal.id);
     const title = document.createElement("div");
     title.className = "board-pipeline-proposal-title";
-    title.textContent = proposal.title || "(untitled)";
+    title.textContent = displayName(proposal);
     div.appendChild(title);
     if (proposal.rationale) {
       div.appendChild(textNode("board-pipeline-proposal-rationale",
@@ -293,7 +295,7 @@ function createPipelineModule(deps) {
     const key = String(stepId);
     const stepState = state.pipelineSteps[key]
       || (state.pipelineSteps[key] = {
-        loaded: false, seenSeqs: new Set(), lastSeq: 0,
+        loaded: false, tracker: createSeqTracker(),
       });
     if (stepState.loaded) return;
     stepState.loaded = true;
@@ -323,11 +325,7 @@ function createPipelineModule(deps) {
   // Append one pipeline event to a transcript, deduped by seq (the SSE
   // channel and the paged replay can overlap).
   function appendPipelineEvent(container, stepState, event) {
-    if (event.seq !== undefined) {
-      if (stepState.seenSeqs.has(event.seq)) return;
-      stepState.seenSeqs.add(event.seq);
-      if (event.seq > stepState.lastSeq) stepState.lastSeq = event.seq;
-    }
+    if (!stepState.tracker.shouldProcess(event)) return;
     const div = buildEventNode(event, state.expandedSeqs);
     if (!div) return;
     // Drop the "No events recorded." placeholder when real events land.
@@ -470,15 +468,21 @@ function createPipelineModule(deps) {
 
   // -- feature dialog: tab switcher ------------------------------------------
 
+  // The tab switcher: wireTabs toggles the buttons and panels; the
+  // side effect (recording the tab in board.js's state) runs in
+  // onSelect.
+  const applyFeatureTab = wireTabs({
+    tabs: {
+      goals: { button: el.featureTabGoals, panel: el.featureGoals },
+      pipeline: { button: el.featureTabPipeline, panel: el.featurePipeline },
+      history: { button: el.featureTabHistory, panel: el.featureHistory },
+    },
+    onSelect: (tab) => shared.setFeatureTab(tab),
+  });
+
   function setFeatureTab(tab) {
-    shared.setFeatureTab(tab === "pipeline" ? "pipeline"
+    applyFeatureTab(tab === "pipeline" ? "pipeline"
       : tab === "history" ? "history" : "goals");
-    el.featureTabGoals.classList.toggle("active", shared.getFeatureTab() === "goals");
-    el.featureTabPipeline.classList.toggle("active", shared.getFeatureTab() === "pipeline");
-    el.featureTabHistory.classList.toggle("active", shared.getFeatureTab() === "history");
-    setHidden(el.featureGoals, shared.getFeatureTab() !== "goals");
-    setHidden(el.featurePipeline, shared.getFeatureTab() !== "pipeline");
-    setHidden(el.featureHistory, shared.getFeatureTab() !== "history");
   }
 
   return {

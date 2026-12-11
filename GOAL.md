@@ -1,83 +1,91 @@
-# Goal 73: Extract generic DOM helpers into dom.js
+# Goal 74: Consolidate shared board helpers in board-helpers.js
 
-Depends on goal 72 (format.js exists; `truncate`/`formatDate` have
+Depends on goals 72 and 73 (format.js and the dom.js helpers exist;
+`truncate`/`formatDate`/`textNode`/`isAtBottom`/`scrollBottom` have
 moved out of board-helpers.js).
 
 ## Context
 
-`ralphman/static/js/dom.js` is the tiny DOM helper layer (h,
-renderList, clear, byId). The board refactor audit found several
-generic DOM patterns that live in view modules but belong in dom.js,
-plus duplicated implementations in chat.js and feeder.js.
+`ralphman/static/js/board-helpers.js` is the shared scope for the
+board view modules (loaded before board.js and the dialog modules).
+The refactor audit found board-specific duplication that belongs
+here: constants and builders copy-pasted across board.js,
+board-goal-dialog.js, board-feature-dialog.js and board-pipeline.js,
+plus repeated in-module patterns.
 
 ## What to build
 
-1. **`setMessage(node, text, severity)`** — generic, node-taking
-   version of the board-helpers.js `setMessage` (~line 29): set
-   textContent, remove "error"/"warning" classes, add the severity
-   class when it is "error" or "warning". Adopt:
-   - `board-helpers.js`: keep a thin board wrapper that resolves
-     `#board-message` via byId() and delegates (board.js and the
-     dialog modules call `setMessage(text, severity)` unchanged);
-   - `chat.js` (~line 566): delete the private copy, call the
-     generic one with `el.chatMessage`;
-   - `goals.js` (~line 113) and `settings.js` (~line 100): delete
-     the boolean-`isError` copies, call the generic one with
-     `isError ? "error" : undefined`.
+1. **`GOAL_COLUMN_LABELS`** — one constant here (the map currently
+   defined identically in `board.js` ~line 103,
+   `board-goal-dialog.js` ~line 37 and `board-feature-dialog.js`
+   ~line 44). Delete the three local copies.
 
-2. **`isAtBottom(node)` / `scrollBottom(node)`** — move from
-   `board-helpers.js` (~lines 38/42) to dom.js, keeping the 40px
-   threshold. Adopt:
-   - `chat.js` (~lines 552/558): delete the private `isAtBottom` /
-     `scrollToBottom` copies (same 40px BOTTOM_THRESHOLD), call the
-     generic ones with `el.chatMessages`;
-   - `feeder.js` (~lines 71–74): replace the inline
-     scrollHeight/scrollTop/clientHeight math in `appendLog` with
-     `isAtBottom(node)` / `scrollBottom(node)`.
+2. **`buildGoalRow(goal, options)`** — shared keyed-row builder
+   (title span, column span, failed indicator, `update()` mutating
+   className/title/column/failed). Currently near-identical in
+   `board.js` (~line 398) and `board-feature-dialog.js` (~line 168).
+   `options` carries the view-specific extras: board.js passes a
+   row-click handler (open the goal dialog); board-feature-dialog.js
+   passes the Open/Move buttons and the moveButton visibility rule.
+   Both call sites keep their `{ key, node, update }` renderList
+   contract.
 
-3. **`textNode(className, text)`** — move from `board-helpers.js`
-   (~line 189) to dom.js unchanged (it is generic: a `<pre>` with
-   class + textContent). All existing callers keep working via the
-   shared global scope.
+3. **`buildHistoryRow(row, labels)`** — move from `board.js`
+   (~line 613) to board-helpers.js. Delete the `boardHelpers`
+   hand-off: board.js stops passing it down to the pipeline and goal
+   dialog modules, which read it as a shared global (like they
+   already do for `textNode`/`clear`/`renderList`). Update the
+   stale comments in board.js and both dialog modules that say the
+   builder "stays in board.js".
 
-4. **`renderEmpty(container, className, text)`** — new: `clear()`
-   the container then append `textNode(className, text)`. Adopt at
-   the nine empty-placeholder sites across the board files (search
-   for `board-history-empty` and the "No tags."/"No goals yet."
-   placeholders in board-goal-dialog.js, board-feature-dialog.js,
-   board-pipeline.js). In `board-pipeline.js`'s `appendPipelineEvent`
-   (~line 353), centralize the "drop the placeholder when real
-   events land" hack so the placeholder class/name is defined in one
-   place.
+4. **`eventLabel(event)`** — new: the `"iter N · step M"` label
+   string, currently built identically in `buildEventWrapper`
+   (~line 154) and `buildCollapsible` (~line 233) of
+   board-helpers.js.
 
-5. **`makeToggle(trigger, body, opts)`** — new: the hidden-toggle +
-   `aria-expanded` sync pattern, with an optional `onExpand`
-   callback. Adopt:
-   - `board-pipeline.js` `buildPipelineRun` (~line 244) and
-     `buildPipelineStep` (~line 267) — the step's toggle passes an
-     `onExpand` that lazily loads the transcript;
-   - `board-helpers.js` `buildCollapsible` (~line 244) — its expand
-     function also mutates the seq Set; keep that in the callback.
+5. **Seq-dedupe helper** — unify the "seenSeqs Set + lastSeq +
+   skip-if-seen + track-max" pattern. A small `SeqTracker` object
+   (or `dedupeBySeq(tracker, event)` returning true when the event
+   should be processed) adopted in:
+   - `board-goal-dialog.js` `appendEvent` (~line 83) and
+     `renderEvents` seeding loop (~line 115);
+   - `board-pipeline.js` `appendPipelineEvent` (~line 346) — the
+     per-step `{ loaded, seenSeqs, lastSeq }` state becomes a
+     tracker;
+   - `chat.js` (~line 288) — the message dedupe.
 
-6. **`setHidden(node, bool)`** — thin wrapper over
-   `toggleAttribute("hidden", ...)`. Opportunistic adoption in the
-   board files only where it clearly reads better; do not churn
-   every call site.
+6. **`loadGuarded(fetcher, apply, isStale)`** — unify the three
+   near-identical `loadGoalDetailTags` / `loadGoalDetailLinks` /
+   `loadGoalDetailComments` functions in `board-goal-dialog.js`
+   (~lines 508–545): fetch → stale-check against
+   `shared.getSelectedGoal()` → set state → render, with the same
+   catch. Optionally adopt for `loadGoalIterations` if the shape
+   fits without contortion.
+
+7. **`wireTabs({ tabs, onSelect })`** — unify the tab-switching
+   pattern in `board-goal-dialog.js` `setGoalTab` (~line 256) and
+   `board-pipeline.js` `setFeatureTab` (~line 499): toggle
+   `.active` on the tab buttons and `hidden` on the panels for the
+   selected tab, then run the tab-specific side effects (history
+   load / detail extras load) via `onSelect`.
+
+8. **`displayName(x)`** — `x.title || "(untitled)"` helper; adopt
+   at the five `"(untitled)"` sites in board.js,
+   board-feature-dialog.js and board-pipeline.js.
 
 ## Constraints
 
-- dom.js stays dependency-free (no imports, no references to board
-  or chat state).
-- Behaviour must be identical at every adopted call site (same
-  classes, same aria attributes, same scroll semantics).
-- Update `tests/load.js` and the foot partial only if a new file is
-  added (dom.js is already loaded first).
+- board-helpers.js stays a plain classic script (top-level function
+  declarations / consts, shared global scope); no modules.
+- The renderList keyed contract in dom.js is unchanged.
+- Behaviour identical at every call site (same classes, same
+  strings, same stale-guard semantics).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- dom.js exports setMessage/isAtBottom/scrollBottom/textNode/
-  renderEmpty/makeToggle/setHidden; chat.js, feeder.js, goals.js,
-  settings.js and the board files each contain exactly one
-  implementation of these patterns; dom.test.js covers the new
-  helpers and the full suite is green.
+- GOAL_COLUMN_LABELS, buildGoalRow, buildHistoryRow, eventLabel,
+  the seq tracker, loadGuarded, wireTabs and displayName each exist
+  exactly once; the boardHelpers bag in board.js is reduced to what
+  genuinely still needs handing over (ideally nothing); board tests
+  pass and the full suite is green.
