@@ -17,10 +17,12 @@ try:
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
     from ralphman import scheduler as scheduler_module
+    from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
     import scheduler as scheduler_module
+    import watch_dispatcher as watch_dispatcher_module
 
 
 def resolve_loop_instructions(board_path: str = None) -> str:
@@ -180,9 +182,37 @@ def get_coordinator() -> coordinator_module.Coordinator:
         store = paths.get_board_store()
         paths.coordinator = coordinator_module.Coordinator(
             store, board_path=paths.BOARD_DB_FILE,
-            workspace=paths.ROOT_DIR)
+            workspace=paths.ROOT_DIR,
+            # Goal 29 backstop: the housekeeping loop also sweeps the
+            # watch dispatcher's pending subscriptions, so transitions
+            # that bypassed the hooks still fire.
+            watch_sweep=get_watch_dispatcher().sweep)
     get_scheduler()  # ensures the scheduler exists and the hooks are wired
     return paths.coordinator
+
+
+def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
+    """Return the module-level WatchDispatcher, constructing it on first use.
+
+    The dispatcher is the consumer side of the watch machinery
+    (goal 29): a daemon thread inside this process reading the durable
+    event queue and firing pending watch subscriptions per chat. Tests
+    may replace ``paths.watch_dispatcher`` directly.
+    """
+    if paths.watch_dispatcher is None:
+        paths.watch_dispatcher = watch_dispatcher_module.WatchDispatcher(
+            paths.get_board_store(), paths.get_chat_store())
+    return paths.watch_dispatcher
+
+
+def _start_watch_dispatcher() -> None:
+    """Start the watch dispatcher's consumer thread (idempotent).
+
+    Called from ``system_start`` alongside the scheduler and the
+    coordinator: the hook path is the primary firing mechanism, so the
+    consumer thread runs whenever the system runs.
+    """
+    get_watch_dispatcher().start()
 
 
 def _wire_coordinator_hooks(scheduler) -> None:
@@ -384,6 +414,9 @@ def system_start() -> tuple[bool, str]:
         coord.recover()
         coord.start()
         messages.append("Coordinator started.")
+    # Goal 29: the watch dispatcher's consumer thread runs whenever the
+    # system runs (the hook path is the primary firing mechanism).
+    _start_watch_dispatcher()
     import board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
@@ -409,6 +442,10 @@ def system_stop() -> tuple[bool, str]:
         messages.append("Coordinator stopped.")
     else:
         messages.append("Coordinator not running.")
+    # Goal 29: the dispatcher's sweep backstop lives in the
+    # coordinator's housekeeping loop, so stopping the coordinator
+    # stops the sweep too; the consumer thread is left running (it is
+    # cheap and idempotent — the sweep is the backstop, not the path).
     import board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)

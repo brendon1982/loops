@@ -1,71 +1,79 @@
-# Goal 28: Watch subscriptions table and register-and-return watch contract
+# Goal 29: Watch dispatcher — evaluate, fire, serialize per chat
 
-Watches must survive restarts and must not hold resources. Today
-`goal_watch` (`tools/goal_watch.py`) blocks a chat worker thread for up
-to 30 minutes polling the goal's column every ~2s, and during that
-time `TurnBusyError` locks the chat — the user cannot even send a
-message. The replacement contract: watch tools **register and return
-immediately**; the result arrives later as an injected tool result
-(Goal 29 dispatches, Goal 30 delivers).
+The consumer side of the watch machinery. When a board event lands,
+pending subscriptions whose condition is now satisfied must be fired:
+the notification is delivered to the target chat as a tool-result
+message pair (Goal 30 defines the delivery mechanics), serialized
+against any turn already in flight.
 
 ## Scope
 
-1. New migration in `ralphman/migrations/board_migrations.py`:
-   `watch_subscriptions` table in board.db:
-   - `id` (autoincrement PK)
-   - `chat_id` (TEXT NOT NULL) — the chat to notify
-   - `target_kind` (TEXT: `goal` | `feature`)
-   - `target_id` (TEXT NOT NULL)
-   - `condition` (TEXT NOT NULL) — for goals: `done` / `failed` /
-     `any` (leaves `wip`); for features: `complete` / `attention` /
-     `left_running` (any terminal-ish move)
-   - `status` (TEXT: `pending` / `fired` / `expired`, CHECK
-     constrained)
-   - `created` (REAL NOT NULL), `fired_at` (REAL nullable)
-2. Rewrite `goal_watch` to the register-and-return contract: it
-   writes a subscription row and returns immediately ("subscription
-   #N created; you will be notified when the condition is met"). No
-   polling loop, no blocking, no timeout parameter (the wait is now
-   unbounded by design — durability replaces it).
-3. Define the shared contract both `goal_watch` and `feature_watch`
-   use (registration helper, result formatting, expiry rules) so
-   Goal 31's `feature_watch` is a thin tool on top.
-4. Expiry rules: when the watched goal or feature is deleted, its
-   pending subscriptions expire (status `expired`) — they never fire.
-   Hook the deletion paths (`goal_delete`, `feature_delete` cascade)
-   or evaluate expiry lazily at fire time (decide; lazy evaluation is
-   simpler and needs no hooks).
-5. Dedup: allow multiple subscriptions per chat+target+condition at
-   registration time, but coalesce at fire time (Goal 29) so one
-   transition produces one notification per subscription, not a
-   storm.
+1. A dispatcher that consumes the durable queue (Goal 27): on a
+   relevant event (`goal.transition`, `feature.transition`,
+   `pipeline.finished`, or board-channel transitions), it evaluates
+   pending `watch_subscriptions` rows (Goal 28).
+2. **Authoritative-state rule**: the evaluator always re-reads the
+   current state from the DB (goal column, feature status) before
+   firing — never trusts the event payload alone. This keeps firing
+   correct under at-least-once delivery and duplicate/lost events
+   (idempotent fire: a subscription already `fired` is skipped).
+3. Firing: mark the subscription `fired` (with `fired_at`), then
+   enqueue a notification for the target chat. The notification is
+   delivered as a message pair appended in one step:
+   - an assistant message carrying a **copy of the watch tool call
+     with a fresh call_id** (a message-level artifact only — the
+     subscription table still holds exactly one subscription; no
+     re-registration),
+   - followed by the `tool`-role result for that fresh call_id,
+     containing the outcome (final goal record / feature status,
+     recent history rows — reuse the formatting helpers from the
+     watch tools).
+4. Per-chat serialization: if the chat has a turn in flight, the
+   notification waits in a per-chat pending queue and is delivered
+   when the turn completes. `TurnBusyError` becomes a queue instead
+   of a rejection. Delivery runs a resume turn via the Goal 30
+   entry point.
+5. Coalescing: multiple satisfied subscriptions for the same
+   chat+target produce one notification per subscription (no
+   storms); if several goals of one feature fire together, each
+   subscription still fires exactly once.
+6. Failure handling: chat deleted between fire and delivery ->
+   subscription expires, notification dropped silently (logged).
+7. Safety-net sweep: the coordinator's housekeeping thread (the
+   existing `_run` loop that does `refresh_attention`) periodically
+   re-evaluates pending subscriptions, so transitions that bypassed
+   the hooks (manual DB moves, direct store writes) still fire. The
+   sweep is a backstop, not the primary mechanism — the hook path is.
 
 ## Key decisions to settle in this goal
 
-- Whether `goal_watch` keeps any synchronous mode at all.
-  Recommendation: drop it — the blocking mode is exactly the
-  resource-holding problem this goal removes, and its 30-minute cap
-  was arbitrary.
-- Condition vocabulary: keep it small and explicit; document each
-  condition's exact predicate against the DB state.
+- Where the dispatcher runs: its own consumer thread vs the
+  housekeeping thread vs the scheduler thread. Recommendation: a
+  dedicated consumer thread fed by the durable queue, with the
+  housekeeping sweep as backstop.
+- Notification result content: keep it bounded (final record + a few
+  history rows), mirroring the old `goal_watch` output shape.
 
 ## Explicitly out of scope
 
-- The dispatcher and firing logic (Goal 29).
-- The `feature_watch` tool itself (Goal 31) — this goal defines the
-  contract it builds on.
-- Chat-engine delivery mechanics (Goal 30).
+- The chat-engine resume entry point and placeholder injection
+  (Goal 30) — the dispatcher writes messages via the chat store and
+  requests a resume turn; it does not run turns itself.
+- The `feature_watch` tool (Goal 31).
 
 ## Tests
 
-- Migration test: fresh and existing board.db migrate cleanly.
-- `goal_watch` registration test: returns immediately with the
-  subscription id; a `pending` row exists with the right chat/target/
-  condition; the tool performs no polling (assert no sleep/wait).
-- Expiry test: deleting the watched goal expires its pending
-  subscriptions (or lazy evaluation marks them expired at fire time).
-- Contract test: the shared registration helper is reusable by a
-  second tool (feature kind) without changes.
-- Rewrite the existing `tools/test_goal_watch.py` suite for the new
-  contract (the old blocking tests are replaced, not extended).
+- Fire test: a goal reaching `done` fires its pending subscription;
+  the subscription is marked `fired`; the chat receives the
+  message pair with matching call_ids.
+- Idempotency test: a duplicate event for an already-fired
+  subscription fires nothing.
+- Serialization test: a notification arriving mid-turn is queued and
+  delivered after the turn completes, in order.
+- Coalescing test: three goals of one feature finishing produce one
+  notification per subscription.
+- Expiry test: chat deleted before delivery -> subscription expires,
+  no crash.
+- Sweep test: a manual column move (no hook event) still fires via
+  the housekeeping sweep.
 - Run the full suite (`python run_tests.py`) — all suites must pass.

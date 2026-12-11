@@ -123,8 +123,14 @@ class Coordinator:
     def __init__(self, store, *, agent_runner=None,
                  settings_provider=None, board_path: str = None,
                  workspace=None, refresh_interval: float = REFRESH_INTERVAL,
-                 cancel_event: threading.Event = None):
+                 cancel_event: threading.Event = None,
+                 watch_sweep=None):
         self.store = store
+        # The watch dispatcher's sweep (goal 29): a zero-argument
+        # callable the housekeeping loop calls periodically as the
+        # backstop for transitions that bypassed the hooks. None keeps
+        # the loop exactly as before.
+        self._watch_sweep = watch_sweep
         self._agent_runner = agent_runner or _default_agent_runner
         self._settings_provider = settings_provider or _default_settings
         self._board_path = board_path
@@ -183,12 +189,21 @@ class Coordinator:
             self._thread = None
 
     def _run(self) -> None:
-        """The housekeeping thread body: periodic attention refresh."""
+        """The housekeeping thread body: attention refresh + watch sweep."""
         while not self._stop_event.is_set():
             try:
                 self.refresh_attention()
             except Exception:  # noqa: BLE001 - the thread must stay alive
                 pass
+            # Goal 29 backstop: re-evaluate pending watch subscriptions
+            # so transitions that bypassed the hooks (manual DB moves,
+            # direct store writes) still fire. The sweep is a backstop,
+            # not the primary mechanism — the hook path is.
+            if self._watch_sweep is not None:
+                try:
+                    self._watch_sweep()
+                except Exception:  # noqa: BLE001 - the thread must stay alive
+                    pass
             if self._stop_event.wait(self._refresh_interval):
                 break
 

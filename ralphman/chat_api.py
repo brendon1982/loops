@@ -165,6 +165,69 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     return store.get_chat(chat_id)
 
 
+def resume_chat_turn(chat_id: str) -> dict:
+    """Run a resume turn for ``chat_id`` from the persisted history.
+
+    The Goal 30 entry point the watch dispatcher (goal 29) calls after
+    appending a notification message pair: the engine runs from the
+    stored history (the pair is already persisted), no user text is
+    involved. Raises :class:`ChatNotFoundError` for an unknown chat and
+    :class:`turn_manager_module.TurnBusyError` when a turn is already
+    running for the chat.
+
+    Goal 30 extends this entry point with placeholder injection; today
+    it is the minimal engine run over the persisted history.
+    """
+    store = paths.get_chat_store()
+    store.get_chat(chat_id)  # ChatNotFoundError -> 404
+    settings = get_settings()
+    shell, shell_kind, _shell_label = _detect_chat_shell()
+
+    def run(turn):
+        try:
+            chat_engine.run_chat_turn(
+                store=store,
+                chat_id=chat_id,
+                user_text=None,
+                settings=settings,
+                workspace=paths.ROOT_DIR,
+                shell=shell,
+                shell_kind=shell_kind,
+                command_timeout=float(settings["commandTimeout"]),
+                max_output=int(settings["maxOutput"]),
+                max_tokens=int(settings["maxTokens"]),
+                poll_interval=float(settings["pollInterval"]),
+                kill_grace_timeout=float(settings["killGraceTimeout"]),
+                taskkill_timeout=float(settings["taskkillTimeout"]),
+                max_write_size=int(settings["maxWriteSize"]),
+                max_edit_hunks=int(settings["maxEditHunks"]),
+                query_limit=int(settings["boardQueryLimit"]),
+                search_limit=int(settings["boardSearchLimit"]),
+                duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
+                emit=lambda event_type, payload: event_bus_module.bus.publish(
+                    chat_id, event_type, payload),
+                should_cancel=lambda: (turn.cancel.is_set()
+                                       or turn_manager_module.shutdown_event.is_set()),
+            )
+            turn.state = "completed"
+        except chat_engine.TurnCancelled:
+            turn.state = "cancelled"
+        except chats.ChatStoreClosedError as exc:
+            turn.error = str(exc) or exc.__class__.__name__
+            turn.state = "error"
+            print("resume turn %s stopped during shutdown: %s"
+                  % (chat_id, exc), file=sys.stderr, flush=True)
+        except Exception as exc:  # noqa: BLE001 - reported via turn state
+            turn.error = str(exc) or exc.__class__.__name__
+            turn.state = "error"
+            event_bus_module.bus.publish(chat_id, "turn_error",
+                                         {"chatId": chat_id,
+                                          "error": turn.error})
+
+    turn_manager_module.manager.start_turn(chat_id, run)
+    return store.get_chat(chat_id)
+
+
 def stop_chat_turn(chat_id: str) -> bool:
     """Request cancellation of the running turn. True if one was running."""
     return turn_manager_module.manager.stop_turn(chat_id)

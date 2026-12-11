@@ -264,6 +264,10 @@ def _shutdown_all_once() -> None:
         paths.coordinator.stop()
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
+    # Stop the watch dispatcher (goal 29) before the chat store closes:
+    # its consumer thread writes notification pairs into the store.
+    if paths.watch_dispatcher is not None:
+        paths.watch_dispatcher.stop()
     board_api._stop_card_poller()
     feeder_stop()
     stop_loop()

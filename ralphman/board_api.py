@@ -245,6 +245,10 @@ def delete_board_card(card_id: str) -> None:
         raise ValueError("Cannot delete a card while it is in wip.")
     store.delete_card(card_id)
     _publish_board("card_deleted", {"cardId": card_id})
+    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # path for goal transitions (the dispatcher re-reads the state;
+    # a deleted card expires its pending subscriptions).
+    _publish_goal_transition(card_id)
 
 
 def move_board_card(card_id: str, column: str = None,
@@ -274,7 +278,37 @@ def move_board_card(card_id: str, column: str = None,
             card = store.move_card(card_id, column, position=position,
                                    reason="user")
     _publish_board("card_moved", {"card": card})
+    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # path for goal transitions (the dispatcher re-reads the column
+    # from the DB — the payload is only a hint).
+    _publish_goal_transition(card["id"])
     return card
+
+
+def _publish_goal_transition(card_id: str) -> None:
+    """Publish the durable ``goal.transition`` topic for one card.
+
+    Best-effort: the watch dispatcher's sweep backstop (goal 29)
+    re-evaluates pending subscriptions periodically, so a failed
+    publish never loses a notification — the hook path is just faster.
+    """
+    try:
+        events_log.publish_transition(
+            events_log.GOAL_TRANSITION_TOPIC, {"cardId": card_id})
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        pass
+
+
+def _publish_feature_transition(feature_id: str) -> None:
+    """Publish the durable ``feature.transition`` topic for one feature.
+
+    Same best-effort contract as :func:`_publish_goal_transition`.
+    """
+    try:
+        events_log.publish_transition(
+            events_log.FEATURE_TRANSITION_TOPIC, {"featureId": feature_id})
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        pass
 
 
 def stop_board_card(card_id: str) -> tuple[bool, str]:
@@ -550,6 +584,9 @@ def update_feature(feature_id: str, title: str = None,
                                    description=description, status=status)
     if status is not None:
         _publish_board("feature_moved", {"feature": feature})
+        # Internal topic (goal 27 taxonomy): the watch machinery's hook
+        # path for feature status transitions.
+        _publish_feature_transition(feature_id)
     else:
         _publish_board("feature_updated", {"feature": feature})
     return feature
@@ -608,6 +645,9 @@ def move_feature(feature_id: str, status: str = None,
         _set_feature_position(store, feature_id, float(position))
         feature = store.get_feature(feature_id)
     _publish_board("feature_moved", {"feature": feature})
+    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # path for feature status transitions (user-driven moves).
+    _publish_feature_transition(feature_id)
     return feature
 
 

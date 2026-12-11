@@ -1,86 +1,70 @@
-# Progress — Goal 28: watch subscriptions table and register-and-return contract
+# Progress — Goal 29: watch dispatcher
 
-## Status: COMPLETE — full suite green, committed
+## Iteration 8 (COMPLETE)
 
-All code and tests for Goal 28 are written. Targeted suites pass:
-- `ralphman.tests.test_board_migrations` — 20 tests OK
-- `tools.test_goal_watch` — 24 tests OK (rewritten for the new contract)
-- `tools.test_goal_tools`, `tools.test_intent`, `tools.test_tools` — 140 tests OK
-- `ralphman.tests.test_events_log` — 12 tests OK (after version-assertion fix)
+### What was done
 
-The last full `python run_tests.py` run (before the test_events_log fix)
-showed 12/12 files passing except `ralphman/tests/test_events_log`,
-which has since been fixed and verified in isolation.
+1. **Fixed the wait-drain handoff** (`_spawn_wait_drain`): the
+   `wait_and_drain` loop now waits for the *worker thread* to exit
+   (`_worker_alive(chat_id)`, bounded 5 s) instead of waiting on the
+   `_drain_wait` flag — which nothing else ever cleared, so the thread
+   always slept the full 5 s deadline and blew the tests' 5 s
+   `wait_for` timeout.
+2. **Removed the broken `same thread` guard from `_can_start`**:
+   `_drain` sets `_draining[chat_id] = threading.get_ident()` (the
+   drain thread's own ident), so the guard
+   `_draining.get(chat_id) == threading.get_ident()` was *always* true
+   for the drain thread itself — the drain could never start a turn on
+   any thread, and queued notifications were silently re-queued forever
+   (the serialization tests' real failure). The `_worker_alive` check
+   already covers the worker-exit case correctly.
+3. **Restored the `log_exporter` global in `paths.py`** — an earlier
+   iteration had accidentally replaced it with `watch_dispatcher`,
+   breaking `configure()`, `processes.py`, `scheduler_service.py` and
+   `test_module_split.py`.
+4. Added the `watch_dispatcher` entry to `test_module_split.py`
+   (`WatchDispatcher`, `CONSUMER_NAME`, `POLL_INTERVAL`).
+5. Deleted `dbg_serial.py`; no debug prints remain.
 
-Final verification this iteration: `python run_tests.py` — **12/12 test
-files passed**. Changes committed.
+### Verification
 
-## What was done this iteration
+- `python -m unittest ralphman.tests.test_watch_dispatcher`: **10/10
+  pass**.
+- `python run_tests.py`: **12/12 test files passed** (including
+  `test_turns.py`, `test_chat_endpoints.py`, `test_board_api.py`,
+  `test_features_api.py`, `test_pipeline_api.py`, `test_coordinator.py`,
+  `test_module_split.py`).
 
-### 1. Migration 13 (`ralphman/migrations/board_migrations.py`)
-- New `_create_watch_subscriptions_table` (version 13), appended to
-  `BOARD_SCHEMA`: `id` (autoincrement PK), `chat_id TEXT NOT NULL`,
-  `target_kind` (CHECK goal/feature), `target_id TEXT NOT NULL`,
-  `condition TEXT NOT NULL`, `status` (CHECK pending/fired/expired,
-  default `pending`), `created REAL NOT NULL`, `fired_at REAL`.
-- Indexes: `idx_watch_subscriptions_target (target_kind, target_id)`
-  and `idx_watch_subscriptions_chat_id (chat_id)`.
-- Module docstring updated (table list + design note on lazy expiry).
+### Current state
 
-### 2. Shared contract (`tools/watch_support.py`, new)
-- `register_subscription(store, chat_id, target_kind, target_id,
-  condition) -> (sub_id, error)` — validates, existence-checks the
-  target, inserts one pending row. Store-agnostic (uses `_board()`,
-  `get_card`/`get_feature`, `board_path`).
-- Condition vocabularies: goal `done/failed/any` (default `any`),
-  feature `complete/attention/left_running` (default `left_running`);
-  `DEFAULT_CONDITIONS` dict (first vocabulary entry is NOT the default
-  — this was a bug caught by tests and fixed).
-- `expire_pending_for(store, kind, id)` — lazy fire-time expiry: marks
-  a deleted target's pending rows `expired`; returns rowcount.
-- `target_exists`, `validate_condition`, `format_registration`
-  ("subscription #N created; you will be notified when the ...
-  condition is met ...").
-- Decision recorded: **lazy expiry at fire time** (no deletion hooks),
-  per GOAL.md's recommendation.
+Goal 29 is fully implemented and verified: dispatcher consumer thread
+(`CONSUMER_NAME="watch-dispatcher"`, `POLL_INTERVAL=0.25`), durable
+queue consumption, authoritative-state evaluation, idempotent
+conditional-UPDATE fire, message-pair notification with fresh
+`watch_<hex>` call_id + bounded result, per-chat pending queue with
+`TurnManager.on_complete` drain hook and worker-liveness wait-drain,
+sweep backstop, drop-on-delete. Wiring complete in
+paths/scheduler_service/server/processes/coordinator/board_api/chat_api.
+Committed.
 
-### 3. `tools/goal_watch.py` rewritten
-- Register-and-return only: `goal_watch(store, goal_id, until=None,
-  chat_id=None)`. Dropped `timeout_s`, `cancel_check`, `sleep`,
-  `monotonic`, `POLL_INTERVAL_S`, `DEFAULT/MAX_TIMEOUT_S`, the whole
-  polling loop, and `_fmt_watch_result`. Spec description updated
-  (contains "goal", no "database"/"sqlite" — SpecTextTests pass).
-- `TERMINAL_COLUMNS` / `ACTIVE_COLUMN` constants kept.
+## History (iterations 1-7, condensed)
 
-### 4. `tools/core.py` goal_watch branch
-- Forwards `chat_id` (already an `execute_tool` parameter); no longer
-  forwards `timeout_s` / `cancel_check`. Comment updated.
-
-### 5. Tests
-- `ralphman/tests/test_board_migrations.py`: version assertions bumped
-  12→13 (10 places); fresh test asserts `watch_subscriptions` table,
-  columns, and both indexes; new `test_step_up_from_version_12`
-  (slices `[:12]`, checks CHECK constraints reject bad kind/status).
-- `ralphman/tests/test_events_log.py`: `test_existing_database_migrates_cleanly`
-  now asserts `schema.latest_version` instead of hard-coded 12.
-- `tools/test_goal_watch.py` fully rewritten (24 tests): registration
-  returns id immediately; pending row correct (via
-  `tools/test_db.inspect_connect`); no-polling source assertions
-  (no sleep/monotonic/POLL_INTERVAL/timeout_s/cancel_check in the
-  module, no timeout_s in the spec); duplicate registrations allowed;
-  durability across store instances; validation errors (missing
-  goal_id/chat_id, unknown goal, invalid condition); lazy expiry
-  (delete goal → `expire_pending_for` marks expired, idempotent);
-  shared-contract feature-kind tests (goal 31 reusability); dispatch
-  through chat registry with `chat_id`, missing-chat_id error, broken
-  store, loop-registry blindness. `setUp` clears `watch_subscriptions`
-  (template DB is shared per class).
-
-## Notes for next iteration
-- Run `python run_tests.py`; if green, `git add -A && git commit` with
-  a concise message (GOAL.md/PROGRESS.md changes and the staged
-  deletion of the old goal file are included).
-- The remaining `current_version(conn), 12` at
-  `ralphman/tests/test_board_migrations.py:523` is intentional — it is
-  inside `test_step_up_from_version_12` asserting the *pre*-step-up
-  version.
+- **Iterations 1-2**: full implementation written — `watch_dispatcher.py`
+  (consumer thread, durable-queue consumption, authoritative-state
+  evaluation, idempotent fire, message-pair notification, per-chat
+  pending queue, sweep backstop, drop-on-delete); `turns.py`
+  `on_complete`/`_fire_completions`; `chat_api.resume_chat_turn`;
+  `chat_engine.run_chat_turn` `user_text=None` support; coordinator
+  `watch_sweep`; board_api transition publishes; wiring. Test module
+  `ralphman/tests/test_watch_dispatcher.py` (10 tests). 8/10 pass.
+- **Iteration 3**: fixed the dual-module problem; `turn_manager` is a
+  lazily-resolved property.
+- **Iteration 4**: tests pass `turn_manager` explicitly; fixed
+  hook-registration race and drain-thread deadlock. 9/10 pass.
+- **Iteration 5**: `_enqueue` registers the completion hook; added
+  `_drain_wait` set, `_worker_alive`, `_spawn_wait_drain`. Still 8/10.
+- **Iteration 6**: confirmed the `_draining` membership guard in
+  `_can_start` rejected legitimate drains; identified the one-line fix.
+- **Iteration 7**: applied the iteration-6 fix; removed debug prints;
+  found the `_drain_wait` flag was never cleared (wait-drain always
+  slept 5 s). 8/10 pass.

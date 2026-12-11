@@ -26,6 +26,7 @@ import paths  # noqa: E402
 import processes  # noqa: E402
 import scheduler_service  # noqa: E402
 import server  # noqa: E402
+import watch_dispatcher  # noqa: E402
 import sse  # noqa: E402
 
 
@@ -108,6 +109,11 @@ class ModuleSplitSmokeTest(unittest.TestCase):
 
     def test_index_render(self):
         self.assert_names(index_render, ["_render_index"])
+
+    def test_watch_dispatcher(self):
+        self.assert_names(watch_dispatcher, [
+            "WatchDispatcher", "CONSUMER_NAME", "POLL_INTERVAL",
+        ])
 
     def test_server_keeps_handler_and_main(self):
         self.assert_names(server, ["RalphManHandler", "main"])

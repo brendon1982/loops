@@ -217,7 +217,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     model = str(settings.get("model") or "")
 
     emit("turn_started", {"chatId": chat_id})
-    _add("user", user_text)
+    if user_text is not None:
+        # A resume turn (goal 29/30) runs from the persisted history
+        # only: the notification pair is already stored, no user text
+        # is appended.
+        _add("user", user_text)
     history = store.list_messages(chat_id)
     # Goal 5: inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.

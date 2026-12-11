@@ -55,6 +55,32 @@ class TurnManager:
     def __init__(self):
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}
+        # Completion callbacks (goal 29): per-chat lists of
+        # ``callback(chat_id, turn)`` callables invoked when the chat's
+        # worker ends (any terminal state). The watch dispatcher uses
+        # them to deliver queued notifications after the in-flight turn.
+        self._completions: dict[str, list] = {}
+
+    def on_complete(self, chat_id: str, callback) -> None:
+        """Register ``callback(chat_id, turn)`` for the chat's next turn end.
+
+        The callback fires when the chat's running worker finishes —
+        regardless of the terminal state (``completed`` /
+        ``cancelled`` / ``error``) — on the worker thread. Callbacks
+        are one-shot: each fires at most once and is then removed.
+        """
+        with self._lock:
+            self._completions.setdefault(chat_id, []).append(callback)
+
+    def _fire_completions(self, chat_id: str, turn: Turn) -> None:
+        """Invoke and clear the chat's completion callbacks (worker side)."""
+        with self._lock:
+            callbacks = self._completions.pop(chat_id, [])
+        for callback in callbacks:
+            try:
+                callback(chat_id, turn)
+            except BaseException:  # noqa: BLE001 - never crash the worker
+                pass
 
     def start_turn(self, chat_id: str, run, on_error=None) -> Turn:
         """Spawn ``run(turn)`` on a worker thread for ``chat_id``.
@@ -89,6 +115,11 @@ class TurnManager:
                         on_error(turn, turn.error)
                     except BaseException:  # noqa: BLE001 - never crash worker
                         pass
+            finally:
+                # Goal 29: fire the chat's completion callbacks (the
+                # watch dispatcher delivers queued notifications here)
+                # regardless of the terminal state.
+                self._fire_completions(chat_id, turn)
 
         thread = threading.Thread(target=worker, daemon=True,
                                   name="chat-turn-%s" % chat_id)
