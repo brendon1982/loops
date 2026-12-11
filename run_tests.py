@@ -141,13 +141,30 @@ def main():
             forwarded += ["--js"]
         for f in args.filters:
             forwarded += ["-k", f]
-        return delegate_to_parallel(forwarded)
+        rc = delegate_to_parallel(forwarded)
+        if rc == 2 and args.filters:
+            # The parallel runner only knows Python module labels, so a
+            # filter like ``js`` matches nothing there. Retry on the
+            # sequential path, whose suite names include ``js``, so the
+            # obvious invocation ``run_tests.py js`` does what it says.
+            print("(no python modules match; retrying on the sequential "
+                  "path in case a suite name matches)", flush=True)
+            return run_sequential(args)
+        return rc
 
     if args.list:
         for name, kind, _cwd, _argv in SUITES:
             print("%-10s %s" % (name, kind))
         return 0
 
+    return run_sequential(args)
+
+
+def run_sequential(args):
+    """Run the selected suites one at a time in this process.
+
+    Returns the process exit code (0 = all selected suites passed).
+    """
     selected = SUITES
     if args.python_only:
         selected = [s for s in SUITES if s[0] != "js"]
