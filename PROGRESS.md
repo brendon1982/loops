@@ -1,68 +1,37 @@
-# Progress — MD-B: wire renderMarkdown into the chat view
+# Progress
 
-## Iteration 2 — COMPLETE
+## CS1: extract chat-helpers.js — DONE
 
-Implemented, tested, full suite green (`python run_tests.py`: 18/18
-files, RESULT: PASS).
+Created `ralphman/static/js/chat-helpers.js` (plain browser script,
+board-helpers.js convention) holding the stateless chat helpers moved
+out of `createChatModule` in chat.js:
 
-### Changes
+- `toolResultSummary(content)` + `SUMMARY_MAX`
+- `sortChats(chats)` — now takes the catalogue as a parameter
+- `dropPosition(chats, dragId, targetId, below)` — catalogue and target
+  id as parameters (was `(dragId, li, below)` reading `state.chats` and
+  `li.dataset.chatId`); same-slot no-op logic unchanged
+- `buildUsageReadout(usage)`
+- `buildRoleLine(message, label)`
+- `renderContextMeter(meter, usage)` + `CONTEXT_WARN_AT` /
+  `CONTEXT_DANGER_AT` — meter element as first parameter
+- `setItemTitle(button, titleSpan, title)`
+- `chatTitle(chats, id)` — catalogue as first parameter
 
-- `ralphman/static/js/chat.js`:
-  - New `buildMessageBody(message)` helper: assistant messages get a
-    `<div class="chat-message-body chat-message-markdown">` with
-    `innerHTML = renderMarkdown(message.content || "")` (the only new
-    innerHTML path; renderMarkdown sanitizes). All other roles keep
-    the plain-text `textNode("chat-message-body", ...)` path.
-  - Both body construction sites now call `buildMessageBody`: the
-    tool-call wrapper's prose body (assistant role, when content is
-    truthy) and the default user/assistant path.
-  - Tool results, tool calls and the compacted marker are untouched.
-- `ralphman/static/css/chat.css`: new `.chat-message-markdown` rules
-  (two-level selectors, no !important, per the file's convention):
-  paragraphs, headings sized down (0.9rem), list indentation, fenced
-  code blocks (background, padding, horizontal scroll, inner code
-  reset), inline code, links (var(--accent), underlined), blockquotes
-  (muted left border), GFM tables (collapsed borders). Plain-text
-  `.chat-message-body` (<pre>) styling unchanged.
-- `ralphman/tests/chat.test.js`: five new tests in the "Chat view"
-  suite:
-  - assistant Markdown renders (H1, STRONG, PRE>CODE, 2 LI, A href);
-  - sanitization end-to-end: `<script>` stripped, no `onerror`
-    attribute, raw markup not present as text;
-  - streaming: partial Markdown (unclosed fence) renders without
-    throwing and stays readable; the final full message renders
-    completely; replayed seq deduped (no duplicate divs);
-  - user messages stay plain-text `<pre>` (no Markdown class, raw
-    text verbatim);
-  - tool results keep their plain path; tool-call wrapper prose is
-    Markdown-rendered.
+chat.js: moved functions deleted (replaced by pointer comments), call
+sites updated (`sortChats(state.chats)` in the `chat_reordered` handler
+and `reorderChat`; `renderContextMeter(el.chatContextMeter, ...)` in
+the `context_usage`/`reconnect`/`syncPanels`/`open` paths;
+`dropPosition(state.chats, drag.id, li ? li.dataset.chatId : null,
+below)` in `onChatDrop`; `chatTitle(state.chats, id)` in `remove`).
+No other logic touched; `state`, `el`, stream wiring and DnD handlers
+left for CS2–CS4.
 
-### Decisions (documented per the goal)
+Load order: `<script src="js/chat-helpers.js">` added to
+`static/partials/foot.html` immediately before `js/chat.js`;
+`"chat-helpers.js"` added to the file list in `tests/load.js` in the
+same position.
 
-1. **User messages: plain text.** The user types what they mean; no
-   Markdown interpretation. Only assistant bodies go through
-   `renderMarkdown`.
-2. **Streaming strategy: render Markdown on every assistant message
-   event.** The server emits one event per *stored* message (no token
-   deltas), so "streaming" is successive full-message events; partial
-   Markdown (e.g. an unclosed fence) renders as best-effort HTML and
-   stays readable — no crashes, no layout explosions. The final state
-   is always fully rendered Markdown. Dedupe-by-seq is unchanged: each
-   event appends a new div, replayed seqs are skipped, so no duplicate
-   messages or DOM leaks.
-3. **innerHTML discipline:** `renderMarkdown` output is the only new
-   innerHTML assignment for message content; raw `message.content`
-   never reaches innerHTML.
-
-### Test note
-
-The streaming test initially failed because it emitted partial and
-final content with the *same* seq — the seq tracker correctly deduped
-the second emit. Fixed by using distinct seqs (matching the real
-server contract of one event per stored message) plus an explicit
-replayed-seq dedupe assertion.
-
-### Verification
-
-- `node ralphman/tests/chat.test.js`: 85 passed, 0 failed.
-- `python run_tests.py`: 18/18 test files passed, RESULT: PASS.
+Verification: `node --check` on both files; full suite
+(`python run_tests.py`) — VERDICT: PASS (python 70 modules / 1524
+tests, js 18 files, 0 failures). chat.test.js untouched.
