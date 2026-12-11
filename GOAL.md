@@ -1,83 +1,91 @@
-# Goal 5: Inject the current chat's title and id into the chat system prompt
+# Goal: dom.js — a tiny DOM helper layer for the client
 
-Chat agents cannot see the name of the chat they are running in. The
-title lives only in the catalogue database, which is unreachable from
-the agent's working directory (chat turns run with
-`workspace=paths.ROOT_DIR` — the user's workspace, not the RalphMan
-source tree). Inject the current chat's title and id into the system
-prompt so every chat agent simply knows its name, with zero tool
-calls, regardless of working directory.
+The client (`ralphman/static/js/`) is dependency-free by design: plain
+browser scripts, no build step, no libraries. Every view module
+hand-rolls element construction (`document.createElement` + property
+assignment + `appendChild`) and every list render is a full
+`innerHTML = ""` + rebuild. As the UI grows, that boilerplate is the
+main tax on new views, and the full-rebuild pattern throws away node
+identity (scroll position, hover, in-flight drag) on every render.
 
-## Context — the problem
-
-- `chat_engine.run_chat_turn` knows `chat_id` and receives the
-  `store`; the title is one `store.get_chat(chat_id)` away.
-- The system prompt is built by `build_chat_messages()` from the
-  `chatSystemPrompt` setting (default: "You are a helpful assistant in
-  the RalphMan chat. You have tools for running commands, reading and
-  editing files, managing the shared task board, and inspecting loop
-  runs. Use them when they help answer the user.").
-- Without injection, an agent that wants to know (or reference) the
-  chat's name has to resort to raw SQL against the server's catalogue
-  database — fragile, implementation-leaking, and impossible from the
-  agent's working directory in the general case.
-- The `chat_rename` tool (goal 3) is the sanctioned mutation path: it
-  is wired with the store and chat_id at turn start and publishes
-  `chat_updated`. Agents must never rename via SQL.
+This goal adds a small helper module that makes the common case easy
+and consistent, so future modules (and the agents writing them) have
+one shape to copy. It is deliberately NOT a framework: no reactivity,
+no virtual DOM, no spec beyond the function signatures below.
 
 ## What to build
 
-1. **Resolve and inject**: in `chat_engine.run_chat_turn` (or
-   `build_chat_messages`, whichever fits the existing structure),
-   resolve the current chat's title via the store and append a line
-   to the system message, e.g.:
-   `Current chat: "<title>" (id: <chat_id>)`.
-   - Resolve per turn (the turn already loads history from the
-     store), so a rename from a previous turn is reflected.
-   - If the title lookup fails (chat vanished mid-turn), degrade
-     gracefully — omit the line rather than breaking the turn.
+1. **A new file `ralphman/static/js/dom.js`**, loaded in
+   `partials/foot.html` *before* every module that will use it (first
+   script tag after `api.js` is fine — it has no dependencies of its
+   own). It exposes a small set of globals (the codebase uses plain
+   scripts with global factory functions, not ES modules — follow that
+   convention):
 
-2. **Prompt guidance**: extend the default `chatSystemPrompt` (and
-   the `CHAT_SYSTEM_PROMPT` fallback in `chat_engine.py`) with a
-   sentence pointing at the rename path, e.g. "The current chat's
-   title is provided in the system context; use the chat_rename tool
-   to rename it when the user asks." Keep the existing rule: tool
-   *classes* only, no specific tool names or counts beyond what the
-   rename sentence needs (the sentence may name `chat_rename` — it is
-   the one tool the prompt must point at; adjust
-   `test_default_system_prompt_names_no_specific_tools` accordingly
-   or scope its assertion to the other tool names).
+   - `h(tag, props, ...children)` — create an element. `props` is an
+     optional object supporting at least: `class` (string), `text`
+     (string, set as textContent), `hidden` (boolean), `dataset`
+     (object of key/value pairs), any other key set as a property on
+     the element (so `draggable`, `type`, `disabled`, `value` just
+     work), and `on` (object of event-name → handler, wired with
+     `addEventListener`). Children may be nodes or strings (strings
+     become text nodes). Return the element.
+   - `renderList(container, items, keyFn, buildItem)` — keyed list
+     rendering. Reconciles `container`'s children against `items` by
+     key: reuse existing nodes whose key matches (updating them via
+     `buildItem`'s update path or re-calling it — see the design note
+     below), append new ones, remove stale ones, and preserve order.
+     Keys are strings; `keyFn(item)` returns the key. Items without a
+     stable key must not be passed to this function.
+   - `clear(container)` — remove all children (the `innerHTML = ""`
+     replacement where a full wipe is genuinely wanted).
+   - Keep the surface at these four functions. No `text()`, no
+     `on()` shorthand, no fragment helper unless a real call site in
+     this codebase needs it — add only what the migration goals use.
 
-3. **Do not add a `chat_list` tool** — out of scope; catalogue
-   browsing is not needed for this goal.
+2. **Design note for `renderList` (pin this down in the goal
+   implementation, document it in a comment):** the simplest correct
+   contract is `buildItem(item)` returns `{ key, node, update(item) }`
+   where `update` mutates an existing node in place; on first render
+   `buildItem` is called, on subsequent renders `update` is called for
+   reused nodes. If that proves awkward for the board's call sites, an
+   alternative is `buildItem(item)` always rebuilding and `renderList`
+   only deciding *whether* to rebuild (rebuild when the item's
+   serialized form changed) — but prefer the update contract, since
+   the whole point is preserving node identity. Whatever you choose,
+   document it at the top of `dom.js` so later goals follow it.
+
+3. **Tests.** Add `ralphman/tests/dom.test.js` using the existing
+   harness (`describe`/`it`/`expect`, `buildDom`, `run`). Cover at
+   least: `h()` with class/text/hidden/dataset/on/property props and
+   mixed node+string children; `renderList` first render, reuse on
+   second render (node identity preserved — assert the same node
+   object is still in the container), append, remove, reorder, and
+   empty-list handling. The fake DOM in `harness.js` supports most of
+   this already; **you are explicitly allowed and expected to extend
+   `harness.js`** if a DOM behaviour the helpers rely on is missing or
+   wrong (e.g. node identity across reordering). Keep harness changes
+   minimal and in the harness's existing style.
 
 ## Constraints
 
-- No new HTTP routes; no filesystem access from the prompt path
-  beyond the existing store.
-- The injected line must not break the classifier:
-  `chat_classifier.build_classify_messages` reuses
-  `chat_engine.build_chat_messages` — make sure the classifier's
-  trimmed history is unaffected (the injected line is part of the
-  system message, which the classifier already includes; verify the
-  classifier still produces sensible titles with it present).
-- Follow the existing settings/prompt discipline (the prompt text
-  lives in `settings.py` defaults and the `chat_engine.py`
-  fallback; keep the two in sync).
+- No dependencies, no build step, no ES modules — plain script with
+  globals, matching the existing client convention.
+- Hard size cap: `dom.js` stays under ~150 lines including comments.
+  If it grows past that, the API is wrong — cut surface, don't grow.
+- No reactivity, no diffing beyond keyed list reconciliation, no
+  templating language.
+- This goal changes **no existing behaviour**: no existing module is
+  migrated in this goal. It only adds the toolkit and its tests.
+- The JS suite (`node ralphman/tests/run-all.js`, via
+  `python run_tests.py js`) must pass, including the new
+  `dom.test.js`.
 
-## Tests
+## Definition of done
 
-- A test that a chat turn's system message contains the current
-  chat's title and id.
-- A test that a vanished/renamed chat degrades gracefully (no
-  crash; line omitted or updated).
-- Update/extend the system-prompt test for the rename sentence.
-- The existing test suite must still pass (`run_tests.py`).
-
-## Acceptance criteria
-
-- [ ] Every chat agent can see its chat's title and id in the system
-      context without any tool call, from any working directory.
-- [ ] The prompt points the agent at `chat_rename` for renaming.
-- [ ] The classifier is unaffected.
-- [ ] All existing tests pass.
+- `ralphman/static/js/dom.js` exists with `h`, `renderList`, `clear`
+  (and only what a real call site forced you to add).
+- `foot.html` loads it before the modules.
+- `ralphman/tests/dom.test.js` exists and passes; any `harness.js`
+  extensions are in the harness's style.
+- Full test suite passes (`python run_tests.py`).

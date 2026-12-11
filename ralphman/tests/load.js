@@ -78,14 +78,14 @@ function loadClientModules() {
     }
   };
   vm.createContext(context);
-  for (const file of ["api.js", "confirm.js", "tool-bubble.js", "nav.js",
+  for (const file of ["api.js", "dom.js", "confirm.js", "tool-bubble.js", "nav.js",
                       "goals.js", "events.js", "chat.js", "board.js",
                       "feeder.js", "runs.js", "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
-    "Object.assign(__exports, { api, createConfirmElement, ToolBubbleElement, " +
+    "Object.assign(__exports, { api, h, renderList, clear, createConfirmElement, ToolBubbleElement, " +
     "truncateText, toolCallHint, toolCallSummary, toolCallDetail, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule });",

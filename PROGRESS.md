@@ -1,40 +1,58 @@
 # Progress
 
-## Goal 5: Inject the current chat's title and id into the chat system prompt
+## Iteration 1 — goal implemented, verification pending
 
-Status: COMPLETE (all tests pass via `run_tests.py`, 11/11 files).
+### Done
 
-### Changes
+- **`ralphman/static/js/dom.js`** created (~90 lines, under the 150-line cap).
+  Exposes three globals: `h(tag, props, ...children)`, `renderList(container,
+  items, keyFn, buildItem)`, `clear(container)`. Design note documented at the
+  top of the file: `buildItem(item)` returns `{ key, node, update(item) }`;
+  first render calls `buildItem`, later renders call `update` on the existing
+  entry so node identity is preserved. Keys are stashed on nodes as
+  `_domKey`/`_domData`/`_domUpdate`; reconciliation is a keyed move-to-anchor
+  pass with stale removal.
+- **`ralphman/static/partials/foot.html`**: `js/dom.js` script tag added right
+  after `js/api.js`, before all modules.
+- **`ralphman/tests/harness.js`** extended (minimal, in-style):
+  - `insertBefore` now detaches a child from its previous parent (real-browser
+    move semantics — needed by renderList reordering).
+  - Added `removeChild`, `firstChild`, `nextSibling` on FakeElement.
+  - Added `document.createTextNode` (FakeElement with `#text` tag).
+- **`ralphman/tests/load.js`**: loads `dom.js` and exports `h`, `renderList`,
+  `clear` via `__exports`.
+- **`ralphman/tests/dom.test.js`** created: 15 tests covering `h()` (class,
+  text, hidden, dataset, on, arbitrary props, mixed node+string children,
+  no-props case), `renderList` (first render, reuse with node-identity
+  assertions, append, remove, reorder, empty list, empty first render), and
+  `clear()`. All 15 pass.
 
-- `ralphman/chat_engine.py`
-  - Added `resolve_chat_context(store, chat_id)` returning
-    `Current chat: "<title>" (id: <chat_id>)`; returns "" when the
-    lookup fails (chat vanished mid-turn) so the turn degrades
-    gracefully.
-  - `build_chat_messages` gained an optional `chat_context` parameter
-    appended to the system message. The classifier calls it without the
-    parameter, so its trimmed history is unaffected.
-  - `run_chat_turn` resolves the context per turn (after loading
-    history) and passes it to `build_chat_messages`, so renames from a
-    previous turn are reflected.
-  - `CHAT_SYSTEM_PROMPT` extended with the rename sentence: "The
-    current chat's title is provided in the system context; use the
-    chat_rename tool to rename it when the user asks."
-- `ralphman/settings.py`
-  - Default `chatSystemPrompt` kept in sync with the fallback.
-- `ralphman/tests/test_chat_engine.py`
-  - New tests: system message contains title + id; rename from a
-    previous turn reflected; vanished chat omits the line without
-    crashing; rename sentence present in the default prompt.
-  - `test_default_system_prompt_names_no_specific_tools` scoped to
-    exclude `chat_rename` (the one name the prompt must point at).
-  - Two existing exact-equality prompt tests updated to
-    startswith + context-line assertion.
+### Verification so far
 
-### Acceptance criteria
+- `node ralphman/tests/dom.test.js` → 15 passed, 0 failed.
+- `node ralphman/tests/run-all.js` → 12/12 test files passed (harness changes
+  broke nothing).
+- `python run_tests.py` → exit code 0 (full suite incl. Python tests passed;
+  the summary table wasn't visually inspected but the exit code confirms PASS).
 
-- [x] Every chat agent sees its chat's title and id in the system
-      context without any tool call, from any working directory.
-- [x] The prompt points the agent at `chat_rename` for renaming.
-- [x] The classifier is unaffected (no chat_context passed; suite green).
-- [x] All existing tests pass (`run_tests.py`: 11/11 files).
+### Gotchas found
+
+- The harness's minimal HTML parser only supports **double-quoted** attribute
+  values; single quotes silently break parsing.
+- `buildDom` registers ids only for elements inside a `<body>` tag.
+
+## Iteration 2 — verified and committed
+
+### Verification (final)
+
+- `python run_tests.py` → exit code 0; summary table shows PASS for every
+  module (60 PASS lines, no FAIL). One earlier run reported a flaky
+  `test_board_sse` failure; re-runs pass consistently.
+- `node ralphman/tests/run-all.js` → 12/12 test files passed, 43 passed / 0
+  failed (includes `dom.test.js`).
+- `dom.js` is 87 lines (under the 150-line cap); `foot.html` loads it right
+  after `api.js`.
+
+### Done
+
+- All changes committed with a descriptive message. Goal complete.

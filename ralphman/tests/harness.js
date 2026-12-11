@@ -269,12 +269,30 @@ class FakeElement {
     return this._upgradeOnInsert(child);
   }
   insertBefore(child, reference) {
+    // A real browser moves a node that is already in the tree: detach it
+    // from its previous parent before inserting at the new position.
+    if (child.parentNode && child.parentNode !== this) {
+      child.parentNode.removeChild(child);
+    }
     child.parentNode = this;
     const index = reference ? this.children.indexOf(reference) : -1;
     if (index === -1) this.children.push(child);
     else this.children.splice(index, 0, child);
     this.scrollHeight += this._childHeight;
     return this._upgradeOnInsert(child);
+  }
+  removeChild(child) {
+    const index = this.children.indexOf(child);
+    if (index !== -1) this.children.splice(index, 1);
+    child.parentNode = null;
+    return child;
+  }
+  get firstChild() { return this.children[0] || null; }
+  get nextSibling() {
+    const parent = this.parentNode;
+    if (!parent) return null;
+    const index = parent.children.indexOf(this);
+    return index === -1 ? null : parent.children[index + 1] || null;
   }
   // A browser upgrades a custom element when it is inserted into the
   // document (if its tag is already registered). Mirror that here so
@@ -595,6 +613,14 @@ function buildDom(html) {
     },
     createElement: (tag) => {
       const node = new FakeElement(tag);
+      node._ownerDocument = doc;
+      return node;
+    },
+    // Text nodes are FakeElements with a "#text" tag and no children, so
+    // they participate in textContent concatenation like real text nodes.
+    createTextNode: (text) => {
+      const node = new FakeElement("#text");
+      node._text = String(text);
       node._ownerDocument = doc;
       return node;
     },
