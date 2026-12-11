@@ -16,6 +16,14 @@ const CHATS = [
   { id: "c2", title: "Second", created: 300, updated: 400, position: 2 },
 ];
 
+// Fresh copies per response: the client stores the fetched array by
+// reference in state.chats, and the optimistic reorder (goal 77) mutates
+// chat positions in place. Returning the shared fixture objects would let
+// one test's reorder corrupt the catalogue seen by later tests.
+function chatsFixture() {
+  return CHATS.map((c) => ({ ...c }));
+}
+
 const CHAT_C1 = {
   id: "c1", title: "First", created: 100, updated: 200,
   messages: [
@@ -66,7 +74,7 @@ describe("Chat view", () => {
     ctx = loadClientModules();
     ctx.document = dom;
     fetchMock = installFetch(routes || [
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     const el = {
@@ -214,7 +222,7 @@ describe("Chat view", () => {
 
   it("disables the Delete Chat button again when the selection is cleared", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
@@ -234,7 +242,7 @@ describe("Chat view", () => {
 
   it("returns to the empty state when the open chat is deleted", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
@@ -257,7 +265,7 @@ describe("Chat view", () => {
 
   it("clears stale thread content when the open chat is deleted", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
@@ -305,7 +313,7 @@ describe("Chat view", () => {
 
   it("cancelling the delete dialogue keeps the chat", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
@@ -329,7 +337,7 @@ describe("Chat view", () => {
 
   it("has a New Chat button that creates and opens a chat", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: "/api/chats",
         status: 201, body: { id: "c3", title: "New Chat" } },
       { method: "GET", url: "/api/chats/c3",
@@ -435,7 +443,7 @@ describe("Chat view", () => {
 
   it("deleting the open chat clears the chat panel", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
       { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
@@ -454,7 +462,7 @@ describe("Chat view", () => {
 
   it("sending a message posts it and shows the turn-running UI", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -482,7 +490,7 @@ describe("Chat view", () => {
 
   it("renders messages as stream events arrive, deduped by seq", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -512,7 +520,7 @@ describe("Chat view", () => {
 
   it("turn lifecycle events drive the Stop button and message line", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -552,7 +560,7 @@ describe("Chat view", () => {
 
   it("clears the thinking indicator when the turn completes", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -577,7 +585,7 @@ describe("Chat view", () => {
 
   it("keeps turn_error messages visible until the next user action", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -608,7 +616,7 @@ describe("Chat view", () => {
 
   it("reconciles messages and turn UI on the reconnect event", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -652,7 +660,7 @@ describe("Chat view", () => {
 
   it("reconnect with a running turn keeps the turn UI", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -778,7 +786,7 @@ describe("Chat view", () => {
 
   it("the Stop button asks the server to cancel the running turn", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -844,7 +852,7 @@ describe("Chat view", () => {
 
   it("renders tool-call messages as collapsed one-line bubbles", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -895,7 +903,7 @@ describe("Chat view", () => {
 
   it("labels an assistant message with multiple tool calls only once", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -949,7 +957,7 @@ describe("Chat view", () => {
 
   it("expands and collapses a tool bubble on click", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -992,7 +1000,7 @@ describe("Chat view", () => {
 
   it("renders tool bubbles arriving as live stream events", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -1025,7 +1033,7 @@ describe("Chat view", () => {
 
   it("keeps expanded tool bubbles expanded across a reconnect re-render", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -1084,7 +1092,7 @@ describe("Chat view", () => {
 
   it("collapsing an expanded bubble is remembered across a reconnect", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -1123,7 +1131,7 @@ describe("Chat view", () => {
       { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
     ];
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: toolMessages,
@@ -1158,7 +1166,7 @@ describe("Chat view", () => {
 
   it("keeps the view pinned to the bottom while at the bottom", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     await chat.refresh();
@@ -1182,7 +1190,7 @@ describe("Chat view", () => {
 
   it("does not move the scroll position when the user scrolled up", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     await chat.refresh();
@@ -1210,7 +1218,7 @@ describe("Chat view", () => {
     // the 40px bottom threshold) pushes the distance-from-bottom past
     // the threshold and the view silently unpins itself.
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     await chat.refresh();
@@ -1232,7 +1240,7 @@ describe("Chat view", () => {
 
   it("scrolls to the bottom when opening a chat even if scrolled up", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
     await chat.refresh();
@@ -1278,7 +1286,7 @@ describe("Chat view", () => {
     // server says it is not. The periodic reconcile must clear the
     // thinking indicator and re-enable Send.
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
@@ -1309,7 +1317,7 @@ describe("Chat view", () => {
 
   it("the reconciliation net keeps the turn UI when the server says a turn is running", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       // The reconcile refetch reports the turn still running server-side.
       { method: "GET", url: "/api/chats/c1",
         body: Object.assign({}, CHAT_C1, { turnRunning: true }) },
@@ -1355,7 +1363,7 @@ describe("Chat view", () => {
     // objects, so a shared fixture would leak the rename into later tests.
     setup([
       { method: "GET", url: "/api/chats",
-        body: { chats: CHATS.map((c) => ({ ...c })) } },
+        body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
         body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
     ]);
@@ -1388,7 +1396,7 @@ describe("Chat view", () => {
     // the rename still landed in the DOM.
     setup([
       { method: "GET", url: "/api/chats",
-        body: { chats: CHATS.map((c) => ({ ...c })) } },
+        body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
         body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
     ]);
@@ -1413,7 +1421,7 @@ describe("Chat view", () => {
     // Deep-copied fixtures: see the previous test's comment.
     setup([
       { method: "GET", url: "/api/chats",
-        body: { chats: CHATS.map((c) => ({ ...c })) } },
+        body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
         body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
     ]);
@@ -1433,7 +1441,7 @@ describe("Chat view", () => {
     // Deep-copied fixtures: see the first chat_updated test's comment.
     setup([
       { method: "GET", url: "/api/chats",
-        body: { chats: CHATS.map((c) => ({ ...c })) } },
+        body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
         body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
     ]);
@@ -1595,7 +1603,7 @@ describe("Chat view", () => {
     // configured window (chat_api.get_chat), so the meter is correct
     // after a refresh or an SSE reconnect, not only after a live event.
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: CHAT_C1.messages,
@@ -1637,7 +1645,7 @@ describe("Chat view", () => {
     });
     expect(contextMeter().hidden).toBeFalsy();
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2", body: {
         id: "c2", title: "Second", created: 300, updated: 400,
@@ -1663,7 +1671,7 @@ describe("Chat view", () => {
 
   it("renders a right-aligned token readout on the role line", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -1699,7 +1707,7 @@ describe("Chat view", () => {
 
   it("renders no readout when usage is absent or malformed", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -1721,7 +1729,7 @@ describe("Chat view", () => {
 
   it("omits the cached suffix when cached_tokens is zero", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
         messages: [
@@ -1766,7 +1774,7 @@ describe("Chat view", () => {
 
   it("shows API errors in the message line", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", status: 404,
         body: { error: "Chat not found" } },
     ]);
@@ -1839,7 +1847,7 @@ describe("Chat view", () => {
 
   it("dropping on another slot calls reorderChat once with a midpoint", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 2.5 } },
     ]);
@@ -1870,7 +1878,7 @@ describe("Chat view", () => {
 
   it("dropping between two chats uses the midpoint position", async () => {
     setup([
-      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 1.5 } },
     ]);
@@ -1919,7 +1927,7 @@ describe("Chat view", () => {
     setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
-        return { chats: CHATS };
+        return { chats: chatsFixture() };
       } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         status: 400, body: { error: "Position must be a number." } },
@@ -1940,6 +1948,111 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-message").hasClass("error")).toBeTruthy();
     // The failure path refreshed the catalogue (two list calls total).
     expect(listCalls).toBe(2);
+  });
+
+  // -- optimistic in-place reorder on drop (goal 77) ------------------------
+
+  it("a successful drop reorders the list optimistically without a refetch", async () => {
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: chatsFixture() };
+      } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        body: { id: "c1", position: 3 } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // Drop below the second item: past the end -> position 3. The
+    // harness's fake elements have no layout, so the drop indicator
+    // defaults to "above" for a low clientY; fire a dragover at the
+    // item's lower half (clientY >= 12) so the drop lands below it,
+    // exactly as a browser drop on the lower half would.
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    expect(second.hasClass("chat-drop-below")).toBeTruthy();
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    await flush();
+    // The list re-rendered in the new order immediately, with no stream
+    // event and no refetch: the dragging tab does not wait for delivery.
+    const items = chatItems();
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.chatId).toBe("c2");
+    expect(items[1].dataset.chatId).toBe("c1");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
+    expect(chat.state.chats.find((c) => c.id === "c1").position).toBe(3);
+    expect(listCalls).toBe(1);
+  });
+
+  it("the optimistic update is idempotent with chat_reordered", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        body: { id: "c1", position: 3 } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // Drop below the second item (see the dragover note in the test
+    // above: the harness has no layout, so clientY >= 12 means "below").
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    await flush();
+    await flush();
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
+    // The server's chat_reordered event arrives with the same position
+    // (goal 78 makes it deliver cross-tab): applying it again must not
+    // corrupt the order.
+    streamStub.emit("chat_reordered", { chatId: "c1", position: 3 });
+    const items = chatItems();
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.chatId).toBe("c2");
+    expect(items[1].dataset.chatId).toBe("c1");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
+  });
+
+  it("a failed reorder snaps the list back to the server order", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        status: 400, body: { error: "Position must be a number." } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    await flush();
+    await flush();
+    // The optimistic update never ran (the API rejected the reorder), and
+    // the refresh reconciled the list against the server's order.
+    const items = chatItems();
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.chatId).toBe("c1");
+    expect(items[1].dataset.chatId).toBe("c2");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c1", "c2"]);
+    expect(dom.getElementById("chat-message").hasClass("error")).toBeTruthy();
   });
 
   it("chat_reordered reorders the list in place", async () => {

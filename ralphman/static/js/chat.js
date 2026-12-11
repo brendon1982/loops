@@ -558,13 +558,25 @@ function createChatModule(deps) {
     reorderChat(drag.id, position);
   }
 
-  // Fire the reorder exactly once (on drop). The server is authoritative:
-  // on success the `chat_reordered` event re-sorts the list; on failure
-  // the error is shown and the next refresh reconciles (board.js's
-  // moveFeature discipline).
+  // Fire the reorder exactly once (on drop). On success the dragging tab
+  // applies the new position optimistically (goal 77): the `chat_reordered`
+  // event is published on the reordered chat's own bus channel, which the
+  // single-EventSource client is often not subscribed to (no chat selected,
+  // or the stream attached to a board/feature channel), so the local update
+  // must not depend on event delivery. Applying the same position twice is
+  // idempotent — the `chat_reordered` handler and this update both just set
+  // `chat.position` and re-sort. On failure the error is shown and a refresh
+  // snaps the list back to the server's order (board.js's moveFeature
+  // discipline).
   async function reorderChat(chatId, position) {
     try {
       await api.reorderChat(chatId, position);
+      const chat = state.chats.find((c) => c.id === chatId);
+      if (chat) {
+        chat.position = position;
+        sortChats();
+        renderList();
+      }
     } catch (err) {
       await refresh();
       setMessage(err.message, "error");

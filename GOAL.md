@@ -1,64 +1,66 @@
-# Goal 76: Board JS cleanup — adopt h(), simplify deps wiring, full test pass
+# Goal 77: Optimistic in-place reorder on drop (fix the stale chat list)
 
-Depends on goals 72, 73, 74 and 75 (all extractions and
-convergences landed).
+Depends on goals 69–71 (done: position storage, reorder API, drag-and-drop
+UI). Goal 78 (the global-channel publish) builds on this goal's client
+changes.
 
-## Context
+## The bug this goal fixes
 
-The final cleanup goal for the board client-side refactor audit. The
-previous goals moved the duplicated code; this one removes the
-plumbing that existed only to hand it around, adopts the existing
-`h()` helper where it shortens the board builders, and makes sure
-the whole suite is green.
+After dropping a chat in a new slot, the list does not update until a
+manual refresh. The wiring looks complete — the server publishes
+`chat_reordered` (`chat_api.py::reorder_chat`) and `chat.js` subscribes
+and re-sorts — but the event is published on the **reordered chat's own
+bus channel**, while the client has a **single EventSource**
+(`events.js`: `attach(chatId)` and `attachChannel(channel)` are mutually
+exclusive). In the common cases the browser is not subscribed to that
+channel at all:
+
+- no chat selected (`state.selected === null`): `refresh()` never
+  attaches a chat stream, so no EventSource is open;
+- the board view was visited recently: the stream is attached to
+  `board`/`card-<id>`/`feature-<id>`, not the chat channel.
+
+The event is published into the void; only a refetch (view switch or
+reload) reconciles the list. The tests miss it because
+`test_chat_endpoints.py` subscribes to the bus directly in-process and
+`chat.test.js` emits on a stream stub — neither proves the browser is
+listening.
 
 ## What to build
 
-1. **Simplify the board.js deps wiring.** After goals 72–74 the
-   `boardHelpers` bag passed from board.js to the pipeline, feature
-   dialog and goal dialog modules should be empty or gone entirely
-   (setMessage wrapper, buildEventNode, buildHistoryRow and
-   formatDurationSeconds are all shared-scope globals now). Remove
-   the bag from `createPipelineModule`, `createFeatureDialogModule`
-   and `createGoalDialogModule` deps, from board.js's construction
-   of the three facades, and update the header comments in each
-   module that document the bag.
+1. **Optimistic local update on drop** (`ralphman/static/js/chat.js`,
+   the `reorderChat()` function): on API success, apply the new
+   position to the chat in `state.chats`, then `sortChats()` and
+   `renderList()` — the same in-place discipline as the existing
+   `chat_updated` rename handling. The dragging tab updates
+   immediately without depending on event delivery. The existing
+   `chat_reordered` subscription stays (goal 78 makes it actually
+   deliver cross-tab); the local update must be idempotent with it —
+   applying the same position twice must not corrupt the order.
 
-2. **Adopt `h()` opportunistically** in the board builders where it
-   clearly shortens the code — e.g. `buildAttentionBlock` and
-   `buildProposalRow` (board-pipeline.js), the tag-chip loop and
-   comment box (board-goal-dialog.js), the feature card's static
-   child rows (board.js `buildFeatureCard`). Do NOT do a sweeping
-   rewrite: only convert chains that are pure
-   createElement/className/textContent/addEventListener sequences,
-   and only where the result is visibly shorter. Leave keyed
-   renderList builders alone if converting them would hurt the
-   in-place `update()` readability.
+2. **Failure path unchanged**: on API error, keep the existing
+   behaviour (refresh + error message) so a rejected reorder snaps
+   back to the server's order.
 
-3. **Sweep for leftovers.** Grep for any remaining references to
-   the deleted copies (`truncateText`, private `isAtBottom`,
-   `formatTokens` definitions outside format.js, `GOAL_COLUMN_LABELS`
-   definitions outside board-helpers.js) and for stale comments that
-   describe the old duplication ("duplicated here because chat.js
-   keeps its copy private", "stays in board.js", etc.).
-
-4. **Tests.** Update any test that referenced moved/renamed helpers
-   (board-render.test.js, board-pipeline.test.js,
-   board-goal-dialog.test.js, board-feature-dialog.test.js,
-   dom.test.js, chat.test.js, runs.test.js). Run the full suite
-   (`python run_tests.py`) and the JS tests directly
-   (`node ralphman/tests/run-all.js` or the project's runner) until
-   green.
+3. **Tests** (`ralphman/tests/chat.test.js`):
+   - drop on a new slot: the list re-renders in the new order
+     immediately after the API call resolves, with no refetch and no
+     stream event (assert `listChats` was not called again);
+   - the local update is idempotent: emitting `chat_reordered` with
+     the same position after the optimistic update leaves the order
+     unchanged;
+   - API failure: the list snaps back to the server order via the
+     existing refresh path.
 
 ## Constraints
 
-- No new utilities in this goal — cleanup and adoption only.
-- Behaviour must be identical; this goal must not change any
-  user-visible output.
+- Client-side only: no changes to the server, the event contract, or
+  the API.
+- Do not restructure the single-EventSource architecture in
+  `events.js` — that is goal 78's territory.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- The boardHelpers bag is gone (or trivially small); no duplicate
-  helper definitions or stale duplication comments remain anywhere
-  in static/js; h() adoption landed where it paid off; the full test
-  suite is green.
+- Dropping a chat reorders the list instantly in the dragging tab,
+  with no refresh needed; failures snap back; the suite is green.
