@@ -92,6 +92,8 @@ from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.chat_rename import chat_rename
+from tools.compact import TOOL_SPEC as COMPACT_SPEC
+from tools.compact import compact
 from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.progress_update import progress_update
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
@@ -395,6 +397,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         proposal_context=None,
         chat_id: str | None = None,
         chat_rename_fn=None,
+        compact_fn=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -443,6 +446,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         dict`` (built from the engine's store plus the shared rename
         helper, goal 1). When either is ``None`` the tool reports an
         error instead of renaming.
+
+        ``compact_fn`` (optional) is the wired callable ``compact(ids,
+        summary) -> dict`` the ``compact`` tool (goal F2, chat registry
+        only) operates on: built per turn from the engine's store, it
+        validates the selection against the stored messages and records
+        the compaction through goal F1's API. When ``None`` the tool
+        reports an error instead of compacting.
         """
         if name not in routable:
             return ToolOutcome(
@@ -611,6 +621,20 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 duration_s=0.0,
                 timed_out=False,
                 command="chat_rename",
+                metadata={"tool": name},
+            )
+
+        if name == "compact":
+            try:
+                result = compact(chat_id, compact_fn, arguments)
+            except Exception as exc:  # noqa: BLE001 - never escape a tool
+                result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command="compact",
                 metadata={"tool": name},
             )
 
@@ -788,6 +812,12 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["title"] = title
             metadata["label"] = (f'chat_rename "{title}"') if title \
                 else "chat_rename"
+        elif name == "compact" and name in registered:
+            ids = arguments.get("tool_call_ids") or []
+            metadata["tool_call_ids"] = [str(t) for t in ids]
+            metadata["label"] = ("compact %s" % ", ".join(str(t) for t in ids)
+                                 if isinstance(ids, list) and ids
+                                 else "compact")
         elif name in FEATURE_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _feature_label(name, arguments)

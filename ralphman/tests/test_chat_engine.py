@@ -633,7 +633,7 @@ class ChatEngineTest(unittest.TestCase):
         self._turn(chat_fn)
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 29)
+        self.assertEqual(len(TOOLS), 30)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("goal_list", names)
         self.assertIn("goal_create", names)
@@ -641,6 +641,7 @@ class ChatEngineTest(unittest.TestCase):
         self.assertIn("feature_watch", names)
         self.assertIn("run_command", names)
         self.assertIn("chat_rename", names)
+        self.assertIn("compact", names)
 
     def test_default_system_prompt_names_no_specific_tools(self):
         # The tool list reaches the model through the API's tools
@@ -743,6 +744,117 @@ class ChatEngineTest(unittest.TestCase):
         tool_message = [m for m in messages if m["role"] == "tool"][0]
         self.assertIn("SQLite WAL", tool_message["content"])
         self.assertNotIn("error", tool_message["content"])
+
+    def test_compact_tool_records_compaction_and_echoes_summary(self):
+        # Goal F2: the engine wires chat_id + the compact callable into
+        # every execute_tool call. A compact tool call on an earlier
+        # turn's tool result records the compaction (goal F1's store
+        # API) and the tool result message carries the summary; the
+        # stored messages are never deleted or modified.
+        # Turn 1: two read_file calls produce two tool results.
+        responses1 = [
+            {"content": "", "tool_calls": [
+                {"id": "call1", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing.txt"}'}},
+                {"id": "call2", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing2.txt"}'}},
+            ]},
+            {"content": "turn one done"},
+        ]
+        chat_fn1, _ = fake_chat_fn(responses1)
+        self._turn(chat_fn1, text="first turn")
+        before = self.store.list_messages(self.chat["id"])
+        # Turn 2: the model runs one more tool call (so the turn-1
+        # results are no longer the most recent group — the keep-recent
+        # guard), then compacts both earlier results.
+        responses2 = [
+            {"content": "", "tool_calls": [{
+                "id": "call3",
+                "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing3.txt"}'}}]},
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "tool_call_ids": ["call1", "call2"],
+                                 "summary": "both files were missing",
+                             })},
+            }]},
+            {"content": "compacted"},
+        ]
+        chat_fn2, _ = fake_chat_fn(responses2)
+        result = self._turn(chat_fn2, text="second turn")
+        self.assertEqual(result["reply"], "compacted")
+        # The compaction is recorded via goal F1's API.
+        compactions = self.store.list_compactions(self.chat["id"])
+        self.assertEqual(len(compactions), 1)
+        self.assertEqual(compactions[0]["tool_call_ids"],
+                         ["call1", "call2"])
+        self.assertEqual(compactions[0]["summary"],
+                         "both files were missing")
+        # The tool result message carries the summary; nothing errored.
+        messages = self.store.list_messages(self.chat["id"])
+        tool_messages = [m for m in messages if m["role"] == "tool"]
+        compact_result = [m for m in tool_messages
+                          if m["tool_call_id"] == "callc1"][0]
+        self.assertIn("both files were missing", compact_result["content"])
+        self.assertIn("call1", compact_result["content"])
+        self.assertNotIn("error", compact_result["content"])
+        # The assistant message carrying the compact call stays intact.
+        assistant_with_call = [m for m in messages
+                               if m["role"] == "assistant"
+                               and any(tc["id"] == "callc1"
+                                       for tc in (m.get("tool_calls") or []))]
+        self.assertEqual(len(assistant_with_call), 1)
+        # Stored messages are never deleted or modified by compaction.
+        after = self.store.list_messages(self.chat["id"])
+        self.assertEqual(len(after), len(before) + 6)  # user + 3x assistant + 3x tool
+        for old, new in zip(before, after[:len(before)]):
+            self.assertEqual(old["content"], new["content"])
+            self.assertEqual(old["role"], new["role"])
+
+    def test_compact_tool_refuses_unknown_ids_without_side_effects(self):
+        # Goal F2: an unknown id is refused with the valid ids listed;
+        # nothing is recorded.
+        responses1 = [
+            {"content": "", "tool_calls": [{
+                "id": "call1", "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing.txt"}'}}]},
+            {"content": "turn one done"},
+        ]
+        chat_fn1, _ = fake_chat_fn(responses1)
+        self._turn(chat_fn1, text="first turn")
+        responses2 = [
+            {"content": "", "tool_calls": [{
+                "id": "call3",
+                "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing3.txt"}'}}]},
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "tool_call_ids": ["nope"],
+                                 "summary": "whatever",
+                             })},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn2, _ = fake_chat_fn(responses2)
+        result = self._turn(chat_fn2, text="second turn")
+        self.assertEqual(result["reply"], "done")
+        self.assertEqual(self.store.list_compactions(self.chat["id"]), [])
+        messages = self.store.list_messages(self.chat["id"])
+        compact_result = [m for m in messages if m["role"] == "tool"
+                          and m["tool_call_id"] == "callc1"][0]
+        self.assertIn("error", compact_result["content"])
+        self.assertIn("call1", compact_result["content"])  # valid ids listed
 
     def test_api_key_defaults_to_environment(self):
         os.environ["RALPH_API_KEY"] = "env-key"

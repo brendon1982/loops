@@ -1,55 +1,55 @@
-# Progress — Goal F1: Compaction storage
+# Goal F2: the `compact` tool — progress
 
-## Status: COMPLETE (pending final commit)
+## Done
 
-## What was built
-
-1. **Migration** (`ralphman/migrations/chat_migrations.py`):
-   - New `chat-messages` migration **0003** "create compactions table":
-     `compactions (id INTEGER PK AUTOINCREMENT, tool_call_ids TEXT NOT NULL,
-     summary TEXT NOT NULL DEFAULT '', created REAL NOT NULL)` in the
-     per-chat database.
-   - **Justification for the shape**: chose the new `compactions` table
-     over a JSON column on the chats catalogue. The per-chat DB is
-     implicitly chat-scoped (no chat_id column needed), the table is
-     append-only and queryable (id ordering = oldest-first), and it
-     keeps the catalogue contract untouched. The `compacted_summary`
-     column on `messages` is deliberately deferred to F2, which is the
-     goal that actually writes the compact tool's message.
-   - Additive only: messages table untouched, no backfill, no ordering
-     or batching changes.
-
-2. **Store API** (`ralphman/chats.py`):
-   - `record_compaction(chat_id, tool_call_ids, summary)` — inserts one
-     row (ids as JSON), returns the record; same durability/locking
-     pattern as `add_message` (`_chat_lock`, `_chat_busy`, per-write
-     commit).
-   - `list_compactions(chat_id)` — records oldest-first by id, read-lock
-     pattern of `list_messages`.
-   - Unknown chat → `ChatNotFoundError` (existing convention, via
-     `_connect_chat`'s existence check). Helper `_compaction_from_row`
-     mirrors `_message_from_row`'s defensive JSON handling.
-
-3. **Message builder** (`ralphman/chat_engine.py`):
-   - `build_chat_messages(..., compactions=None, strip_compacted=False)`.
-   - New helper `stripped_tool_call_ids(compactions)` → set of ids.
-   - With the flag off (default) the output is byte-identical to before;
-     with the flag on, tool messages whose `tool_call_id` is compacted
-     are dropped. F3 only has to pass the chat's compactions and flip
-     the flag.
-
-4. **Tests**:
-   - `test_chats.py`: `CompactionStorageTest` — v2→v3 migration on an
-     old chat DB (messages unchanged, compactions table empty),
-     record/list round-trip, accumulation oldest-first, empty ids/
-     summary, persistence across store instances, per-chat isolation,
-     unknown-chat errors, delete removes with the DB. Updated the
-     old-code migration test to assert the compactions table exists.
-   - `test_chat_engine.py`: `BuildChatMessagesCompactionTest` —
-     compactions present + flag off = unchanged list; flag on drops
-     compacted tool messages; helper set semantics.
+- **`tools/compact.py`** (new, `chat_rename` pattern): `TOOL_SPEC`
+  (`tool_call_ids` array + `summary` string, both required),
+  `MAX_SUMMARY_CHARS = 4000`, and the pure `compact(chat_id, compact_fn,
+  arguments)` function. It validates argument shape (non-empty id list,
+  no blanks/duplicates, non-empty summary, cap enforced), calls the
+  wired `compact_fn(ids, summary)`, and returns a small confirmation
+  (ids, echoed summary, character-savings estimate from the record's
+  `stripped_chars`). Exceptions from the callable become `error:`
+  results; missing wiring reports "not available".
+- **`tools/core.py`**: `compact` dispatch branch (new `compact_fn=None`
+  kwarg on `execute_tool`, mirroring `chat_rename_fn`) plus metadata
+  labelling (`compact A, B`).
+- **`tools/chat_registry.py`**: `COMPACT_SPEC` appended to `TOOLS`
+  (chat-only).
+- **`ralphman/chat_engine.py`**: `_make_compact_fn(store, chat_id)`
+  builds the per-turn callable. It validates against stored messages
+  and records via F1's `record_compaction` — never deletes/modifies
+  messages. Refusals (all raise `ValueError`, nothing recorded):
+  unknown ids (lists valid ids), already-compacted ids (lists what is
+  still available, via F1's `stripped_tool_call_ids`), and the most
+  recent tool-result group (keep-recent guard; a group is a maximal run
+  of tool messages sharing one `tool_call_id`). Success returns the
+  stored record plus `stripped_chars`. The turn loop passes
+  `compact_fn` in `tool_kwargs` alongside `chat_id`/`chat_rename_fn`.
+- **`tools/test_compact.py`** (new, 22 tests): happy path, every
+  validation failure with no side effects, summary cap, dispatch
+  through the chat registry, metadata label, registry isolation
+  (present in chat registry, absent from v1/v2 loop registries).
+- **`ralphman/tests/test_chat_engine.py`**: two engine-level tests —
+  a two-turn scenario where the model runs a fresh tool call (so the
+  keep-recent guard doesn't trip) then compacts the earlier results:
+  the compaction is recorded via F1's API, the tool result carries the
+  summary, the assistant message with the compact call stays intact,
+  and stored messages are never modified. Plus an unknown-id refusal
+  test (nothing recorded, valid ids listed in the error). Registry
+  count assertion updated 29 → 30 with `compact` in the name list.
+- **`tools/test_tools.py`**: the two exact-name-list assertions
+  (`test_all_tools_registered`,
+  `test_chat_registry_exposes_core_and_board_tools`) updated to
+  include `compact`.
 
 ## Verification
 
-- `python -m unittest tests.test_chats tests.test_chat_engine tests.test_migrations` → 131 tests OK.
-- `python run_tests.py` → 16/16 test files passed, RESULT: PASS (js: PASS).
+- `python run_tests.py` → 16/16 test files PASS (js: PASS), full
+  suite green.
+
+## Status
+
+Goal F2 complete. Definition of done met: the model can call `compact`
+with valid ids and a summary; the compaction is recorded; every invalid
+selection is refused with actionable feedback and no side effects.

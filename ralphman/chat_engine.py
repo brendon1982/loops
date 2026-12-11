@@ -287,6 +287,80 @@ def _make_chat_rename_fn(store, chat_id: str):
     return rename
 
 
+def _make_compact_fn(store, chat_id: str):
+    """Build the ``compact_fn`` callable for one chat turn (goal F2).
+
+    The callable ``compact(ids, summary) -> dict`` validates the
+    selection against the chat's stored messages and records the
+    compaction through goal F1's store API
+    (``ChatStore.record_compaction``). It never deletes or modifies
+    stored messages. Raises ``ValueError`` with actionable feedback for
+    every invalid selection (the tool turns exceptions into ``error:``
+    results); on success returns the stored record plus a
+    ``stripped_chars`` estimate (the character count of the stripped
+    tool results) for the confirmation message.
+    """
+    def compact(ids, summary: str) -> dict:
+        messages = store.list_messages(chat_id)
+        # Tool results stored in this chat, in chronological order.
+        tool_messages = [m for m in messages
+                         if m.get("role") == "tool"
+                         and m.get("tool_call_id")]
+        stored_ids = [m["tool_call_id"] for m in tool_messages]
+        id_set = set(stored_ids)
+        # Unknown ids: refuse and list the valid ones so the model can
+        # self-correct next step. Nothing is recorded.
+        unknown = [t for t in ids if t not in id_set]
+        if unknown:
+            raise ValueError(
+                "unknown tool_call_id(s): %s. Valid ids in this chat: %s"
+                % (", ".join(unknown),
+                   ", ".join(stored_ids) or "(none)"))
+        # Already-compacted ids: refuse and list what is still available.
+        try:
+            compactions = store.list_compactions(chat_id)
+        except Exception:  # noqa: BLE001 - a vanished chat is not our error
+            compactions = []
+        already = stripped_tool_call_ids(compactions)
+        repeats = [t for t in ids if t in already]
+        if repeats:
+            available = [t for t in stored_ids if t not in already]
+            raise ValueError(
+                "tool_call_id(s) already compacted: %s. Still available: %s"
+                % (", ".join(repeats),
+                   ", ".join(available) or "(none)"))
+        # Keep-recent guard: the most recent tool-result group (the
+        # current turn's in-flight results) cannot be selected — the
+        # model may still need them. A group is a maximal run of tool
+        # messages sharing one tool_call_id (the same id can legitimately
+        # appear in consecutive results, e.g. a watch placeholder).
+        groups = []
+        for message in tool_messages:
+            if groups and groups[-1][0] == message["tool_call_id"]:
+                groups[-1][1].append(message)
+            else:
+                groups.append((message["tool_call_id"], [message]))
+        if groups:
+            latest_group_ids = {groups[-1][0]}
+            selected_latest = [t for t in ids if t in latest_group_ids]
+            if selected_latest:
+                raise ValueError(
+                    "cannot compact the most recent tool result(s): %s. "
+                    "Keep the current turn's results — you may still need "
+                    "them; compact only older results."
+                    % ", ".join(selected_latest))
+        # Success: record via goal F1's API and estimate the characters
+        # the stripped results carried (for the confirmation message).
+        stripped_chars = sum(
+            len(str(m.get("content") or ""))
+            for m in tool_messages if m["tool_call_id"] in set(ids))
+        record = store.record_compaction(chat_id, ids, summary)
+        record["stripped_chars"] = stripped_chars
+        return record
+
+    return compact
+
+
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
@@ -478,6 +552,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         tool_kwargs["chat_id"] = chat_id
                         tool_kwargs["chat_rename_fn"] = (
                             _make_chat_rename_fn(store, chat_id))
+                        # Chat context for the ``compact`` tool (goal F2):
+                        # the callable built per turn from this turn's
+                        # store — it validates the selection against the
+                        # stored messages and records the compaction via
+                        # goal F1's API. Other tools ignore the kwarg.
+                        tool_kwargs["compact_fn"] = (
+                            _make_compact_fn(store, chat_id))
                         if poll_interval is not None:
                             tool_kwargs["poll_interval"] = poll_interval
                         if kill_grace_timeout is not None:

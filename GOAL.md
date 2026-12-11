@@ -1,70 +1,81 @@
-# Goal F1: Compaction storage — stripped tool-result markers on the chat
+# Goal F2: The `compact` tool — model-chosen compaction with summary
 
-First goal of the chat compaction series (F1–F4). Compaction lets the
-model drop old tool results from the API view of a conversation,
-replaced by a summary it writes itself. This goal is the storage
-layer only: recording which tool results have been compacted, and
-exposing them to the message builder. No tool, no UI, no engine
-trigger yet.
+Second goal of the compaction series (F1–F4). Depends on F1 (storage
+for compaction markers).
 
-## Background
+The model gets a `compact` tool. It chooses which tool results to drop
+from the conversation by their `tool_call_id`s and supplies a summary
+as a parameter. The summary is embedded in the tool's own result
+message; the chosen tool results are recorded as stripped (F1's
+storage) so the API view can drop them (F3 does the dropping).
 
-Token spend in a chat is dominated by tool results (each capped at
-`maxOutput`, dozens per session). The compaction design (settled):
-the model calls a `compact` tool choosing tool-result ids to drop and
-supplying a summary as a parameter; the summary rides in the compact
-tool's own result message; the chosen tool results disappear from the
-API view. Stripping must happen in `build_chat_messages`
-(`ralphman/chat_engine.py`), never by deleting stored messages — the
-UI transcript stays whole.
+## The contract (settled design)
+
+Given tool results A, B, C in the conversation, the model calls
+`compact(tool_call_ids=["A", "B"], summary="...")`. After the call:
+
+- the compact tool's result message carries the summary (anchored at
+  the right point in the conversation chronologically);
+- A and B are recorded as compacted; C is untouched;
+- the assistant message carrying the compact call stays intact (the
+  API requires every `tool_calls` entry to have a matching `tool`
+  reply).
 
 ## What to build
 
-1. **Migration.** Add a `compacted` marker to the chat's storage.
-   Recommended shape: a nullable `compacted_summary` TEXT column on
-   the `messages` table (set on the compact tool's message when goal
-   F2 lands) **plus** a per-chat record of stripped tool-call ids.
-   Simplest durable shape for the ids: a new nullable `compactions`
-   table (`chat_id`-scoped is implicit — it lives in the per-chat DB:
-   `id`, `tool_call_id`, `summary`, `created`), or a JSON column on
-   the chats catalogue. Pick one, justify it in the goal's completion
-   comment, and follow the existing migration machinery
-   (`ralphman/migrations/`, `user_version` stamping — the `usage`
-   column from goal 47 is the pattern).
+1. **Tool spec** (`tools/`, new module following the `chat_rename`
+   pattern — spec + execute + metadata):
+   - parameters: `tool_call_ids` (array of strings, required),
+     `summary` (string, required);
+   - the tool needs the chat's message history and the compaction
+     store. Follow `chat_rename`'s injection pattern: the chat engine
+     passes `chat_id` and a callable (built per turn from the turn's
+     store) into `execute_tool`; other tools ignore both.
 
-2. **Store API** (`ralphman/chats.py`):
-   - `record_compaction(chat_id, tool_call_ids, summary)` — persists
-     the marker(s) and summary;
-   - `list_compactions(chat_id)` — returns the recorded compactions
-     (ids + summary), oldest first;
-   - both tolerate an empty/unknown chat gracefully per the store's
-     existing error conventions.
+2. **Validation — the tool must never half-apply:**
+   - every id must match a stored tool message in this chat; unknown
+     ids → an error result listing the valid ids (the model
+     self-corrects next step), nothing recorded;
+   - the compact call's own id cannot be selected (it does not exist
+     yet — trivially true, but validate anyway);
+   - ids already compacted → error "already compacted", listing what
+     is still available;
+   - **keep-recent guard:** selecting the most recent tool-result
+     group (the current turn's in-flight results) → refuse with
+     feedback explaining the rule, so the model keeps the results it
+     may still need;
+   - `summary` length cap (a few KB): over the cap → error asking for
+     a shorter summary. The summary is the model's own output; an
+     unbounded one defeats the purpose.
 
-3. **Message builder awareness** (`ralphman/chat_engine.py::
-   build_chat_messages`): accept an optional `compactions` argument
-   (list of recorded compactions). When present, the builder marks
-   which tool messages are stripped — but does not yet strip them
-   (that is goal F3's job, which wires the builder into the turn).
-   For this goal: the builder gains the ability to *identify* stripped
-   tool messages (e.g. tag them or skip them behind a flag that
-   defaults to off), so F3 only has to flip the wiring.
+3. **Success path:** record the compaction via F1's store API
+   (`record_compaction`), and return a small confirmation result:
+   what was compacted (ids/labels), the summary echoed back, and an
+   estimate of tokens saved if cheaply computable (e.g. character
+   counts of the stripped results vs the summary). Keep the result
+   small — it costs tokens too.
 
-4. **Tests:**
-   - migration on an old chat DB; old messages readable unchanged;
-   - `record_compaction` / `list_compactions` round-trip, including
-     multiple compactions accumulating;
-   - `build_chat_messages` with compactions present and the stripping
-     flag off produces the unchanged message list.
+4. **Registry wiring:** add the tool to `tools/chat_registry.py`'s
+   TOOLS (chat-only; not the loop or agent registries).
+
+5. **Tests:**
+   - happy path: two ids selected, compaction recorded, confirmation
+     result carries the summary;
+   - each validation failure returns the right error and records
+     nothing;
+   - summary cap enforced;
+   - the tool is in the chat registry's specs and absent from the
+     loop/agent registries.
 
 ## Constraints
 
-- Additive migration only; no changes to message ordering, seq
-  semantics, or the batching/commit behaviour.
-- Do not delete or modify any stored message.
+- The tool never deletes or modifies stored messages — it only
+  records compactions (F1's API).
+- Stdlib only, matching the tools package conventions.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Compactions persist per chat and are readable; the builder can
-  identify stripped tool messages but behaviour is unchanged until
-  F3 wires it.
+- The model can call `compact` with valid ids and a summary; the
+  compaction is recorded; every invalid selection is refused with
+  actionable feedback and no side effects.
