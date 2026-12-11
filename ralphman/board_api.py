@@ -402,8 +402,9 @@ def card_iterations(card_id: str) -> list[dict]:
     """The goal DB's ``iterations`` rows, oldest first.
 
     Each row is ``{number, status, started, finished, steps, tokens}``.
-    ``tokens`` is currently always NULL (the engine never passes it to
-    ``iteration_finish``); the column is returned anyway.
+    ``tokens`` is the iteration's summed token usage (prompt +
+    completion across every model call), recorded by the loop engine;
+    it is NULL when no model call in the iteration reported usage.
     """
     validate_card_id(card_id)
     store = paths.get_board_store()
@@ -878,9 +879,10 @@ def _read_goal_text(goal_db: str) -> dict:
 def _read_goal_iterations(goal_db: str) -> list[dict]:
     """Return the goal DB's ``iterations`` rows, oldest first.
 
-    Empty when the goal DB (or the table) is absent. ``tokens`` is
-    currently always NULL (the engine never passes it to
-    ``iteration_finish``); the column is returned anyway.
+    Empty when the goal DB (or the table) is absent. ``tokens`` is the
+    iteration's summed token usage (prompt + completion across every
+    model call), recorded by the loop engine; it is NULL when no model
+    call in the iteration reported usage.
     """
     if not goal_db or not os.path.isfile(goal_db):
         return []

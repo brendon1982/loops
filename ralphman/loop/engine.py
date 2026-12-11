@@ -81,6 +81,11 @@ class _RunState:
     shell_kind: str
     shell_label: str
     steps: int = 0
+    #: Per-iteration token total: the sum of ``prompt_tokens +
+    #: completion_tokens`` across every model call in the current
+    #: iteration whose usage was known. ``None`` when no call in the
+    #: iteration reported usage. Passed to ``iteration_finish``.
+    iteration_tokens: int | None = None
     started: float = field(default_factory=time.time)
     #: The progress record store (goal C). ``None`` keeps the file-based
     #: PROGRESS.md fallback for standalone CLI use and tests.
@@ -161,6 +166,23 @@ def _looks_truncated_tool_call(content: str) -> bool:
     if "<tool_call>" not in content:
         return False
     return "</tool_call>" not in content
+
+
+def _usage_total(usage) -> int | None:
+    """The token total from one model call's usage dict, or ``None``.
+
+    Sums ``prompt_tokens + completion_tokens`` when both are present
+    and numeric; returns ``None`` for missing, malformed, or
+    non-numeric usage so the caller can skip the call.
+    """
+    if not isinstance(usage, dict):
+        return None
+    try:
+        prompt = int(usage.get("prompt_tokens"))
+        completion = int(usage.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return None
+    return prompt + completion
 
 
 def _truncated_tool_call_message(content: str) -> str:
@@ -246,6 +268,7 @@ def run_loop(
     try:
         while iteration < settings.max_iterations:
             iteration += 1
+            state.iteration_tokens = None
             state.sink.iteration_start(iteration, state.now())
             state.emit(iteration, "iteration_start", None, {
                 "model": settings.model,
@@ -269,11 +292,13 @@ def run_loop(
             if state.cancelled() or status == "stopped":
                 state.sink.iteration_finish(
                     iteration, "stopped", state.now(), steps=state.steps,
+                    tokens=state.iteration_tokens,
                 )
                 return _stopped(state, iteration)
 
             state.sink.iteration_finish(
                 iteration, status, state.now(), steps=state.steps,
+                tokens=state.iteration_tokens,
             )
 
             if status == "complete":
@@ -458,11 +483,18 @@ def _run_iteration(state: _RunState, iteration: int, system_prompt: str,
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
 
+        usage = message.get("usage")
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,
-            "usage": message.get("usage"),
+            "usage": usage,
         })
+
+        # Accumulate the per-iteration token total; calls whose usage
+        # is missing or malformed are skipped (goal 64).
+        call_total = _usage_total(usage)
+        if call_total is not None:
+            state.iteration_tokens = (state.iteration_tokens or 0) + call_total
 
         # A truncated XML tool call is not a real turn: nudge the model
         # to retry with a structured call instead of ending the iteration

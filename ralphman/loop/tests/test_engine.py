@@ -666,6 +666,90 @@ class TestUsageInModelMessage(EngineTestBase):
         self.assertEqual(event["payload"]["tool_calls"], [])
 
 
+class TestIterationTokenTotals(EngineTestBase):
+    """``iteration_finish`` receives the summed per-iteration usage."""
+
+    USAGE_A = {"prompt_tokens": 100, "completion_tokens": 20,
+               "total_tokens": 120}
+    USAGE_B = {"prompt_tokens": 300, "completion_tokens": 50,
+               "total_tokens": 350}
+
+    def test_total_is_passed_to_iteration_finish(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": [],
+             "usage": self.USAGE_A},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(len(sink.iterations), 1)
+        self.assertEqual(sink.iterations[0]["tokens"], 120)
+
+    def test_total_spans_multiple_steps_in_one_iteration(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": self.USAGE_A},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": [],
+             "usage": self.USAGE_B},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.iterations, 1)
+        # 120 (step 1) + 350 (step 2) = 470.
+        self.assertEqual(sink.iterations[0]["tokens"], 470)
+
+    def test_tokens_none_when_no_call_reports_usage(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        self.assertIsNone(sink.iterations[0]["tokens"])
+
+    def test_malformed_usage_is_skipped(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})],
+             "usage": {"prompt_tokens": "lots",
+                       "completion_tokens": None}},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": [],
+             "usage": self.USAGE_A},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+
+        self.assertEqual(result.status, "complete")
+        # The malformed call contributes nothing; only USAGE_A counts.
+        self.assertEqual(sink.iterations[0]["tokens"], 120)
+
+    def test_totals_are_reset_between_iterations(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "still working", "tool_calls": [],
+             "usage": self.USAGE_A},
+            {"content": "still working", "tool_calls": [],
+             "usage": self.USAGE_A},
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(max_iterations=2), chat=chat)
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.iterations, 2)
+        # Each iteration reports its own total, not a running sum.
+        self.assertEqual(sink.iterations[0]["tokens"], 120)
+        self.assertEqual(sink.iterations[1]["tokens"], 120)
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()
