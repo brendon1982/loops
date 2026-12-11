@@ -12,6 +12,7 @@
 // browser.
 
 const assert = require("assert");
+const util = require("util");
 
 // ---------------------------------------------------------------- registry
 
@@ -39,27 +40,55 @@ function after(fn) { currentSuite.after.push(fn); }
 
 // ----------------------------------------------------------------- expect
 
+// Formats a value for assertion failure messages. FakeElement nodes must
+// NEVER be passed to util.inspect/String() directly: every node
+// back-references its _ownerDocument (which holds body, byId, and every
+// element), so a full inspection recursively formats the entire document
+// tree with circular refs expanded — measured at 100-150MB per string in
+// the runs.test.js stall investigation (investigations/jsdiag/). Depth is
+// capped and the output truncated so any failure stays a readable message.
+function formatForMessage(value) {
+  if (value && typeof value === "object") {
+    const tag = value.tagName ? "<" + value.tagName.toLowerCase() + ">" : null;
+    const text = tag ? (value._text || "") : null;
+    return util.inspect(value, {
+      depth: 1,
+      maxStringLength: 200,
+      maxArrayLength: 10,
+      getters: false,
+      customInspect: false,
+    } + (tag ? ` [tag=${tag} text=${JSON.stringify(text.slice(0, 80))}]` : ""));
+  }
+  return String(value);
+}
+
 function expect(actual) {
   const api = {
     toBe(expected) {
-      assert.strictEqual(actual, expected);
+      // Custom message instead of assert.strictEqual's default: the
+      // default inspects both values, which on DOM nodes means the
+      // catastrophic full-tree formatting described in formatForMessage.
+      if (actual !== expected) {
+        assert.fail("expected " + formatForMessage(actual) +
+          " to be " + formatForMessage(expected));
+      }
     },
     toEqual(expected) {
       assert.deepStrictEqual(actual, expected);
     },
     toBeTruthy() {
-      assert.ok(actual, "expected value to be truthy, got " + String(actual));
+      assert.ok(actual, "expected value to be truthy, got " + formatForMessage(actual));
     },
     toBeFalsy() {
-      assert.ok(!actual, "expected value to be falsy, got " + String(actual));
+      assert.ok(!actual, "expected value to be falsy, got " + formatForMessage(actual));
     },
     toBeUndefined() {
       assert.strictEqual(actual, undefined,
-        "expected value to be undefined, got " + String(actual));
+        "expected value to be undefined, got " + formatForMessage(actual));
     },
     toBeNull() {
       assert.strictEqual(actual, null,
-        "expected value to be null, got " + String(actual));
+        "expected value to be null, got " + formatForMessage(actual));
     },
     toContain(item) {
       if (typeof actual === "string") {
@@ -116,7 +145,7 @@ function expect(actual) {
         return; // the positive assertion failed, so the negation holds
       }
       assert.fail("expected NOT to pass: " + key + "(" +
-        (typeof expected === "string" ? JSON.stringify(expected) : String(expected)) + ")");
+        (typeof expected === "string" ? JSON.stringify(expected) : formatForMessage(expected)) + ")");
     };
   }
   return api;
@@ -238,7 +267,16 @@ class FakeElement {
   get innerHTML() { return this._html || ""; }
   set innerHTML(value) {
     this._html = value;
-    if (value === "") { this.children = []; this._text = ""; return; }
+    if (value === "") {
+      // A real browser detaches every child when the content is wiped.
+      // The keyed renderer (dom.js renderList) relies on this: it reads
+      // container.children to build its reuse map, so children left in
+      // the array after innerHTML = "" would be treated as reusable
+      // entries and re-inserted by reconciliation even though the app
+      // just cleared the list.
+      for (const child of this.children) child.parentNode = null;
+      this.children = []; this._text = ""; return;
+    }
     // Non-empty innerHTML: parse it with the same minimal parser the
     // document uses, so shadow-DOM markup (e.g. the confirm dialog's
     // template) becomes real nodes the tests can query and click.
@@ -382,6 +420,16 @@ class FakeElement {
   // element's behaviour. The node's identity (and its place in the
   // document tree) is preserved, so focus tracking keeps working.
   upgradeWith(ctor) {
+    // Already-upgraded guard: a node that is already an instance of the
+    // target class must not be re-upgraded. Without this, every MOVE of an
+    // upgraded node (renderList reconciliation calls insertBefore on
+    // reused entries) constructs a brand-new element instance — a fresh
+    // shadow tree plus a full template parse — and swaps node identity.
+    // The identity swap breaks keyed-render node-identity assertions and,
+    // with a stale class from a previous test's vm context, was the
+    // amplifier behind the runs.test.js stall (see
+    // investigations/js-test-harness-exit-hang-and-runs-stall.md).
+    if (this instanceof ctor) return this;
     const tag = this.tagName.toLowerCase();
     // The element class extends HTMLElement (FakeElement), whose
     // constructor expects a tag name. In a browser the subclass's
@@ -713,6 +761,13 @@ function sharedCustomElements() {
       get(name) { return this._registry[name] || undefined; },
       upgrade(node) {
         const ctor = this._registry[node.tagName.toLowerCase()];
+        // The registry is process-global while each test defines its class
+        // in a fresh vm context, so a node may already be an instance of a
+        // PREVIOUS test's class for the same tag. Re-upgrading against the
+        // stale class is both wasteful and the source of stale-closure
+        // contamination; skip when the node is already upgraded to any
+        // class registered for its tag.
+        if (ctor && node instanceof ctor) return node;
         if (ctor) return node.upgradeWith(ctor);
         return node;
       },
