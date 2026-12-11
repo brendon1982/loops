@@ -178,8 +178,11 @@ class ChatEngineTest(unittest.TestCase):
         chat_fn, calls = fake_chat_fn([{"content": "first"}, {"content": "second"}])
         self._turn(chat_fn, "one")
         self._turn(chat_fn, "two")
+        # The second turn's hydrated history: the first turn's user +
+        # assistant messages, then the new user message.
         roles = [m["role"] for m in calls["messages"]]
         self.assertEqual(roles, ["system", "user", "assistant", "user"])
+        self.assertEqual(calls["messages"][-1]["content"], "two")
 
     def test_tool_call_is_executed_and_appended(self):
         responses = [

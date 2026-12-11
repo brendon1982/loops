@@ -1,70 +1,101 @@
-# Progress — Goal 29: watch dispatcher
+# Progress — Goal 30: chat engine resume entry point and placeholder injection
 
-## Iteration 8 (COMPLETE)
+## Iteration 2 — COMPLETE
 
 ### What was done
 
-1. **Fixed the wait-drain handoff** (`_spawn_wait_drain`): the
-   `wait_and_drain` loop now waits for the *worker thread* to exit
-   (`_worker_alive(chat_id)`, bounded 5 s) instead of waiting on the
-   `_drain_wait` flag — which nothing else ever cleared, so the thread
-   always slept the full 5 s deadline and blew the tests' 5 s
-   `wait_for` timeout.
-2. **Removed the broken `same thread` guard from `_can_start`**:
-   `_drain` sets `_draining[chat_id] = threading.get_ident()` (the
-   drain thread's own ident), so the guard
-   `_draining.get(chat_id) == threading.get_ident()` was *always* true
-   for the drain thread itself — the drain could never start a turn on
-   any thread, and queued notifications were silently re-queued forever
-   (the serialization tests' real failure). The `_worker_alive` check
-   already covers the worker-exit case correctly.
-3. **Restored the `log_exporter` global in `paths.py`** — an earlier
-   iteration had accidentally replaced it with `watch_dispatcher`,
-   breaking `configure()`, `processes.py`, `scheduler_service.py` and
-   `test_module_split.py`.
-4. Added the `watch_dispatcher` entry to `test_module_split.py`
-   (`WatchDispatcher`, `CONSUMER_NAME`, `POLL_INTERVAL`).
-5. Deleted `dbg_serial.py`; no debug prints remain.
+1. **Fixed the history-refresh bug** (`ralphman/chat_engine.py`):
+   after `inject_watch_placeholder` + `_add("user", user_text)`, the
+   history is re-listed (`history = store.list_messages(chat_id)`) so
+   the freshly appended user message is included in the messages passed
+   to the model. This restores `test_history_is_sent_to_the_model`
+   (second turn now sends `[system, user, assistant, user]`) while the
+   placeholder still lands directly before the user message.
+2. **Verified**: `tests.test_chat_engine` + `tests.test_chat_resume`
+   (36 tests) pass; full `python run_tests.py` — **12/12 test files
+   passed**.
+3. Committed everything (engine, api docstring, both test modules,
+   GOAL.md/PROGRESS.md).
 
-### Verification
+## Iteration 1
 
-- `python -m unittest ralphman.tests.test_watch_dispatcher`: **10/10
-  pass**.
-- `python run_tests.py`: **12/12 test files passed** (including
-  `test_turns.py`, `test_chat_endpoints.py`, `test_board_api.py`,
-  `test_features_api.py`, `test_pipeline_api.py`, `test_coordinator.py`,
-  `test_module_split.py`).
+### What was done
 
-### Current state
+1. **Placeholder injection implemented** (`ralphman/chat_engine.py`):
+   - `inject_watch_placeholder(store, chat_id, history)` — when the
+     *last* assistant message in history carries a dangling tool call
+     (no matching `tool` result) and the chat has a pending
+     `watch_subscriptions` row, a synthetic `tool` result is persisted
+     **immediately after that assistant message, before the user
+     message** (strict ordering). Persisted as a real `tool` message
+     (the goal's recommendation).
+   - `watch_placeholder_text(sub, title)` — the settled wording:
+     `watch pending: subscription #<N> (<kind> "<title>", waiting for
+     <condition>) has not been satisfied yet — there is no result. ...
+     Do not register this watch again.`
+   - `_watch_subscription_for_chat` / `_watch_target_title` — pending
+     subscription lookup via `paths.get_board_store()` (best-effort;
+     a missing board store skips injection, never breaks the turn).
+   - `run_chat_turn` reordered: history is listed first, then
+     `inject_watch_placeholder` runs before `_add("user", ...)` when
+     `user_text is not None`. Resume turns (`user_text=None`) are
+     unaffected.
+2. **Resume entry point**: `chat_api.resume_chat_turn` already existed
+   (Goal 29); its stale docstring ("Goal 30 extends this ... today it
+   is the minimal engine run") was updated to describe the settled
+   behaviour. The engine's `user_text=None` path was already in place.
+3. **New test module** `ralphman/tests/test_chat_resume.py` — 7 tests,
+   all passing:
+   - engine resume from a persisted tool pair (no user text; model
+     sees the tool result; turn completes);
+   - `chat_api.resume_chat_turn` runs the engine over persisted
+     history with `user_text=None`;
+   - placeholder ordering `[assistant(tool_calls), tool(placeholder),
+     user, assistant]` (stored and sent);
+   - placeholder wording (subscription id, target kind + title,
+     condition, do-not-re-register sentence);
+   - no-dangling: every `tool_calls` entry in the hydrated history has
+     its result immediately after;
+   - no placeholder without a pending subscription;
+   - matched pair is not replaced.
 
-Goal 29 is fully implemented and verified: dispatcher consumer thread
-(`CONSUMER_NAME="watch-dispatcher"`, `POLL_INTERVAL=0.25`), durable
-queue consumption, authoritative-state evaluation, idempotent
-conditional-UPDATE fire, message-pair notification with fresh
-`watch_<hex>` call_id + bounded result, per-chat pending queue with
-`TurnManager.on_complete` drain hook and worker-liveness wait-drain,
-sweep backstop, drop-on-delete. Wiring complete in
-paths/scheduler_service/server/processes/coordinator/board_api/chat_api.
-Committed.
+### Current state / known failure
 
-## History (iterations 1-7, condensed)
+- `python -m unittest tests.test_chat_resume`: **7/7 pass**.
+- `python run_tests.py`: **1 failing module — `test_chat_engine`**,
+  specifically `test_history_is_sent_to_the_model`.
 
-- **Iterations 1-2**: full implementation written — `watch_dispatcher.py`
-  (consumer thread, durable-queue consumption, authoritative-state
-  evaluation, idempotent fire, message-pair notification, per-chat
-  pending queue, sweep backstop, drop-on-delete); `turns.py`
-  `on_complete`/`_fire_completions`; `chat_api.resume_chat_turn`;
-  `chat_engine.run_chat_turn` `user_text=None` support; coordinator
-  `watch_sweep`; board_api transition publishes; wiring. Test module
-  `ralphman/tests/test_watch_dispatcher.py` (10 tests). 8/10 pass.
-- **Iteration 3**: fixed the dual-module problem; `turn_manager` is a
-  lazily-resolved property.
-- **Iteration 4**: tests pass `turn_manager` explicitly; fixed
-  hook-registration race and drain-thread deadlock. 9/10 pass.
-- **Iteration 5**: `_enqueue` registers the completion hook; added
-  `_drain_wait` set, `_worker_alive`, `_spawn_wait_drain`. Still 8/10.
-- **Iteration 6**: confirmed the `_draining` membership guard in
-  `_can_start` rejected legitimate drains; identified the one-line fix.
-- **Iteration 7**: applied the iteration-6 fix; removed debug prints;
-  found the `_drain_wait` flag was never cleared (wait-drain always
-  slept 5 s). 8/10 pass.
+### Diagnosis of the remaining failure (next iteration's first step)
+
+The pre-existing test expects the second turn's hydrated history to be
+`[system, user, assistant, user]`, but the engine now sends
+`[system, user, assistant]` — the second turn's user message is
+missing from the messages passed to the model.
+
+**Root cause found**: the reorder in `run_chat_turn` moved
+`history = store.list_messages(chat_id)` to *before* `_add("user",
+user_text)`, so the freshly appended user message is no longer in the
+`history` list that `build_chat_messages` consumes. Verified with a
+standalone repro script (turn 1 -> `[system]`, turn 2 ->
+`[system, user, assistant]`; the same script on stashed HEAD gives
+`[system, user]` / `[system, user, assistant, user]`).
+
+**Fix for next iteration**: keep the placeholder injection reading the
+pre-user-message history, but re-list (or append the user message to)
+the history before `build_chat_messages`. Simplest correct shape:
+
+```python
+history = store.list_messages(chat_id)
+if user_text is not None:
+    inject_watch_placeholder(store, chat_id, history)
+    _add("user", user_text)
+    history = store.list_messages(chat_id)   # include the user message
+```
+
+(or append the `_add` return value to `history`). Then re-run
+`tests.test_chat_engine` and the full `python run_tests.py`; once
+green, commit everything (engine, api docstring, both test modules,
+GOAL.md/PROGRESS.md).
+
+Note: `git stash`/`stash pop` was used during diagnosis — the working
+tree is intact (all changes listed in `git status` are present).

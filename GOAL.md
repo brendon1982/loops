@@ -1,79 +1,71 @@
-# Goal 29: Watch dispatcher — evaluate, fire, serialize per chat
+# Goal 30: Chat engine — resume entry point and placeholder injection
 
-The consumer side of the watch machinery. When a board event lands,
-pending subscriptions whose condition is now satisfied must be fired:
-the notification is delivered to the target chat as a tool-result
-message pair (Goal 30 defines the delivery mechanics), serialized
-against any turn already in flight.
+Two pieces in `ralphman/chat_engine.py` / `ralphman/chat_api.py` that
+make late-arriving tool results deliverable and keep hydrated history
+well-formed.
+
+## Context: the API constraint
+
+OpenAI-compatible chat endpoints require every `tool_calls` entry in
+history to have a matching `tool`-role result immediately after the
+assistant message carrying the call. The chat `messages` schema
+(`ralphman/migrations/chat_migrations.py`) already stores `role`,
+`content`, `tool_calls`, and `tool_call_id`, and
+`build_chat_messages` passes them through — so the notification path
+(dangling call persisted -> event fires later -> result appended ->
+continuation turn) is representable today with no migration. The
+gaps are the turn lifecycle and the user path.
 
 ## Scope
 
-1. A dispatcher that consumes the durable queue (Goal 27): on a
-   relevant event (`goal.transition`, `feature.transition`,
-   `pipeline.finished`, or board-channel transitions), it evaluates
-   pending `watch_subscriptions` rows (Goal 28).
-2. **Authoritative-state rule**: the evaluator always re-reads the
-   current state from the DB (goal column, feature status) before
-   firing — never trusts the event payload alone. This keeps firing
-   correct under at-least-once delivery and duplicate/lost events
-   (idempotent fire: a subscription already `fired` is skipped).
-3. Firing: mark the subscription `fired` (with `fired_at`), then
-   enqueue a notification for the target chat. The notification is
-   delivered as a message pair appended in one step:
-   - an assistant message carrying a **copy of the watch tool call
-     with a fresh call_id** (a message-level artifact only — the
-     subscription table still holds exactly one subscription; no
-     re-registration),
-   - followed by the `tool`-role result for that fresh call_id,
-     containing the outcome (final goal record / feature status,
-     recent history rows — reuse the formatting helpers from the
-     watch tools).
-4. Per-chat serialization: if the chat has a turn in flight, the
-   notification waits in a per-chat pending queue and is delivered
-   when the turn completes. `TurnBusyError` becomes a queue instead
-   of a rejection. Delivery runs a resume turn via the Goal 30
-   entry point.
-5. Coalescing: multiple satisfied subscriptions for the same
-   chat+target produce one notification per subscription (no
-   storms); if several goals of one feature fire together, each
-   subscription still fires exactly once.
-6. Failure handling: chat deleted between fire and delivery ->
-   subscription expires, notification dropped silently (logged).
-7. Safety-net sweep: the coordinator's housekeeping thread (the
-   existing `_run` loop that does `refresh_attention`) periodically
-   re-evaluates pending subscriptions, so transitions that bypassed
-   the hooks (manual DB moves, direct store writes) still fire. The
-   sweep is a backstop, not the primary mechanism — the hook path is.
+1. **Resume-with-pending-tool-call entry point**: a turn entry point
+   that starts from persisted history ending in a dispatcher-appended
+   tool pair (assistant message with the copied watch call + its
+   tool result), with no new user text. It runs the model and
+   completes normally. This is the "pipe the tool call into the
+   agent" path the dispatcher (Goal 29) invokes.
+2. **Placeholder injection on the user path**: when a turn starts and
+   the *last* assistant message has a dangling tool call (no matching
+   result yet), insert a synthetic `tool` result for it **immediately
+   after that assistant message, before appending the user message**.
+   Ordering is strict: the tool result must directly follow its call;
+   appending it after the user message would produce
+   `[assistant(tool_calls), user, tool]` and strict servers reject it.
+3. **The placeholder message content** (settled wording):
 
-## Key decisions to settle in this goal
+   > `watch pending: subscription #<N> (<goal|feature> "<title>",
+   > waiting for <condition>) has not been satisfied yet — there is
+   > no result. The user's message below is unrelated to this watch;
+   > respond to it normally. The watch result will arrive later as a
+   > tool result for a new call. Do not register this watch again.`
 
-- Where the dispatcher runs: its own consumer thread vs the
-  housekeeping thread vs the scheduler thread. Recommendation: a
-  dedicated consumer thread fed by the durable queue, with the
-  housekeeping sweep as backstop.
-- Notification result content: keep it bounded (final record + a few
-  history rows), mirroring the old `goal_watch` output shape.
+   The final sentence matters: without it the model may helpfully
+   re-register the same watch during the user turn, creating a
+   duplicate subscription for one intent.
+4. The placeholder is a hydration-time artifact only: it is not
+   persisted as a permanent message that would confuse later
+   hydration (decide: persist it as a real `tool` message — simplest
+   and keeps history honest — or inject transiently at build time;
+   recommendation: persist, since the real result arrives against a
+   *different* call_id and the pair stays well-formed).
 
 ## Explicitly out of scope
 
-- The chat-engine resume entry point and placeholder injection
-  (Goal 30) — the dispatcher writes messages via the chat store and
-  requests a resume turn; it does not run turns itself.
-- The `feature_watch` tool (Goal 31).
+- How the real result gets there (Goal 29 owns dispatch and the
+  message pair).
+- Subscription state (Goal 28).
 
 ## Tests
 
-- Fire test: a goal reaching `done` fires its pending subscription;
-  the subscription is marked `fired`; the chat receives the
-  message pair with matching call_ids.
-- Idempotency test: a duplicate event for an already-fired
-  subscription fires nothing.
-- Serialization test: a notification arriving mid-turn is queued and
-  delivered after the turn completes, in order.
-- Coalescing test: three goals of one feature finishing produce one
-  notification per subscription.
-- Expiry test: chat deleted before delivery -> subscription expires,
-  no crash.
-- Sweep test: a manual column move (no hook event) still fires via
-  the housekeeping sweep.
+- Resume test: history ending in a tool pair runs a turn with no user
+  text; the model sees the tool result; the turn completes.
+- Placeholder test: a user message sent while a watch is pending
+  produces history `[assistant(tool_calls A), tool(A placeholder),
+  user, ...]` — strict ordering preserved.
+- Placeholder wording test: the injected result contains the
+  subscription id, target, condition, and the do-not-re-register
+  instruction.
+- No-dangling test: after a user turn with a pending watch, the
+  hydrated history passed to the model has no unmatched `tool_calls`
+  entry.
 - Run the full suite (`python run_tests.py`) — all suites must pass.

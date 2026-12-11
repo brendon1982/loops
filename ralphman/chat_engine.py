@@ -86,6 +86,120 @@ class TurnCancelled(Exception):
     """Raised inside :func:`run_chat_turn` when the turn is cancelled."""
 
 
+def _watch_subscription_for_chat(board_store, chat_id: str) -> dict | None:
+    """Return the chat's oldest pending watch subscription, or ``None``.
+
+    The placeholder-injection lookup (goal 30): a user turn must not
+    start while the chat's last assistant message carries a dangling
+    watch tool call. The subscription row carries the id, target kind,
+    target id and condition the placeholder wording needs. The board
+    store is resolved lazily through ``paths`` (tests replace it);
+    when the lookup fails (no board store, unreadable table) the
+    injection is skipped — a missing placeholder must never break the
+    user turn.
+    """
+    try:
+        import paths
+        store = paths.get_board_store()
+        with store._board() as conn:  # noqa: SLF001 - store seam
+            row = conn.execute(
+                "SELECT id, target_kind, target_id, condition "
+                "FROM watch_subscriptions "
+                "WHERE chat_id = ? AND status = 'pending' "
+                "ORDER BY id LIMIT 1",
+                (chat_id,)).fetchone()
+    except Exception:  # noqa: BLE001 - no board store: no injection
+        return None
+    return dict(row) if row is not None else None
+
+
+def _watch_target_title(board_store, sub: dict) -> str:
+    """The watched target's title (best-effort; empty when unreadable)."""
+    try:
+        if sub["target_kind"] == "goal":
+            return str(board_store.get_card(sub["target_id"])["title"])
+        return str(board_store.get_feature(sub["target_id"])["title"])
+    except Exception:  # noqa: BLE001 - the title is decoration
+        return ""
+
+
+def watch_placeholder_text(sub: dict, title: str = "") -> str:
+    """The settled placeholder wording (goal 30, item 3).
+
+    The final sentence matters: without it the model may helpfully
+    re-register the same watch during the user turn, creating a
+    duplicate subscription for one intent.
+    """
+    return (
+        'watch pending: subscription #%s (%s "%s", waiting for %s) has '
+        "not been satisfied yet — there is no result. The user's message "
+        "below is unrelated to this watch; respond to it normally. The "
+        "watch result will arrive later as a tool result for a new call. "
+        "Do not register this watch again."
+        % (sub["id"], sub["target_kind"], title, sub["condition"])
+    )
+
+
+def _dangling_watch_call(history: list[dict]) -> dict | None:
+    """The last assistant message's tool call when no result follows it.
+
+    Returns the call dict (with its ``id``) when the *last* assistant
+    message in ``history`` carries a ``tool_calls`` entry that has no
+    matching ``tool``-role result yet (a dangling watch call), and
+    ``None`` otherwise. Only the last assistant message is considered:
+    an older dangling call is not the user-path case this goal covers.
+    """
+    last_assistant = None
+    for message in history:
+        if message.get("role") == "assistant":
+            last_assistant = message
+    if not last_assistant or not last_assistant.get("tool_calls"):
+        return None
+    call = last_assistant["tool_calls"][0]
+    call_id = call.get("id")
+    if not call_id:
+        return None
+    for message in history:
+        if message.get("role") == "tool" and message.get("tool_call_id") == call_id:
+            return None
+    return call
+
+
+def inject_watch_placeholder(store, chat_id: str, history: list[dict]) -> None:
+    """Persist a synthetic tool result for a dangling watch call (goal 30).
+
+    When the *last* assistant message in ``history`` carries a dangling
+    tool call (no matching result yet) and the chat has a pending watch
+    subscription, a synthetic ``tool`` result is appended **immediately
+    after that assistant message** — before the user message is added —
+    so the hydrated history stays well-formed for strict OpenAI-compatible
+    servers (every ``tool_calls`` entry needs its result directly after
+    the assistant message carrying the call).
+
+    The placeholder is persisted as a real ``tool`` message (the goal's
+    recommendation): the real result arrives later against a *different*
+    call_id (the dispatcher's fresh copy), so the pair stays well-formed
+    and the history stays honest. ``history`` is mutated in place so the
+    caller's subsequent :func:`build_chat_messages` sees the placeholder.
+    """
+    call = _dangling_watch_call(history)
+    if call is None:
+        return
+    board_store = None
+    try:
+        import paths
+        board_store = paths.get_board_store()
+    except Exception:  # noqa: BLE001 - no board store: no injection
+        return
+    sub = _watch_subscription_for_chat(board_store, chat_id)
+    if sub is None:
+        return
+    text = watch_placeholder_text(sub, _watch_target_title(board_store, sub))
+    message = store.add_message(chat_id, "tool", text,
+                                tool_call_id=call.get("id"))
+    history.append(message)
+
+
 def resolve_chat_context(store, chat_id: str) -> str:
     """Return the ``Current chat: "<title>" (id: <chat_id>)`` line.
 
@@ -217,12 +331,21 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     model = str(settings.get("model") or "")
 
     emit("turn_started", {"chatId": chat_id})
+    history = store.list_messages(chat_id)
     if user_text is not None:
+        # Goal 30: when the last assistant message carries a dangling
+        # watch tool call, persist the synthetic placeholder result
+        # *before* the user message is appended — the tool result must
+        # directly follow its call (strict ordering).
+        inject_watch_placeholder(store, chat_id, history)
         # A resume turn (goal 29/30) runs from the persisted history
         # only: the notification pair is already stored, no user text
         # is appended.
         _add("user", user_text)
-    history = store.list_messages(chat_id)
+        # The placeholder was injected against the pre-user history; the
+        # model must also see the user message just appended, so refresh
+        # the list (the placeholder sits directly before it).
+        history = store.list_messages(chat_id)
     # Goal 5: inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.
     chat_context = resolve_chat_context(store, chat_id)

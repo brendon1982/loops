@@ -175,8 +175,11 @@ def resume_chat_turn(chat_id: str) -> dict:
     :class:`turn_manager_module.TurnBusyError` when a turn is already
     running for the chat.
 
-    Goal 30 extends this entry point with placeholder injection; today
-    it is the minimal engine run over the persisted history.
+    The engine runs from the persisted history only (``user_text=None``):
+    the dispatcher-appended pair is already stored, so the model sees the
+    tool result and the turn completes normally. Placeholder injection
+    (goal 30) lives in the engine's user path and does not apply here —
+    the resume history ends in a matched pair by construction.
     """
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
