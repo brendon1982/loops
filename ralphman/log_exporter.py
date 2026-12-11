@@ -126,6 +126,11 @@ def _to_event(row: dict) -> dict:
                 },
             })
         event["tool_calls"] = calls
+        # Carry usage through exactly like ``ralph/iteration.py`` does
+        # for native runs (``message.get("usage")``): the key is always
+        # present, ``None`` when the payload has no usage, so exported
+        # and native ``assistant`` events stay shape-identical.
+        event["usage"] = payload.get("usage")
     elif kind == "tool_call":
         # Folded into the assistant event by the exporter; never emitted
         # on its own.

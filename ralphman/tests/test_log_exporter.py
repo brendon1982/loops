@@ -249,6 +249,7 @@ class ShapeTest(ExporterTestBase):
                 "function": {"name": "run_command",
                              "arguments": '{"command": "ls"}'},
             }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2},
         })
         self.emit(goal_db, 1, "tool_result", 1, {
             "call_id": "call_abc", "name": "run_command",
@@ -276,6 +277,7 @@ class ShapeTest(ExporterTestBase):
                 "function": {"name": "run_command",
                              "arguments": '{"command": "ls"}'},
             }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 2},
         })
         # tool_result passes through with its payload keys.
         self.assertEqual(events[2], {
@@ -284,6 +286,59 @@ class ShapeTest(ExporterTestBase):
             "command": "ls", "exit_code": 0, "duration_s": 0.107,
             "timed_out": False, "result": "file.txt",
         })
+
+    def test_assistant_event_carries_usage_from_payload(self):
+        """``model_message`` usage is exported on the ``assistant`` line."""
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        usage = {"prompt_tokens": 123, "completion_tokens": 45,
+                 "total_tokens": 168}
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "hi", "tool_calls": [], "usage": usage})
+        self.exporter.flush_once()
+        run_dir = os.path.join(
+            self.target_root, format_run_id(1700000000.0))
+        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
+        self.assertEqual(events[0]["usage"], usage)
+
+    def test_missing_or_null_usage_exports_as_none(self):
+        """Absent or ``None`` usage exports as ``usage: None``.
+
+        Matches ``ralph/iteration.py``'s ``message.get("usage")``:
+        the key is always present, ``None`` when there is no usage.
+        """
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "a", "tool_calls": []})
+        self.emit(goal_db, 1, "model_message", 2,
+                  {"content": "b", "tool_calls": [], "usage": None})
+        self.exporter.flush_once()
+        run_dir = os.path.join(
+            self.target_root, format_run_id(1700000000.0))
+        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
+        for event in events:
+            self.assertIn("usage", event)
+            self.assertIsNone(event["usage"])
+
+    def test_other_event_kinds_do_not_gain_usage(self):
+        """Only ``model_message``-derived assistant events carry usage."""
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"})
+        self.emit(goal_db, 1, "tool_result", 1, {
+            "call_id": "c", "name": "run_command", "command": "ls",
+            "exit_code": 0, "duration_s": 0.1, "timed_out": False,
+            "result": "ok",
+        })
+        self.exporter.flush_once()
+        run_dir = os.path.join(
+            self.target_root, format_run_id(1700000000.0))
+        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
+        self.assertEqual([e["event"] for e in events],
+                         ["iteration_start", "tool_result"])
+        for event in events:
+            self.assertNotIn("usage", event)
 
     def test_dict_arguments_are_serialised_to_json_string(self):
         card = self.make_card(started_at=1700000000.0)

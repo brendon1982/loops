@@ -1,37 +1,38 @@
-# Goal 66: Record token usage in the old ralph loop's JSONL logs
+# Goal 67: Carry usage through the log exporter into .ralph exports
 
-Depends on goal 46 (already done: `shared/api_client.py::chat` — note
-the old loop calls `ralph.chat`, which resolves through the package
-namespace to the same shared client — attaches `message["usage"]`).
+Depends on goal 63 (board.db `events` payloads carry usage on
+`model_message`).
 
-The legacy `ralph/` loop (the feeder path) writes `.ralph/<run>/
-iter-NN.jsonl` directly via `append_jsonl` (`ralph/iteration.py`).
-Its `assistant` event carries `{content, tool_calls}` and drops the
-usage from the model response.
+`ralphman/log_exporter.py` converts board.db event rows into the
+`.ralph` JSONL shape (`_to_event`) so exported runs render identically
+in the Logs view. `model_message` becomes an `assistant` event with
+`content` and `tool_calls` — and currently drops everything else in
+the payload, including the new `usage` key.
 
 ## What to build
 
-1. **`ralph/iteration.py`**: include `"usage": message.get("usage")`
-   in the `assistant` event written after each model call (around
-   line 127). When usage is absent the key is present with value None
-   — or, to keep the JSONL lean, omit the key entirely when None;
-   pick one and apply it consistently (recommendation: always include
-   the key, matching the event-payload contract used elsewhere).
+1. **`_to_event`**: carry `usage` from the `model_message` payload onto
+   the exported `assistant` event, matching the shape goal 66 writes
+   for native runs (same key, same None handling — the two formats
+   must stay in sync so the Logs view cannot tell exported runs from
+   native ones).
 
-2. **Tests** (extend the existing ralph loop tests, which patch
-   `ralph.chat`):
-   - fake chat returning usage: the `assistant` JSONL line carries it;
-   - fake chat returning no usage: the line has `usage: None` (or no
-     key, per the choice above) and is otherwise unchanged.
+2. **Tests** (extend `test_log_exporter.py`):
+   - a `model_message` row with usage exports an `assistant` line
+     carrying it;
+   - a row with `usage: None` (or absent) exports consistently with
+     the goal 66 choice;
+   - other event kinds are unaffected.
 
 ## Constraints
 
-- The JSONL format is additive-only: existing readers (the Logs view,
-  any external tooling) must keep working with old run directories.
-- Do not change any other event's shape in the JSONL.
+- Exported JSONL stays byte-compatible in shape with native `.ralph`
+  logs (additive key only).
+- Do not change the exporter's batching, side files, or config
+  handling.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Every `assistant` event in `.ralph` JSONL logs carries the model
-  call's usage when the endpoint provides it.
+- Exported runs' `assistant` events carry usage exactly like native
+  runs; a round-trip test proves the two shapes match.
