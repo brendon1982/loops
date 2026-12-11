@@ -1,71 +1,64 @@
-# Goal 59: Extract the feature pipeline section from board.js into board-pipeline.js
+# Goal 60: Extract the feature dialog from board.js into board-feature-dialog.js
 
-Depends on goals 57 and 58. Third step of the board.js split (goals
+Depends on goals 57, 58, 59. Fourth step of the board.js split (goals
 57-61). Frontend-only change (`ralphman/static/js/` +
 `static/partials/foot.html` + `ralphman/tests/load.js`). No behavior
 changes.
 
 ## Why
 
-The feature dialog's pipeline section plus its live SSE handlers is the
-next-largest cohesive chunk of `board.js` — roughly lines 723-1146 (~420
-lines). It is self-contained around the feature dialog's pipeline/history
-tabs and the `board`-channel pipeline events. Extracting it after the goal
-dialog leaves board.js with the board rendering, drag-and-drop, feature
-dialog shell, and wiring.
+After goals 57-59 remove the helpers, goal dialog, and pipeline section,
+the feature dialog shell is the next cohesive chunk to extract. This
+leaves `board.js` as the board-rendering core: columns, feature cards,
+nested goal rows, drag-and-drop, system controls, SSE refresh, and
+top-level wiring — a manageable size the loop can read in one pass.
 
 ## Current structure (verified)
 
 Section markers in `board.js` (verify line numbers against current code):
 
-- `// -- feature dialog: pipeline section` (~723): `outcomeSummary`,
-  `formatDurationSeconds`, `formatDuration`, `stepMetaText`,
-  `buildAttentionBlock`, `attentionNote`, `renderFeaturePipeline`,
-  `buildPipelineRun`, `buildPipelineStep`, `buildProposalRow`,
-  `findStepTranscript`, `appendPipelineEvent`.
-- `// -- live pipeline updates` (~1002): `onPipelineEvent`,
-  `updateRunLine`, `updateStepLine`, `updateProposalStatus`,
-  `onPipelineEventRow`.
-- Also in this region: `renderFeatureHistory`, `buildFeatureHistoryRow`,
-  `setFeatureTab` (the feature dialog's tab switcher) — move these with
-  the pipeline section if they travel cleanly; otherwise leave them in the
-  feature dialog (goal 60).
+- `// -- feature dialog` (~536): `openFeature` / feature selection,
+  `closeFeature`, `renderFeatureDialog`, `renderFeatureEditForm`,
+  `toggleFeatureEdit`, `saveFeatureEdit`, `renderFeatureGoals`,
+  `buildFeatureGoalRow`.
+- The feature dialog button/tab listeners in `wire()` (~2122):
+  `btnFeatureClose`, `btnFeatureEdit`, `btnSaveFeature`, `btnFeatureStop`,
+  `featureTabGoals`, `featureTabPipeline`, `featureTabHistory`.
 
-State it touches: `state.selectedFeature`, `state.pipeline`,
-`state.pipelineSteps`, `state.expandedRuns`. These are set/reset by the
-feature dialog open/close code in board.js (~536-571). The SSE dispatch
-lives in `wireStream()` / `attachStreams()` near the bottom of board.js
-(~1980+).
+State it touches: `state.selectedFeature`. The pipeline/history tabs
+inside the feature dialog are owned by the pipeline module (goal 59); the
+tab switcher (`setFeatureTab`) may live in either the feature dialog or
+the pipeline module depending on how goal 59 resolved it.
 
 ## What to build
 
-1. **Create `ralphman/static/js/board-pipeline.js`** — `"use strict";`,
-   plain browser script. Define `function createPipelineModule(deps) { ... }`
-   following the factory convention. It needs: `api`, `setMessage`, the
-   shared `el` entries for the pipeline/history/tab buttons, and access to
-   `selectedFeature` / `pipeline` / `pipelineSteps` / `expandedRuns`.
+1. **Create `ralphman/static/js/board-feature-dialog.js`** — `"use strict";`,
+   plain browser script. Define
+   `function createFeatureDialogModule(deps) { ... }` following the
+   factory convention. It needs: `api`, `setMessage`, `findFeature`, the
+   shared `el` entries for the feature dialog, and access to
+   `selectedFeature`.
 
-   Decide where that state lives: either move it into the pipeline module
-   (with board.js calling its reset/load hooks from the feature dialog
-   open/close), or keep it in board.js and pass it in via a `shared`
-   accessor. Pick whichever keeps the diff smallest and behavior
-   identical.
+2. **Coordinate with the pipeline module**: the feature dialog module
+   should call the pipeline module's render hook for the pipeline/history
+   tabs, OR the tab switching stays in board.js. Pick the smallest clean
+   seam; behavior identical. Do not duplicate the pipeline rendering.
 
-2. **SSE wiring**: `onPipelineEvent` and friends are dispatched from
-   `wireStream()` / `attachStreams()` in board.js. Keep the dispatch in
-   board.js and have it call the module's handler, OR expose the module's
-   handler for board.js to register — behavior must be identical.
+3. **Move the feature dialog listeners** from `wire()` into the module
+   (or keep them in board.js delegating to the module — your call,
+   behavior identical).
 
-3. **Wire the script tag**: add
-   `<script src="js/board-pipeline.js"></script>` to
+4. **Wire the script tag**: add
+   `<script src="js/board-feature-dialog.js"></script>` to
    `ralphman/static/partials/foot.html` BEFORE `js/board.js`.
 
-4. **Wire the test loader**: add `"board-pipeline.js"` to the file list in
-   `loadClientModules()` in `ralphman/tests/load.js`, before `"board.js"`.
+5. **Wire the test loader**: add `"board-feature-dialog.js"` to the file
+   list in `loadClientModules()` in `ralphman/tests/load.js`, before
+   `"board.js"`.
 
-5. **Verify**: `cd ralphman && node tests/run-all.js` — all tests pass.
-   `board.test.js` tests pipeline rendering, transcript loading, and
-   pipeline SSE events heavily and must pass UNCHANGED.
+6. **Verify**: `cd ralphman && node tests/run-all.js` — all tests pass.
+   `board.test.js` tests the feature dialog (description, edit form, goal
+   list row identity, stop button) and must pass UNCHANGED.
 
 ## Constraints
 
@@ -75,10 +68,12 @@ lives in `wireStream()` / `attachStreams()` near the bottom of board.js
 
 ## Definition of done
 
-- `ralphman/static/js/board-pipeline.js` exists with the pipeline factory;
-  `board.js` no longer defines the pipeline functions.
-- `foot.html` and `tests/load.js` load `board-pipeline.js` before
+- `ralphman/static/js/board-feature-dialog.js` exists with the feature
+  dialog factory; `board.js` no longer defines the feature-dialog
+  functions.
+- `foot.html` and `tests/load.js` load `board-feature-dialog.js` before
   `board.js`.
 - `cd ralphman && node tests/run-all.js` fully green (12/12 files),
   `board.test.js` unchanged.
-- `board.js` dropped by roughly 400 lines.
+- `board.js` is now the board-rendering core (columns, cards, goal rows,
+  drag-and-drop, system controls, SSE, wiring) at a readable size.
