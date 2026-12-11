@@ -28,6 +28,9 @@
               <label for="setting-context-window">Context window</label>
               <input id="setting-context-window" type="number" min="1">
               <small class="hint">Size of the model's context window in tokens; used to show context pressure in the chat.</small>
+              <label for="setting-compact-at-percent">Compact at percent</label>
+              <input id="setting-compact-at-percent" type="number" min="1" max="100">
+              <small class="hint">Context-pressure threshold: when chat context usage reaches this percent of the window, the agent is nudged to call the compact tool.</small>
             </section>
             <section class="settings-section">
               <h3>Loop budget</h3>

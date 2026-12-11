@@ -26,6 +26,7 @@ function createSettingsModule(deps) {
     settingMaxOutput: byId("setting-max-output"),
     settingMaxTokens: byId("setting-max-tokens"),
     settingContextWindow: byId("setting-context-window"),
+    settingCompactAtPercent: byId("setting-compact-at-percent"),
     settingPollInterval: byId("setting-poll-interval"),
     settingKillGraceTimeout: byId("setting-kill-grace-timeout"),
     settingTaskkillTimeout: byId("setting-taskkill-timeout"),
@@ -78,6 +79,7 @@ function createSettingsModule(deps) {
     ["settingMaxOutput", "maxOutput", "number"],
     ["settingMaxTokens", "maxTokens", "number"],
     ["settingContextWindow", "contextWindow", "number"],
+    ["settingCompactAtPercent", "compactAtPercent", "number"],
     ["settingPollInterval", "pollInterval", "number"],
     ["settingKillGraceTimeout", "killGraceTimeout", "number"],
     ["settingTaskkillTimeout", "taskkillTimeout", "number"],
@@ -113,6 +115,7 @@ function createSettingsModule(deps) {
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
     el.settingContextWindow.value = String(settings.contextWindow);
+    el.settingCompactAtPercent.value = String(settings.compactAtPercent);
     el.settingPollInterval.value = String(settings.pollInterval);
     el.settingKillGraceTimeout.value = String(settings.killGraceTimeout);
     el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
@@ -375,6 +378,7 @@ function createSettingsModule(deps) {
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
       contextWindow: Number(el.settingContextWindow.value),
+      compactAtPercent: Number(el.settingCompactAtPercent.value),
       pollInterval: Number(el.settingPollInterval.value),
       killGraceTimeout: Number(el.settingKillGraceTimeout.value),
       taskkillTimeout: Number(el.settingTaskkillTimeout.value),
@@ -439,6 +443,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.contextWindow) || data.contextWindow < 1) {
       return "Context window must be at least 1.";
+    }
+    if (!Number.isInteger(data.compactAtPercent) || data.compactAtPercent < 1 || data.compactAtPercent > 100) {
+      return "Compact at percent must be between 1 and 100.";
     }
     if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
       return "Poll interval must be positive.";

@@ -1,62 +1,65 @@
-# Goal CS4: extract chat-messages.js (message rendering)
+# Goal CS5: expose compactAtPercent in the settings window
 
-Fourth and final goal of the chat.js split series (CS1–CS4). Depends
-on CS1–CS3 (all landed).
-
-This goal moves the **message thread rendering** out of chat.js into
-`ralphman/static/js/chat-messages.js`, leaving chat.js as the
-orchestrator (state, CRUD, composer, wiring).
+The context-pressure nudge threshold (`compactAtPercent`, goal F4) is
+already a fully wired backend setting — default 80, integer-validated,
+range-checked 1–100 in `ralphman/settings.py`, and read per turn by
+`_resolve_compact_at_percent()` in `ralphman/chat_engine.py`. The only
+gap is that the settings window neither shows nor edits it. This goal
+closes that gap. Pure UI wiring; no backend changes.
 
 ## What to build
 
-1. **Create `ralphman/static/js/chat-messages.js`** exposing
-   `createChatMessagesModule(deps)` with explicit deps:
-   `{ el, state, callbacks }` where `callbacks` include
-   `scrollBottom`-adjacent behaviour if needed (isAtBottom/scrollBottom
-   are dom.js globals — call them directly, no dep needed) and
-   anything else chat.js-specific that survived CS1–CS3.
-2. **Move into chat-messages.js**:
-   - `appendMessage(message)` — including the three role branches
-     (assistant-with-tool_calls, tool result with the compacted
-     marker, plain user/assistant) and the stick-to-bottom logic.
-   - `renderMessages(messages)` — the full re-render that resets the
-     seq tracker and lands at the bottom.
-   - `buildCollapsibleBubble(message, roleLabel, summaryText,
-     detailText)` — the <tool-bubble> wrapper with the expandedSeqs
-     restore/track logic.
-   - `buildMessageBody(message)` — the Markdown-vs-plain-text branch
-     (renderMarkdown for assistant prose; never raw innerHTML).
-   - The `state.seqTracker` and `state.expandedSeqs` fields stay in
-     chat.js's shared `state` object (passed by reference; the reset
-     and clear calls in syncPanels/open keep working).
-3. **chat.js** keeps: state, element map, `refresh`, `syncPanels`,
-   `open`, `create`, `remove`, `send`, `stop`, `setTurnRunning`,
-   `setMessage`, the list and stream wiring (CS2/CS3), and the
-   `registerView` call. Target: chat.js under ~350 lines.
-4. **Load order**: add `<script src="js/chat-messages.js"></script>`
-   to `ralphman/static/partials/foot.html` after chat-stream.js and
-   before chat.js; add `"chat-messages.js"` to the file list in
-   `ralphman/tests/load.js` in the same position. Export
-   `createChatMessagesModule` via `__exports` in load.js if tests
-   need it.
-5. **Final sweep**: after the move, re-read chat.js top to bottom and
-   tidy the header comment so it describes what remains (orchestrator:
-   state, CRUD, composer, wiring) and points at the three satellite
-   files. Update the module-map comment if one exists.
+1. **`ralphman/static/partials/view-settings.html`** — add a labelled
+   input in the "Model & API" section, directly after the Context
+   window field (the percent is of that window, so they belong
+   together):
+
+   ```html
+   <label for="setting-compact-at-percent">Compact at percent</label>
+   <input id="setting-compact-at-percent" type="number" min="1" max="100">
+   <small class="hint">Context-pressure threshold: when chat context usage reaches this percent of the window, the agent is nudged to call the compact tool.</small>
+   ```
+
+2. **`ralphman/static/js/settings.js`** — four mechanical touch
+   points, all following the existing `boardQueryLimit` pattern:
+   - `el` map (~line 28): `settingCompactAtPercent: byId("setting-compact-at-percent")`
+   - field table (~line 80): `["settingCompactAtPercent", "compactAtPercent", "number"]`
+   - populate (~line 115): `el.settingCompactAtPercent.value = String(settings.compactAtPercent);`
+   - collect (~line 377): `compactAtPercent: Number(el.settingCompactAtPercent.value),`
+   - client validation (~line 440): mirror the server rule —
+     `Number.isInteger(data.compactAtPercent)`, `>= 1`, `<= 100`, with
+     a message matching the server's wording ("Compact at percent must
+     be between 1 and 100.").
+
+3. **`ralphman/tests/settings.test.js`** — add `compactAtPercent` to
+   the fixture settings object and to the save-payload assertions
+   (alongside `boardQueryLimit` / `boardSearchLimit`), plus one
+   validation-failure case for an out-of-range value.
 
 ## Constraints
 
-- No behaviour changes: seq dedupe, expansion-state restore,
-  stick-to-bottom pinning, Markdown rendering discipline, and the
-  compacted marker must all survive verbatim.
-- Full test suite must pass (`python run_tests.py`) — chat.test.js
-  covers message rendering, tool bubbles, Markdown and dedupe
-  heavily; it must not need edits.
+- **No backend changes.** `settings.py` (DEFAULTS, `_INT_FIELDS`,
+  range validation) and `chat_engine.py` already handle everything;
+  `validate_settings` starts from defaults, so persistence works even
+  if the UI omits the key.
+- **No CLI/parity work.** Like `boardQueryLimit`, this is a chat-only
+  knob; the loop CLI never sees it and the existing `ChannelParityTest`
+  in `ralphman/tests/test_settings.py` already accounts for that.
+- **No Python test changes needed** — `test_settings.py` already
+  covers the default (80), integer validation, and the 1–100 range.
+- **Skip the optional polish**: do NOT touch the context meter colour
+  thresholds in `chat-helpers.js` (`CONTEXT_WARN_AT` /
+  `CONTEXT_DANGER_AT` stay hard-coded).
+- Note for the goal record: the engine reads the setting fresh each
+  turn, so a saved change takes effect on the next model call in an
+  in-flight chat — no restart required.
 
-## Definition of done
+## Acceptance
 
-- chat-messages.js exists; chat.js is under ~350 lines and contains
-  only the orchestrator; behaviour identical.
-- foot.html and tests/load.js updated.
-- Full test suite passes.
-- PROGRESS.md updated; commit with message starting "CS4:".
+- The settings window shows a "Compact at percent" number input
+  (min 1, max 100) in the Model & API section, populated from the
+  saved settings.
+- Saving persists the value; the server rejects out-of-range or
+  non-integer values with the existing error message.
+- `settings.test.js` passes with the new fixture/assertions; the
+  Python suite is unchanged and green.

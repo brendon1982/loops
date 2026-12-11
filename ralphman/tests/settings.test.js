@@ -18,6 +18,7 @@ const SETTINGS = {
   maxOutput: 102400,
   maxTokens: 16384,
   contextWindow: 128000,
+  compactAtPercent: 80,
   pollInterval: 0.25,
   killGraceTimeout: 5,
   taskkillTimeout: 10,
@@ -62,6 +63,7 @@ describe("Settings view", () => {
       settingMaxOutput: dom.getElementById("setting-max-output"),
       settingMaxTokens: dom.getElementById("setting-max-tokens"),
       settingContextWindow: dom.getElementById("setting-context-window"),
+      settingCompactAtPercent: dom.getElementById("setting-compact-at-percent"),
       settingPollInterval: dom.getElementById("setting-poll-interval"),
       settingKillGraceTimeout: dom.getElementById("setting-kill-grace-timeout"),
       settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
@@ -832,6 +834,15 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Progress prompt limit");
   });
 
+  it("rejects a compact at percent outside 1-100", async () => {
+    setup();
+    await mod.refresh();
+    el.settingCompactAtPercent.value = "101";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Compact at percent must be between 1 and 100.");
+  });
+
   it("accepts a progress prompt limit of exactly 1000", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -853,6 +864,7 @@ describe("Settings view", () => {
     await mod.refresh();
     el.settingMaxTokens.value = "4096";
     el.settingContextWindow.value = "64000";
+    el.settingCompactAtPercent.value = "75";
     el.settingPollInterval.value = "0.5";
     el.settingKillGraceTimeout.value = "2";
     el.settingTaskkillTimeout.value = "3";
@@ -865,6 +877,7 @@ describe("Settings view", () => {
     await flush();
     expect(fetchMock.lastBody.maxTokens).toBe(4096);
     expect(fetchMock.lastBody.contextWindow).toBe(64000);
+    expect(fetchMock.lastBody.compactAtPercent).toBe(75);
     expect(fetchMock.lastBody.pollInterval).toBe(0.5);
     expect(fetchMock.lastBody.killGraceTimeout).toBe(2);
     expect(fetchMock.lastBody.taskkillTimeout).toBe(3);
