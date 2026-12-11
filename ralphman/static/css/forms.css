@@ -19,11 +19,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 .settings-view .panel { overflow-y: auto; }
 
 .settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  max-width: 34rem;
+}
+
+/* Each labelled section keeps the two-column label/input grid. */
+.settings-section {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 0.5rem 1rem;
   align-items: center;
-  max-width: 34rem;
+}
+
+.settings-section h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3rem;
 }
 
 .settings-form label {

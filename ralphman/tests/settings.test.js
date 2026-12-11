@@ -102,6 +102,55 @@ describe("Settings view", () => {
 
   afterEach(() => { if (fetchMock) fetchMock.restore(); });
 
+  // -- section grouping --------------------------------------------------
+
+  const SECTION_HEADINGS = [
+    "Model & API",
+    "Loop budget",
+    "Progress record",
+    "Tool safety limits",
+    "Process control",
+    "Chat",
+    "Board tools",
+    "Prompts & review",
+  ];
+
+  it("renders the form as labelled sections in order", () => {
+    setup();
+    const sections = el.settingsForm.children.filter(
+      (c) => c.hasClass("settings-section"));
+    expect(sections).toHaveLength(8);
+    const headings = sections.map((s) => s.children.find(
+      (c) => c.tagName === "H3").textContent.trim());
+    expect(headings).toEqual(SECTION_HEADINGS);
+  });
+
+  it("every field lives inside a section", () => {
+    setup();
+    const sections = el.settingsForm.children.filter(
+      (c) => c.hasClass("settings-section"));
+    const fieldIds = [
+      "setting-model", "setting-base-url", "setting-max-tokens",
+      "setting-max-iterations", "setting-max-steps", "setting-interval",
+      "setting-verbose", "setting-progress-steps",
+      "setting-progress-prompt-limit", "setting-command-timeout",
+      "setting-max-output", "setting-max-write-size",
+      "setting-max-edit-hunks", "setting-poll-interval",
+      "setting-kill-grace-timeout", "setting-taskkill-timeout",
+      "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-board-query-limit", "setting-board-search-limit",
+      "setting-loop-prompt", "setting-max-pipeline-rounds",
+    ];
+    expect(fieldIds).toHaveLength(22);
+    for (const id of fieldIds) {
+      const field = dom.getElementById(id);
+      expect(field).toBeTruthy();
+      const inSection = sections.some((s) => s.find(
+        (node) => node.attributes.id === id));
+      expect(inSection).toBe(true);
+    }
+  });
+
   it("has a side menu item called Settings", () => {
     setup();
     const button = dom.querySelectorAll("button")
