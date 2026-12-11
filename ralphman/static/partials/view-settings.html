@@ -45,7 +45,7 @@
               <h3>Loop progress record</h3>
               <label for="setting-progress-steps">Progress steps</label>
               <input id="setting-progress-steps" type="number" min="1">
-              <small class="hint">Iterations between automatic PROGRESS.md updates.</small>
+              <small class="hint">Progress budget: the last N steps of each iteration are reserved for updating the progress record (work steps = max steps − this).</small>
               <label for="setting-progress-prompt-limit">Progress prompt limit (chars)</label>
               <input id="setting-progress-prompt-limit" type="number" min="1000">
               <small class="hint">Character cap on the progress record injected into the prompt.</small>
@@ -85,10 +85,10 @@
               <small class="hint">Seconds between checks on a running process.</small>
               <label for="setting-kill-grace-timeout">Kill grace timeout (s)</label>
               <input id="setting-kill-grace-timeout" type="number" min="0.1" step="any">
-              <small class="hint">Seconds to wait after terminate before taskkill on Windows.</small>
+              <small class="hint">How long to wait after terminating a command before force-killing its process tree.</small>
               <label for="setting-taskkill-timeout">Taskkill timeout (s)</label>
               <input id="setting-taskkill-timeout" type="number" min="0.1" step="any">
-              <small class="hint">Seconds to wait for taskkill to finish before giving up.</small>
+              <small class="hint">How long the Windows taskkill call itself may take.</small>
             </section>
             <section class="settings-section">
               <h3>Chat</h3>

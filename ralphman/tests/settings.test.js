@@ -183,6 +183,19 @@ describe("Settings view", () => {
     }
   });
 
+  it("progress steps hint explains the reservation/budget semantics", () => {
+    setup();
+    const section = el.settingsForm.children.find(
+      (c) => c.hasClass("settings-section")
+        && c.find((node) => node.attributes.id === "setting-progress-steps"));
+    const field = dom.getElementById("setting-progress-steps");
+    const hint = section.children[section.children.indexOf(field) + 1];
+    const text = hint.textContent.toLowerCase();
+    // It is a reservation/budget, not merely "steps spent writing progress".
+    expect(text).toContain("budget");
+    expect(text).toContain("reserved");
+  });
+
   it("has a side menu item called Settings", () => {
     setup();
     const button = dom.querySelectorAll("button")
