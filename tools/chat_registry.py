@@ -24,6 +24,7 @@ from tools.board_search import BOARD_SEARCH_TOOL_SPECS
 from tools.goal_tag import GOAL_TAG_TOOL_SPECS
 from tools.goal_tools import GOAL_CORE_TOOL_SPECS
 from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
+from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
@@ -35,7 +36,7 @@ TOOLS = (list(CORE_TOOL_SPECS) + list(GOAL_CORE_TOOL_SPECS)
          + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
          + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
          + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
-         + list(FEATURE_PIPELINE_TOOL_SPECS))
+         + list(FEATURE_PIPELINE_TOOL_SPECS) + [CHAT_RENAME_SPEC])
 
 execute_tool = make_execute_tool(TOOLS, board_tools=True)
 tool_metadata = make_tool_metadata(TOOLS, board_tools=True)

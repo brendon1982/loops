@@ -1,94 +1,79 @@
-# Goal 2: Auto-classify chat titles — one-shot agent call after the first turn
+# Goal 3: chat_rename tool — let the model rename its own chat
 
-Chats are used as a backlog catalogue of work ideas, but every chat
-keeps its auto-generated title ("New Chat" / "Chat N"). After a chat's
-first turn completes, run a one-shot model call that classifies the
-conversation and renames the chat — transparently, in the background,
-exactly once per chat.
+Add a `chat_rename` tool to the chat tool registry so the user can
+ask the chat to rename itself ("call this 'SQLite WAL investigation'")
+and the model can do it directly.
 
 ## Context — the problem
 
-- `ChatStore.create_chat()` titles new chats `"Chat %d"`; the UI
-  creates them as "New Chat". Nothing ever renames them.
-- The reusable primitive for a one-shot model call already exists:
-  `shared/api_client.py::chat(base_url, api_key, model, messages,
-  tools, ...)`. The review pipeline's `run_agent` loop is deliberately
-  NOT reused (agreed: no refactor of the pipeline; the shared
-  `api_client.chat` is the shared layer).
-- Supporting pieces the classifier needs already exist and are
-  importable: `chat_engine.api_key_from_env()`,
-  `chat_engine.build_chat_messages()`, and the settings dict from
-  `chat_api.get_settings()` (baseUrl / model / maxTokens).
+- The chat tool registry is `tools/chat_registry.py`: `TOOLS` is the
+  list of tool specs the model sees; `execute_tool` / `tool_metadata`
+  are built by `tools/core.py::make_execute_tool()` /
+  `make_tool_metadata()`. The recipe for adding a tool is documented
+  at the top of `tools/core.py`: a tool module with `TOOL_SPEC` +
+  dispatch branch, appended to the registry's `TOOLS`.
+- Board tools are registered in the chat registry ONLY (the loop
+  registry must not include them); `chat_rename` follows the same
+  rule — chat-only.
+- Two wrinkles specific to this tool:
+  1. **chat_id context**: the tool renames the chat the turn is
+     running in, so the current `chat_id` must reach the tool.
+     `chat_engine.run_chat_turn` already receives `chat_id` and
+     `store`; it must pass them through to `execute_tool` as new
+     keyword arguments (defaulted to `None` so direct callers and
+     existing tests are unaffected — the same pattern as
+     `board_path` / `proposal_context`).
+  2. **Store access**: the tool needs the `ChatStore` (or a rename
+     callable) injected the same way.
 - Depends on goal 1: the rename must go through goal 1's shared
   rename helper (store rename + `chat_updated` SSE event) so the UI
   updates smoothly.
 
 ## What to build
 
-1. **Trigger point (option B — turn completion)**: in
-   `chat_api.send_chat_message`'s worker (`run()`), after
-   `run_chat_turn` returns successfully, check whether this chat still
-   needs classification and, if so, dispatch it. Keep the check cheap
-   and the logic out of the inline hot path: put it in a small
-   dedicated function (e.g. `maybe_classify_chat(store, chat_id,
-   settings)`) that the worker calls. The guard is "has this chat ever
-   been classified" — see below.
+1. **Tool module** (e.g. `tools/chat_rename.py`): `TOOL_SPEC` with
+   name `chat_rename`, a description, and a JSON-schema parameter
+   (`title`: string, required). Dispatch branch in the shared
+   execute path (or a chat-registry-local dispatch, following whichever
+   pattern the existing chat-only tools use) that:
+   - resolves the injected chat_id / store (or rename callable);
+   - reports a clear error if the wiring is missing (like
+     `progress_update` does when its store callables are `None`);
+   - renames via goal 1's shared helper and returns a short success
+     result naming the new title.
 
-2. **Once-per-chat guard**: add a `classified` flag to the chat
-   catalogue via a chat migration (`ralphman/migrations/chat_migrations.py`
-   pattern; `user_version` bump). The classifier sets it after a
-   successful rename. A DB column (not an in-memory set) so the
-   guarantee survives restarts and concurrent workers cannot
-   double-classify.
+2. **Wiring through `chat_engine`**: `run_chat_turn` passes the
+   current `chat_id` and the rename callable (built from its `store`
+   plus goal 1's helper) into `execute_tool` per call.
 
-3. **The classifier itself** (new module, e.g.
-   `ralphman/chat_classifier.py`):
-   - Build the message list from the chat's stored history (reuse
-     `chat_engine.build_chat_messages()` or a trimmed variant — the
-     first user message plus the first assistant reply is usually
-     enough; cap the input sensibly).
-   - One `shared.api_client.chat()` call with `tools=[]` and a prompt
-     like "Give this conversation a short title (max ~6 words, no
-     quotes). Reply with the title only."
-   - Use the same settings plumbing the chat turn uses
-     (`chat_api.get_settings()`, `api_key_from_env()`).
-   - On success: rename via goal 1's shared helper.
-   - On any failure: log to stderr and leave the chat unnamed.
-     Classification must NEVER break or delay a turn.
-
-4. **Background execution**: the classifier runs on a one-shot daemon
-   thread (spawned by the dispatch function), so the turn worker
-   returns immediately and the rename lands whenever the model
-   replies. No thread pool, no polling worker.
+3. **Registry registration**: append the spec to
+   `tools/chat_registry.py::TOOLS` (chat registry only — NOT the loop
+   registry). Add a label branch to the `tool_metadata` dispatch so
+   the duplicate ladder and logs name the call properly
+   (e.g. `chat_rename "SQLite WAL investigation"`).
 
 ## Constraints
 
-- Do not refactor `agent/runner.py` or the coordinator pipeline.
-- Do not classify chats with zero messages or still-running first
-  turns; the trigger fires only after the first turn completes.
-- A chat the user has already renamed manually (title differs from
-  the auto-generated default) must not be reclassified — treat
-  "title is still the default" as part of the guard alongside the
-  `classified` column.
-- Stdlib + existing shared modules only.
+- Chat registry only; the loop registry must not see `chat_rename`.
+- The tool must not introduce an HTTP route (goal 1 constraint).
+- New `execute_tool` kwargs must default to `None` so existing
+  callers/tests are unaffected.
+- Follow the existing tool-module style (TOOL_SPEC, dispatch, label).
 
 ## Tests
 
-- A test that after the first turn completes, the classifier runs
-  exactly once (fake chat function returning a title) and the chat is
-  renamed with the `chat_updated` event published.
-- A test that a second turn does not re-trigger classification.
-- A test that a model failure leaves the title unchanged, the turn
-  unaffected, and `classified` unset (so a later turn can retry).
-- A test that a manually renamed chat is not classified.
+- A test that `chat_rename` with a wired store renames the chat and
+  publishes `chat_updated` (via goal 1's helper).
+- A test that `chat_rename` without wiring reports a clear error
+  instead of crashing.
+- A test that the loop registry does NOT include `chat_rename`.
+- A test that `tool_metadata` labels the call with the new title.
 - The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] After the first turn of a chat completes, the chat is renamed
-      to a model-generated title within seconds, without blocking the
-      turn.
-- [ ] Classification happens at most once per chat, survives restarts,
-      and never breaks a turn.
-- [ ] The rename reaches the UI via goal 1's event path.
+- [ ] Asking the chat to rename itself results in the chat being
+      renamed and the UI updating via the `chat_updated` event.
+- [ ] The tool is chat-only and its absence in the loop registry is
+      tested.
 - [ ] All existing tests pass.

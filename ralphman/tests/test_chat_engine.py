@@ -527,8 +527,9 @@ class ChatEngineTest(unittest.TestCase):
         # Regression test for the original bug: the chat used to call
         # ``ralph.chat``, which hardcoded the core-only loop tool list,
         # so the model never saw the board tools. The engine must pass
-        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 26 tools,
-        # board and feature tools included) on every model call.
+        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 27 tools,
+        # board, feature, and chat_rename tools included) on every
+        # model call.
         from tools.chat_registry import TOOLS
         seen = []
 
@@ -539,12 +540,13 @@ class ChatEngineTest(unittest.TestCase):
         self._turn(chat_fn)
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 26)
+        self.assertEqual(len(TOOLS), 27)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("goal_list", names)
         self.assertIn("goal_create", names)
         self.assertIn("feature_create", names)
         self.assertIn("run_command", names)
+        self.assertIn("chat_rename", names)
 
     def test_default_system_prompt_mentions_board_tools(self):
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
@@ -555,6 +557,29 @@ class ChatEngineTest(unittest.TestCase):
                      "board_query", "board_search", "goal_tag",
                      "goal_link", "goal_comment", "goal_watch"):
             self.assertIn(name, prompt)
+
+    def test_chat_rename_tool_renames_the_current_chat(self):
+        # The engine wires chat_id + the rename callable into every
+        # execute_tool call, so a chat_rename tool call renames the chat
+        # the turn is running in (goal 3).
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "chat_rename",
+                             "arguments": '{"title": "SQLite WAL"}'},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn)
+        self.assertEqual(result["reply"], "done")
+        self.assertEqual(
+            self.store.get_chat(self.chat["id"])["title"], "SQLite WAL")
+        messages = self.store.list_messages(self.chat["id"])
+        tool_message = [m for m in messages if m["role"] == "tool"][0]
+        self.assertIn("SQLite WAL", tool_message["content"])
+        self.assertNotIn("error", tool_message["content"])
 
     def test_api_key_defaults_to_environment(self):
         os.environ["RALPH_API_KEY"] = "env-key"

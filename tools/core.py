@@ -88,6 +88,8 @@ from tools.feature_pipeline_tools import pipeline_events
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
+from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
+from tools.chat_rename import chat_rename
 from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.progress_update import progress_update
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
@@ -111,6 +113,11 @@ CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC, EDIT_FILE_
 #: ``tools/loop_registry_v2.py`` only — the v1 loop registry
 #: (``tools/loop_registry.py``) must never see it.
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
+
+#: The chat's extra tool: renames the chat the current turn is running
+#: in (goal 3). Registered in ``tools/chat_registry.py`` only — the loop
+#: registries must never see it.
+CHAT_RENAME_TOOL_SPEC = CHAT_RENAME_SPEC
 
 #: The board-registry tool names the registry is wired for: the
 #: card-scoped goal tools (`goal_*`) plus the board-wide tools
@@ -374,6 +381,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         progress_write=None,
         progress_max_read=None,
         proposal_context=None,
+        chat_id: str | None = None,
+        chat_rename_fn=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -412,6 +421,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         callable returning a ``(feature_id, run_id)`` tuple, wired by
         the coordinator (goal 14). When ``None`` the tool reports an
         error instead of writing.
+
+        ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
+        the ``chat_rename`` tool (chat registry only) operates on:
+        ``chat_id`` is the chat the current turn is running in and
+        ``chat_rename_fn`` is the wired callable ``rename(title) ->
+        dict`` (built from the engine's store plus the shared rename
+        helper, goal 1). When either is ``None`` the tool reports an
+        error instead of renaming.
         """
         if name not in routable:
             return ToolOutcome(
@@ -542,6 +559,20 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 timed_out=False,
                 command=f"progress_update (mode={mode})",
                 metadata={"tool": name, "mode": mode},
+            )
+
+        if name == "chat_rename":
+            try:
+                result = chat_rename(chat_id, chat_rename_fn, arguments)
+            except Exception as exc:  # noqa: BLE001 - never escape a tool
+                result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command="chat_rename",
+                metadata={"tool": name},
             )
 
         # Implemented board tools dispatch through the table above; the
@@ -696,6 +727,11 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             mode = str(arguments.get("mode") or "append")
             metadata["mode"] = mode
             metadata["label"] = f"progress_update (mode={mode})"
+        elif name == "chat_rename" and name in registered:
+            title = str(arguments.get("title") or "").strip()
+            metadata["title"] = title
+            metadata["label"] = (f'chat_rename "{title}"') if title \
+                else "chat_rename"
         elif name in FEATURE_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _feature_label(name, arguments)

@@ -1,60 +1,55 @@
-# Progress — Goal 2: Auto-classify chat titles
+# Progress
 
-## Status: COMPLETE
+## Goal 3: chat_rename tool — DONE (implemented and verified)
 
-## What was built
+### What was built this iteration
 
-1. **Migration** (`ralphman/migrations/chat_migrations.py`): migration 0002
-   adds `classified INTEGER NOT NULL DEFAULT 0` to the `chats` catalogue
-   table (via `migrations.add_column`, backfills existing rows). Bumps
-   `user_version` to 2.
+1. **`tools/chat_rename.py`** (new): `TOOL_SPEC` (name `chat_rename`,
+   required string param `title`) plus a pure `chat_rename(chat_id,
+   rename, arguments)` function. Reports `error: ... not available in
+   this context (no chat wired)` when the wiring is missing, rejects an
+   empty title, never lets exceptions escape, and returns
+   `chat renamed to "<title>"` on success.
+2. **`tools/core.py`**: added `CHAT_RENAME_SPEC` import/constant, a
+   `chat_rename` dispatch branch in `make_execute_tool` (new kwargs
+   `chat_id: str | None = None` and `chat_rename_fn=None`, both
+   defaulting to `None`), and a `tool_metadata` label branch producing
+   `chat_rename "<title>"`.
+3. **`tools/chat_registry.py`**: appended `CHAT_RENAME_SPEC` to `TOOLS`
+   (chat registry only; loop registries untouched).
+4. **`ralphman/chat_engine.py`**: added `_make_chat_rename_fn(store,
+   chat_id)` — builds the rename callable, preferring goal 1's shared
+   helper `chat_api.rename_chat` (store rename + `chat_updated` SSE
+   event) when the global store matches the turn's store, with a
+   direct store-rename + bus-publish fallback otherwise. `run_chat_turn`
+   now passes `chat_id` and `chat_rename_fn` into every `execute_tool`
+   call.
+5. **Tests**:
+   - `tools/test_chat_rename.py` (new, 13 tests): tool function
+     behavior, wired dispatch through `chat_api.rename_chat` (verifies
+     store rename + `chat_updated` event), unwired error, metadata
+     label, chat-registry presence, v1/v2 loop registry absence and
+     unknown-tool rejection, spec shape.
+   - `ralphman/tests/test_chat_engine.py`: new engine-level test that a
+     `chat_rename` tool call during a turn renames the chat; updated the
+     registry-count test (26 -> 27) and tool-name list.
+   - `tools/test_tools.py`: updated both expected chat-registry tool
+     name lists to include `chat_rename`.
 
-2. **Store** (`ralphman/chats.py`):
-   - `is_classified(chat_id)` — read the guard flag;
-   - `mark_classified(chat_id)` — idempotent set;
-   - `claim_classification(chat_id)` — atomic conditional UPDATE
-     (`WHERE classified = 0`), so concurrent workers cannot
-     double-classify; flushes immediately for durability.
-   - `list_chats`/`get_chat` deliberately do NOT expose `classified`
-     (UI contract unchanged).
+### Verification
 
-3. **Classifier** (`ralphman/chat_classifier.py`, new):
-   - `maybe_classify_chat(store, chat_id, settings, chat_fn=None)` —
-     cheap guard (classified flag + default-title check + non-empty
-     history + in-flight set), atomic claim, one-shot daemon thread.
-   - `classify_chat(...)` — trims history (first 4 messages, capped
-     content), reuses `chat_engine.build_chat_messages`, one
-     `shared.api_client.chat()` call with `tools=[]` and the title
-     prompt; renames via goal 1's shared `chat_api.rename_chat`
-     (store rename + `chat_updated` SSE event).
-   - Failures: logged to stderr, claim released (`classified = 0`) so a
-     later turn can retry; never breaks or delays a turn.
-   - `clean_title` normalises model output (quotes, whitespace, 80-char
-     cap); `is_default_title` matches "New Chat" / "Chat N" / empty.
-   - `_test_chat_fn` module-level test seam for faking the model call.
+- `python -m unittest tools.test_chat_rename` — 13 tests OK.
+- `python -m unittest ralphman.tests.test_chat_engine` — 25 tests OK.
+- Full suite `python run_tests.py` — 11/11 test files passed, 43 JS
+  tests passed, no failed modules.
 
-4. **Trigger** (`ralphman/chat_api.py`): the turn worker's `run()` calls
-   `chat_classifier.maybe_classify_chat(store, chat_id, settings)` after
-   `run_chat_turn` returns successfully (state = "completed"), wrapped
-   in its own try/except so classification can never affect the turn.
+### Acceptance criteria status
 
-## Tests
+- [x] Renaming via the tool goes through goal 1's shared helper
+      (store rename + `chat_updated` event) — tested end to end.
+- [x] Chat-only; absence in both loop registries tested.
+- [x] All existing tests pass.
 
-New `ralphman/tests/test_chat_classifier.py` (8 tests): first turn
-classifies exactly once with `chat_updated` published; second turn does
-not re-trigger; model failure leaves title/turn intact and allows
-retry; manually renamed chat is not classified; empty chat is not
-classified; `classified` survives store reopen; title cleaning; default
-title detection.
+### Next step
 
-Updated `ralphman/tests/test_chats.py`: the old-bootstrap catalogue
-migration test now expects migration 0002's `classified` column (the
-old test asserted the schema was byte-identical after migration, which
-is no longer true with a real schema change).
-
-## Verification
-
-- `python run_tests.py` — all suites pass (Python + JS), including the
-  new classifier tests run repeatedly to check for flakiness (one
-  publish-after-store-write race in the test was found and fixed by
-  draining the event queue inside the wait predicate).
+None — goal 3 is complete and committed (`39a6498`).

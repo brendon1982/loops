@@ -79,6 +79,39 @@ class TurnCancelled(Exception):
     """Raised inside :func:`run_chat_turn` when the turn is cancelled."""
 
 
+def _make_chat_rename_fn(store, chat_id: str):
+    """Build the ``chat_rename_fn`` callable for one chat turn.
+
+    The rename goes through goal 1's shared helper
+    (``ralphman/chat_api.py::rename_chat``) so the store rename and the
+    ``chat_updated`` SSE event cannot drift from the other rename paths.
+    The helper resolves the store through ``paths.get_chat_store()``;
+    when that global is not this turn's store (tests inject one, or the
+    helper is unavailable), the rename falls back to the turn's own
+    store plus a direct publish on the chat's bus channel — the same
+    two steps the helper performs.
+    """
+    def rename(title: str) -> dict:
+        try:
+            import chat_api
+            if chat_api.paths.get_chat_store() is store:
+                return chat_api.rename_chat(chat_id, title)
+        except Exception:  # noqa: BLE001 - fall through to the direct path
+            pass
+        chat = store.rename_chat(chat_id, title)
+        try:
+            import events as events_module
+            events_module.bus.publish(chat_id, "chat_updated", {
+                "chatId": chat["id"],
+                "title": chat["title"],
+            })
+        except Exception:  # noqa: BLE001 - the rename itself succeeded
+            pass
+        return chat
+
+    return rename
+
+
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
@@ -232,6 +265,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             blocked_commands.append(label)
                     else:
                         tool_kwargs = {}
+                        # Chat context for the ``chat_rename`` tool
+                        # (goal 3): the current chat id plus the rename
+                        # callable built from this turn's store and the
+                        # shared rename helper (goal 1), so the rename
+                        # publishes ``chat_updated`` like every other
+                        # rename path. Other tools ignore both kwargs.
+                        tool_kwargs["chat_id"] = chat_id
+                        tool_kwargs["chat_rename_fn"] = (
+                            _make_chat_rename_fn(store, chat_id))
                         if poll_interval is not None:
                             tool_kwargs["poll_interval"] = poll_interval
                         if kill_grace_timeout is not None:
