@@ -88,7 +88,9 @@ class ConfirmDialogElement extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = CONFIRM_DIALOG_TEMPLATE;
+    // Static, trusted markup (no user data interpolated); dom.js is
+    // loaded before this file, so setTemplate is available here.
+    setTemplate(root, CONFIRM_DIALOG_TEMPLATE);
     this._overlay = root.querySelector(".modal-overlay");
     this._message = root.getElementById("confirm-message");
     this._ok = root.querySelector(".modal-ok");

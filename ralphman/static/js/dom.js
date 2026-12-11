@@ -158,6 +158,15 @@ function clear(container) {
   for (const child of [...container.children]) container.removeChild(child);
 }
 
+// setTemplate(shadowRoot, template) — seed a shadow root with static,
+// trusted markup (the innerHTML = TEMPLATE replacement). The template is
+// a module constant with no interpolation of user data; this helper is
+// the single place view code touches innerHTML. Any previous content is
+// replaced.
+function setTemplate(shadowRoot, template) {
+  shadowRoot.innerHTML = template;
+}
+
 // byId(id) — resolve an element by id. View modules use this to resolve
 // their own elements at construction time instead of receiving them via a
 // shared el map in main.js.

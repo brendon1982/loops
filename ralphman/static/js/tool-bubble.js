@@ -77,7 +77,9 @@ class ToolBubbleElement extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = TOOL_BUBBLE_TEMPLATE;
+    // Static, trusted markup (no user data interpolated); dom.js is
+    // loaded before this file, so setTemplate is available here.
+    setTemplate(root, TOOL_BUBBLE_TEMPLATE);
     const button = root.querySelector("button");
     const detail = root.querySelector("pre");
     // The summary is a real <button>, so Enter/Space activate it

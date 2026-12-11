@@ -8,7 +8,7 @@ const { describe, it, expect, buildDom, run } = require("./harness.js");
 const { loadClientModules } = require("./load.js");
 
 describe("dom.js", () => {
-  let dom, ctx, h, renderList, clear;
+  let dom, ctx, h, renderList, clear, setTemplate;
 
   function setup() {
     ctx = loadClientModules();
@@ -17,6 +17,7 @@ describe("dom.js", () => {
     h = ctx.h;
     renderList = ctx.renderList;
     clear = ctx.clear;
+    setTemplate = ctx.setTemplate;
   }
 
   describe("h()", () => {
@@ -507,6 +508,28 @@ describe("dom.js", () => {
       const list = dom.getElementById("list");
       clear(list);
       expect(list.children).toHaveLength(0);
+    });
+  });
+
+  describe("setTemplate()", () => {
+    it("seeds a shadow root with the template markup", () => {
+      setup();
+      const host = h("confirm-dialog");
+      const root = host.attachShadow({ mode: "open" });
+      setTemplate(root, '<div class="box"><p>hi</p></div>');
+      expect(root.children).toHaveLength(1);
+      expect(root.querySelector(".box")).toBeTruthy();
+      expect(root.querySelector("p").textContent).toBe("hi");
+    });
+
+    it("replaces previous content", () => {
+      setup();
+      const host = h("confirm-dialog");
+      const root = host.attachShadow({ mode: "open" });
+      setTemplate(root, "<span>old</span>");
+      setTemplate(root, "<span>new</span>");
+      expect(root.children).toHaveLength(1);
+      expect(root.querySelector("span").textContent).toBe("new");
     });
   });
 
