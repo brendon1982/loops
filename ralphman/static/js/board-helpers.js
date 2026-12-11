@@ -355,30 +355,17 @@ function noteText(kind, payload) {
 // A collapsed tool-call bubble: one summary line, full payload on
 // expand. Expansion state is tracked per event seq so a full re-render
 // (reconnect refetch) restores what the user had open.
+//
+// The summary/detail strings come from the shared tool-bubble.js
+// helpers (toolCallSummary/toolCallDetail), which accept both the
+// OpenAI-style { function: { name, arguments } } shape and this board's
+// flat { name, arguments, command } shape. The board-specific bit is
+// the `call.command` hint preference: run_command events carry the
+// command outside the args, so it is passed through as the hint
+// override (toolCallHint's third parameter).
 function buildToolCallBubble(event, call, expandedSeqs) {
-  const name = call.name || "tool";
-  let args = call.arguments;
-  if (typeof args === "string") {
-    try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
-  }
-  let hint = "";
-  if (typeof call.command === "string") hint = call.command;
-  else if (args && typeof args === "object") {
-    for (const key of ["path", "file_path", "filename"]) {
-      if (typeof args[key] === "string") { hint = args[key]; break; }
-    }
-    if (!hint) {
-      try { hint = JSON.stringify(args); } catch (err) { hint = ""; }
-    }
-  }
-  const summary = "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, 120) : "");
-  let detail;
-  try {
-    detail = "tool_call: " + name + "\n"
-      + (typeof args === "string" ? args : JSON.stringify(args, null, 2));
-  } catch (err) {
-    detail = "tool_call: " + name;
-  }
+  const summary = toolCallSummary(call);
+  const detail = toolCallDetail(call);
   return buildCollapsible(event, summary, detail, expandedSeqs);
 }
 

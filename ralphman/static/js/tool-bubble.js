@@ -141,9 +141,30 @@ const TOOL_SUMMARY_MAX = 120;
 
 // truncate lives in format.js (loaded before this file).
 
+// Normalize the two tool-call shapes into one:
+//   OpenAI-style (chat.js, runs.js): { function: { name, arguments } }
+//   board event shape (board-helpers.js): { name, arguments, command }
+// `arguments` may be a JSON string or an already-parsed object; it is
+// returned parsed when possible, raw otherwise. `command` is the board
+// shape's out-of-band command hint (run_command events carry it outside
+// the args); it is undefined for the OpenAI shape.
+function normalizeToolCall(call) {
+  const fn = (call && call.function) || {};
+  const name = fn.name || (call && call.name) || "tool";
+  let args = fn.arguments !== undefined ? fn.arguments : (call && call.arguments);
+  if (typeof args === "string") {
+    try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
+  }
+  const command = call && typeof call.command === "string" ? call.command : null;
+  return { name, args, command };
+}
+
 // Short argument hint for a tool call: the command for run_command,
 // the path for file tools, otherwise a compact JSON of the arguments.
-function toolCallHint(name, args) {
+// `command` (optional) overrides the hint when given — the board's
+// run_command events carry the command outside the args.
+function toolCallHint(name, args, command) {
+  if (typeof command === "string" && command) return command;
   if (!args || typeof args !== "object") return "";
   if (name === "run_command" && typeof args.command === "string") {
     return args.command;
@@ -160,24 +181,19 @@ function toolCallHint(name, args) {
 
 // One collapsed line per tool call: "\ud83d\udd27 name \u2014 hint".
 function toolCallSummary(call) {
-  const fn = call.function || {};
-  const name = fn.name || "tool";
-  let args = fn.arguments;
-  if (typeof args === "string") {
-    try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
-  }
-  const hint = toolCallHint(name, args);
+  const { name, args, command } = normalizeToolCall(call);
+  const hint = toolCallHint(name, args, command);
   return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, TOOL_SUMMARY_MAX) : "");
 }
 
 // Full payload shown when a tool-call bubble is expanded.
 function toolCallDetail(call) {
-  const fn = call.function || {};
-  let args = fn.arguments;
-  if (typeof args === "string") {
-    try { args = JSON.stringify(JSON.parse(args), null, 2); } catch (err) { /* raw */ }
-  } else if (args !== undefined && args !== null) {
-    try { args = JSON.stringify(args, null, 2); } catch (err) { /* raw */ }
+  const { name, args } = normalizeToolCall(call);
+  let detail;
+  try {
+    detail = typeof args === "string" ? args : JSON.stringify(args, null, 2);
+  } catch (err) {
+    detail = "";
   }
-  return "tool_call: " + (fn.name || "tool") + "\n" + (args || "");
+  return "tool_call: " + name + "\n" + (detail || "");
 }
