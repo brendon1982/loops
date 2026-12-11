@@ -1,5 +1,10 @@
 # Goal 48 progress
 
+Status: complete and committed (bc7a76f "Goal 48: contextWindow setting +
+context_usage event on the chat bus"). No further work needed; the next
+iteration should only verify (run `python run_tests.py`) or move on to the
+next goal.
+
 ## Done
 
 1. **`contextWindow` setting** (default 128000), following the `maxTokens`
