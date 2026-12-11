@@ -1,94 +1,103 @@
-# Goal 57: Extract shared helpers from board.js into board-helpers.js
+# Goal 58: Extract the goal dialog from board.js into board-goal-dialog.js
 
-Depends on nothing. First step of the board.js split (goals 57-61).
-Frontend-only change (`ralphman/static/js/` + `static/partials/foot.html`
-+ `ralphman/tests/load.js`). No behavior changes.
+Depends on goal 57 (board-helpers.js exists). Second step of the board.js
+split (goals 57-61). Frontend-only change (`ralphman/static/js/` +
+`static/partials/foot.html` + `ralphman/tests/load.js`). No behavior
+changes.
 
 ## Why
 
-`ralphman/static/js/board.js` is 2,166 lines (~85 KB) — roughly 4x the
-next-largest production file. The loop exhausts its step budget just
-reading the file. The plan (goals 57-61) is to split it into sibling
-modules along its existing commented section seams, then split
-`board.test.js` to mirror the structure. This goal is the first, smallest
-step: pull the small shared helpers out so the later extractions have a
-clean home for them and a proven wiring pattern to follow.
+The goal dialog is the largest, most cohesive chunk of `board.js` —
+roughly lines 1147-1979 (~830 lines, ~38% of the file). It is also the
+cleanest seam: its state is almost entirely private to it, and it makes
+zero function calls into the pipeline section. Extracting it first gives
+the biggest single reduction in board.js size and proves the factory
+pattern the later extractions reuse.
 
 ## Current structure (verified)
 
-`board.js` is one `createBoardModule(deps)` closure. Its sections, by
-line marker (verify against current code — line numbers drift):
+The goal dialog spans these section markers in `board.js` (verify line
+numbers against current code):
 
-- `// -- helpers` (~160): `truncate`, `formatDate`, `setMessage`
-- `// -- board rendering` (~189)
-- `// -- drag and drop` (~386), `// -- moves` (~423)
-- `// -- system controls` (~449)
-- `// -- feature dialog` (~536)
-- `// -- feature dialog: pipeline section` (~723)
-- `// -- live pipeline updates` (~1002)
-- `// -- goal dialog: events` (~1147) — includes the event-rendering
-  helpers `buildEventNode`, `buildEventWrapper`, `buildToolCallBubble`,
-  `buildCollapsible`, `noteText`, `textNode`, `isAtBottom`, `scrollBottom`
-- `// -- goal dialog: the iteration rail` (~1430)
-- `// -- goal dialog: history` (~1516)
-- `// -- goal dialog: the "Goal" tab` (~1584)
-- `// -- goal dialog: open/close` (~1859)
-- `// -- SSE wiring` (~1980), `// -- refresh` (~2083), `// -- wiring` (~2122)
+- `// -- goal dialog: events` (~1147): `appendEvent`, `renderEvents`,
+  `renderFilteredEvents`, `eventMatchesSelection`, and the event-row
+  builders (now in board-helpers.js after goal 57).
+- `// -- goal dialog: the iteration rail` (~1430): `renderIterationRail`,
+  `iterationEntryText`, `iterationDuration`, `selectGoalIteration`.
+- `// -- goal dialog: history` (~1516): `renderHistory`, `setGoalTab`.
+- `// -- goal dialog: the "Goal" tab` (~1584): `renderGoalDetail`,
+  `renderGoalPrompt`, `renderGoalTags`, `renderGoalLinks`,
+  `renderGoalComments`.
+- `// -- goal dialog: open/close` (~1859): `syncGoalDialog`, `closeGoal`.
+- Goal editing (within the above region): `renderGoalEditForm`,
+  `toggleGoalEdit`, `saveGoalEdit`.
 
-The event-rendering helpers are used by BOTH the pipeline section and the
-goal dialog (e.g. `buildEventNode` is called at ~991 in the pipeline live
-update and ~1162/~1419 in the goal dialog). They are the natural shared
-core.
+Its state is dialog-local: `state.selectedGoal`, `state.goalTab`,
+`state.goalIterations`, `state.goalEvents`, `state.goalIterationSelection`,
+`state.goalDetailTags`, `state.goalDetailCard`, `state.expandedSeqs`,
+`state.seenSeqs`. The only cross-boundary call out of this region is
+`buildEventNode()` (shared, now in board-helpers.js). Shared helpers it
+uses: `setMessage`, `findGoalCard`, `textNode`, `formatDate`, `truncate`,
+`isAtBottom`, `scrollBottom`.
 
 ## What to build
 
-1. **Create `ralphman/static/js/board-helpers.js`** — `"use strict";`, a
-   plain browser script (no ES modules / imports; same convention as the
-   other `static/js` files, which are loaded as ordered `<script>` tags
-   and share the global scope). Move these helpers out of
-   `createBoardModule` into it as top-level function declarations:
-   - `truncate`, `formatDate`, `setMessage`
-   - `textNode`, `isAtBottom`, `scrollBottom`, `noteText`
-   - `buildEventNode`, `buildEventWrapper`, `buildToolCallBubble`,
-     `buildCollapsible`
+1. **Create `ralphman/static/js/board-goal-dialog.js`** — `"use strict";`,
+   plain browser script. Define a top-level factory following the
+   `createBoardModule(deps)` convention:
 
-   Keep each function's body identical. If a helper closes over module
-   state (e.g. `setMessage` writes to a message element), pass what it
-   needs as a parameter or have it resolve the element itself — do NOT
-   leave a hidden dependency on `createBoardModule`'s closure. Audit each
-   moved function for closure variables and make them explicit.
+   ```js
+   function createGoalDialogModule(deps) {
+     // deps: { api, setMessage, findGoalCard, el, shared }
+     //   el     — the goal-dialog entries from board.js's el map
+     //   shared — a small accessor for the shared state this module
+     //            reads/writes: getSelectedGoal(), getSystem(), etc.
+     //            Prefer a tiny accessor object or callbacks over
+     //            duplicating state.
+     ...
+     return { open, sync, close, ... };
+   }
+   ```
 
-2. **Wire the script tag**: add
-   `<script src="js/board-helpers.js"></script>` to
-   `ralphman/static/partials/foot.html` BEFORE the `js/board.js` tag
-   (order matters: helpers must be defined before board.js runs).
+   Move the goal-dialog functions listed above into the factory. The
+   dialog-local state (`goalTab`, `goalIterations`, `goalEvents`,
+   `goalIterationSelection`, `goalDetailTags`, `goalDetailCard`,
+   `expandedSeqs`, `seenSeqs`) becomes private to the module. `selectedGoal`
+   and `system.running` stay shared with board.js — read them through the
+   `shared` accessor.
 
-3. **Wire the test loader**: add `"board-helpers.js"` to the file list in
-   `loadClientModules()` in `ralphman/tests/load.js`, before `"board.js"`.
-   If any test references a moved helper by name, add it to the
-   `__exports` `Object.assign` line in the same file.
+2. **board.js keeps**: calling the module's `open`/`sync`/`close`, the
+   `wire()` listeners for the goal-dialog buttons (or move those listeners
+   into the module — your call, but behavior must be identical), and the
+   `refresh()` hooks that call `syncGoalDialog` / `loadGoalIterations`.
+   Construct the module inside `createBoardModule` and delegate.
 
-4. **Delete the moved functions from board.js.** Because these are plain
-   scripts sharing the vm context / window scope, the top-level function
-   declarations in `board-helpers.js` are visible to `board.js` — no
-   import/export plumbing needed.
+3. **Wire the script tag**: add
+   `<script src="js/board-goal-dialog.js"></script>` to
+   `ralphman/static/partials/foot.html` BEFORE `js/board.js`.
 
-5. **Verify**: `cd ralphman && node tests/run-all.js` — ALL test files
-   must pass (currently 12/12 files, 66 tests green). Do not modify test
-   expectations; only `load.js` wiring changes are allowed.
+4. **Wire the test loader**: add `"board-goal-dialog.js"` to the file list
+   in `loadClientModules()` in `ralphman/tests/load.js`, before
+   `"board.js"`. Expose `createGoalDialogModule` via `__exports` if tests
+   need it (they should not — board.test.js drives it through the board).
+
+5. **Verify**: `cd ralphman && node tests/run-all.js` — all tests pass.
+   `board.test.js` exercises the goal dialog heavily (events, history,
+   tags, links, comments, editing) and must pass UNCHANGED.
 
 ## Constraints
 
-- No behavior changes. No renames of anything tests reference.
-- Keep the diff mechanical — this is a pure move, not a redesign.
-- Do not touch the goal dialog or pipeline sections beyond deleting the
-  moved helper function bodies.
+- No behavior changes. The goal dialog's DOM ids and API calls stay
+  identical.
+- If `board.test.js` fails, fix the source, not the test.
 - Follow existing code style and comment conventions.
 
 ## Definition of done
 
-- `ralphman/static/js/board-helpers.js` exists with the helpers above as
-  top-level functions; `board.js` no longer defines them.
-- `foot.html` and `tests/load.js` load `board-helpers.js` before `board.js`.
-- `cd ralphman && node tests/run-all.js` fully green (12/12 files).
-- `board.js` line count dropped by roughly the size of the moved helpers.
+- `ralphman/static/js/board-goal-dialog.js` exists with the goal-dialog
+  factory; `board.js` no longer defines the goal-dialog functions.
+- `foot.html` and `tests/load.js` load `board-goal-dialog.js` before
+  `board.js`.
+- `cd ralphman && node tests/run-all.js` fully green (12/12 files),
+  `board.test.js` unchanged.
+- `board.js` dropped by roughly 800 lines.

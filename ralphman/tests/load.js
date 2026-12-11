@@ -80,7 +80,8 @@ function loadClientModules() {
   vm.createContext(context);
   for (const file of ["api.js", "dom.js", "registry.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
-                      "chat.js", "board-helpers.js", "board.js",
+                      "chat.js", "board-helpers.js", "board-goal-dialog.js",
+                      "board.js",
                       "feeder.js", "runs.js",
                       "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
