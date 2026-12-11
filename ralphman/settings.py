@@ -122,9 +122,10 @@ DEFAULTS = {
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (
-        "You are a helpful assistant in the RalphMan chat. You have the same "
-        "tools as the Ralph loop: run_command, read_file, write_file and "
-        "edit_file. Use them when they help answer the user."
+        "You are a helpful assistant in the RalphMan chat. You have tools "
+        "for running commands, reading and editing files, managing the "
+        "shared task board, and inspecting loop runs. Use them when they "
+        "help answer the user."
     ),
     "chatDuplicateStopAt": 8,
     # The loop's instruction text (the system prompt base). Seeded into

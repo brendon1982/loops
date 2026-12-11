@@ -548,15 +548,18 @@ class ChatEngineTest(unittest.TestCase):
         self.assertIn("run_command", names)
         self.assertIn("chat_rename", names)
 
-    def test_default_system_prompt_mentions_board_tools(self):
+    def test_default_system_prompt_names_no_specific_tools(self):
+        # The tool list reaches the model through the API's tools
+        # parameter, not the prompt: the default prompt must mention
+        # tool *classes* but never specific tool names or counts
+        # (enumerating names goes stale as the registry grows).
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
         for name in ("run_command", "read_file", "write_file", "edit_file",
                      "goal_list", "goal_read", "goal_create",
-                     "goal_update", "goal_delete", "goal_move",
-                     "board_history", "goal_events", "board_stats",
-                     "board_query", "board_search", "goal_tag",
-                     "goal_link", "goal_comment", "goal_watch"):
-            self.assertIn(name, prompt)
+                     "board_query", "board_search", "chat_rename",
+                     "feature_create"):
+            self.assertNotIn(name, prompt)
+        self.assertIn("tools", prompt)
 
     def test_chat_rename_tool_renames_the_current_chat(self):
         # The engine wires chat_id + the rename callable into every
