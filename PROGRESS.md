@@ -1,46 +1,43 @@
-# Progress — Goal F4: Context-pressure nudge — COMPLETE
+# Progress — Goal H1: dom.js consistency sweep
 
 ## Done this iteration
 
-- **Fixed the stale-history bug** in `run_chat_turn`
-  (`ralphman/chat_engine.py`): after each tool result is persisted
-  (`_add("tool", result, tool_call_id=call_id)`), `history` is now
-  refreshed via `store.list_messages(chat_id)` (same pattern the compact
-  branch already used). The nudge check at the next model call now sees
-  freshly stored tool results, so the keep-recent guard correctly
-  identifies older compactable groups. The three failing nudge tests
-  (`test_nudge_injected_when_percent_at_or_above_threshold`,
-  `test_nudge_injected_at_most_once_per_turn`,
-  `test_nudge_threshold_setting_is_honoured`) now pass.
-- **Added `compactAtPercent` settings tests**
-  (`ralphman/tests/test_settings.py`): default 80; non-int values
-  ("80", True, 1.5) rejected; 0/101/-5 rejected with the range message;
-  1/80/100 accepted.
-- **Added the missing system-prompt test**
-  (`test_system_prompt_mentions_compact_tool` in
-  `ralphman/tests/test_chat_engine.py`): the compact-tool note rides on
-  every system message even with a user-configured `chatSystemPrompt`.
+All code changes for H1 are applied (uncommitted):
 
-## Verification
+1. **`renderEmptyItem(container, className, text)` added to `dom.js`** —
+   `clear()` + append `<li>` with class list and text (sibling of
+   `renderEmpty`, which emits a `<pre>`).
+2. **`innerHTML = ""` → `clear()`**: chat.js `renderMessages` +
+   `syncPanels`; board-goal-dialog.js `renderFilteredEvents` + `sync`;
+   board-pipeline.js `renderFeaturePipeline`; runs.js `renderEvents`.
+3. **Hand-rolled hidden toggles → `setHidden()`**: chat.js
+   `setTurnRunning`, `renderContextMeter` (both branches),
+   `setPanelVisible`; runs.js `openRun`/`openIteration`/`closeRun` and
+   `buildIterationItem` update; goals.js `openEditor`/`closeEditor`;
+   board.js `buildFeatureCard` update (attention, desc, roundLine, stop);
+   board-goal-dialog.js `renderIterationRail` + `sync` rail hide;
+   settings.js `markModified` dot.
+4. **`renderEmptyItem` adopted**: chat.js `renderList` empty branch;
+   runs.js `renderRunList`, `renderRunListError` ("empty error"),
+   `renderEvents` (both empty branches); goals.js `render` empty branch.
+5. **Tests added to `dom.test.js`**: li tag, class list, text, container
+   cleared first (two new cases).
 
-- `python -m unittest ralphman.tests.test_chat_engine` → 54 tests OK.
-- `python -m unittest ralphman.tests.test_settings` → 84 tests OK.
-- `python run_tests.py` → 16/16 test files passed, RESULT: PASS
-  (js: PASS).
+## Deliberate deviation from the goal text
 
-## Goal status
+- **feeder.js `clearLog` NOT converted to `clear()`**: `logOutput` is a
+  `<pre>` whose content is a plain text node (`appendLog` does
+  `textContent += text`); `clear()` only removes element children, so it
+  would be a no-op and the log would never visually clear. Kept
+  `textContent = ""` with an explanatory comment. The goal's premise
+  ("containers only hold element children") does not hold for this one.
 
-All Definition-of-done items are met:
+## Verification (this iteration)
 
-1. Threshold nudge: at most one per turn, injected when the last known
-   usage percent >= `compactAtPercent` (default 80) and something is
-   compactable; advisory only, never force-compact.
-2. System prompt: `COMPACT_TOOL_NOTE` appended to every system message.
-3. User-initiated path: the system-prompt note + the F2 `compact` tool
-   make "please compact the conversation" work; no new route, no UI
-   button (out of scope).
-4. Meter feedback: `last_usage_percent` is computed from each call's
-   fresh usage, so after a mid-turn compaction the next
-   `context_usage` event shows the recovered headroom
-   (`test_meter_recovers_after_compaction`).
-5. Tests: all five required cases covered and passing.
+- `python run_tests.py` — **PASS**: 16/16 test files, all JS suites
+  (dom/chat/runs/goals/board/settings/feeder) green. No test updates
+  were needed beyond the two new `renderEmptyItem` cases.
+- Grep sanity check: no `innerHTML = ""` wipes and no hand-rolled
+  `toggleAttribute("hidden", …)` / `.hidden = …` remain in the listed
+  modules (feeder.js keeps `textContent = ""` per the deviation above).
+- Committed as the H1 consistency sweep.

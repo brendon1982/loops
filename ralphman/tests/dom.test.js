@@ -249,6 +249,27 @@ describe("dom.js", () => {
       expect(list.children[0].hasClass("board-history-empty")).toBeTruthy();
       expect(list.textContent).toBe("Nothing here.");
     });
+
+    it("renderEmptyItem wipes the container and appends an <li> placeholder", () => {
+      setup();
+      const list = dom.getElementById("list");
+      list.appendChild(h("span", { text: "stale" }));
+      ctx.renderEmptyItem(list, "empty", "No chats yet.");
+      expect(list.children).toHaveLength(1);
+      expect(list.children[0].tagName).toBe("LI");
+      expect(list.children[0].hasClass("empty")).toBeTruthy();
+      expect(list.textContent).toBe("No chats yet.");
+    });
+
+    it("renderEmptyItem applies a full class list", () => {
+      setup();
+      const list = dom.getElementById("list");
+      ctx.renderEmptyItem(list, "empty error", "Boom.");
+      const li = list.children[0];
+      expect(li.hasClass("empty")).toBeTruthy();
+      expect(li.hasClass("error")).toBeTruthy();
+      expect(li.textContent).toBe("Boom.");
+    });
   });
 
   describe("makeToggle()", () => {

@@ -138,6 +138,18 @@ function renderEmpty(container, className, text) {
   container.appendChild(textNode(className, text));
 }
 
+// renderEmptyItem(container, className, text) — the <ul> sibling of
+// renderEmpty: wipe the container and put a single empty-placeholder
+// <li> in its place (CSS targets `.empty` inside lists, so the tag must
+// stay <li>). `className` is a class list, e.g. "empty error".
+function renderEmptyItem(container, className, text) {
+  clear(container);
+  const li = document.createElement("li");
+  li.className = className;
+  li.textContent = text;
+  container.appendChild(li);
+}
+
 // makeToggle(trigger, body, opts) — wire a button (trigger) to show/hide
 // a body element, keeping aria-expanded in sync. opts (optional):
 //   expanded  boolean, initial state (default false)

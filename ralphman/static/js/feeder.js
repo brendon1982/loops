@@ -76,7 +76,7 @@ function createFeederModule(deps) {
     } catch (err) {
       // fall through: still clear the local view
     }
-    el.logOutput.textContent = "";
+    el.logOutput.textContent = ""; // clear() would not drop the text node
     state.logOffset = 0;
   }
 

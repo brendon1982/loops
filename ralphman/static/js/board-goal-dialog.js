@@ -101,7 +101,7 @@ function createGoalDialogModule(deps) {
   // selected iteration (null = "All"). Expansion state is seq-keyed
   // (state.expandedSeqs), so it survives the re-render as-is.
   function renderFilteredEvents() {
-    el.goalEvents.innerHTML = "";
+    clear(el.goalEvents);
     for (const event of state.goalEvents) {
       if (!eventMatchesSelection(event)) continue;
       const div = buildEventNode(event, state.expandedSeqs);
@@ -130,10 +130,10 @@ function createGoalDialogModule(deps) {
     clear(el.goalEventsRail);
     const iterations = state.goalIterations;
     if (!iterations.length) {
-      el.goalEventsRail.hidden = true;
+      setHidden(el.goalEventsRail, true);
       return;
     }
-    el.goalEventsRail.hidden = false;
+    setHidden(el.goalEventsRail, false);
     const selection = state.goalIterationSelection;
     const entries = [{ number: null }].concat(iterations);
     for (const entry of entries) {
@@ -539,10 +539,10 @@ function createGoalDialogModule(deps) {
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;
-      el.goalEventsRail.hidden = true;
+      setHidden(el.goalEventsRail, true);
       clear(el.goalEventsRail);
-      el.goalEvents.innerHTML = "";
-      el.goalHistory.innerHTML = "";
+      clear(el.goalEvents);
+      clear(el.goalHistory);
       shared.setRunning(false);
     }
   }

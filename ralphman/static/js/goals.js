@@ -46,11 +46,8 @@ function createGoalsModule(deps) {
   // existing items in place instead of rebuilding them.
   function render() {
     if (state.goals.length === 0) {
-      clear(el.goalList);
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = "No goal files. Click 'New Goal' to create one.";
-      el.goalList.appendChild(li);
+      renderEmptyItem(el.goalList, "empty",
+        "No goal files. Click 'New Goal' to create one.");
       return;
     }
     renderList(el.goalList, state.goals, (goal) => goal.name,
@@ -100,13 +97,13 @@ function createGoalsModule(deps) {
     el.goalName.disabled = false;
     el.goalContent.value = content;
     setMessage("");
-    el.editorPanel.hidden = false;
+    setHidden(el.editorPanel, false);
     render();
   }
 
   function closeEditor() {
     state.selected = null;
-    el.editorPanel.hidden = true;
+    setHidden(el.editorPanel, true);
     render();
   }
 

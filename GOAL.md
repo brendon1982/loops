@@ -1,61 +1,74 @@
-# Goal F4: Context-pressure nudge — trigger compaction before the wall
+# Goal H1: dom.js consistency sweep — clear/setHidden/renderEmptyItem across consumers
 
-Final goal of the compaction series (F1–F4). Depends on F2 (the
-`compact` tool) and F3 (stripping works).
+First goal of the helper-adoption series (H1–H5), from the
+reconnaissance in `investigations/helper-adoption-recon/` (see its
+INDEX.md). This goal is mechanical: every change is a substitution to
+an existing dom.js helper, plus one tiny new list-empty variant. Do it
+first so later goals don't re-touch the same lines.
 
-Goals 48/49 already publish `context_usage` (prompt tokens vs the
-`contextWindow` setting) and render the meter. This goal closes the
-loop: when context pressure crosses a threshold, the engine nudges
-the model to compact *before* the conversation hits the wall — and
-the user can trigger it by asking.
+## Background
+
+The refactor extracted generic DOM helpers into `dom.js`
+(`clear`, `setHidden`, `renderEmpty`, …) and the board modules adopted
+them, but several consumers still hand-roll the same patterns. The
+recon flagged the leftovers per module; this goal sweeps them all.
 
 ## What to build
 
-1. **Threshold nudge** (`ralphman/chat_engine.py::run_chat_turn`):
-   before each model call, if the last known usage percent is at or
-   above a threshold (new setting `compactAtPercent`, default ~80,
-   following the `contextWindow`/`maxTokens` settings pattern), inject
-   a user-style message into the API list (and the transcript, so the
-   user sees why): something like "Context is at 82% of the window.
-   Call the compact tool to summarize and drop old tool results before
-   continuing." Injected at most once per turn (a flag), and skipped
-   entirely when there is nothing compactable (no tool results older
-   than the keep-recent guard).
+1. **`innerHTML = ""` → `clear(container)`** at:
+   - `chat.js` `renderMessages` (~L701-702), `syncPanels` (~L423);
+   - `board-goal-dialog.js` `renderFilteredEvents` (~L104), `sync`
+     (~L544-545);
+   - `board-pipeline.js` `renderFeaturePipeline` (~L184);
+   - `runs.js` `renderEvents` (~L444);
+   - `feeder.js` `clearLog` (`textContent = ""` → `clear`).
+   Behaviour note: `innerHTML = ""` also drops text nodes and
+   listeners on removed children; `clear()` only removes element
+   children — equivalent for these containers, which only hold element
+   children. Check the chat/board test doubles for assertions on
+   innerHTML writes before switching.
 
-2. **System-prompt line:** append to the chat system prompt (via
-   `chat_system_prompt` or the chat-context line) a short note that a
-   `compact` tool exists for managing context, so the model knows to
-   reach for it when the user asks ("compact this conversation") or
-   when nudged.
+2. **Hand-rolled hidden toggles → `setHidden(node, bool)`** at:
+   - `chat.js` `setTurnRunning` (~L198), `renderContextMeter`
+     (~L373/389), `setPanelVisible` (~L394-395);
+   - `runs.js` `openRun`/`openIteration`/`closeRun` (~L111/117/193/516)
+     and `buildIterationItem` update (~L172-175);
+   - `goals.js` `openEditor`/`closeEditor` (~L103/109);
+   - `board.js` `buildFeatureCard` update (~L322-337: attention, desc,
+     roundLine, stop);
+   - `board-goal-dialog.js` `renderIterationRail` (~L133/136);
+   - `settings.js` `markModified` (~L209-210).
+   `toggleAttribute("hidden", false)` and `hidden = false` are
+   equivalent; no behavioural change. board.js already uses setHidden
+   elsewhere, so this is a missed-adoption consistency sweep.
 
-3. **User-initiated path:** no new server route. The user asks the
-   model ("please compact the conversation") and the system-prompt
-   note plus the tool make that work. Document this in the goal's
-   completion comment; a dedicated UI button is explicitly out of
-   scope.
+3. **New `renderEmptyItem(container, className, text)` in dom.js** —
+   `clear(container)` + append a `<li>` with the given class list and
+   text. (The existing `renderEmpty` emits a `<pre>`, which doesn't fit
+   `<ul>` lists; CSS targets `.empty` inside lists, so the tag must
+   stay `<li>`.) Adopt at:
+   - `chat.js` `renderList` empty branch (~L595-601);
+   - `runs.js` `renderRunList` empty branch (~L47-53),
+     `renderRunListError` (~L91-97, class `"empty error"` — the helper
+     takes a class list), `renderEvents` empty branches (~L444-451,
+     ~L465-469);
+   - `goals.js` `render` empty branch (~L47-53).
 
-4. **Meter feedback:** after a compaction the next `context_usage`
-   event shows the dropped percent — verify the meter visibly recovers
-   (no code change expected; if the percent is computed from stale
-   usage, fix the computation to use the post-compaction call's
-   usage).
-
-5. **Tests:**
-   - nudge injected when percent >= threshold, not below it;
-   - nudge injected at most once per turn;
-   - nudge skipped when nothing is compactable;
-   - setting default/validation for `compactAtPercent`;
-   - the system prompt mentions the compact tool.
+4. **Tests**: add a `renderEmptyItem` case to `dom.test.js` (li tag,
+   class list, text, container cleared first). Update any view tests
+   that assert on the old hand-built markup only if the assertion
+   breaks — the rendered DOM should be identical.
 
 ## Constraints
 
-- The nudge is advisory: the model decides whether to compact. Never
-  force-compact server-side in this goal.
-- Do not change the `context_usage` event contract.
+- Mechanical substitutions only; no behaviour changes, no restructuring.
+- Do not touch `settings.js` `buildPipelineRow` or `runs.js`
+  `buildCollapsible` (h()/makeToggle questions belong to later goals).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- A chat approaching its context window gets at most one nudge per
-  turn telling the model to compact, the model knows the tool exists,
-  and after compaction the meter shows the recovered headroom.
+- All listed sites use `clear`/`setHidden`/`renderEmptyItem`; no
+  `innerHTML = ""` wipes or hand-rolled hidden toggles remain in the
+  listed modules; `renderEmptyItem` exists, is tested, and is adopted
+  in chat/runs/goals; the suite is green.

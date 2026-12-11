@@ -320,20 +320,20 @@ function createBoardModule(deps) {
       div.dataset.column = nextColumn;
       div.className = "board-card board-feature board-feature-" + nextColumn;
       title.textContent = displayName(next);
-      attention.hidden = !next.needs_attention;
+      setHidden(attention, !next.needs_attention);
       desc.textContent = next.description
         ? truncate(next.description, DESC_MAX) : "";
-      desc.hidden = !next.description;
+      setHidden(desc, !next.description);
       summary.textContent = goalSummary(next);
       const rounds = roundCount(next);
       roundLine.textContent = rounds === 1
         ? "1 pipeline round" : rounds + " pipeline rounds";
-      roundLine.hidden = rounds <= 0;
+      setHidden(roundLine, rounds <= 0);
       renderList(goals, next.cards || [], (goal) => goal.id,
         (goal) => buildGoalRow(goal, {
           onRowClick: (goalId) => goalDialog.open(goalId),
         }));
-      stop.hidden = nextColumn !== "running";
+      setHidden(stop, nextColumn !== "running");
     }
 
     update(feature, column);

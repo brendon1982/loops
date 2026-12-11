@@ -181,7 +181,7 @@ function createPipelineModule(deps) {
 
   // Full render of the pipeline section from the /pipeline payload.
   function renderFeaturePipeline(feature) {
-    el.featurePipeline.innerHTML = "";
+    clear(el.featurePipeline);
     if (feature.needs_attention || feature.status === "attention") {
       el.featurePipeline.appendChild(buildAttentionBlock(feature));
     }

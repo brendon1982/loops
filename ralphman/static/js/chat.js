@@ -195,7 +195,7 @@ function createChatModule(deps) {
   function setTurnRunning(running) {
     state.turnRunning = running;
     if (el.btnStopChat) {
-      el.btnStopChat.toggleAttribute("hidden", !running);
+      setHidden(el.btnStopChat, !running);
     }
     if (el.btnSendChat) {
       el.btnSendChat.disabled = running;
@@ -380,7 +380,7 @@ function createChatModule(deps) {
     const window = usage && Number(usage.contextWindow);
     if (!(prompt > 0) || !(window > 0)) {
       // Unknown usage: hide the meter entirely (no zeros).
-      meter.toggleAttribute("hidden", true);
+      setHidden(meter, true);
       meter.textContent = "";
       meter.classList.remove("warn", "danger");
       return;
@@ -396,13 +396,13 @@ function createChatModule(deps) {
     } else if (percent >= CONTEXT_WARN_AT * 100) {
       meter.classList.add("warn");
     }
-    meter.toggleAttribute("hidden", false);
+    setHidden(meter, false);
   }
 
   // Show either the "Select a chat" empty state or the open chat thread.
   function setPanelVisible(visible) {
-    el.chatEmpty.toggleAttribute("hidden", visible);
-    el.chatThread.toggleAttribute("hidden", !visible);
+    setHidden(el.chatEmpty, visible);
+    setHidden(el.chatThread, !visible);
   }
 
   // Single source of truth for panel visibility: derive it from
@@ -430,7 +430,7 @@ function createChatModule(deps) {
     setTurnRunning(false);
     el.chatTitle.textContent = "Chat";
     renderContextMeter(null);
-    el.chatMessages.innerHTML = "";
+    clear(el.chatMessages);
     setMessage("");
   }
 
@@ -604,11 +604,8 @@ function createChatModule(deps) {
   // items in place instead of rebuilding them.
   function renderList() {
     if (state.chats.length === 0) {
-      clear(el.chatList);
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = "No chats yet. Click 'New Chat' to start one.";
-      el.chatList.appendChild(li);
+      renderEmptyItem(el.chatList, "empty",
+        "No chats yet. Click 'New Chat' to start one.");
       return;
     }
     domRenderList(el.chatList, state.chats, (chat) => chat.id,
@@ -709,7 +706,7 @@ function createChatModule(deps) {
   // Full re-render (open a chat, reconnect refetch): always lands at the
   // bottom, regardless of where the scroll position was before.
   function renderMessages(messages) {
-    el.chatMessages.innerHTML = "";
+    clear(el.chatMessages);
     state.seqTracker.reset();
     for (const message of messages) {
       appendMessage(message);

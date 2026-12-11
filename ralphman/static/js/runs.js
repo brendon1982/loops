@@ -46,11 +46,7 @@ function createRunsModule(deps) {
   // existing items in place instead of rebuilding them.
   function renderRunList() {
     if (state.runs.length === 0) {
-      clear(el.runList);
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = "No runs found in .ralph.";
-      el.runList.appendChild(li);
+      renderEmptyItem(el.runList, "empty", "No runs found in .ralph.");
       return;
     }
     renderList(el.runList, state.runs, (run) => run.id,
@@ -89,11 +85,7 @@ function createRunsModule(deps) {
   }
 
   function renderRunListError(message) {
-    clear(el.runList);
-    const li = document.createElement("li");
-    li.className = "empty error";
-    li.textContent = message;
-    el.runList.appendChild(li);
+    renderEmptyItem(el.runList, "empty error", message);
   }
 
   function formatRunId(id) {
@@ -108,13 +100,13 @@ function createRunsModule(deps) {
     state.selectedIteration = null;
     state.iterationData = null;
     state.iterationTokens = {};
-    el.runDetail.hidden = false;
+    setHidden(el.runDetail, false);
     el.runTitle.textContent = "Run " + formatRunId(id);
     el.runConfig.textContent = "Loading...";
     // The iteration list is reconciled by iteration number in
     // renderIterationList (dom.js renderList), so stale items from a
     // previously opened run are removed there; no manual wipe needed.
-    el.iterationDetail.hidden = true;
+    setHidden(el.iterationDetail, true);
     renderRunList();
     try {
       const run = await api.getRun(id);
@@ -171,10 +163,10 @@ function createRunsModule(deps) {
         // Completion-only label (goal T3): the number is the sum of
         // generated tokens, not the prompt-inclusive total.
         tokens.textContent = formatTokens(total) + " out tokens";
-        tokens.hidden = false;
+        setHidden(tokens, false);
       } else {
         tokens.textContent = "";
-        tokens.hidden = true;
+        setHidden(tokens, true);
       }
     }
 
@@ -192,7 +184,7 @@ function createRunsModule(deps) {
     if (!state.selectedRun) return;
     state.selectedIteration = iteration;
     markSelectedIteration(iteration);
-    el.iterationDetail.hidden = false;
+    setHidden(el.iterationDetail, false);
     el.iterationTitle.textContent = "Iteration " + iteration;
     setEventFilter("");
     el.iterationEvents.textContent = "Loading...";
@@ -443,12 +435,9 @@ function createRunsModule(deps) {
   }
 
   function renderEvents(events) {
-    el.iterationEvents.innerHTML = "";
+    clear(el.iterationEvents);
     if (!events || events.length === 0) {
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = "No events recorded.";
-      el.iterationEvents.appendChild(li);
+      renderEmptyItem(el.iterationEvents, "empty", "No events recorded.");
       return;
     }
     const needle = state.eventFilter;
@@ -461,10 +450,8 @@ function createRunsModule(deps) {
       }
     }
     if (shown === 0) {
-      const li = document.createElement("li");
-      li.className = "empty";
-      li.textContent = "No events match \"" + needle + "\".";
-      el.iterationEvents.appendChild(li);
+      renderEmptyItem(el.iterationEvents, "empty",
+        "No events match \"" + needle + "\".");
     }
     updateEventFilterCount(events.length, shown);
   }
@@ -515,7 +502,7 @@ function createRunsModule(deps) {
   function closeRun() {
     state.selectedRun = null;
     state.selectedIteration = null;
-    el.runDetail.hidden = true;
+    setHidden(el.runDetail, true);
     renderRunList();
   }
 

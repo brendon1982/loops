@@ -206,7 +206,7 @@ function createSettingsModule(deps) {
     const pipelineDiffers = pipelineModified();
     el.pipelineSteps.classList.toggle("modified", pipelineDiffers);
     if (el.pipelineModifiedDot) {
-      el.pipelineModifiedDot.hidden = !pipelineDiffers;
+      setHidden(el.pipelineModifiedDot, !pipelineDiffers);
     }
   }
 
