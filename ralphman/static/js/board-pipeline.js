@@ -108,6 +108,14 @@ function createPipelineModule(deps) {
     return outcome || "\u2014";
   }
 
+  // The run header line: "Round N — status · summary". Shared by the
+  // full render (buildPipelineRun) and the live SSE update
+  // (updateRunLine) so the two copies of the string stay in sync.
+  function runLineText(run) {
+    return metaLine("Round " + ((run && run.round) || 0) + " \u2014 "
+      + ((run && run.status) || "?"), outcomeSummary(run || {}));
+  }
+
   // "12s" / "1m 5s" from the step's started/finished timestamps.
   function formatDuration(started, finished) {
     if (!started || !finished) return "";
@@ -205,8 +213,7 @@ function createPipelineModule(deps) {
     const line = h("button", {
       type: "button",
       class: "board-pipeline-run-line",
-      text: "Round " + (run.round || 0) + " \u2014 "
-        + (run.status || "?") + " \u00b7 " + outcomeSummary(run),
+      text: runLineText(run),
     });
     const body = h("div", { class: "board-pipeline-run-body" });
     // The steps and proposals are built once and kept in the body;
@@ -381,8 +388,7 @@ function createPipelineModule(deps) {
     if (!div) return;
     const line = div.querySelector(".board-pipeline-run-line");
     if (line) {
-      line.textContent = "Round " + ((run && run.round) || 0) + " \u2014 "
-        + (payload.status || "?") + " \u00b7 " + outcomeSummary(run || {});
+      line.textContent = runLineText(run || { status: payload.status });
     }
   }
 

@@ -266,15 +266,9 @@ function createChatModule(deps) {
   // line (goal 55). The line is a flex row so the readout sits flush
   // right without disturbing the label's own styling.
   function buildRoleLine(message, label) {
-    const line = document.createElement("div");
-    line.className = "chat-message-role-line";
-    const role = document.createElement("div");
-    role.className = "chat-message-role";
-    role.textContent = label;
-    line.appendChild(role);
-    const readout = buildUsageReadout(message.usage);
-    if (readout) line.appendChild(readout);
-    return line;
+    return h("div", { class: "chat-message-role-line" },
+      h("div", { class: "chat-message-role", text: label }),
+      buildUsageReadout(message.usage));
   }
 
   // Build the per-message token readout from a raw OpenAI-style usage
@@ -286,12 +280,10 @@ function createChatModule(deps) {
     const parsed = parseUsage(usage);
     if (!parsed) return null;
     const { prompt, completion, cached } = parsed;
-    const readout = document.createElement("span");
-    readout.className = "chat-message-usage";
     let text = formatTokens(prompt) + " in / " + formatTokens(completion)
       + " out";
     if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
-    readout.textContent = text;
+    const readout = h("span", { class: "chat-message-usage", text: text });
     // Exact raw numbers on hover for debugging individual tool calls.
     readout.title = "prompt: " + prompt + ", completion: " + completion
       + ", cached: " + (cached > 0 ? cached : 0);
@@ -308,13 +300,9 @@ function createChatModule(deps) {
       // role label; prose (if any) renders above one collapsed summary
       // line per call. The inner bubbles get no role label of their own
       // so the label is not repeated once per tool call.
-      div = document.createElement("div");
-      div.className = "chat-message chat-message-assistant";
+      div = h("div", { class: "chat-message chat-message-assistant" });
       if (message.content) {
-        const body = document.createElement("pre");
-        body.className = "chat-message-body";
-        body.textContent = message.content;
-        div.appendChild(body);
+        div.appendChild(textNode("chat-message-body", message.content));
       }
       for (const call of message.tool_calls) {
         div.appendChild(buildCollapsibleBubble(
@@ -337,13 +325,9 @@ function createChatModule(deps) {
         div.appendChild(marker);
       }
     } else {
-      div = document.createElement("div");
-      div.className = "chat-message chat-message-" + message.role;
-      const body = document.createElement("pre");
-      body.className = "chat-message-body";
-      body.textContent = message.content || "";
-      div.appendChild(buildRoleLine(message, message.role));
-      div.appendChild(body);
+      div = h("div", { class: "chat-message chat-message-" + message.role },
+        buildRoleLine(message, message.role),
+        textNode("chat-message-body", message.content || ""));
     }
     // Stick-to-bottom: decide whether to follow *before* appending. The
     // new message's own height would otherwise push the distance-from-
@@ -614,44 +598,38 @@ function createChatModule(deps) {
   // node in place (the click handlers read the id from the node's
   // dataset, so a reused item keeps working).
   function buildChatItem(chat) {
-    const li = document.createElement("li");
-    li.dataset.chatId = chat.id;
-    // Every chat item is draggable (goal 71); the dragstart handler
-    // reads the id from the node's dataset, so a reused item keeps
-    // working across keyed re-renders.
-    li.draggable = true;
-    li.addEventListener("dragstart", (event) => {
-      onChatDragStart(event, li.dataset.chatId);
-    });
-    li.addEventListener("dragend", onChatDragEnd);
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "item-button";
     // Two-line layout: the name and the date stack in a column inside
     // the item button (name on the first line, date on the second,
     // right-aligned against the Delete button); the Delete button
     // stays a sibling of the button.
-    const stack = document.createElement("span");
-    stack.className = "chat-item-stack";
-    const title = document.createElement("span");
-    title.className = "chat-item-title";
-    stack.appendChild(title);
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    stack.appendChild(meta);
-    button.appendChild(stack);
-    button.addEventListener("click", () => open(li.dataset.chatId));
-    const del = document.createElement("button");
-    del.className = "danger chat-delete";
-    del.textContent = "Delete";
-    del.addEventListener("click", (event) => {
-      if (event && event.stopPropagation) event.stopPropagation();
-      remove(li.dataset.chatId);
+    const title = h("span", { class: "chat-item-title" });
+    const meta = h("span", { class: "meta" });
+    const button = h("button", {
+      type: "button",
+      class: "item-button",
+      on: { click: () => open(li.dataset.chatId) },
+    }, h("span", { class: "chat-item-stack" }, title, meta));
+    const del = h("button", {
+      class: "danger chat-delete",
+      text: "Delete",
+      on: { click: (event) => {
+        if (event && event.stopPropagation) event.stopPropagation();
+        remove(li.dataset.chatId);
+      } },
     });
-    li.appendChild(button);
-    li.appendChild(del);
+    // Every chat item is draggable (goal 71); the dragstart handler
+    // reads the id from the node's dataset, so a reused item keeps
+    // working across keyed re-renders.
+    const li = h("li", {
+      dataset: { chatId: chat.id },
+      draggable: true,
+      on: {
+        dragstart: (event) => onChatDragStart(event, li.dataset.chatId),
+        dragend: onChatDragEnd,
+      },
+    }, button, del);
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selected);

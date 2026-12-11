@@ -246,17 +246,6 @@ function createBoardModule(deps) {
   // the node in place (the dragstart handler reads the current feature
   // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
-    const div = document.createElement("div");
-    div.className = "board-card board-feature board-feature-" + column;
-    div.dataset.featureId = feature.id;
-    div.dataset.column = column;
-    // Every feature card is draggable; the server refuses a move out of
-    // `running` while a goal loop is in flight (goal 11 policy).
-    div.draggable = true;
-    div.addEventListener("dragstart", (event) => {
-      onDragStart(event, findFeature(div.dataset.featureId), div.dataset.column);
-    });
-    div.addEventListener("dragend", onDragEnd);
     const title = h("div", { class: "board-card-title" });
     const attention = h("div", {
       class: "board-feature-attention",
@@ -280,12 +269,22 @@ function createBoardModule(deps) {
         stopFeature(div.dataset.featureId);
       } },
     });
-    for (const child of [title, attention, desc, summary, roundLine,
-        goals, stop]) {
-      div.appendChild(child);
-    }
-    // Clicking the card opens the feature dialog.
-    div.addEventListener("click", () => featureDialog.open(div.dataset.featureId));
+    const div = h("div", {
+      class: "board-card board-feature board-feature-" + column,
+      dataset: { featureId: feature.id, column: column },
+      // Every feature card is draggable; the server refuses a move out
+      // of `running` while a goal loop is in flight (goal 11 policy).
+      draggable: true,
+      on: {
+        dragstart: (event) => {
+          onDragStart(event, findFeature(div.dataset.featureId),
+            div.dataset.column);
+        },
+        dragend: onDragEnd,
+        // Clicking the card opens the feature dialog.
+        click: () => featureDialog.open(div.dataset.featureId),
+      },
+    }, title, attention, desc, summary, roundLine, goals, stop);
 
     function update(next, nextColumn) {
       div.dataset.column = nextColumn;

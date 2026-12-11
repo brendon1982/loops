@@ -73,54 +73,49 @@ function wireTabs({ tabs, onSelect }) {
 //   canMove(column) — the Move button's visibility rule.
 function buildGoalRow(goal, options) {
   const opts = options || {};
-  const row = document.createElement("div");
-  row.className = "board-goal-row board-goal-" + (goal.column || "?");
-  row.dataset.goalId = goal.id;
-  const title = document.createElement("span");
-  title.className = "board-goal-title";
-  row.appendChild(title);
-  const column = document.createElement("span");
-  column.className = "board-goal-column";
-  row.appendChild(column);
-  const failed = document.createElement("span");
-  failed.className = "board-goal-failed";
-  failed.textContent = "\u2716 failed";
-  row.appendChild(failed);
+  const title = h("span", { class: "board-goal-title" });
+  const column = h("span", { class: "board-goal-column" });
+  const failed = h("span", {
+    class: "board-goal-failed",
+    text: "\u2716 failed",
+  });
   let openButton = null;
   let moveButton = null;
   if (opts.onOpen) {
     // Open the goal dialog.
-    openButton = document.createElement("button");
-    openButton.type = "button";
-    openButton.className = "board-goal-open";
-    openButton.textContent = "Open";
-    openButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      opts.onOpen(row.dataset.goalId);
+    openButton = h("button", {
+      type: "button",
+      class: "board-goal-open",
+      text: "Open",
+      on: { click: (event) => {
+        event.stopPropagation();
+        opts.onOpen(goal.id);
+      } },
     });
-    row.appendChild(openButton);
   }
   if (opts.onMove) {
     // Move: the caller's `canMove` rule decides visibility (the
     // server is authoritative for the rest).
-    moveButton = document.createElement("button");
-    moveButton.type = "button";
-    moveButton.className = "board-goal-move";
-    moveButton.textContent = "Move";
-    moveButton.addEventListener("click", (event) => {
-      event.stopPropagation();
-      opts.onMove(row.dataset.goalId);
-    });
-    row.appendChild(moveButton);
-  }
-  if (opts.onRowClick) {
-    // Clicking the goal opens the goal dialog (the feature card's own
-    // click handler must not fire).
-    row.addEventListener("click", (event) => {
-      event.stopPropagation();
-      opts.onRowClick(row.dataset.goalId);
+    moveButton = h("button", {
+      type: "button",
+      class: "board-goal-move",
+      text: "Move",
+      on: { click: (event) => {
+        event.stopPropagation();
+        opts.onMove(goal.id);
+      } },
     });
   }
+  const row = h("div", {
+    class: "board-goal-row board-goal-" + (goal.column || "?"),
+    dataset: { goalId: goal.id },
+    on: opts.onRowClick ? { click: (event) => {
+      // Clicking the goal opens the goal dialog (the feature card's
+      // own click handler must not fire).
+      event.stopPropagation();
+      opts.onRowClick(goal.id);
+    } } : {},
+  }, title, column, failed, openButton, moveButton);
 
   function update(next) {
     row.className = "board-goal-row board-goal-" + (next.column || "?");
@@ -142,20 +137,19 @@ function buildGoalRow(goal, options) {
 // feature statuses. Renders date, from \u2192 to, reason, and appends
 // \u00b7 exit_status and \u00b7 error when present.
 function buildHistoryRow(row, labels) {
-  const div = document.createElement("div");
-  div.className = "board-history-row";
   const text = textNode("board-history-text", "");
-  div.appendChild(text);
+  const div = h("div", { class: "board-history-row" }, text);
 
   function update(next) {
     const from = next.from_column
       ? labels[next.from_column] || next.from_column : "\u2014";
     const to = labels[next.to_column] || next.to_column;
     const reason = REASON_LABELS[next.reason] || next.reason || "?";
-    let line = formatDate(next.created) + " \u2014 " + from
-      + " \u2192 " + to + " (" + reason + ")";
-    if (next.exit_status) line += " \u00b7 " + next.exit_status;
-    if (next.error) line += " \u00b7 " + next.error;
+    const line = metaLine(
+      formatDate(next.created) + " \u2014 " + from
+        + " \u2192 " + to + " (" + reason + ")",
+      next.exit_status,
+      next.error);
     text.textContent = line;
   }
 
@@ -272,14 +266,10 @@ function buildEventNode(event, expandedSeqs) {
 // `style` is the severity class suffix (model_message, warning, error,
 // ok, note); the raw kind is kept as a class too for CSS hooks.
 function buildEventWrapper(event, style) {
-  const wrapper = document.createElement("div");
-  wrapper.className = "board-event board-event-" + event.kind
-    + " board-event-" + style;
-  const label = document.createElement("div");
-  label.className = "board-event-label";
-  label.textContent = eventLabel(event);
-  wrapper.appendChild(label);
-  return wrapper;
+  return h("div", {
+    class: "board-event board-event-" + event.kind
+      + " board-event-" + style,
+  }, h("div", { class: "board-event-label", text: eventLabel(event) }));
 }
 
 function noteText(kind, payload) {
@@ -331,19 +321,20 @@ function buildToolCallBubble(event, call, expandedSeqs) {
 function buildCollapsible(event, summaryText, detailText, expandedSeqs) {
   const expanded = event.seq !== undefined
     && expandedSeqs.has(event.seq);
-  const div = document.createElement("div");
-  div.className = "board-event board-event-collapsible";
-  const label = document.createElement("div");
-  label.className = "board-event-label";
-  label.textContent = eventLabel(event);
-  div.appendChild(label);
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "board-event-summary";
-  toggle.textContent = summaryText;
-  const body = document.createElement("pre");
-  body.className = "board-event-body board-event-detail";
-  body.textContent = detailText;
+  const toggle = h("button", {
+    type: "button",
+    class: "board-event-summary",
+    text: summaryText,
+  });
+  const body = textNode("board-event-body board-event-detail", detailText);
+  const div = h("div", {
+    class: "board-event board-event-collapsible",
+    on: { click: (e) => {
+      if (e.target === toggle) return;
+      expand();
+    } },
+  }, h("div", { class: "board-event-label", text: eventLabel(event) }),
+      toggle, body);
   // The expand function also mutates the board's per-seq expansion Set.
   const expand = makeToggle(toggle, body, {
     expanded,
@@ -351,11 +342,5 @@ function buildCollapsible(event, summaryText, detailText, expandedSeqs) {
       if (event.seq !== undefined) expandedSeqs.add(event.seq);
     },
   });
-  div.addEventListener("click", (e) => {
-    if (e.target === toggle) return;
-    expand();
-  });
-  div.appendChild(toggle);
-  div.appendChild(body);
   return div;
 }

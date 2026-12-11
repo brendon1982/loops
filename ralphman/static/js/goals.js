@@ -58,20 +58,16 @@ function createGoalsModule(deps) {
   // Built once per file name; later renders call `update` to mutate the
   // node in place.
   function buildGoalItem(goal) {
-    const li = document.createElement("li");
-    li.dataset.goalName = goal.name;
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "item-button";
-    const name = document.createElement("span");
-    button.appendChild(name);
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    button.appendChild(meta);
-    button.addEventListener("click", () => open(li.dataset.goalName));
-    li.appendChild(button);
+    const name = h("span");
+    const meta = h("span", { class: "meta" });
+    const button = h("button", {
+      type: "button",
+      class: "item-button",
+      on: { click: () => open(li.dataset.goalName) },
+    }, name, meta);
+    const li = h("li", { dataset: { goalName: goal.name } }, button);
 
     function update(next) {
       li.classList.toggle("selected", next.name === state.selected);

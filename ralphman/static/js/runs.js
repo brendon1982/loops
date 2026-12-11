@@ -57,21 +57,16 @@ function createRunsModule(deps) {
   // iteration count. Built once per run id; later renders call `update`
   // to mutate the node in place.
   function buildRunItem(run) {
-    const li = document.createElement("li");
-    li.dataset.runId = run.id;
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "item-button";
-    const name = document.createElement("span");
-    name.className = "run-name";
-    button.appendChild(name);
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    button.appendChild(meta);
-    button.addEventListener("click", () => openRun(li.dataset.runId));
-    li.appendChild(button);
+    const name = h("span", { class: "run-name" });
+    const meta = h("span", { class: "meta" });
+    const button = h("button", {
+      type: "button",
+      class: "item-button",
+      on: { click: () => openRun(li.dataset.runId) },
+    }, name, meta);
+    const li = h("li", { dataset: { runId: run.id } }, button);
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selectedRun);
@@ -148,21 +143,16 @@ function createRunsModule(deps) {
   // recorded usage (goal 68, completion-only since goal T3); the tokens
   // part is hidden for NULL/absent values (older runs).
   function buildIterationItem(it) {
-    const li = document.createElement("li");
-    li.dataset.iteration = String(it);
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "item-button";
-    const name = document.createElement("span");
-    name.className = "iteration-name";
-    button.appendChild(name);
-    const tokens = document.createElement("span");
-    tokens.className = "meta iteration-tokens";
-    button.appendChild(tokens);
-    button.addEventListener("click", () => openIteration(Number(li.dataset.iteration)));
-    li.appendChild(button);
+    const name = h("span", { class: "iteration-name" });
+    const tokens = h("span", { class: "meta iteration-tokens" });
+    const button = h("button", {
+      type: "button",
+      class: "item-button",
+      on: { click: () => openIteration(Number(li.dataset.iteration)) },
+    }, name, tokens);
+    const li = h("li", { dataset: { iteration: String(it) } }, button);
 
     function update(next) {
       li.dataset.iteration = String(next);
@@ -325,29 +315,16 @@ function createRunsModule(deps) {
   // line joins the head: "\u2191 12.4k / \u2193 512 tokens". Hidden when
   // usage is null/absent (older runs).
   function buildEventBubble(event, style, text) {
-    const li = document.createElement("li");
-    li.className = "event event-" + (event.event || "unknown")
-      + " event-" + style;
-    const head = document.createElement("div");
-    head.className = "event-head";
-    const kind = document.createElement("span");
-    kind.className = "event-kind";
-    kind.textContent = event.event || "event";
-    head.appendChild(kind);
-    if (event.step !== undefined) {
-      const step = document.createElement("span");
-      step.className = "event-meta";
-      step.textContent = "step " + event.step;
-      head.appendChild(step);
-    }
-    const usage = buildUsageMeta(event);
-    if (usage) head.appendChild(usage);
-    const body = document.createElement("pre");
-    body.className = "event-body";
-    body.textContent = text;
-    li.appendChild(head);
-    li.appendChild(body);
-    return li;
+    const head = h("div", { class: "event-head" },
+      h("span", { class: "event-kind", text: event.event || "event" }),
+      event.step !== undefined
+        ? h("span", { class: "event-meta", text: "step " + event.step })
+        : null,
+      buildUsageMeta(event));
+    return h("li", {
+      class: "event event-" + (event.event || "unknown")
+        + " event-" + style,
+    }, head, textNode("event-body", text));
   }
 
   // The per-message usage readout for an event, or null when the event

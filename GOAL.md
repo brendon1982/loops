@@ -1,58 +1,66 @@
-# Goal H4: Multi-container renderList variant — de-duplicate board.js's keyed reconcile
+# Goal H5: Cosmetic h() sweep across view builders
 
-Fourth goal of the helper-adoption series (H1–H5), from
-`investigations/helper-adoption-recon/` (board.md, dom.md). Needs a
-design pass before implementation. Schedule after H1 so the `_domKey`
-contract isn't edited mid-sweep.
+Last goal of the helper-adoption series (H1–H5), from
+`investigations/helper-adoption-recon/` (dom.md, board.md, chat.md,
+runs.md, goals.md, board-helpers.md, board-goal-dialog.md). Pure
+churn — do it last so it doesn't collide with the behavioural goals.
 
 ## Background
 
-`board.js` `renderBoard` (~L225-275) hand-rolls the renderList
-reconcile algorithm — pool Map, `_domKey`/`_domData`/`_domUpdate`
-stamps, anchor insertion, stale removal — because the five columns are
-separate containers and dom.js `renderList` (~L52-84) only reconciles
-one container. This is a near-duplication of the subtlest algorithm in
-the codebase; keeping two copies risks drift in the anchor-ordering
-logic.
+`h(tag, props, ...children)` in dom.js halves the lines of
+createElement/className/appendChild chains. `board.js`
+`buildFeatureCard` and `board-pipeline.js` already demonstrate the
+target style. The recon listed the remaining builders; all conversions
+are mechanical with no behaviour change. Builders that keep mutable
+refs for `update()` closures convert cleanly — h() returns the nodes.
 
 ## What to build
 
-1. **Design first.** Choose between:
-   - a `containerOf(item)` option on the existing `renderList` (one
-     algorithm, callers supply placement), or
-   - a new `renderListInto({containers, items, keyFn, buildItem,
-     placeFn})` variant in dom.js.
-   Write the decision (with the anchor-ordering semantics across
-   containers spelled out) as a comment on the completion comment or
-   in the goal's comments before implementing.
+Convert the following builders to `h()`:
 
-2. **Implement the chosen variant in dom.js**, keeping the existing
-   single-container `renderList` behaviour and its `_domKey` contract
-   intact (the variant may delegate to shared internals rather than
-   copy the algorithm).
+- **board-helpers.js**: `buildGoalRow` (~L115-183, keeps title/column/
+  failed/moveButton refs), `buildHistoryRow` (~L185-207),
+  `buildEventWrapper` (~L315-324), `buildCollapsible` (~L372-401).
+  While in `buildHistoryRow`, also replace the hand-rolled
+  `" · "` concatenation with `metaLine(...)` (format.js) — tests
+  assert the exact joined text, and metaLine produces the identical
+  string.
+- **board.js**: `buildFeatureCard` (~L277-343) outer div + child list.
+- **chat.js**: `buildChatItem` (~L612-664), `buildRoleLine`
+  (~L268-283), `buildUsageReadout` (~L285-303), and `appendMessage`'s
+  `<pre class="chat-message-body">` branches (~L305-345) — these are
+  literally `textNode("chat-message-body", ...)` candidates.
+- **runs.js**: `buildRunItem` (~L63-89), `buildIterationItem`
+  (~L149-181), `buildEventBubble` (~L311-338).
+- **goals.js**: `buildGoalItem` (~L63-87).
+- **board-goal-dialog.js**: `renderGoalTags` (~L313-360),
+  `renderGoalLinks` (~L395-420), `renderGoalComments` (~L424-455) —
+  the rows carry dataset/click wiring that h() supports. Also replace
+  the hand-rolled meta line in `renderGoalComments` (~L439) with
+  `metaLine(comment.author || "?", formatDate(comment.created))`.
+- **board-pipeline.js**: extract a local `runLineText(run)` used by
+  both `buildPipelineRun` (~L207-209) and `updateRunLine`
+  (~L384-385) — the two copies of the `"Round N — status · summary"`
+  string must stay in sync; join with `metaLine`.
 
-3. **Adopt in `board.js` `renderBoard`**: replace the ~40-line
-   hand-rolled reconcile with the variant. The five-column placement
-   (which column each goal/feature belongs in) becomes the
-   `containerOf`/`placeFn` argument.
+## Explicitly excluded (do not touch)
 
-4. **Tests**:
-   - dom tests for the variant: items moving between containers,
-     removal of stale items, anchor ordering preserved, update path
-     (`_domUpdate`) still invoked for existing keys;
-   - board render tests must pass unchanged — the rendered DOM and
-     ordering must be identical.
+- `settings.js` `buildPipelineRow` (~L235-337): h() uses the global
+  `document`, but settings.js deliberately supports an injected
+  `deps.document` for tests (the contract is tested). Leave as-is
+  unless h() gains a document option — that is a separate decision,
+  not this goal.
+- `runs.js` `buildCollapsible` (~L269-309): name collision with
+  board-helpers' same-named function but different chrome (tool-bubble
+  element + ▸/▾ glyph); do not merge or convert.
+- `tool-bubble.js` shadow-DOM builders: custom-element mechanics.
 
 ## Constraints
 
-- The single-container `renderList` API and behaviour must not change
-  for its existing consumers (chat, runs, goals, board dialogs).
-- No behaviour change in `renderBoard`: same DOM, same ordering, same
-  update-vs-rebuild decisions.
+- No behaviour or DOM-structure changes; rendered output identical.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- board.js's hand-rolled reconcile is gone, replaced by a tested
-  dom.js variant; the single-container renderList is untouched for its
-  consumers; the suite is green.
+- All listed builders use `h()` (and `metaLine`/`runLineText` where
+  noted); the excluded builders are untouched; the suite is green.

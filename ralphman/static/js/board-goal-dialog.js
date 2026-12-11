@@ -315,30 +315,24 @@ function createGoalDialogModule(deps) {
     const card = state.goalDetailCard;
     if (!card) return;
     const editable = card.column === "backlog";
-    const heading = document.createElement("div");
-    heading.className = "board-goal-heading";
-    heading.textContent = "Tags";
-    el.goalDetailTags.appendChild(heading);
-    const row = document.createElement("div");
-    row.className = "board-goal-tag-row";
+    el.goalDetailTags.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Tags",
+    }));
     const tags = state.goalDetailTags || [];
+    const chips = [];
     if (tags.length === 0) {
-      row.appendChild(textNode("board-goal-empty", "No tags."));
+      chips.push(textNode("board-goal-empty", "No tags."));
     }
     for (const tag of tags) {
-      const chip = document.createElement("span");
-      chip.className = "board-goal-tag-chip";
-      chip.appendChild(document.createTextNode(tag));
-      if (editable) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "board-goal-tag-remove";
-        remove.textContent = "\u00d7";
-        remove.setAttribute("aria-label", "Remove tag " + tag);
-        remove.addEventListener("click", () => removeGoalTag(tag));
-        chip.appendChild(remove);
-      }
-      row.appendChild(chip);
+      chips.push(h("span", { class: "board-goal-tag-chip" }, tag,
+        editable ? h("button", {
+          type: "button",
+          class: "board-goal-tag-remove",
+          text: "\u00d7",
+          "aria-label": "Remove tag " + tag,
+          on: { click: () => removeGoalTag(tag) },
+        }) : null));
     }
     if (editable) {
       const input = h("input", {
@@ -353,14 +347,15 @@ function createGoalDialogModule(deps) {
           add();
         }
       });
-      row.appendChild(input);
-      row.appendChild(h("button", {
+      chips.push(input);
+      chips.push(h("button", {
         type: "button",
         text: "Add",
         on: { click: add },
       }));
     }
-    el.goalDetailTags.appendChild(row);
+    el.goalDetailTags.appendChild(h("div", { class: "board-goal-tag-row" },
+      ...chips));
   }
 
   async function addGoalTag(name) {
@@ -396,26 +391,21 @@ function createGoalDialogModule(deps) {
     clear(el.goalDetailLinks);
     const links = state.goalDetailLinks || [];
     if (links.length === 0) return;
-    const heading = document.createElement("div");
-    heading.className = "board-goal-heading";
-    heading.textContent = "Links";
-    el.goalDetailLinks.appendChild(heading);
+    el.goalDetailLinks.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Links",
+    }));
     for (const link of links) {
       const other = link.card;
       const otherId = typeof other === "string" ? other : (other && other.id);
       const otherTitle = typeof other === "string" ? other : (other && other.title);
       const label = LINK_KIND_LABELS[link.kind] || link.kind || "linked to";
-      const row = document.createElement("div");
-      row.className = "board-goal-link-row";
-      row.dataset.linkCardId = otherId || "";
-      row.appendChild(textNode("board-goal-link-text",
-        label + " \u2192 " + (otherTitle || otherId || "?")));
-      if (otherId) {
-        row.addEventListener("click", () => open(otherId));
-      } else {
-        row.classList.add("board-goal-link-dead");
-      }
-      el.goalDetailLinks.appendChild(row);
+      el.goalDetailLinks.appendChild(h("div", {
+        class: "board-goal-link-row" + (otherId ? "" : " board-goal-link-dead"),
+        dataset: { linkCardId: otherId || "" },
+        on: otherId ? { click: () => open(otherId) } : null,
+      }, textNode("board-goal-link-text",
+        label + " \u2192 " + (otherTitle || otherId || "?"))));
     }
   }
 
@@ -423,24 +413,23 @@ function createGoalDialogModule(deps) {
   // Comments are annotations, not edits: allowed in every column.
   function renderGoalComments() {
     clear(el.goalDetailComments);
-    const heading = document.createElement("div");
-    heading.className = "board-goal-heading";
-    heading.textContent = "Comments";
-    el.goalDetailComments.appendChild(heading);
+    el.goalDetailComments.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Comments",
+    }));
     const comments = state.goalDetailComments || [];
     if (comments.length === 0) {
       el.goalDetailComments.appendChild(textNode("board-goal-empty",
         "No comments yet."));
     }
     for (const comment of comments) {
-      const row = h("div", { class: "board-goal-comment" },
+      el.goalDetailComments.appendChild(h("div", { class: "board-goal-comment" },
         h("div", {
           class: "board-goal-comment-meta",
-          text: (comment.author || "?") + " \u00b7 "
-            + formatDate(comment.created),
+          text: metaLine(comment.author || "?",
+            formatDate(comment.created)),
         }),
-        textNode("board-goal-comment-text", comment.text || ""));
-      el.goalDetailComments.appendChild(row);
+        textNode("board-goal-comment-text", comment.text || "")));
     }
     const textarea = h("textarea", {
       rows: 2,

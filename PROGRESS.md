@@ -1,55 +1,47 @@
-# Progress — Goal H4: multi-container renderList variant
+# Progress — Goal H5: Cosmetic h() sweep
 
-## Status: COMPLETE
+## Done — COMPLETE
 
-## What was done
+All conversions from GOAL.md are written and the full suite is green
+(`python run_tests.py` → 17/17 PASS, js: PASS; `node tests/run-all.js`
+→ 17/17 files, 0 failures).
 
-1. **Design decision** (documented as a comment above `renderListInto`
-   in `ralphman/static/js/dom.js`): chose a new `renderListInto` variant
-   over a `containerOf` option on `renderList`. Rationale: the pool
-   semantics differ (single-container pool = one container's children vs.
-   union of several containers' children); threading pool-collection and
-   placement through the hot loop for the single-container case would
-   complicate the untouched API. Both functions share the same small
-   contract (`_domKey`/`_domData`/`_domUpdate` stamps + anchor rule).
-   Anchor-ordering semantics spelled out: items reconciled in given
-   order; each node placed before `anchor.nextSibling` (the node after
-   the previously placed node in ITS container); callers pass items
-   grouped by container in container order; at a group boundary the
-   anchor is the last child of the previous container so the node is
-   appended to the new one; cross-container moves detach via
-   insertBefore, preserving node identity.
+- **board-helpers.js**: `buildGoalRow`, `buildHistoryRow` (uses
+  `metaLine` for the joined line), `buildEventWrapper`, `buildCollapsible`
+  converted to `h()`.
+- **board.js**: `buildFeatureCard` outer div + child list converted to
+  `h()` (draggable, dataset, dragstart/dragend/click via `on`).
+- **chat.js**: `buildChatItem`, `buildRoleLine`, `buildUsageReadout`,
+  and `appendMessage`'s `<pre class="chat-message-body">` branches
+  (now `textNode("chat-message-body", ...)`) converted.
+- **runs.js**: `buildRunItem`, `buildIterationItem`, `buildEventBubble`
+  converted (excluded `buildCollapsible` untouched).
+- **goals.js**: `buildGoalItem` converted.
+- **board-goal-dialog.js**: `renderGoalTags`, `renderGoalLinks`,
+  `renderGoalComments` converted; comment meta line now
+  `metaLine(comment.author || "?", formatDate(comment.created))`.
+- **board-pipeline.js**: extracted local `runLineText(run)` using
+  `metaLine`, adopted by `buildPipelineRun` and `updateRunLine`.
+- Excluded files untouched: settings.js `buildPipelineRow`, runs.js
+  `buildCollapsible`, tool-bubble.js (confirmed via `git status` —
+  only the seven in-scope JS files are modified).
 
-2. **Implementation** (`dom.js`): added `renderListInto(containers,
-   items, keyFn, buildItem, containerOf)`. Update-argument contract:
-   existing entries are updated with `update(...(item.args || [item]))`
-   so board.js's `update(feature, column)` signature is preserved.
-   Single-container `renderList` untouched.
+## Bugs found and fixed this iteration
 
-3. **Adoption** (`board.js` `renderBoard`): the ~40-line hand-rolled
-   reconcile (pool Map, stamps, anchor loop, stale removal) replaced by
-   one `renderListInto` call; items carry `args: [feature, column]`.
-   `renderSystem()` call unchanged.
+The 14/17 failing state from the previous iteration traced to two
+`h()` misuse bugs in `buildGoalRow` (board-helpers.js):
 
-4. **Tests**:
-   - `dom.test.js`: new `renderListInto()` describe block — placement
-     per container, cross-container move keeping node identity, stale
-     removal from the right container, anchor ordering within each
-     container, update-not-rebuild path, `containerOf` returning null,
-     empty item list, args-spread update, item-as-arg update.
-   - `load.js`: exports `renderListInto`.
-   - `board-render.test.js`: passes unchanged (29/29) — same DOM, same
-     ordering, same update-vs-rebuild decisions.
+1. **TDZ crash**: the Open/Move/row-click closures referenced
+   `row.dataset.goalId`, but `row` is a `const` declared *after* the
+   buttons — and `h()` evaluates `Object.entries(props)` eagerly, so
+   the `on: null` ternary threw `Cannot convert undefined or null to
+   object` at build time. Fixed by capturing `goal.id` in the closures
+   instead (the row's dataset goalId never changes after build).
+2. **`on: null`**: `h()` iterates `Object.entries(value)` for the `on`
+   prop without a null guard, so `on: cond ? {...} : null` crashed.
+   Fixed by using `on: cond ? {...} : {}` (empty handler map is a
+   no-op).
 
-## Verification
+## Next step
 
-- `node run-all.js`: 17/17 JS test files pass.
-- `python run_tests.py`: RESULT: PASS (js: PASS).
-
-## Notes for future iterations
-
-- The `args` convention is the only place `renderListInto` deviates from
-  `renderList`'s update contract; if a future consumer wants a different
-  update signature, prefer `args` over changing the spread behaviour.
-- `goals/goal-h4-multicontainer-renderlist.md` was deleted by the feeder
-  when the goal was installed; nothing to do.
+None — goal achieved. Commit made.
