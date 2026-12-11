@@ -92,4 +92,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     choices = response.get("choices") or []
     if not choices:
         raise RuntimeError(f"no choices in response: {response}")
-    return choices[0].get("message") or {}
+    message = choices[0].get("message") or {}
+    # Surface the response's ``usage`` object (prompt/completion/total
+    # tokens) on the message, mirroring ``shared/api_client.py``: the
+    # loop's ``assistant`` JSONL event records it (goal 66) and the
+    # Runs view sums it per iteration. None when the endpoint omits it.
+    message["usage"] = response.get("usage")
+    return message
