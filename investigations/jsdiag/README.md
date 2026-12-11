@@ -19,10 +19,13 @@ needed (parent-side taskkill watchdogs proved unreliable on Windows).
 
 ## Findings
 
-- OOM report (`runs-stall-oom-report.json`): memory was in
-  `large_object_space` (501MB of 512MB); external memory was tiny, so
-  `--max-old-space-size` alone was the right cap once the real allocator
-  was known.
+- The OOM report showed memory in `large_object_space` (501MB of
+  512MB); external memory was tiny, so `--max-old-space-size` alone was
+  the right cap once the real allocator was known. (The report JSON was
+  deleted from the repo: Node's `--report-*` dumps the full process
+  environment, which contained a live Hugging Face token — GitHub push
+  protection blocked the push. Lesson: scrub or exclude diagnostic
+  reports before committing; the findings below are all preserved here.)
 - Heap snapshot (`runs-stall.heapsnapshot`): 480MB of ~487MB live heap
   was **strings** — `util.inspect` dumps of live FakeElement trees
   (151.9MB / 105.9MB / 105.1MB each). FakeElement nodes back-reference
@@ -35,13 +38,12 @@ needed (parent-side taskkill watchdogs proved unreliable on Windows).
 
 ## Files
 
-- `runs-stall-oom-console.txt` — console output of the capped OOM run.
-- `runs-stall-oom-report.json` — Node diagnostic report from the OOM.
 - `runs-stall.heapsnapshot` — heap snapshot (open in Chrome DevTools
   Memory panel; load as heap snapshot).
-- `repro-runs-stall.js` — bounded in-process repro of tests 1-8 with
-  per-step timing. NOTE: written against the pre-fix harness; it now
-  passes trivially and is kept only as a record of the bisect method.
+- The OOM console output, diagnostic report JSON, and the bounded
+  in-process repro script were deleted from the repo (the report
+  contained a leaked environment token; see above). The repro method is
+  described in the investigation doc's process lessons.
 
 ## Post-fix verification
 
