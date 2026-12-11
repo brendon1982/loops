@@ -1,41 +1,40 @@
 # Progress
 
-## Goal 4: Chat list two-line layout — DONE
+## Goal 5: Inject the current chat's title and id into the chat system prompt
+
+Status: COMPLETE (all tests pass via `run_tests.py`, 11/11 files).
 
 ### Changes
 
-- `ralphman/static/js/chat.js` (`renderList()`): each chat item's
-  `.item-button` now contains a `.chat-item-stack` column wrapper
-  holding the `.chat-item-title` span (first line) and the `.meta`
-  date span (second line). The Delete button remains a sibling of
-  the item button inside the `<li>`. No behaviour changes: click-to-
-  open, Delete handler, and `updateListItemTitle()` (which finds the
-  `.chat-item-title` span via recursive `find`) all still work.
-- `ralphman/static/css/chat.css`: new `.chat-item-stack` rule
-  (`flex: 1; min-width: 0; display: flex; flex-direction: column;
-  gap: 2px`), `.chat-item-title` keeps ellipsis behaviour
-  (`overflow: hidden; text-overflow: ellipsis; white-space: nowrap`),
-  and `.chat-item-stack .meta { align-self: flex-end; }` right-aligns
-  the date against the row's right edge (the li's existing 0.5rem gap
-  plus `.chat-delete`'s 8px margin keep it clear of the Delete
-  button). Selectors stay at two levels; no `!important`; no shared
-  `.item-list` rules touched, so other list consumers are unaffected.
-- `ralphman/tests/chat.test.js`: new test "renders the title and the
-  date as separate lines in the item" verifying the stack structure,
-  title-first/date-second order, formatted (non-raw-epoch) date, and
-  the Delete button as a sibling. Existing `chat_updated` tests
-  confirm the rename handler still updates the title element.
+- `ralphman/chat_engine.py`
+  - Added `resolve_chat_context(store, chat_id)` returning
+    `Current chat: "<title>" (id: <chat_id>)`; returns "" when the
+    lookup fails (chat vanished mid-turn) so the turn degrades
+    gracefully.
+  - `build_chat_messages` gained an optional `chat_context` parameter
+    appended to the system message. The classifier calls it without the
+    parameter, so its trimmed history is unaffected.
+  - `run_chat_turn` resolves the context per turn (after loading
+    history) and passes it to `build_chat_messages`, so renames from a
+    previous turn are reflected.
+  - `CHAT_SYSTEM_PROMPT` extended with the rename sentence: "The
+    current chat's title is provided in the system context; use the
+    chat_rename tool to rename it when the user asks."
+- `ralphman/settings.py`
+  - Default `chatSystemPrompt` kept in sync with the fallback.
+- `ralphman/tests/test_chat_engine.py`
+  - New tests: system message contains title + id; rename from a
+    previous turn reflected; vanished chat omits the line without
+    crashing; rename sentence present in the default prompt.
+  - `test_default_system_prompt_names_no_specific_tools` scoped to
+    exclude `chat_rename` (the one name the prompt must point at).
+  - Two existing exact-equality prompt tests updated to
+    startswith + context-line assertion.
 
-### Verification
+### Acceptance criteria
 
-- `node ralphman/tests/run-all.js`: 11/11 test files passed
-  (chat.test.js: 50 passed, 0 failed).
-- `python run_tests.py`: exit 0 — all 59 Python modules PASS plus
-  the JS suite.
-
-### Notes
-
-- Visual check: layout is a plain column flex stack; the date's
-  right alignment is relative to the button's right edge, which the
-  li's `gap: 0.5rem` keeps clear of the Delete button regardless of
-  the button's width. Rows grow slightly taller (expected per goal).
+- [x] Every chat agent sees its chat's title and id in the system
+      context without any tool call, from any working directory.
+- [x] The prompt points the agent at `chat_rename` for renaming.
+- [x] The classifier is unaffected (no chat_context passed; suite green).
+- [x] All existing tests pass (`run_tests.py`: 11/11 files).

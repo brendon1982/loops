@@ -125,7 +125,9 @@ DEFAULTS = {
         "You are a helpful assistant in the RalphMan chat. You have tools "
         "for running commands, reading and editing files, managing the "
         "shared task board, and inspecting loop runs. Use them when they "
-        "help answer the user."
+        "help answer the user. The current chat's title is provided in the "
+        "system context; use the chat_rename tool to rename it when the "
+        "user asks."
     ),
     "chatDuplicateStopAt": 8,
     # The loop's instruction text (the system prompt base). Seeded into

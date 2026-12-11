@@ -114,7 +114,11 @@ class ChatEngineTest(unittest.TestCase):
             chat_fn=chat_fn,
         )
         self.assertEqual(calls["messages"][0]["role"], "system")
-        self.assertEqual(calls["messages"][0]["content"], "You are a pirate.")
+        # The configured prompt leads; the chat context line (goal 5)
+        # is appended after it.
+        self.assertTrue(calls["messages"][0]["content"].startswith(
+            "You are a pirate."))
+        self.assertIn('Current chat: "Engine"', calls["messages"][0]["content"])
 
     def test_blank_system_prompt_setting_falls_back_to_default(self):
         settings = dict(SETTINGS, chatSystemPrompt="   ")
@@ -151,7 +155,11 @@ class ChatEngineTest(unittest.TestCase):
             max_output=102400,
             chat_fn=chat_fn,
         )
-        self.assertEqual(calls["messages"][0]["content"], "Answer in French.")
+        # The configured prompt leads; the chat context line (goal 5)
+        # is appended after it.
+        self.assertTrue(calls["messages"][0]["content"].startswith(
+            "Answer in French."))
+        self.assertIn('Current chat: "Fresh"', calls["messages"][0]["content"])
 
     def test_chat_system_prompt_helper(self):
         self.assertEqual(
@@ -552,14 +560,80 @@ class ChatEngineTest(unittest.TestCase):
         # The tool list reaches the model through the API's tools
         # parameter, not the prompt: the default prompt must mention
         # tool *classes* but never specific tool names or counts
-        # (enumerating names goes stale as the registry grows).
+        # (enumerating names goes stale as the registry grows). The one
+        # exception is ``chat_rename``: goal 5's rename sentence must
+        # point the agent at the sanctioned rename path.
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
         for name in ("run_command", "read_file", "write_file", "edit_file",
                      "goal_list", "goal_read", "goal_create",
-                     "board_query", "board_search", "chat_rename",
-                     "feature_create"):
+                     "board_query", "board_search", "feature_create"):
             self.assertNotIn(name, prompt)
         self.assertIn("tools", prompt)
+        # The rename sentence names chat_rename and nothing else.
+        self.assertIn("chat_rename", prompt)
+
+    def test_system_prompt_points_at_chat_rename(self):
+        # Goal 5: the default prompt tells the agent the current chat's
+        # title is in the system context and points at chat_rename.
+        prompt = chat_engine.CHAT_SYSTEM_PROMPT
+        self.assertIn("current chat's title", prompt.lower())
+        self.assertIn("chat_rename", prompt)
+
+    def test_system_message_contains_chat_title_and_id(self):
+        # Goal 5: every turn's system message carries the current chat's
+        # title and id, resolved from the store, so the agent knows its
+        # own name without any tool call.
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn)
+        system = calls["messages"][0]["content"]
+        self.assertIn('Current chat: "Engine"', system)
+        self.assertIn("id: %s" % self.chat["id"], system)
+
+    def test_system_message_reflects_rename_from_previous_turn(self):
+        # The title is resolved per turn: a rename in an earlier turn
+        # shows up in the next turn's system message.
+        chat_fn, _ = fake_chat_fn([{"content": "", "tool_calls": [{
+            "id": "call1",
+            "type": "function",
+            "function": {"name": "chat_rename",
+                         "arguments": '{"title": "Renamed Chat"}'},
+        }]}, {"content": "done"}])
+        self._turn(chat_fn)
+        chat_fn2, calls2 = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn2, text="second turn")
+        system = calls2["messages"][0]["content"]
+        self.assertIn('Current chat: "Renamed Chat"', system)
+
+    def test_vanished_chat_omits_context_line_without_crashing(self):
+        # Goal 5: when the title lookup fails (chat vanished mid-turn),
+        # the injected line is omitted and the turn still runs.
+        class VanishingStore:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def get_chat(self, chat_id):
+                raise RuntimeError("chat vanished")
+
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        result = chat_engine.run_chat_turn(
+            store=VanishingStore(self.store),
+            chat_id=self.chat["id"],
+            user_text="hello",
+            settings=SETTINGS,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+            poll_interval=TEST_POLL_INTERVAL,
+        )
+        self.assertEqual(result["reply"], "ok")
+        system = calls["messages"][0]["content"]
+        self.assertNotIn("Current chat:", system)
 
     def test_chat_rename_tool_renames_the_current_chat(self):
         # The engine wires chat_id + the rename callable into every

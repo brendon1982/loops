@@ -24,7 +24,9 @@ CHAT_SYSTEM_PROMPT = (
     "You are a helpful assistant in the RalphMan chat. You have tools "
     "for running commands, reading and editing files, managing the "
     "shared task board, and inspecting loop runs. Use them when they "
-    "help answer the user."
+    "help answer the user. The current chat's title is provided in the "
+    "system context; use the chat_rename tool to rename it when the "
+    "user asks."
 )
 
 # Chat duplicate ladder: warn/block match the loop, but the stop count is
@@ -54,14 +56,22 @@ def api_key_from_env() -> str:
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
 
 
-def build_chat_messages(history: list[dict], settings: dict = None) -> list[dict]:
+def build_chat_messages(history: list[dict], settings: dict = None,
+                        chat_context: str = None) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
     :func:`chat_system_prompt`), so every new turn - including the first
     turn of a brand-new chat - flows the configured prompt to the model.
+
+    ``chat_context`` is an optional extra line appended to the system
+    message (goal 5: the current chat's title and id). The classifier
+    reuses this function without it, so its trimmed history is unaffected.
     """
-    messages = [{"role": "system", "content": chat_system_prompt(settings)}]
+    system = chat_system_prompt(settings)
+    if chat_context:
+        system = system + "\n\n" + chat_context
+    messages = [{"role": "system", "content": system}]
     for message in history:
         entry = {"role": message["role"], "content": message.get("content") or ""}
         if message.get("tool_calls"):
@@ -74,6 +84,21 @@ def build_chat_messages(history: list[dict], settings: dict = None) -> list[dict
 
 class TurnCancelled(Exception):
     """Raised inside :func:`run_chat_turn` when the turn is cancelled."""
+
+
+def resolve_chat_context(store, chat_id: str) -> str:
+    """Return the ``Current chat: "<title>" (id: <chat_id>)`` line.
+
+    Resolved per turn from the store so a rename from a previous turn is
+    reflected. When the lookup fails (chat vanished mid-turn) the line is
+    omitted rather than breaking the turn.
+    """
+    try:
+        chat = store.get_chat(chat_id)
+        title = str(chat.get("title") or "").strip()
+    except Exception:  # noqa: BLE001 - a vanished chat is not an error
+        return ""
+    return 'Current chat: "%s" (id: %s)' % (title, chat_id)
 
 
 def _make_chat_rename_fn(store, chat_id: str):
@@ -194,7 +219,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     emit("turn_started", {"chatId": chat_id})
     _add("user", user_text)
     history = store.list_messages(chat_id)
-    messages = build_chat_messages(history, settings)
+    # Goal 5: inject the current chat's title and id into the system
+    # message so the agent knows its own name without any tool call.
+    chat_context = resolve_chat_context(store, chat_id)
+    messages = build_chat_messages(history, settings, chat_context=chat_context)
 
     reply = ""
     # The chat does not limit how many tool-call rounds a turn may take:

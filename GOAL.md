@@ -1,80 +1,83 @@
-# Goal 4: Chat list two-line layout — name on top, date below right-aligned
+# Goal 5: Inject the current chat's title and id into the chat system prompt
 
-In the chat list, the date/time currently sits on the same row as the
-chat name and takes more horizontal space than the name itself.
-Restructure each chat list item into a two-line layout: the chat name
-on the first line (left-aligned), the date on the second line in small
-text, right-aligned up against the Delete button.
+Chat agents cannot see the name of the chat they are running in. The
+title lives only in the catalogue database, which is unreachable from
+the agent's working directory (chat turns run with
+`workspace=paths.ROOT_DIR` — the user's workspace, not the RalphMan
+source tree). Inject the current chat's title and id into the system
+prompt so every chat agent simply knows its name, with zero tool
+calls, regardless of working directory.
 
-## Context — the current layout
+## Context — the problem
 
-- `static/js/chat.js::renderList()` builds each `<li>`: an
-  `.item-button` containing a `.chat-item-title` span and a `.meta`
-  span (the formatted date), plus a separate `.chat-delete` button
-  outside the item button.
-- `static/css/lists.css` styles `.item-list li .item-button` as a
-  horizontal flex row (`justify-content: space-between`), and
-  `.item-list .meta` as small muted text (`font-size: 0.75rem`).
-- `static/css/chat.css` has `.chat-item-title { flex: 1; ... }` and
-  `.chat-delete { margin-left: 8px; }`.
-- The Delete button is tall enough that there is vertical room for a
-  second line in each row.
+- `chat_engine.run_chat_turn` knows `chat_id` and receives the
+  `store`; the title is one `store.get_chat(chat_id)` away.
+- The system prompt is built by `build_chat_messages()` from the
+  `chatSystemPrompt` setting (default: "You are a helpful assistant in
+  the RalphMan chat. You have tools for running commands, reading and
+  editing files, managing the shared task board, and inspecting loop
+  runs. Use them when they help answer the user.").
+- Without injection, an agent that wants to know (or reference) the
+  chat's name has to resort to raw SQL against the server's catalogue
+  database — fragile, implementation-leaking, and impossible from the
+  agent's working directory in the general case.
+- The `chat_rename` tool (goal 3) is the sanctioned mutation path: it
+  is wired with the store and chat_id at turn start and publishes
+  `chat_updated`. Agents must never rename via SQL.
 
 ## What to build
 
-Restructure the chat list item into two lines:
+1. **Resolve and inject**: in `chat_engine.run_chat_turn` (or
+   `build_chat_messages`, whichever fits the existing structure),
+   resolve the current chat's title via the store and append a line
+   to the system message, e.g.:
+   `Current chat: "<title>" (id: <chat_id>)`.
+   - Resolve per turn (the turn already loads history from the
+     store), so a rename from a previous turn is reflected.
+   - If the title lookup fails (chat vanished mid-turn), degrade
+     gracefully — omit the line rather than breaking the turn.
 
-1. **First line**: the chat name, left-aligned, ellipsised if too long
-   (keep the existing `text-overflow: ellipsis` behaviour).
-2. **Second line**: the date in small muted text (reuse the existing
-   `.meta` styling), **right-aligned** so it sits up against the
-   Delete button on the right edge of the row.
-3. The Delete button stays where it is (right side of the row,
-   vertically centred or top-aligned as it reads best); the date must
-   line up against it without overlapping.
+2. **Prompt guidance**: extend the default `chatSystemPrompt` (and
+   the `CHAT_SYSTEM_PROMPT` fallback in `chat_engine.py`) with a
+   sentence pointing at the rename path, e.g. "The current chat's
+   title is provided in the system context; use the chat_rename tool
+   to rename it when the user asks." Keep the existing rule: tool
+   *classes* only, no specific tool names or counts beyond what the
+   rename sentence needs (the sentence may name `chat_rename` — it is
+   the one tool the prompt must point at; adjust
+   `test_default_system_prompt_names_no_specific_tools` accordingly
+   or scope its assertion to the other tool names).
 
-Implementation notes (pick whatever fits the existing CSS discipline —
-selectors no deeper than two levels, no `!important`):
-
-- The name + date stack can be a column flex container inside the
-  `.item-button` (the button keeps its full-row click target and
-  keyboard focusability), with the Delete button remaining a sibling.
-- The date's right alignment should be relative to the row's right
-  edge (accounting for the Delete button's width + gap), not merely
-  right-aligned inside a shrunken column — check how it reads with a
-  wide Delete button.
-- Keep the `.selected` / hover styling and the existing list spacing
-  intact; rows will grow slightly taller, which is expected.
+3. **Do not add a `chat_list` tool** — out of scope; catalogue
+   browsing is not needed for this goal.
 
 ## Constraints
 
-- Chat-list-only change: do not restyle other `.item-list` consumers
-  (goals list, runs list, etc.) — if a shared rule must change, scope
-  it to the chat list (e.g. a chat-list-specific class on the `<ul>`
-  or `<li>`).
-- Keep the item a real `<button>` inside the `<li>` (keyboard
-  focusability contract).
-- No JS behaviour changes beyond the DOM structure of the item
-  (click-to-open, Delete handler, and the goal 1 `chat_updated` title
-  update must keep working — the title span should remain the element
-  the rename handler updates).
+- No new HTTP routes; no filesystem access from the prompt path
+  beyond the existing store.
+- The injected line must not break the classifier:
+  `chat_classifier.build_classify_messages` reuses
+  `chat_engine.build_chat_messages` — make sure the classifier's
+  trimmed history is unaffected (the injected line is part of the
+  system message, which the classifier already includes; verify the
+  classifier still produces sensible titles with it present).
+- Follow the existing settings/prompt discipline (the prompt text
+  lives in `settings.py` defaults and the `chat_engine.py`
+  fallback; keep the two in sync).
 
 ## Tests
 
-- JS harness test (`ralphman/tests/chat.test.js`): the rendered chat
-  item contains the title and the date as separate elements in the
-  expected two-line structure, and a `chat_updated` event still
-  updates the title element.
-- Visual check: rows render correctly with a long chat name
-  (ellipsis), a short name, and the selected state.
+- A test that a chat turn's system message contains the current
+  chat's title and id.
+- A test that a vanished/renamed chat degrades gracefully (no
+  crash; line omitted or updated).
+- Update/extend the system-prompt test for the rename sentence.
 - The existing test suite must still pass (`run_tests.py`).
 
 ## Acceptance criteria
 
-- [ ] Each chat list row shows the chat name on the first line and
-      the date in small text on the second line.
-- [ ] The date is right-aligned against the Delete button; the name
-      is left-aligned.
-- [ ] Long names ellipsise; click-to-open, Delete, and the rename
-      update all still work.
+- [ ] Every chat agent can see its chat's title and id in the system
+      context without any tool call, from any working directory.
+- [ ] The prompt points the agent at `chat_rename` for renaming.
+- [ ] The classifier is unaffected.
 - [ ] All existing tests pass.
