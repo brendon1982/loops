@@ -1,57 +1,59 @@
-# Progress
+# Goal 32 progress
 
-## Goal 31: feature_watch tool — DONE (committed 5488d56)
+## Iteration 4 — COMPLETE
 
-All scope items implemented and verified; full suite green.
+### Design decisions (settled, documented in code)
 
-### What was built
+1. **Consumer topology: dedicated pipeline-consumer thread**
+   (`ralphman/pipeline_consumer.py`, class `PipelineConsumer`).
+   Pipelines are long-running; they must not block watch notification
+   delivery. Own cursor `pipeline-consumer` on the durable log.
+2. **Ordering: queue, no coalescing.** The consumer processes events
+   strictly one at a time; `_pipeline_lock` (blocking acquire in
+   `run_pipeline`) is the backstop. A second `feature.reviewable` for
+   the same feature queues behind the first run and is a no-op unless
+   the feature is `reviewing` again.
+3. **Handoff**: `Coordinator.on_card_done` publishes
+   `feature.reviewable` (channel + type `feature.reviewable`, payload
+   `{type, featureId, cardId}`) via `events_log.publish` and returns
+   immediately. The inline invariant docstrings are removed/rewritten.
+4. **Failure semantics unchanged** (goal 24 path untouched); replay is
+   goal 33.
 
-- **`tools/feature_watch.py`** (new): the `feature_watch` tool on top of
-  the Goal 28 shared contract (`tools/watch_support.py`).
-  - `feature_watch(store, feature_id, until=None, chat_id=None)` —
-    registers a subscription and returns immediately
-    ("subscription #N created; ...").
-  - Conditions: `complete`, `attention`, `any` (alias for the default
-    `left_running`); invalid values return `error: ...` strings.
-  - `format_feature_result(store, feature_id, ...)` — the bounded
-    fired-result formatting (Goal 29 consumes it): feature record
-    (status, needs_attention, description), recent history rows, and a
-    pipeline-run summary; every section best-effort/bounded.
-- **`tools/watch_support.py`**: added `CONDITION_ALIASES` so `any` is
-  stored as `left_running` for the feature kind (goal 31's alias
-  requirement); goal vocabulary unchanged.
-- **`tools/core.py`**: `feature_watch` added to `FEATURE_TOOLS` and
-  `FEATURE_CARD_TOOLS`; the watch dispatch branch now covers both
-  `goal_watch` and `feature_watch` (forwards `chat_id`); labelling via
-  the existing `_feature_label` path.
-- **`tools/chat_registry.py`**: `FEATURE_WATCH_TOOL_SPECS` appended
-  (before `chat_rename`); docstrings updated. Chat-only — loop
-  registries untouched.
-- **`tools/intent.py`**: `feature_watch` added to `FEATURE_CARD_TOOLS`
-  (intent signature `feature:<feature_id>`); docstring updated.
-- **`tools/loop_registry.py`**: docstring only.
+### Changes
 
-### Tests
-
-- **`tools/test_feature_watch.py`** (new, 30 tests): registration
-  (immediate return, pending row with target_kind `feature`, default
-  `left_running`, `any` alias, no-polling source check, durability),
-  condition predicates against real DB state, errors (missing
-  feature_id/chat_id, unknown feature, invalid `until`), expiry via
-  `expire_pending_for`, result formatting (record/history/pipeline,
-  bounded slices, vanished-feature degradation), chat-registry
-  dispatch, loop-registry rejection, intent signatures.
-- Updated existing registry-order tests: `tools/test_tools.py` (two
-  tool-name lists) and `ralphman/tests/test_chat_engine.py` (27 -> 28
-  tools, added `feature_watch` assertion).
+- `ralphman/events_log.py`: `FEATURE_REVIEWABLE_TOPIC` constant +
+  topic-taxonomy doc.
+- `ralphman/coordinator.py`: `on_card_done` publishes the handoff event
+  (`_publish_reviewable`, best-effort); docstrings updated.
+- `ralphman/pipeline_consumer.py` (NEW): `PipelineConsumer` with
+  start/stop/is_running/consume_once, poll loop, per-event ack after
+  run, `run_fn` test seam.
+- `ralphman/paths.py`: `pipeline_consumer` slot; `configure()` stops it.
+- `ralphman/scheduler_service.py`: `get_pipeline_consumer()`,
+  `_start_pipeline_consumer()`; started in `system_start`, stopped in
+  `system_stop`.
+- `ralphman/server.py` main: starts the consumer at boot.
+- `ralphman/processes.py` `_shutdown_all_once`: stops the consumer
+  before the coordinator.
+- `ralphman/tests/test_coordinator.py`: converted rollup/findings/
+  consolidation/step-failure/stopped/reevaluation/scheduler-integration
+  tests to the async handoff (start consumer + `wait_for`); fixed
+  races by waiting on terminal feature state (`attention` status /
+  `[attention]` note) rather than run-row status (the run row flips to
+  `failed`/`stopped` before the attention transition commits).
+  Added `HandoffTest`:
+  - `test_rollup_publishes_reviewable_and_consumer_runs_pipeline`:
+    rollup publishes the event and returns without running the
+    pipeline; the consumer thread (named `ralphman-pipeline-consumer`,
+    not the caller's thread) runs it; the event is acked.
+  - `test_two_rollups_for_same_feature_never_run_concurrently`: two
+    events for the same feature never overlap (max concurrent count
+    stays 1); the second run is a no-op.
 
 ### Verification
 
-- `python -m unittest tools.test_feature_watch tools.test_goal_watch
-  tools.test_tools tools.test_intent` — 149 tests OK.
-- `python run_tests.py` — all 64 modules PASS, no failures.
-
-### Next step
-
-None — the goal is fully achieved and committed (5488d56). Full suite
-re-verified green (64/64 modules PASS) before the commit.
+- `python -m unittest tests.test_coordinator` — 28 tests OK.
+- `python -m unittest tests.test_coordinator_api tests.test_scheduler_service` — OK.
+- `python run_tests.py` (full suite) — exit 0, all modules PASS,
+  12/12 JS test files passed.

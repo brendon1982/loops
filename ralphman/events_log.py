@@ -63,6 +63,11 @@ Durable topics (written to ``events_log`` by the retrofit sites in
   state transitions the watch machinery needs (goal 28+). Producers
   publish them through :func:`publish_transition`; nothing emits them
   yet beyond the retrofit sites' natural equivalents.
+* ``feature.reviewable`` — the scheduler-to-coordinator handoff
+  (goal 32): the coordinator's rollup hook publishes it when a
+  feature's cards are all done (``running -> reviewing``); the
+  pipeline consumer thread reads it and runs the review pipeline off
+  the scheduler thread.
 
 UI-only topics (in-memory bus only, never durable): the chat channels
 (``<chat-id>`` with ``chat_updated`` / ``turn_error``) and the
@@ -123,6 +128,12 @@ MAX_ROWS = 100_000
 GOAL_TRANSITION_TOPIC = "goal.transition"
 FEATURE_TRANSITION_TOPIC = "feature.transition"
 PIPELINE_FINISHED_TOPIC = "pipeline.finished"
+
+#: The scheduler-to-coordinator handoff topic (goal 32): published when
+#: a feature's rollup condition is met (all cards done, feature
+#: ``running -> reviewing``). The pipeline consumer thread reads it and
+#: runs the review pipeline off the scheduler thread.
+FEATURE_REVIEWABLE_TOPIC = "feature.reviewable"
 
 #: The board channel name (kept in sync with board_api.BOARD_CHANNEL).
 BOARD_CHANNEL = "board"

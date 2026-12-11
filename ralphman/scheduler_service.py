@@ -16,11 +16,13 @@ import paths
 try:
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
+    from ralphman import pipeline_consumer as pipeline_consumer_module
     from ralphman import scheduler as scheduler_module
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
+    import pipeline_consumer as pipeline_consumer_module
     import scheduler as scheduler_module
     import watch_dispatcher as watch_dispatcher_module
 
@@ -189,6 +191,32 @@ def get_coordinator() -> coordinator_module.Coordinator:
             watch_sweep=get_watch_dispatcher().sweep)
     get_scheduler()  # ensures the scheduler exists and the hooks are wired
     return paths.coordinator
+
+
+def get_pipeline_consumer() -> pipeline_consumer_module.PipelineConsumer:
+    """Return the module-level PipelineConsumer, constructing it on first use.
+
+    The consumer is the goal 32 handoff: a daemon thread inside this
+    process reading ``feature.reviewable`` events off the durable queue
+    and running the review pipelines off the scheduler thread. It is
+    built against the module-level coordinator (tests may replace
+    ``paths.coordinator`` before the first call, or replace
+    ``paths.pipeline_consumer`` directly).
+    """
+    if paths.pipeline_consumer is None:
+        paths.pipeline_consumer = pipeline_consumer_module.PipelineConsumer(
+            get_coordinator())
+    return paths.pipeline_consumer
+
+
+def _start_pipeline_consumer() -> None:
+    """Start the pipeline consumer's thread (idempotent).
+
+    Called from ``system_start`` alongside the scheduler and the
+    coordinator: the handoff is the primary pipeline trigger, so the
+    consumer thread runs whenever the system runs.
+    """
+    get_pipeline_consumer().start()
 
 
 def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
@@ -414,6 +442,9 @@ def system_start() -> tuple[bool, str]:
         coord.recover()
         coord.start()
         messages.append("Coordinator started.")
+    # Goal 32: the pipeline consumer's thread runs whenever the system
+    # runs — it is the primary pipeline trigger (the durable handoff).
+    _start_pipeline_consumer()
     # Goal 29: the watch dispatcher's consumer thread runs whenever the
     # system runs (the hook path is the primary firing mechanism).
     _start_watch_dispatcher()
@@ -442,6 +473,14 @@ def system_stop() -> tuple[bool, str]:
         messages.append("Coordinator stopped.")
     else:
         messages.append("Coordinator not running.")
+    # Goal 32: the pipeline consumer thread is stopped with the system
+    # (an in-flight run finishes first — the thread checks the stop
+    # event between events; the coordinator's cancel event stops any
+    # in-flight pipeline through its own stop()).
+    consumer = paths.pipeline_consumer
+    if consumer is not None and consumer.is_running:
+        consumer.stop()
+        messages.append("Pipeline consumer stopped.")
     # Goal 29: the dispatcher's sweep backstop lives in the
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is

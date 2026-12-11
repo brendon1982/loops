@@ -260,6 +260,11 @@ def _shutdown_all_once() -> None:
 
     if paths.scheduler is not None:
         paths.scheduler.stop()
+    # Stop the pipeline consumer (goal 32) before the coordinator: its
+    # thread calls the coordinator's run_pipeline, so it must not
+    # outlive the coordinator it drives.
+    if paths.pipeline_consumer is not None:
+        paths.pipeline_consumer.stop()
     if paths.coordinator is not None:
         paths.coordinator.stop()
     if paths.log_exporter is not None:

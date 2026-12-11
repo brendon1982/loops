@@ -342,6 +342,9 @@ def main():
     # Start the log exporter alongside the scheduler: it mirrors goal
     # database events out to the .ralph tree in the background.
     scheduler_service.get_log_exporter().start()
+    # Start the pipeline consumer (goal 32): the handoff consumer
+    # thread that runs review pipelines off the scheduler thread.
+    scheduler_service.get_pipeline_consumer().start()
     # Start the watch dispatcher (goal 29): the consumer thread that
     # evaluates pending watch subscriptions and fires them per chat.
     scheduler_service.get_watch_dispatcher().start()

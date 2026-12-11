@@ -28,7 +28,14 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
-import events_log  # noqa: E402
+import coordinator as coordinator_module  # noqa: E402
+# The coordinator imports the package-qualified ``ralphman.events_log``
+# (its try-branch succeeds whenever the parent dir is importable), so
+# the top-level ``events_log`` and the coordinator's module can be two
+# distinct module objects with separate ``_default_log`` globals.
+# Alias the coordinator's object so ``set_default_log`` below reaches
+# the coordinator's publishes (goal 32 handoff included).
+events_log = coordinator_module.events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
@@ -36,6 +43,7 @@ from coordinator import (  # noqa: E402
     RECOVERY_ERROR,
     Coordinator,
 )
+from pipeline_consumer import PipelineConsumer  # noqa: E402
 from scheduler import Scheduler  # noqa: E402
 
 
@@ -111,7 +119,8 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         # so the coordinator's pipeline publishes write durable rows
         # into the throwaway database instead of the real data/board.db.
         # This module keeps the WAL default, so the log does too.
-        events_log.set_default_log(events_log.EventLog(self.board_path))
+        self.log = events_log.EventLog(self.board_path)
+        events_log.set_default_log(self.log)
         self.settings = {
             "reviewPipeline": [
                 {"name": "lint", "systemPrompt": "Check the lint."},
@@ -127,8 +136,16 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
             workspace=self.tmpdir,
             refresh_interval=0.02,
         )
+        # Goal 32: the pipeline consumer is the handoff thread — it
+        # reads ``feature.reviewable`` events off the durable queue and
+        # runs the pipelines. Tests start it explicitly (like the
+        # coordinator's housekeeping thread) so the rollup hook itself
+        # stays synchronous and assertable.
+        self.consumer = PipelineConsumer(
+            self.coordinator, event_log=self.log, poll_interval=0.02)
 
     def tearDown(self):
+        self.consumer.stop()
         events_log.set_default_log(None)
         self.coordinator.stop()
         super().tearDown()
@@ -157,21 +174,33 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         self.coordinator.start()
         self.assertTrue(self.wait_for(lambda: self.coordinator.is_running))
 
+    def start_consumer(self):
+        """Start the goal 32 pipeline consumer (idempotent helper)."""
+        self.consumer.start()
+        self.assertTrue(self.wait_for(lambda: self.consumer.is_running))
+
+    def start_handoff(self):
+        """Start the coordinator and the pipeline consumer together."""
+        self.start_coordinator()
+        self.start_consumer()
+
 
 class RollupTest(CoordinatorTestBase):
     def test_rollup_triggers_pipeline_and_clean_round_completes(self):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="wip")
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.get_card(card["id"]))  # still in wip: no rollup
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
                          "running")
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
-        # The feature moved to reviewing and the pipeline ran inline.
-        self.assertEqual(self.store.get_feature(feature["id"])["status"],
-                         "complete")
+        # The feature moved to reviewing; the pipeline ran on the
+        # consumer thread (goal 32) and the clean round completed it.
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "complete"))
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["round"], 1)
@@ -207,11 +236,15 @@ class RollupTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
-        self.assertEqual(self.store.get_feature(feature["id"])["status"],
-                         "running")
+        # The consumer thread ran the round; the findings materialized
+        # and the feature is back to running.
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "running"
+            and len(self.store.list_pipeline_runs(feature["id"])) == 1))
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(runs[0]["outcome"], "findings")
         # The proposals are materialized as todo cards scoped to the
@@ -237,9 +270,11 @@ class RollupTest(CoordinatorTestBase):
     def test_consolidation_binds_feature_and_run_context(self):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="wip")
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: len(self.coordinator._agent_runner.calls) == 3))
         calls = self.coordinator._agent_runner.calls
         self.assertEqual(len(calls), 3)  # lint, docs, consolidation
         # Only the consolidation run carries the proposal context.
@@ -268,9 +303,12 @@ class RollupTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: "[attention]" in
+            (self.store.get_feature(feature["id"])["description"] or "")))
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(runs[0]["status"], "failed")
         self.assertIn("docs", runs[0]["outcome"])
@@ -295,9 +333,12 @@ class RollupTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: "[attention]" in
+            (self.store.get_feature(feature["id"])["description"] or "")))
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(runs[0]["status"], "stopped")
         feature_row = self.store.get_feature(feature["id"])
@@ -318,15 +359,17 @@ class RollupTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
-        self.assertEqual(self.store.get_feature(feature["id"])["status"],
-                         "attention")
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "attention"))
         # The rollup re-fires (e.g. the card is re-done): the feature
         # is not running, so no new round starts and nothing completes.
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
+        time.sleep(0.1)
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
                          "attention")
         self.assertEqual(len(self.store.list_pipeline_runs(feature["id"])),
@@ -589,7 +632,7 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
     def test_scheduler_hooks_drive_rollup_end_to_end(self):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="todo")
-        self.start_coordinator()
+        self.start_handoff()
         scheduler = Scheduler(
             self.store,
             lambda card_arg, cancel_event: FakeResult("complete"),
@@ -600,16 +643,12 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             on_card_failed=self.coordinator.on_card_failed)
         scheduler.start()
         try:
-            # The goal loop completes; the rollup hook fires inline and
-            # the clean round completes the feature.
+            # The goal loop completes; the rollup hook fires inline on
+            # the scheduler thread (publishing the handoff event) and
+            # the consumer thread runs the clean round.
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_feature(feature["id"])["status"]
                 == "complete"))
-            # Wait until the scheduler thread has left the rollup hook
-            # (it fires inline on the scheduler thread): the run-count
-            # assertion below must not race the hook's tail. The hook
-            # runs before the card's ``done`` transition is committed,
-            # so the card column is the right completion signal.
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(card["id"])["column"] == "done"))
         finally:
@@ -673,6 +712,101 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         self.assertEqual(calls[:2], [card1["id"], card2["id"]])
 
 
+class HandoffTest(CoordinatorTestBase):
+    """Goal 32: the scheduler-to-coordinator handoff via the queue."""
+
+    def test_rollup_publishes_reviewable_and_consumer_runs_pipeline(self):
+        # The rollup hook publishes ``feature.reviewable`` and returns
+        # immediately; the pipeline runs on the consumer thread, not
+        # the caller's (scheduler) thread.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()  # coordinator only — no consumer yet
+        caller_thread = threading.current_thread()
+        run_threads = []
+        original_run = self.coordinator.run_pipeline
+
+        def spy_run(feature_id):
+            run_threads.append(threading.current_thread())
+            return original_run(feature_id)
+
+        self.coordinator.run_pipeline = spy_run
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        # The hook returned synchronously: the feature is reviewing,
+        # the event is on the durable queue, and no run has started.
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "reviewing")
+        rows = self.log.read_events("peek", after_seq=0,
+                                    channel=events_log.FEATURE_REVIEWABLE_TOPIC)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["payload"]["featureId"], feature["id"])
+        self.assertEqual(rows[0]["payload"]["cardId"], card["id"])
+        self.assertEqual(run_threads, [])
+        # Starting the consumer runs the pipeline — on the consumer
+        # thread, never on the caller's (scheduler) thread.
+        self.start_consumer()
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+        self.assertEqual(len(run_threads), 1)
+        self.assertIsNot(run_threads[0], caller_thread)
+        self.assertEqual(run_threads[0].name, "ralphman-pipeline-consumer")
+        # The event was acked: the consumer's cursor advanced past it
+        # (a read from the consumer's own cursor returns nothing).
+        self.assertTrue(self.wait_for(
+            lambda: self.log.read_events(
+                "pipeline-consumer",
+                channel=events_log.FEATURE_REVIEWABLE_TOPIC) == []))
+
+    def test_two_rollups_for_same_feature_never_run_concurrently(self):
+        # Ordering decision (goal 32): queue, no coalescing. Two
+        # ``feature.reviewable`` events for the same feature are
+        # processed strictly one at a time — the consumer thread's
+        # sequential loop is the primary ordering, ``_pipeline_lock``
+        # the backstop. Either way, two concurrent runs are impossible.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()
+        active = []
+        max_active = []
+        state_lock = threading.Lock()
+        original_run = self.coordinator.run_pipeline
+
+        def slow_run(feature_id):
+            with state_lock:
+                active.append(feature_id)
+                max_active.append(len(active))
+            time.sleep(0.15)
+            result = original_run(feature_id)
+            with state_lock:
+                active.remove(feature_id)
+            return result
+
+        self.coordinator.run_pipeline = slow_run
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        # A second rollup for the same feature: the feature is
+        # ``reviewing`` now, so the hook itself is a no-op — publish a
+        # second event directly to exercise the consumer's ordering.
+        events_log.publish(
+            events_log.FEATURE_REVIEWABLE_TOPIC,
+            events_log.FEATURE_REVIEWABLE_TOPIC,
+            {"type": events_log.FEATURE_REVIEWABLE_TOPIC,
+             "featureId": feature["id"], "cardId": card["id"]})
+        self.start_consumer()
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+        # Both events were consumed (the second is a no-op run: the
+        # feature is no longer reviewing), but never concurrently —
+        # the max concurrent count never exceeded one.
+        self.assertTrue(self.wait_for(
+            lambda: len(max_active) == 2))
+        self.assertTrue(all(count == 1 for count in max_active))
+        self.assertEqual(len(self.store.list_pipeline_runs(feature["id"])), 1)
+
+
 class PipelineEventPublishTest(CoordinatorTestBase):
     """The sink's on_event hook publishes raw rows on the feature channel.
 
@@ -705,7 +839,7 @@ class PipelineEventPublishTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
         self.assertTrue(self.wait_for(
@@ -768,7 +902,7 @@ class PipelineEventPublishTest(CoordinatorTestBase):
             return None
 
         self.coordinator._agent_runner = FakeAgentRunner(responder)
-        self.start_coordinator()
+        self.start_handoff()
         # Break the publish path: the sink's callback must swallow the
         # failure so the pipeline run completes anyway.
         original = self.coordinator._publish_event_row
@@ -781,6 +915,9 @@ class PipelineEventPublishTest(CoordinatorTestBase):
             self.coordinator.on_card_done(
                 self.store.move_card(card["id"], "done",
                                      reason="scheduler"))
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_feature(feature["id"])["status"]
+                == "complete"))
         finally:
             self.coordinator._publish_event_row = original
         self.assertEqual(self.store.get_feature(feature["id"])["status"],

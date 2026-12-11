@@ -74,6 +74,13 @@ coordinator = None
 # events out to the .ralph tree. Started/stopped with the server.
 log_exporter = None
 
+# The in-server pipeline consumer (goal 32): the handoff consumer
+# thread that reads ``feature.reviewable`` events off the durable
+# queue and runs the review pipelines off the scheduler thread.
+# Built lazily by scheduler_service.get_pipeline_consumer();
+# configure() stops any running instance first.
+pipeline_consumer = None
+
 # The in-server watch dispatcher (goal 29): the consumer thread that
 # evaluates pending watch subscriptions and fires them per chat.
 # Built lazily by scheduler_service.get_watch_dispatcher();
@@ -175,7 +182,7 @@ def configure(root=None, instance=None, data_dir=None,
     global CHAT_DB_FILE, chat_store
     global settings_store
     global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
-    global watch_dispatcher
+    global pipeline_consumer, watch_dispatcher
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -220,6 +227,12 @@ def configure(root=None, instance=None, data_dir=None,
     if log_exporter is not None:
         log_exporter.stop()
     log_exporter = None
+    # Stop the pipeline consumer (goal 32) before repointing the board
+    # store: it reads the store to run pipelines, and its consumer
+    # thread must not outlive the store it watches.
+    if pipeline_consumer is not None:
+        pipeline_consumer.stop()
+    pipeline_consumer = None
     # Stop the watch dispatcher before repointing the board store: it
     # reads the store to evaluate subscriptions, and its consumer
     # thread must not outlive the store it watches.

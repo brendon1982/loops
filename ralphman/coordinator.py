@@ -7,9 +7,11 @@ It owns:
 
 * **Rollup detection** — when all of a feature's goal cards are
   ``done`` (and the feature is ``running``), the feature moves to
-  ``reviewing`` and a pipeline run is triggered. The hook is the
-  scheduler's result application (``Scheduler.on_card_done``), so
-  rollup is immediate — no polling.
+  ``reviewing`` and a ``feature.reviewable`` event is published on
+  the durable queue (goal 27). The hook is the scheduler's result
+  application (``Scheduler.on_card_done``), so rollup is immediate —
+  no polling. The pipeline run itself happens on the dedicated
+  pipeline-consumer thread (goal 32), never on the scheduler thread.
 * **Pipeline run execution** — for the feature's round N, each
   configured review step (``reviewPipeline`` settings) runs in order
   via the bounded agent runner (:mod:`ralphman.agent.runner`), with
@@ -31,18 +33,32 @@ It owns:
   complete`` (clean round), ``→ attention`` (cap or failure). Every
   transition is recorded in the feature history.
 
-Single-worker coordination (settled design)
--------------------------------------------
+Scheduler-to-coordinator handoff (goal 32, settled design)
+----------------------------------------------------------
 
 The scheduler calls the coordinator's hooks (``on_card_done`` /
-``on_card_failed``) **inline on the scheduler thread** from
-``_apply_result``. That thread is the coordinator's pipeline thread:
-when a rollup triggers a pipeline run, the run executes while no goal
-loop is in flight (the scheduler is blocked inside the hook), so the
-single-worker constraint holds without a second lock. The
-coordinator's own daemon thread does only the cheap periodic work:
-the attention-flag refresh (clearing the flag when no ``failed``
-cards remain) and crash recovery of stale ``reviewing`` features.
+``on_card_failed``) inline on the scheduler thread from
+``_apply_result`` — but the hooks are now cheap: ``on_card_done``
+moves the feature to ``reviewing`` and publishes a
+``feature.reviewable`` event on the durable queue, then returns.
+The pipeline run itself is owned by the dedicated pipeline-consumer
+thread (:mod:`ralphman.pipeline_consumer`), which reads the durable
+queue and calls :meth:`Coordinator.run_pipeline` off the scheduler
+thread. The old inline invariant ("the single-worker constraint
+holds because no goal loop is in flight at that moment") is gone:
+the scheduler thread never runs a pipeline.
+
+Ordering: one pipeline run per feature at a time — the consumer
+thread processes events strictly one at a time and
+``_pipeline_lock`` is the backstop. Events for the same feature
+while a run is in flight are queued (not coalesced): the consumer
+picks them up in order after the current run finishes, and a
+stale event is a no-op unless the feature is ``reviewing`` again.
+
+The coordinator's own daemon thread does only the cheap periodic
+work: the attention-flag refresh (clearing the flag when no
+``failed`` cards remain) and crash recovery of stale ``reviewing``
+features.
 
 Eligibility (installed on the scheduler by the wiring layer)
 ------------------------------------------------------------
@@ -79,10 +95,12 @@ import time
 
 try:
     from ralphman import board as board_module
+    from ralphman import events_log
     from ralphman.agent.runner import run_agent
     from ralphman.agent.sinks import PipelineEventSink
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
+    import events_log
     from agent.runner import run_agent
     from agent.sinks import PipelineEventSink
 
@@ -233,15 +251,37 @@ class Coordinator:
             recovered.append(feature_id)
         return recovered
 
-    # -- scheduler hooks (called inline on the scheduler thread) --------------
+    # -- scheduler hooks (cheap; called inline on the scheduler thread) --------
+
+    def _publish_reviewable(self, feature_id: str, card: dict) -> None:
+        """Publish the ``feature.reviewable`` handoff event (goal 32).
+
+        Best-effort: the durable publish is the handoff to the
+        pipeline consumer; when it fails the feature stays
+        ``reviewing`` and the user can re-trigger the round (the
+        housekeeping sweep and crash recovery both see a stale
+        ``reviewing`` feature). The hook must never raise into the
+        scheduler.
+        """
+        try:
+            events_log.publish(
+                events_log.FEATURE_REVIEWABLE_TOPIC,
+                events_log.FEATURE_REVIEWABLE_TOPIC,
+                {"type": events_log.FEATURE_REVIEWABLE_TOPIC,
+                 "featureId": feature_id,
+                 "cardId": card.get("id")})
+        except Exception:  # noqa: BLE001 - the hook must not raise
+            pass
 
     def on_card_done(self, card: dict) -> None:
         """Rollup detection after a goal card reached ``done``.
 
         When the card's feature is ``running`` and every one of its
         cards is ``done``, the feature moves to ``reviewing`` and a
-        pipeline run is triggered immediately (the scheduler thread is
-        free — the pipeline owns it until materialization).
+        ``feature.reviewable`` event is published on the durable queue
+        (goal 32). The pipeline run itself happens on the dedicated
+        pipeline-consumer thread — this hook returns immediately and
+        the scheduler thread never runs a pipeline.
         """
         feature_id = card.get("feature_id")
         if not feature_id:
@@ -256,7 +296,7 @@ class Coordinator:
         total = rollup["total"]
         if total > 0 and rollup["done"] == total:
             self.set_feature_status(feature_id, "reviewing")
-            self.run_pipeline(feature_id)
+            self._publish_reviewable(feature_id, card)
 
     def on_card_failed(self, card: dict) -> None:
         """Flag the card's feature ``attention`` after a failure.
@@ -402,13 +442,23 @@ class Coordinator:
         the run record (``pipeline_runs`` row) or None when the
         coordinator is not running or a run is already in flight.
 
-        Called inline from :meth:`on_card_done` (the scheduler
-        thread) — the single-worker constraint holds because no goal
-        loop is in flight at that moment.
+        Called by the pipeline-consumer thread (goal 32) when it picks
+        up a ``feature.reviewable`` event — never inline on the
+        scheduler thread. ``_pipeline_lock`` keeps one run per
+        feature at a time (the consumer thread's strict one-at-a-time
+        processing is the primary ordering; the lock is the
+        backstop).
         """
         if not self.is_running:
             return None
-        if not self._pipeline_lock.acquire(blocking=False):
+        # Blocking acquire: one run per feature at a time, queued.
+        # The pipeline-consumer thread (goal 32) processes events
+        # strictly one at a time, so the lock is uncontended in
+        # practice; a blocking acquire keeps a second event for the
+        # same feature from being silently dropped when a caller
+        # races the consumer (the documented ordering: queue at the
+        # consumer, lock as the backstop — never drop).
+        if not self._pipeline_lock.acquire(blocking=True):
             return None
         try:
             return self._run_pipeline_locked(feature_id)
