@@ -8,7 +8,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.search_file import DEFAULT_MAX_BYTES, search_file
+from tools.search_file import (
+    DEFAULT_MAX_BYTES,
+    MAX_LINE_CHARS,
+    search_file,
+)
+
+
+def _line_marker(length: int) -> str:
+    return f"... [line truncated: {length} chars] ..."
 
 
 class SearchFileTests(unittest.TestCase):
@@ -232,6 +240,75 @@ class SearchFileTests(unittest.TestCase):
             default_max_bytes=1_000_000, context_lines=0,
         )
         self.assertIn("output truncated at 300 bytes", result)
+
+    def _make_long_line_file(self, length: int = 1103031):
+        """Write a file with one very long matching line plus short lines."""
+        head = "x" * (length // 2)
+        tail = "y" * (length - len(head) - len(" needle "))
+        content = (
+            "before\n"
+            "after\n"
+            f"{head} needle {tail}\n"
+            "last\n"
+        )
+        (self.workspace / "long.txt").write_text(content, encoding="utf-8")
+        return length
+
+    def test_long_line_is_centered_truncated_with_head_marker_tail(self):
+        length = self._make_long_line_file()
+        result = search_file("needle", self.workspace, "long.txt", context_lines=0)
+        marker = _line_marker(length)
+        self.assertIn(marker, result)
+        # Head and tail portions survive, joined by the marker.
+        head = "x" * (MAX_LINE_CHARS // 3)
+        tail = "y" * (MAX_LINE_CHARS // 3)
+        self.assertIn(f"3: {head}{marker}{tail}", result)
+        # The full line content is not present.
+        self.assertNotIn("x" * (MAX_LINE_CHARS // 3 + 1), result)
+        self.assertNotIn("y" * (MAX_LINE_CHARS // 3 + 1), result)
+
+    def test_short_lines_are_returned_untouched(self):
+        self._make_long_line_file()
+        result = search_file("needle", self.workspace, "long.txt", context_lines=2)
+        self.assertIn("1: before", result)
+        self.assertIn("2: after", result)
+        self.assertIn("4: last", result)
+        # Only the long line itself is truncated.
+        self.assertEqual(result.count("line truncated"), 1)
+
+    def test_context_lines_around_long_match_are_truncated_too(self):
+        # A long line adjacent to the match must be truncated as context.
+        length = self._make_long_line_file()
+        (self.workspace / "long.txt").write_text(
+            "needle\n" + "z" * length + "\n", encoding="utf-8"
+        )
+        result = search_file("needle", self.workspace, "long.txt", context_lines=1)
+        self.assertIn(_line_marker(length), result)
+        self.assertIn("1: needle", result)
+        self.assertNotIn("z" * (MAX_LINE_CHARS // 3 + 1), result)
+
+    def test_truncation_marker_reports_true_line_length(self):
+        # The marker names the line's true length, not the threshold.
+        length = 123456
+        self._make_long_line_file(length)
+        result = search_file("needle", self.workspace, "long.txt", context_lines=0)
+        self.assertIn(_line_marker(length), result)
+        self.assertNotIn(_line_marker(MAX_LINE_CHARS), result)
+
+    def test_matching_uses_full_line_not_truncated_printing(self):
+        # A pattern occurring only in the truncated-away middle of a long
+        # line still counts as a match (matching on the full line).
+        length = 10000
+        middle = "HIDDEN" + "q" * (length - len("HIDDEN") - 20) + "needle"
+        (self.workspace / "mid.txt").write_text(
+            "HIDDEN" + "q" * (length - len("HIDDEN") - len("needle")) + "needle\n",
+            encoding="utf-8",
+        )
+        result = search_file("needle", self.workspace, "mid.txt", context_lines=0)
+        self.assertIn("matches: 1 of 1", result)
+        self.assertIn(_line_marker(length), result)
+        # The middle content is not printed.
+        self.assertNotIn("HIDDEN" + "q" * (MAX_LINE_CHARS // 3 + 1), result)
 
 
 if __name__ == "__main__":

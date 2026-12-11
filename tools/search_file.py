@@ -29,7 +29,9 @@ TOOL_SPEC = {
             "as a regular expression. Results are capped at max_matches and "
             "the header reports the true total when truncated. Total output "
             "is also bounded by a byte budget; when it is exceeded the "
-            "result is truncated and a marker reports the true totals."
+            "result is truncated and a marker reports the true totals. "
+            "Individual very long lines are centered-truncated (head + "
+            "marker + tail) so minified or JSONL content stays scannable."
         ),
         "parameters": {
             "type": "object",
@@ -85,6 +87,12 @@ DEFAULT_MAX_BYTES = 8000
 #: result (sections + marker) never exceeds the budget.
 MARKER_RESERVE = 128
 
+#: Maximum characters of any single line printed in the output. Longer
+#: lines are centered-truncated (head + marker + tail), mirroring the
+#: head/tail style of `run_command`'s output truncation. Matching still
+#: happens on the full line; only printing is truncated.
+MAX_LINE_CHARS = 500
+
 # Directories skipped during recursion: heavy or irrelevant to source search.
 SKIP_DIRS = {".git", "__pycache__", "node_modules"}
 
@@ -92,6 +100,22 @@ SKIP_DIRS = {".git", "__pycache__", "node_modules"}
 def _is_binary(data: bytes) -> bool:
     """Heuristic matching common practice: NUL byte means binary."""
     return b"\x00" in data
+
+
+def _truncate_line(line: str) -> str:
+    """Centered truncation of one line: head + marker + tail.
+
+    Lines longer than `MAX_LINE_CHARS` keep a head portion (roughly a
+    third, like `run_command`'s output truncation) and a tail portion,
+    joined by a marker naming the line's true length. Short lines are
+    returned untouched.
+    """
+    if len(line) <= MAX_LINE_CHARS:
+        return line
+    head = line[: MAX_LINE_CHARS // 3]
+    tail = line[-(MAX_LINE_CHARS // 3) :]
+    marker = f"... [line truncated: {len(line)} chars] ..."
+    return head + marker + tail
 
 
 def _match_lines(lines: list[str], pattern: str, regex: bool):
@@ -186,7 +210,7 @@ def _search_one_file(
     body_parts = []
     for start, end in windows:
         for lineno in range(start, end + 1):
-            body_parts.append(f"{lineno + 1}: {lines[lineno]}")
+            body_parts.append(f"{lineno + 1}: {_truncate_line(lines[lineno])}")
         body_parts.append("--")
     if body_parts and body_parts[-1] == "--":
         body_parts.pop()
