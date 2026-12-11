@@ -184,6 +184,42 @@ class ChatEndpointsTest(unittest.TestCase):
         status, body = _request(self.base + "/api/chats/" + chat_id)
         self.assertIs(body["turnRunning"], False)
 
+    def test_get_chat_includes_latest_context_usage(self):
+        # Goal 49: the chat record carries the latest stored usage plus
+        # the configured context window, so the UI's context meter is
+        # correct after a refresh or an SSE reconnect.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # No messages yet: no usage key at all (the meter hides).
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertNotIn("contextUsage", body)
+        # An assistant message without usage does not produce one either.
+        paths.chat_store.add_message(chat_id, "user", "hi")
+        paths.chat_store.add_message(chat_id, "assistant", "hello")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertNotIn("contextUsage", body)
+        # The latest assistant message with usage wins, paired with the
+        # configured window (default 128000) and the same percent
+        # rounding the live context_usage event uses.
+        paths.chat_store.add_message(
+            chat_id, "assistant", "older",
+            usage={"prompt_tokens": 1000, "completion_tokens": 10,
+                   "total_tokens": 1010})
+        paths.chat_store.add_message(
+            chat_id, "assistant", "newer",
+            usage={"prompt_tokens": 42000, "completion_tokens": 300,
+                   "total_tokens": 42300})
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["contextUsage"], {
+            "promptTokens": 42000,
+            "completionTokens": 300,
+            "contextWindow": 128000,
+            "percent": 33,
+        })
+
     def test_get_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope")
         self.assertEqual(status, 404)

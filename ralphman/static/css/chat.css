@@ -198,3 +198,17 @@
 
 .chat-message-line.error { color: var(--danger); }
 .chat-message-line.warning { color: var(--warn); }
+
+/* Context meter in the chat header (goal 49): a compact "Context: 42k /
+   128k (33%)" readout. Hidden while usage is unknown (the hidden
+   attribute, not a class — see the panels' hidden-attribute rule). The
+   severity classes recolour the text as the window fills; the thresholds
+   live in chat.js as named constants. */
+.chat-context-meter {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chat-context-meter.warn { color: var(--warn); }
+.chat-context-meter.danger { color: var(--danger); }

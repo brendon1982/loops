@@ -1,60 +1,53 @@
-# Goal 48: `contextWindow` setting + `context_usage` event
+# Goal 49: Context meter in the chat UI
 
-Depends on goals 46 and 47 (usage captured and persisted on assistant
-messages).
+Depends on goal 48 (the `context_usage` event and the `contextWindow`
+setting).
 
-The chat needs to know two things to show context pressure: how many
-tokens the last call used (goals 46/47) and the size of the model's
-context window. There is no standard API field for the window size
-(`/models` returns ids, not context lengths), so it becomes a user
-setting. This goal adds the setting and publishes the usage over the
-chat's SSE bus.
+With usage flowing over the bus, show the user how much of the context
+window the chat is consuming. Today a chat that hits its limit just
+stops with a raw error; a visible meter gives the user time to react
+(compact, or start a new chat — compaction itself is a later feature).
 
 ## What to build
 
-1. **`contextWindow` setting.** Follow the exact pattern of
-   `maxTokens`:
-   - default in `ralphman/loop/settings.py` (suggest 128000),
-   - a field in the settings UI (`ralphman/static/js/settings.js` and
-     its partial markup),
-   - validation in the settings save path (positive integer),
-   - the corresponding CLI flag/env var in `ralph/cli.py` if that is
-     the established pattern for settings.
+1. **Meter in the chat header.** Subscribe to `context_usage` in
+   `wireStream()` (`ralphman/static/js/chat.js`) and render a small
+   meter, e.g. `Context: 42k / 128k (33%)`:
+   - numbers formatted compactly (k for thousands);
+   - neutral below ~70%, amber at ~70%, red at ~85%+ (thresholds as
+     named constants);
+   - updates in place on each event — no full re-render, no scroll
+     jump (same discipline as the `chat_updated` rename handling).
 
-2. **`context_usage` event.** In `ralphman/chat_engine.py::
-   run_chat_turn`, after each model call whose response carried usage,
-   publish on the chat's bus channel:
+2. **Reconcile on open / reconnect.** The meter must be correct after
+   a refresh or SSE reconnect, not only after a live event:
+   - `chat_api.get_chat` includes the latest usage — read it from the
+     last assistant message's stored `usage` (goal 47) plus the
+     `contextWindow` setting;
+   - `chat.js` renders the meter from that on chat open, and live
+     events override it afterwards.
 
-   ```json
-   {"chatId": "...", "promptTokens": 42133, "completionTokens": 512,
-    "contextWindow": 128000, "percent": 33}
-   ```
+3. **Hidden when unknown.** When no usage is available (new chat, or
+   an endpoint that omits usage), the meter is hidden — no zeros, no
+   "0%".
 
-   - `percent` is `promptTokens / contextWindow`, rounded, computed
-     server-side so the UI stays dumb.
-   - When usage is unknown (fake clients, endpoints that omit it),
-     skip the event entirely — never emit zeros or garbage.
-   - Emit after every model call within a turn (the series is the
-     point), not just at turn end.
-
-3. **Tests:**
-   - setting default, validation, and round-trip through the settings
-     store;
-   - `run_chat_turn` with a fake `chat_fn` returning usage publishes
-     `context_usage` with the right payload (including percent) after
-     each model call;
-   - a fake without usage publishes nothing.
+4. **Tests** (`chat.test.js`):
+   - meter renders and updates from `context_usage` events, including
+     the colour thresholds;
+   - meter renders from the refetched chat record on open;
+   - meter hidden when usage is absent.
 
 ## Constraints
 
-- Do not change turn lifecycle events or their payloads.
-- The event goes on the existing per-chat bus channel
-  (`events.bus.publish(chat_id, ...)`), same as `message` /
-  `turn_completed`.
+- Presentation only: no changes to the event contract, the store, or
+  the engine.
+- Follow the existing `chat.js` patterns (stream subscriptions,
+  in-place header updates); extend the test harness only if the fake
+  DOM lacks a needed behaviour, minimally and in its existing style.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `contextWindow` is configurable and validated like `maxTokens`.
-- Every model call with known usage publishes a correct
-  `context_usage` event; unknown usage publishes nothing.
+- The open chat shows a live context meter that survives refresh and
+  reconnect, hides when usage is unknown, and changes colour as the
+  window fills.

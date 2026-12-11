@@ -65,6 +65,7 @@ describe("Chat view", () => {
       chatEmpty: dom.getElementById("chat-empty"),
       chatThread: dom.getElementById("chat-thread"),
       chatTitle: dom.getElementById("chat-title"),
+      chatContextMeter: dom.getElementById("chat-context-meter"),
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
       chatMessage: dom.getElementById("chat-message"),
@@ -1358,6 +1359,144 @@ describe("Chat view", () => {
       .toBe("First");
     // The open chat's own state is untouched too.
     expect(chat.state.chats[0].title).toBe("First");
+  });
+
+  // -- context meter (goal 49) -------------------------------------------
+
+  function contextMeter() {
+    return dom.getElementById("chat-context-meter");
+  }
+
+  it("renders the context meter from a context_usage event", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // The engine publishes the usage of every model call on the bus.
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 300,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(contextMeter().hidden).toBeFalsy();
+    // Compact formatting: k for thousands, server-computed percent.
+    expect(contextMeter().textContent)
+      .toBe("Context: 42k / 128k (33%)");
+    // Neutral below the warn threshold: no severity class.
+    expect(contextMeter().hasClass("warn")).toBeFalsy();
+    expect(contextMeter().hasClass("danger")).toBeFalsy();
+    // A later event updates the meter in place: the same node is kept
+    // (no re-render, no scroll jump).
+    const node = contextMeter();
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 96000, completionTokens: 100,
+      contextWindow: 128000, percent: 75,
+    });
+    expect(contextMeter()).toBe(node);
+    expect(contextMeter().textContent)
+      .toBe("Context: 96k / 128k (75%)");
+    // Events for other chats are ignored.
+    streamStub.emit("context_usage", {
+      chatId: "c2", promptTokens: 1000, completionTokens: 0,
+      contextWindow: 128000, percent: 1,
+    });
+    expect(contextMeter().textContent)
+      .toBe("Context: 96k / 128k (75%)");
+  });
+
+  it("colours the context meter by threshold", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // 69%: still neutral (below the ~70% warn threshold).
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 88320, completionTokens: 0,
+      contextWindow: 128000, percent: 69,
+    });
+    expect(contextMeter().hasClass("warn")).toBeFalsy();
+    expect(contextMeter().hasClass("danger")).toBeFalsy();
+    // 70%: amber.
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 89600, completionTokens: 0,
+      contextWindow: 128000, percent: 70,
+    });
+    expect(contextMeter().hasClass("warn")).toBeTruthy();
+    expect(contextMeter().hasClass("danger")).toBeFalsy();
+    // 85%: red (the danger class replaces the warn one).
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 108800, completionTokens: 0,
+      contextWindow: 128000, percent: 85,
+    });
+    expect(contextMeter().hasClass("danger")).toBeTruthy();
+    expect(contextMeter().hasClass("warn")).toBeFalsy();
+    // Back below the thresholds: neutral again (no stale class).
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 12800, completionTokens: 0,
+      contextWindow: 128000, percent: 10,
+    });
+    expect(contextMeter().hasClass("warn")).toBeFalsy();
+    expect(contextMeter().hasClass("danger")).toBeFalsy();
+  });
+
+  it("renders the context meter from the refetched chat record on open", async () => {
+    // The chat record carries the latest stored usage plus the
+    // configured window (chat_api.get_chat), so the meter is correct
+    // after a refresh or an SSE reconnect, not only after a live event.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: CHAT_C1.messages,
+        contextUsage: {
+          promptTokens: 42000, completionTokens: 300,
+          contextWindow: 128000, percent: 33,
+        },
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(contextMeter().hidden).toBeFalsy();
+    expect(contextMeter().textContent)
+      .toBe("Context: 42k / 128k (33%)");
+    // A live event afterwards overrides the reconciled value.
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 64000, completionTokens: 0,
+      contextWindow: 128000, percent: 50,
+    });
+    expect(contextMeter().textContent)
+      .toBe("Context: 64k / 128k (50%)");
+  });
+
+  it("hides the context meter when usage is unknown", async () => {
+    // A new chat (or an endpoint that omits usage) carries no
+    // contextUsage: the meter stays hidden — no zeros, no "0%".
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(contextMeter().hidden).toBeTruthy();
+    expect(contextMeter().textContent).toBe("");
+    // A usage event shows it; switching to a chat without usage hides
+    // it again (no ghost of the previous chat's numbers).
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 0,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(contextMeter().hidden).toBeFalsy();
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c2", body: {
+        id: "c2", title: "Second", created: 300, updated: 400,
+        messages: [],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[1].children[0].click();
+    await flush();
+    expect(contextMeter().hidden).toBeTruthy();
+    expect(contextMeter().textContent).toBe("");
   });
 
   it("shows API errors in the message line", async () => {

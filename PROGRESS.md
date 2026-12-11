@@ -1,50 +1,62 @@
-# Goal 48 progress
+# Progress
 
-Status: complete and committed (bc7a76f "Goal 48: contextWindow setting +
-context_usage event on the chat bus"). No further work needed; the next
-iteration should only verify (run `python run_tests.py`) or move on to the
-next goal.
+## Goal 49: Context meter in the chat UI — implemented, verified, ready to commit
 
-## Done
+### What was done (this iteration)
 
-1. **`contextWindow` setting** (default 128000), following the `maxTokens`
-   pattern in every channel:
-   - `ralphman/loop/settings.py`: `context_window: int = 128000` field.
-   - `ralphman/settings.py`: `DEFAULTS["contextWindow"]`, added to
-     `_INT_FIELDS`, range check (`>= 1`), and `build_ralph_args` emits
-     `--context-window`.
-   - `ralph/cli.py`: `--context-window` flag with `RALPH_CONTEXT_WINDOW`
-     env var and `>= 1` validation.
-   - UI: `setting-context-window` input in
-     `ralphman/static/partials/view-settings.html`; element map, field
-     list, populate, save payload, and client-side validation in
-     `ralphman/static/js/settings.js`.
+**Server (`ralphman/chat_api.py`)**
+- `get_chat` now carries `contextUsage` (goal 49): the latest known usage
+  for the chat, computed by `_latest_context_usage()` — scans messages
+  newest-first for the last assistant message with a usable `usage` dict
+  (goal 47), pairs its prompt/completion counts with the configured
+  `contextWindow` setting, and computes `percent` with the same rounding
+  as the live event (`chat_engine._emit_context_usage`). The key is
+  absent when no usage is known (new chat, corrupt settings, no window):
+  the UI hides the meter rather than showing zeros.
 
-2. **`context_usage` event** in `ralphman/chat_engine.py`:
-   - New `_emit_context_usage(emit, chat_id, usage, settings)` helper;
-     called right after every model call in `run_chat_turn`'s loop.
-   - Payload: `{"chatId", "promptTokens", "completionTokens",
-     "contextWindow", "percent"}` with `percent = round(promptTokens *
-     100 / contextWindow)`.
-   - Skips entirely when usage is missing/None or has no usable
-     `prompt_tokens`, or when `contextWindow` is not a positive int.
-   - Turn lifecycle events untouched; the event rides the same `emit`
-     path (per-chat bus channel) as `message` / `turn_completed`.
+**UI (`ralphman/static/`)**
+- `partials/view-chat.html`: a `<span id="chat-context-meter">` in the
+  chat header's panel-header, wrapped with the Delete button in a
+  `.btn-cluster` (existing pattern).
+- `css/chat.css`: `.chat-context-meter` (muted, nowrap) plus `.warn`
+  (amber) and `.danger` (red) severity classes using the existing
+  `--warn` / `--danger` variables.
+- `js/chat.js`:
+  - `wireStream()` subscribes to `context_usage` (selected-chat filter)
+    and updates the meter in place — same discipline as the
+    `chat_updated` rename handling: no full re-render, no scroll jump.
+  - Named threshold constants `CONTEXT_WARN_AT = 0.7` and
+    `CONTEXT_DANGER_AT = 0.85`; neutral below, amber from 70%, red from
+    85%.
+  - `formatTokens()` compacts counts (42000 -> "42k", 128000 -> "128k").
+  - `renderContextMeter(usage)` renders "Context: 42k / 128k (33%)",
+    recomputes percent when absent, and hides the meter entirely when
+    usage is unknown (no zeros, no "0%").
+  - `open()` reconciles the meter from `chat.contextUsage` on open /
+    reconnect refetch; live events override it afterwards.
+  - `syncPanels()` clears the meter when no chat is selected.
 
-3. **Tests:**
-   - `ralphman/tests/test_settings.py`: default value, range check,
-     store round-trip, `build_ralph_args` (defaults + custom), and
-     `ChannelParityTest.EXPECTED` entry for `context_window`.
-   - `ralphman/tests/test_chat_engine.py`: usage-carrying fake publishes
-     one `context_usage` per model call with the exact payload (percent
-     33 for 42133/128000); window taken from settings; fake without
-     usage publishes nothing.
-   - `ralphman/tests/settings.test.js`: populate, save payload, and
-     reject-below-1 cases for `contextWindow`.
+**Tests**
+- `ralphman/tests/chat.test.js` (4 new tests, all passing):
+  - meter renders and updates in place from `context_usage` events
+    (compact formatting, other-chat events ignored);
+  - colour thresholds (69% neutral, 70% amber, 85% red, back to neutral);
+  - meter renders from the refetched chat record on open, live events
+    override it;
+  - meter hidden when usage is absent (new chat, chat switch).
+- `ralphman/tests/css.test.js`: btn-cluster count 6 -> 7 (the chat
+  header now contributes one cluster).
+- `ralphman/tests/test_chat_endpoints.py`: new test
+  `test_get_chat_includes_latest_context_usage` — absent for empty /
+  usage-less chats, latest assistant usage wins, paired with the
+  configured window and event-style percent rounding.
 
-## Verification
+### Verification
+- `python run_tests.py`: total PASS (65 Python modules + JS 12/12 test
+  files, 0 failures).
+- Targeted: `python -m unittest ralphman.tests.test_chat_endpoints` OK
+  (19 tests); `node ralphman/tests/run-all.js` 12/12 files passed.
 
-- `python -m unittest ralphman.tests.test_chat_engine ralphman.tests.test_settings` — OK.
-- `python run_tests.py` — 12/12 test files passed (JS suite 61/61).
-  (One transient `test_coordinator` failure on the first full run did
-  not reproduce; the module passes standalone and on re-run.)
+### Next step for the next iteration
+Commit the workspace (goal fully achieved and verified), then output
+the completion promise.

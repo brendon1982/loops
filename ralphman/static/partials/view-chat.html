@@ -14,7 +14,11 @@
           <div id="chat-thread" class="chat-thread" hidden>
             <div class="panel-header">
               <h2 id="chat-title">Chat</h2>
-              <button id="btn-delete-chat" class="danger" disabled>Delete Chat</button>
+              <div class="btn-cluster">
+                <span id="chat-context-meter" class="chat-context-meter"
+                      hidden></span>
+                <button id="btn-delete-chat" class="danger" disabled>Delete Chat</button>
+              </div>
             </div>
             <div id="chat-messages" class="chat-messages"></div>
             <div class="chat-composer">

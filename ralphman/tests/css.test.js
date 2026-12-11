@@ -124,8 +124,9 @@ describe("button cluster styling", () => {
     const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
     const matches = html.match(clusterRe) || [];
     // The board view contributes three clusters (header system controls,
-    // feature dialog footer, goal dialog footer).
-    expect(matches.length).toBe(6);
+    // feature dialog footer, goal dialog footer); the chat view header
+    // contributes one (context meter + Delete Chat, goal 49).
+    expect(matches.length).toBe(7);
     expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
     expect(html.includes('<div id="feeder-controls" class="btn-cluster">')).toBeTruthy();
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();

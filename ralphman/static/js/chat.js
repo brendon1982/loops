@@ -19,6 +19,7 @@ function createChatModule(deps) {
     chatEmpty: byId("chat-empty"),
     chatThread: byId("chat-thread"),
     chatTitle: byId("chat-title"),
+    chatContextMeter: byId("chat-context-meter"),
     chatMessages: byId("chat-messages"),
     chatInput: byId("chat-input"),
     chatMessage: byId("chat-message"),
@@ -90,6 +91,15 @@ function createChatModule(deps) {
         refresh();
       });
     }
+    // Context meter (goal 49): the engine publishes the token usage of
+    // every model call as `context_usage`. Update the header meter in
+    // place (same discipline as the chat_updated rename handling: no
+    // full re-render, no scroll jump). Events for other chats are
+    // ignored; the meter is hidden until usage is known.
+    stream.subscribe("context_usage", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      renderContextMeter(payload);
+    });
     // Rename propagation: the server renamed this chat (auto-classifier
     // or the chat_rename tool) and published the new title. Update the
     // list item in place (no full re-render: no flicker, no scroll jump)
@@ -283,6 +293,58 @@ function createChatModule(deps) {
     if (stick) scrollToBottom();
   }
 
+  // -- context meter (goal 49) -------------------------------------------
+  // A compact "Context: 42k / 128k (33%)" readout in the chat header.
+  // The meter is hidden whenever usage is unknown (new chat, endpoint
+  // that omits usage): never zeros, never "0%".
+
+  // Colour thresholds as a fraction of the context window: neutral
+  // below CONTEXT_WARN_AT, amber from there, red from CONTEXT_DANGER_AT.
+  const CONTEXT_WARN_AT = 0.7;
+  const CONTEXT_DANGER_AT = 0.85;
+
+  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
+  function formatTokens(count) {
+    if (count >= 1000) {
+      const thousands = count / 1000;
+      const text = thousands >= 100 ? String(Math.round(thousands))
+        : String(Math.round(thousands * 10) / 10);
+      return text + "k";
+    }
+    return String(count);
+  }
+
+  // Render the meter from a usage record: {promptTokens, contextWindow,
+  // percent} — the shape of both the live `context_usage` event and the
+  // `contextUsage` field on the chat record (goal 49 reconciliation).
+  // The percent is recomputed from the counts when absent so a record
+  // without one still renders correctly.
+  function renderContextMeter(usage) {
+    const meter = el.chatContextMeter;
+    if (!meter) return;
+    const prompt = usage && Number(usage.promptTokens);
+    const window = usage && Number(usage.contextWindow);
+    if (!(prompt > 0) || !(window > 0)) {
+      // Unknown usage: hide the meter entirely (no zeros).
+      meter.toggleAttribute("hidden", true);
+      meter.textContent = "";
+      meter.classList.remove("warn", "danger");
+      return;
+    }
+    const percent = usage.percent !== undefined && usage.percent !== null
+      ? Number(usage.percent)
+      : Math.round(prompt * 100 / window);
+    meter.textContent = "Context: " + formatTokens(prompt) + " / "
+      + formatTokens(window) + " (" + percent + "%)";
+    meter.classList.remove("warn", "danger");
+    if (percent >= CONTEXT_DANGER_AT * 100) {
+      meter.classList.add("danger");
+    } else if (percent >= CONTEXT_WARN_AT * 100) {
+      meter.classList.add("warn");
+    }
+    meter.toggleAttribute("hidden", false);
+  }
+
   // Show either the "Select a chat" empty state or the open chat thread.
   function setPanelVisible(visible) {
     el.chatEmpty.toggleAttribute("hidden", visible);
@@ -309,6 +371,7 @@ function createChatModule(deps) {
     if (stream) stream.attach(null);
     setTurnRunning(false);
     el.chatTitle.textContent = "Chat";
+    renderContextMeter(null);
     el.chatMessages.innerHTML = "";
     setMessage("");
   }
@@ -480,6 +543,11 @@ function createChatModule(deps) {
       state.expandedSeqs.clear();
       state.selected = id;
       el.chatTitle.textContent = chat.title || "Chat";
+      // Reconcile the context meter from the refetched record (goal 49):
+      // the server carries the latest stored usage plus the configured
+      // window, so the meter is correct after a refresh or reconnect.
+      // Live `context_usage` events override it afterwards.
+      renderContextMeter(chat.contextUsage || null);
       renderMessages(chat.messages);
       setMessage("");
       // Attach the shared event stream to the newly opened chat and reset

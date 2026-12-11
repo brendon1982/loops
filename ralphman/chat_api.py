@@ -39,12 +39,61 @@ def get_chat(chat_id: str) -> dict:
     the chat. Clients use it to reconcile the turn UI after an SSE
     reconnect (the terminal event may have been missed while the
     connection was down).
+
+    And ``contextUsage`` (goal 49): the latest known context usage for
+    the chat, so the UI's context meter survives a refresh or an SSE
+    reconnect instead of waiting for the next live ``context_usage``
+    event. It is the ``usage`` stored on the last assistant message that
+    carries one (goal 47) plus the configured ``contextWindow`` setting,
+    with the percent computed the same way the live event computes it
+    (``chat_engine._emit_context_usage``). The key is absent when no
+    usage is known (new chat, or an endpoint that omits usage): the UI
+    hides the meter rather than showing zeros.
     """
     store = paths.get_chat_store()
     chat = store.get_chat(chat_id)
     chat["messages"] = store.list_messages(chat_id)
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
+    context_usage = _latest_context_usage(chat["messages"])
+    if context_usage is not None:
+        chat["contextUsage"] = context_usage
     return chat
+
+
+def _latest_context_usage(messages: list[dict]) -> dict | None:
+    """Return the latest context usage for the meter, or None.
+
+    Scans the messages newest-first for the last assistant message with
+    a usable ``usage`` dict (goal 47) and pairs its prompt token count
+    with the configured ``contextWindow`` setting. Returns None when no
+    message carries usage or the window is not configured, so the UI
+    never sees zeros.
+    """
+    for message in reversed(messages):
+        if message.get("role") != "assistant":
+            continue
+        usage = message.get("usage")
+        if not usage:
+            continue
+        try:
+            prompt_tokens = int(usage.get("prompt_tokens"))
+            completion_tokens = int(usage.get("completion_tokens") or 0)
+        except (TypeError, ValueError):
+            continue
+        try:
+            context_window = int(get_settings().get("contextWindow") or 0)
+        except ValueError:
+            # A corrupt settings file must not break the chat record.
+            return None
+        if context_window < 1:
+            return None
+        return {
+            "promptTokens": prompt_tokens,
+            "completionTokens": completion_tokens,
+            "contextWindow": context_window,
+            "percent": round(prompt_tokens * 100 / context_window),
+        }
+    return None
 
 
 def rename_chat(chat_id: str, title: str) -> dict:
