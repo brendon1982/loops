@@ -55,6 +55,11 @@ class Settings:
     command_timeout: float = 120.0
     max_output: int = 8000
     max_tokens: int = 16384
+    #: Size of the model's context window in tokens. There is no standard
+    #: API field for it (/models returns ids, not context lengths), so it
+    #: is a user setting; the chat uses it to compute context pressure
+    #: (the ``context_usage`` event, goal 48).
+    context_window: int = 128000
     #: How many times a truncated XML tool call may be retried within
     #: one iteration before the iteration ends with ``no_action``.
     max_truncated_tool_call_retries: int = 2

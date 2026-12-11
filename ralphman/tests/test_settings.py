@@ -47,6 +47,11 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["progressPromptLimit"], 20000)
 
+    def test_context_window_default(self):
+        """Goal 48: the context window defaults to 128000 tokens."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["contextWindow"], 128000)
+
     def test_review_pipeline_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["maxPipelineRounds"], 5)
@@ -259,6 +264,7 @@ class ValidateSettingsTest(unittest.TestCase):
             ({"commandTimeout": 0}, "Command timeout"),
             ({"maxOutput": 499}, "Max output"),
             ({"interval": -1}, "Interval"),
+            ({"contextWindow": 0}, "Context window"),
         ]
         for data, message in cases:
             with self.assertRaises(ValueError) as ctx:
@@ -290,6 +296,13 @@ class SettingsStoreTest(unittest.TestCase):
         loaded = store.load()
         self.assertEqual(loaded, saved)
         self.assertEqual(loaded["chatSystemPrompt"], "You are terse.")
+
+    def test_context_window_roundtrip(self):
+        """Goal 48: contextWindow survives a save/load round-trip."""
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"contextWindow": 64000})
+        self.assertEqual(saved["contextWindow"], 64000)
+        self.assertEqual(store.load()["contextWindow"], 64000)
 
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
@@ -384,6 +397,7 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--command-timeout", "120",
             "--max-output", "102400",
             "--max-tokens", "16384",
+            "--context-window", "128000",
             "--poll-interval", "0.25",
             "--kill-grace-timeout", "5.0",
             "--taskkill-timeout", "10.0",
@@ -429,6 +443,7 @@ class BuildRalphArgsTest(unittest.TestCase):
         settings = loop_settings.default_settings()
         settings.update({
             "maxTokens": 4096,
+            "contextWindow": 64000,
             "pollInterval": 0.5,
             "killGraceTimeout": 2.0,
             "taskkillTimeout": 3.0,
@@ -437,6 +452,7 @@ class BuildRalphArgsTest(unittest.TestCase):
         })
         args = loop_settings.build_ralph_args(settings)
         self.assertEqual(args[args.index("--max-tokens") + 1], "4096")
+        self.assertEqual(args[args.index("--context-window") + 1], "64000")
         self.assertEqual(args[args.index("--poll-interval") + 1], "0.5")
         self.assertEqual(args[args.index("--kill-grace-timeout") + 1], "2.0")
         self.assertEqual(args[args.index("--taskkill-timeout") + 1], "3.0")
@@ -495,6 +511,8 @@ class ChannelParityTest(unittest.TestCase):
                             "RALPH_COMMAND_TIMEOUT"),
         "max_output": ("maxOutput", "--max-output", "RALPH_MAX_OUTPUT"),
         "max_tokens": ("maxTokens", "--max-tokens", "RALPH_MAX_TOKENS"),
+        "context_window": ("contextWindow", "--context-window",
+                           "RALPH_CONTEXT_WINDOW"),
         "poll_interval": ("pollInterval", "--poll-interval",
                           "RALPH_POLL_INTERVAL"),
         "kill_grace_timeout": ("killGraceTimeout", "--kill-grace-timeout",

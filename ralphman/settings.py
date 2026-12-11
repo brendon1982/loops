@@ -68,6 +68,11 @@ DEFAULTS = {
     "commandTimeout": 120,
     "maxOutput": 102400,
     "maxTokens": 16384,
+    # Size of the model's context window in tokens. There is no standard
+    # API field for it (/models returns ids, not context lengths), so it
+    # is a user setting; the chat uses it to compute context pressure
+    # (the ``context_usage`` event, goal 48).
+    "contextWindow": 128000,
     "pollInterval": 0.25,
     "killGraceTimeout": 5.0,
     "taskkillTimeout": 10.0,
@@ -238,7 +243,7 @@ LEGACY_LOOP_PROMPT = (
 
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
-               "maxTokens", "maxWriteSize", "maxEditHunks",
+               "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
@@ -407,6 +412,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max output must be at least 500.")
     if result["maxTokens"] < 1:
         raise ValueError("Max tokens must be at least 1.")
+    if result["contextWindow"] < 1:
+        raise ValueError("Context window must be at least 1.")
     if result["pollInterval"] <= 0:
         raise ValueError("Poll interval must be positive.")
     if result["killGraceTimeout"] <= 0:
@@ -501,6 +508,7 @@ def build_ralph_args(settings: dict) -> list:
     args.extend(["--command-timeout", str(settings["commandTimeout"])])
     args.extend(["--max-output", str(int(settings["maxOutput"]))])
     args.extend(["--max-tokens", str(int(settings["maxTokens"]))])
+    args.extend(["--context-window", str(int(settings["contextWindow"]))])
     args.extend(["--poll-interval", str(settings["pollInterval"])])
     args.extend(["--kill-grace-timeout", str(settings["killGraceTimeout"])])
     args.extend(["--taskkill-timeout", str(settings["taskkillTimeout"])])

@@ -374,6 +374,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # Persist it on the assistant message when present; when absent
         # (or None) store nothing — no empty dict.
         usage = message.get("usage") or None
+        # Goal 48: publish the usage over the chat's bus channel so the
+        # UI can show context pressure. The percent is computed here so
+        # the UI stays dumb. When usage is unknown (fake clients,
+        # endpoints that omit it) nothing is emitted — never zeros.
+        _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
             messages.append({
                 "role": "assistant",
@@ -499,3 +504,33 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     _add("assistant", reply, usage=usage)
     emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}
+
+
+def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:
+    """Publish a ``context_usage`` event for one model call (goal 48).
+
+    ``usage`` is the raw OpenAI-style usage dict from the model response
+    (or None). The event carries the prompt/completion token counts, the
+    configured ``contextWindow`` and the rounded ``percent`` of the
+    window the prompt fills. When usage is missing or carries no prompt
+    token count, nothing is emitted: the UI must never see zeros or
+    garbage.
+    """
+    if not usage:
+        return
+    try:
+        prompt_tokens = int(usage.get("prompt_tokens"))
+        completion_tokens = int(usage.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return
+    context_window = int(settings.get("contextWindow") or 0)
+    if context_window < 1:
+        return
+    percent = round(prompt_tokens * 100 / context_window)
+    emit("context_usage", {
+        "chatId": chat_id,
+        "promptTokens": prompt_tokens,
+        "completionTokens": completion_tokens,
+        "contextWindow": context_window,
+        "percent": percent,
+    })

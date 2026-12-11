@@ -17,6 +17,7 @@ const SETTINGS = {
   commandTimeout: 120,
   maxOutput: 102400,
   maxTokens: 16384,
+  contextWindow: 128000,
   pollInterval: 0.25,
   killGraceTimeout: 5,
   taskkillTimeout: 10,
@@ -56,6 +57,7 @@ describe("Settings view", () => {
       settingCommandTimeout: dom.getElementById("setting-command-timeout"),
       settingMaxOutput: dom.getElementById("setting-max-output"),
       settingMaxTokens: dom.getElementById("setting-max-tokens"),
+      settingContextWindow: dom.getElementById("setting-context-window"),
       settingPollInterval: dom.getElementById("setting-poll-interval"),
       settingKillGraceTimeout: dom.getElementById("setting-kill-grace-timeout"),
       settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
@@ -215,6 +217,7 @@ describe("Settings view", () => {
     expect(el.settingCommandTimeout.value).toBe("120");
     expect(el.settingMaxOutput.value).toBe("102400");
     expect(el.settingMaxTokens.value).toBe("16384");
+    expect(el.settingContextWindow.value).toBe("128000");
     expect(el.settingPollInterval.value).toBe("0.25");
     expect(el.settingKillGraceTimeout.value).toBe("5");
     expect(el.settingTaskkillTimeout.value).toBe("10");
@@ -672,6 +675,15 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Max tokens");
   });
 
+  it("rejects a context window below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingContextWindow.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Context window");
+  });
+
   it("rejects a non-positive poll interval", async () => {
     setup();
     await mod.refresh();
@@ -764,6 +776,7 @@ describe("Settings view", () => {
     ]);
     await mod.refresh();
     el.settingMaxTokens.value = "4096";
+    el.settingContextWindow.value = "64000";
     el.settingPollInterval.value = "0.5";
     el.settingKillGraceTimeout.value = "2";
     el.settingTaskkillTimeout.value = "3";
@@ -775,6 +788,7 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.maxTokens).toBe(4096);
+    expect(fetchMock.lastBody.contextWindow).toBe(64000);
     expect(fetchMock.lastBody.pollInterval).toBe(0.5);
     expect(fetchMock.lastBody.killGraceTimeout).toBe(2);
     expect(fetchMock.lastBody.taskkillTimeout).toBe(3);

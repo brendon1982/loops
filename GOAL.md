@@ -1,51 +1,60 @@
-# Goal 47: Persist token usage on chat assistant messages
+# Goal 48: `contextWindow` setting + `context_usage` event
 
-Depends on goal 46 (usage captured by `shared/api_client.py::chat`).
+Depends on goals 46 and 47 (usage captured and persisted on assistant
+messages).
 
-The chat store (`ralphman/chats.py`, per-chat SQLite databases) records
-every message but knows nothing about token usage. Persist the usage
-from each model call on the assistant message that produced it, so the
-history carries a point-in-time series of context sizes.
+The chat needs to know two things to show context pressure: how many
+tokens the last call used (goals 46/47) and the size of the model's
+context window. There is no standard API field for the window size
+(`/models` returns ids, not context lengths), so it becomes a user
+setting. This goal adds the setting and publishes the usage over the
+chat's SSE bus.
 
 ## What to build
 
-1. **Migration.** Add a nullable `usage` column (JSON text) to the
-   `messages` table via the existing migration machinery
-   (`ralphman/migrations/`, `user_version` stamping — see
-   `CHAT_MESSAGES_SCHEMA` and how `_migrate_chat_db` in `chats.py`
-   applies it). Old databases must migrate cleanly on first connect.
+1. **`contextWindow` setting.** Follow the exact pattern of
+   `maxTokens`:
+   - default in `ralphman/loop/settings.py` (suggest 128000),
+   - a field in the settings UI (`ralphman/static/js/settings.js` and
+     its partial markup),
+   - validation in the settings save path (positive integer),
+   - the corresponding CLI flag/env var in `ralph/cli.py` if that is
+     the established pattern for settings.
 
-2. **Store API.**
-   - `add_message(chat_id, role, content, ...)` accepts an optional
-     `usage` dict; it is serialised to JSON on write. Only assistant
-     messages will carry it in practice, but the column is generic.
-   - `_message_from_row` / `list_messages` return the parsed `usage`
-     dict (or None when the column is null).
+2. **`context_usage` event.** In `ralphman/chat_engine.py::
+   run_chat_turn`, after each model call whose response carried usage,
+   publish on the chat's bus channel:
 
-3. **Chat engine wiring.** In `ralphman/chat_engine.py::run_chat_turn`,
-   every model call returns a message that may carry `usage` (goal 46).
-   Pass it through to `_add("assistant", ...)` for both assistant
-   messages (the tool-call turns and the final reply). When usage is
-   absent, store nothing — do not write an empty dict.
+   ```json
+   {"chatId": "...", "promptTokens": 42133, "completionTokens": 512,
+    "contextWindow": 128000, "percent": 33}
+   ```
 
-4. **Tests:**
-   - an old-format chat database migrates and old messages read back
-     with `usage=None`;
-   - usage round-trips through `add_message` / `list_messages`
-     (dict in, dict out);
-   - `run_chat_turn` with a fake `chat_fn` that returns usage stores it
-     on the assistant messages; a fake without usage stores nothing.
+   - `percent` is `promptTokens / contextWindow`, rounded, computed
+     server-side so the UI stays dumb.
+   - When usage is unknown (fake clients, endpoints that omit it),
+     skip the event entirely — never emit zeros or garbage.
+   - Emit after every model call within a turn (the series is the
+     point), not just at turn end.
+
+3. **Tests:**
+   - setting default, validation, and round-trip through the settings
+     store;
+   - `run_chat_turn` with a fake `chat_fn` returning usage publishes
+     `context_usage` with the right payload (including percent) after
+     each model call;
+   - a fake without usage publishes nothing.
 
 ## Constraints
 
-- The migration must be additive and idempotent; no schema changes to
-  other tables.
-- Do not change the message ordering, the seq semantics, or the
-  batching/commit behaviour of `add_message`.
+- Do not change turn lifecycle events or their payloads.
+- The event goes on the existing per-chat bus channel
+  (`events.bus.publish(chat_id, ...)`), same as `message` /
+  `turn_completed`.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Assistant messages persist and return their usage; pre-existing
-  chats and messages are untouched and readable.
-- New tests cover migration, round-trip, and engine wiring.
+- `contextWindow` is configurable and validated like `maxTokens`.
+- Every model call with known usage publishes a correct
+  `context_usage` event; unknown usage publishes nothing.

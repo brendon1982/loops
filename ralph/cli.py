@@ -71,6 +71,12 @@ def parse_args() -> argparse.Namespace:
         help="Response token cap for the model (default: 16384).",
     )
     parser.add_argument(
+        "--context-window",
+        type=int,
+        default=int(os.environ.get("RALPH_CONTEXT_WINDOW", "128000")),
+        help="Size of the model's context window in tokens (default: 128000).",
+    )
+    parser.add_argument(
         "--poll-interval",
         type=float,
         default=float(os.environ.get("RALPH_POLL_INTERVAL", str(DEFAULT_POLL_INTERVAL))),
@@ -141,6 +147,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--max-output must be at least 500")
     if args.max_tokens < 1:
         parser.error("--max-tokens must be at least 1")
+    if args.context_window < 1:
+        parser.error("--context-window must be at least 1")
     if args.poll_interval <= 0:
         parser.error("--poll-interval must be positive")
     if args.kill_grace_timeout <= 0:

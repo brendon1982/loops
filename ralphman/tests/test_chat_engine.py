@@ -28,6 +28,7 @@ SETTINGS = {
     "progressSteps": 5,
     "commandTimeout": 120,
     "maxOutput": 102400,
+    "contextWindow": 128000,
     "interval": 1,
     "verbose": True,
 }
@@ -119,6 +120,59 @@ class ChatEngineTest(unittest.TestCase):
         messages = self.store.list_messages(self.chat["id"])
         assistant = [m for m in messages if m["role"] == "assistant"][0]
         self.assertNotIn("usage", assistant)
+
+    def test_context_usage_event_after_each_model_call(self):
+        """Goal 48: every model call with usage publishes context_usage."""
+        usage = {"prompt_tokens": 42133, "completion_tokens": 512,
+                 "total_tokens": 42645}
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "run_command",
+                              "arguments": '{"command": "echo hi"}'}},
+            ], "usage": usage},
+            {"content": "done", "usage": usage},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        events = []
+        self._turn(chat_fn,
+                   emit=lambda event_type, payload: events.append(
+                       (event_type, payload)))
+        usage_events = [p for t, p in events if t == "context_usage"]
+        # One event per model call within the turn (the series is the point).
+        self.assertEqual(len(usage_events), 2)
+        for payload in usage_events:
+            self.assertEqual(payload, {
+                "chatId": self.chat["id"],
+                "promptTokens": 42133,
+                "completionTokens": 512,
+                "contextWindow": 128000,
+                "percent": 33,
+            })
+
+    def test_context_usage_uses_the_settings_window(self):
+        """Goal 48: the window comes from the settings dict."""
+        usage = {"prompt_tokens": 1000, "completion_tokens": 10}
+        chat_fn, _ = fake_chat_fn([{"content": "ok", "usage": usage}])
+        events = []
+        settings = dict(SETTINGS, contextWindow=2000)
+        self._turn(chat_fn,
+                   settings=settings,
+                   emit=lambda event_type, payload: events.append(
+                       (event_type, payload)))
+        usage_events = [p for t, p in events if t == "context_usage"]
+        self.assertEqual(len(usage_events), 1)
+        self.assertEqual(usage_events[0]["contextWindow"], 2000)
+        self.assertEqual(usage_events[0]["percent"], 50)
+
+    def test_no_context_usage_event_without_usage(self):
+        """Goal 48: a fake without usage publishes nothing."""
+        chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
+        events = []
+        self._turn(chat_fn,
+                   emit=lambda event_type, payload: events.append(
+                       (event_type, payload)))
+        self.assertNotIn("context_usage", [t for t, _ in events])
 
     def test_system_prompt_is_sent_first(self):
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])

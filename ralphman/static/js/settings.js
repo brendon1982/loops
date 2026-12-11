@@ -25,6 +25,7 @@ function createSettingsModule(deps) {
     settingCommandTimeout: byId("setting-command-timeout"),
     settingMaxOutput: byId("setting-max-output"),
     settingMaxTokens: byId("setting-max-tokens"),
+    settingContextWindow: byId("setting-context-window"),
     settingPollInterval: byId("setting-poll-interval"),
     settingKillGraceTimeout: byId("setting-kill-grace-timeout"),
     settingTaskkillTimeout: byId("setting-taskkill-timeout"),
@@ -72,6 +73,7 @@ function createSettingsModule(deps) {
     ["settingCommandTimeout", "commandTimeout", "number"],
     ["settingMaxOutput", "maxOutput", "number"],
     ["settingMaxTokens", "maxTokens", "number"],
+    ["settingContextWindow", "contextWindow", "number"],
     ["settingPollInterval", "pollInterval", "number"],
     ["settingKillGraceTimeout", "killGraceTimeout", "number"],
     ["settingTaskkillTimeout", "taskkillTimeout", "number"],
@@ -103,6 +105,7 @@ function createSettingsModule(deps) {
     el.settingCommandTimeout.value = String(settings.commandTimeout);
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
+    el.settingContextWindow.value = String(settings.contextWindow);
     el.settingPollInterval.value = String(settings.pollInterval);
     el.settingKillGraceTimeout.value = String(settings.killGraceTimeout);
     el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
@@ -347,6 +350,7 @@ function createSettingsModule(deps) {
       commandTimeout: Number(el.settingCommandTimeout.value),
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
+      contextWindow: Number(el.settingContextWindow.value),
       pollInterval: Number(el.settingPollInterval.value),
       killGraceTimeout: Number(el.settingKillGraceTimeout.value),
       taskkillTimeout: Number(el.settingTaskkillTimeout.value),
@@ -401,6 +405,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.maxTokens) || data.maxTokens < 1) {
       return "Max tokens must be at least 1.";
+    }
+    if (!Number.isInteger(data.contextWindow) || data.contextWindow < 1) {
+      return "Context window must be at least 1.";
     }
     if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
       return "Poll interval must be positive.";

@@ -1,37 +1,45 @@
-# Progress — Goal 47: Persist token usage on chat assistant messages
+# Goal 48 progress
 
 ## Done
 
-1. **Migration** (`ralphman/migrations/chat_migrations.py`): added
-   migration 2 to the `chat-messages` schema — `ALTER TABLE messages ADD
-   COLUMN usage TEXT` (nullable, via `migrations.add_column`). Additive,
-   idempotent, no other tables touched. Old per-chat databases migrate
-   lazily on first connect via `_migrate_chat_db`.
-2. **Store API** (`ralphman/chats.py`):
-   - `add_message(..., usage=None)` serialises the dict to JSON on write
-     (NULL when absent/empty); ordering/seq/batching untouched.
-   - `list_messages` / `_message_from_row` parse the column back into a
-     `usage` dict; the key is absent when the column is null.
-3. **Engine wiring** (`ralphman/chat_engine.py::run_chat_turn`): the
-   `usage` from each `chat_fn` result (goal 46) is passed to `_add` for
-   both assistant messages (tool-call turns and the final reply). When
-   usage is absent/None nothing is stored (no empty dict).
-4. **Tests**:
-   - `test_chats.py`: extended the old-bootstrap per-chat database test
-     (usage column added, old message has no usage key); added
-     round-trip and no-usage tests.
-   - `test_chat_engine.py`: `test_usage_is_stored_on_assistant_messages`
-     (tool-call turn + final reply both carry usage) and
-     `test_missing_usage_stores_nothing`.
+1. **`contextWindow` setting** (default 128000), following the `maxTokens`
+   pattern in every channel:
+   - `ralphman/loop/settings.py`: `context_window: int = 128000` field.
+   - `ralphman/settings.py`: `DEFAULTS["contextWindow"]`, added to
+     `_INT_FIELDS`, range check (`>= 1`), and `build_ralph_args` emits
+     `--context-window`.
+   - `ralph/cli.py`: `--context-window` flag with `RALPH_CONTEXT_WINDOW`
+     env var and `>= 1` validation.
+   - UI: `setting-context-window` input in
+     `ralphman/static/partials/view-settings.html`; element map, field
+     list, populate, save payload, and client-side validation in
+     `ralphman/static/js/settings.js`.
+
+2. **`context_usage` event** in `ralphman/chat_engine.py`:
+   - New `_emit_context_usage(emit, chat_id, usage, settings)` helper;
+     called right after every model call in `run_chat_turn`'s loop.
+   - Payload: `{"chatId", "promptTokens", "completionTokens",
+     "contextWindow", "percent"}` with `percent = round(promptTokens *
+     100 / contextWindow)`.
+   - Skips entirely when usage is missing/None or has no usable
+     `prompt_tokens`, or when `contextWindow` is not a positive int.
+   - Turn lifecycle events untouched; the event rides the same `emit`
+     path (per-chat bus channel) as `message` / `turn_completed`.
+
+3. **Tests:**
+   - `ralphman/tests/test_settings.py`: default value, range check,
+     store round-trip, `build_ralph_args` (defaults + custom), and
+     `ChannelParityTest.EXPECTED` entry for `context_window`.
+   - `ralphman/tests/test_chat_engine.py`: usage-carrying fake publishes
+     one `context_usage` per model call with the exact payload (percent
+     33 for 42133/128000); window taken from settings; fake without
+     usage publishes nothing.
+   - `ralphman/tests/settings.test.js`: populate, save payload, and
+     reject-below-1 cases for `contextWindow`.
 
 ## Verification
 
-- `python -m unittest tests.test_chats tests.test_chat_engine tests.test_migrations` — OK (109 tests).
-- `python run_tests.py` — 12/12 test files passed (two earlier runs showed
-  flaky failures in unrelated timing-sensitive modules —
-  test_consumer_shutdown, test_board_sse — which pass in isolation and on
-  re-run; not related to this change).
-
-## Status
-
-Goal complete; ready to commit.
+- `python -m unittest ralphman.tests.test_chat_engine ralphman.tests.test_settings` — OK.
+- `python run_tests.py` — 12/12 test files passed (JS suite 61/61).
+  (One transient `test_coordinator` failure on the first full run did
+  not reproduce; the module passes standalone and on re-run.)
