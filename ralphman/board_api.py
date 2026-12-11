@@ -452,6 +452,49 @@ def card_comments(card_id: str) -> list[dict]:
     return store.comments_for_card(card_id)
 
 
+def update_card_tags(card_id: str, add=None, remove=None) -> dict:
+    """Add and/or remove tags on a card; return the full tag list.
+
+    ``add`` and ``remove`` are lists of tag names (either or both may
+    be given; at least one is required -> 400 otherwise). Names are
+    normalised (trimmed, lowercased) by the store, which is kept as the
+    single source of tag semantics. The result carries the card id and
+    the card's full tag list after the operation.
+    """
+    validate_card_id(card_id)
+    if add is None and remove is None:
+        raise ValueError("At least one of 'add' or 'remove' is required.")
+    store = paths.get_board_store()
+    store.get_card(card_id)  # raises CardNotFoundError -> 404
+    if add is not None:
+        tags = store.add_tags(card_id, add)
+    if remove is not None:
+        tags = store.remove_tags(card_id, remove)
+    _publish_board("card_tags_updated",
+                   {"cardId": card_id, "tags": tags})
+    return {"cardId": card_id, "tags": tags}
+
+
+def add_card_comment(card_id: str, text: str, author: str = None) -> dict:
+    """Append one comment to a card; return the created comment row.
+
+    ``text`` is required and must be non-empty after trimming (400
+    otherwise). ``author`` defaults to ``"user"`` for UI-originated
+    comments (the chat-bot tools keep their own default). Comments are
+    append-only: there is no update or delete endpoint.
+    """
+    validate_card_id(card_id)
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Comment text must not be empty.")
+    author = (author or "").strip() or "user"
+    store = paths.get_board_store()
+    comment = store.add_comment(card_id, author, text)
+    _publish_board("card_comment_added",
+                   {"cardId": card_id, "comment": comment})
+    return comment
+
+
 def card_history(card_id: str) -> list[dict]:
     """Full movement history for one card, oldest first."""
     validate_card_id(card_id)
@@ -1043,7 +1086,8 @@ def handle_feature_get(handler, path: str, parsed) -> None:
 
 
 def handle_board_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/board/cards, .../move and .../stop."""
+    """Serve POST /api/board/cards, .../move, .../stop, .../tags,
+    .../comments."""
     if path == "/api/board/features":
         try:
             body = json.loads(handler._read_body() or b"{}")
@@ -1161,6 +1205,47 @@ def handle_board_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(message, 409)
         return handler._send_json({"ok": ok, "message": message},
                                   200 if ok else 409)
+    if path.startswith("/api/board/cards/") \
+            and path.endswith("/tags"):
+        card_id = unquote(path[len("/api/board/cards/"):-len("/tags")])
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            add = body.get("add")
+            remove = body.get("remove")
+            for name, value in (("add", add), ("remove", remove)):
+                if value is not None and (not isinstance(value, list)
+                                          or any(not isinstance(v, str)
+                                                 for v in value)):
+                    raise ValueError("%s must be a list of strings." % name)
+            result = update_card_tags(card_id, add=add, remove=remove)
+            return handler._send_json(result)
+        except board_module.CardNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Card not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 400)
+    if path.startswith("/api/board/cards/") \
+            and path.endswith("/comments"):
+        card_id = unquote(path[len("/api/board/cards/"):-len("/comments")])
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            text = body.get("text")
+            author = body.get("author")
+            if text is not None and not isinstance(text, str):
+                raise ValueError("text must be a string.")
+            if author is not None and not isinstance(author, str):
+                raise ValueError("author must be a string.")
+            comment = add_card_comment(card_id, text, author=author)
+            return handler._send_json(comment, 201)
+        except board_module.CardNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Card not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 400)
 
 
 def handle_feature_put(handler, path: str, parsed) -> None:

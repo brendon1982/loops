@@ -616,10 +616,154 @@ class BoardApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["comments"], [])
 
-    def test_card_comments_unknown_card_is_404(self):
+    # -- POST /api/board/cards/<id>/tags (goal 41) ---------------------------
+
+    def test_post_tags_add(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": ["bug", "alpha"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["cardId"], card["id"])
+        self.assertEqual(body["tags"], ["alpha", "bug"])
+        # The GET endpoint reflects the same state.
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"])
+        self.assertEqual(body["tags"], ["alpha", "bug"])
+
+    def test_post_tags_remove(self):
+        card = self._create_card()
+        store = paths.get_board_store()
+        store.add_tags(card["id"], ["bug", "alpha"])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"remove": ["bug"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], ["alpha"])
+
+    def test_post_tags_add_and_remove_together(self):
+        card = self._create_card()
+        store = paths.get_board_store()
+        store.add_tags(card["id"], ["bug"])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": ["urgent"], "remove": ["bug"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], ["urgent"])
+
+    def test_post_tags_normalises_names(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": ["  Bug  ", "URGENT"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], ["bug", "urgent"])
+        # Removal normalises the same way.
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"remove": ["BUG"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tags"], ["urgent"])
+
+    def test_post_tags_requires_add_or_remove(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST", {})
+        self.assertEqual(status, 400)
+        self.assertIn("add", body["error"])
+
+    def test_post_tags_bad_payload_is_400(self):
+        card = self._create_card()
         status, _ = _request(
-            self.base + "/api/board/cards/%s/comments" % UNKNOWN_ID)
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": "not-a-list"})
+        self.assertEqual(status, 400)
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": [1, 2]})
+        self.assertEqual(status, 400)
+
+    def test_post_tags_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/tags" % UNKNOWN_ID, "POST",
+            {"add": ["bug"]})
         self.assertEqual(status, 404)
+
+    def test_post_tags_publishes_board_event(self):
+        card = self._create_card()
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/tags" % card["id"], "POST",
+            {"add": ["bug"]})
+        self.assertEqual(status, 200)
+        rows = events_log.read_events("test", after_seq=0,
+                                      channel="board")
+        tag_events = [r for r in rows
+                      if r["payload"].get("cardId") == card["id"]
+                      and "tags" in r["payload"]]
+        self.assertEqual(len(tag_events), 1)
+        self.assertEqual(tag_events[0]["payload"]["cardId"], card["id"])
+        self.assertEqual(tag_events[0]["payload"]["tags"], ["bug"])
+
+    # -- POST /api/board/cards/<id>/comments (goal 41) -----------------------
+
+    def test_post_comment_happy_path(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "looks good", "author": "alice"})
+        self.assertEqual(status, 201)
+        self.assertEqual(body["card_id"], card["id"])
+        self.assertEqual(body["text"], "looks good")
+        self.assertEqual(body["author"], "alice")
+        # The comment shows up in the Goal 40 comments endpoint.
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual([c["text"] for c in body["comments"]],
+                         ["looks good"])
+
+    def test_post_comment_default_author(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "hi"})
+        self.assertEqual(status, 201)
+        self.assertEqual(body["author"], "user")
+
+    def test_post_comment_empty_text_is_400(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "   "})
+        self.assertEqual(status, 400)
+        self.assertIn("empty", body["error"])
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {})
+        self.assertEqual(status, 400)
+
+    def test_post_comment_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/comments" % UNKNOWN_ID, "POST",
+            {"text": "hi"})
+        self.assertEqual(status, 404)
+
+    def test_post_comment_publishes_board_event(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "note"})
+        self.assertEqual(status, 201)
+        rows = events_log.read_events("test", after_seq=0,
+                                      channel="board")
+        comment_events = [r for r in rows
+                          if r["payload"].get("cardId") == card["id"]
+                          and "comment" in r["payload"]]
+        self.assertEqual(len(comment_events), 1)
+        payload = comment_events[0]["payload"]
+        self.assertEqual(payload["cardId"], card["id"])
+        self.assertEqual(payload["comment"]["id"], body["id"])
+        self.assertEqual(payload["comment"]["text"], "note")
 
     # -- history endpoints --------------------------------------------------
 
