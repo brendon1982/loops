@@ -33,6 +33,10 @@ function createSettingsModule(deps) {
     settingMaxEditHunks: byId("setting-max-edit-hunks"),
     settingBoardQueryLimit: byId("setting-board-query-limit"),
     settingBoardSearchLimit: byId("setting-board-search-limit"),
+    settingSearchSkipDirs: byId("setting-search-skip-dirs"),
+    settingSearchContextLines: byId("setting-search-context-lines"),
+    settingSearchMaxMatches: byId("setting-search-max-matches"),
+    settingSearchLineMaxChars: byId("setting-search-line-max-chars"),
     settingInterval: byId("setting-interval"),
     settingVerbose: byId("setting-verbose"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
@@ -81,6 +85,10 @@ function createSettingsModule(deps) {
     ["settingMaxEditHunks", "maxEditHunks", "number"],
     ["settingBoardQueryLimit", "boardQueryLimit", "number"],
     ["settingBoardSearchLimit", "boardSearchLimit", "number"],
+    ["settingSearchSkipDirs", "searchSkipDirs", "list"],
+    ["settingSearchContextLines", "searchContextLines", "number"],
+    ["settingSearchMaxMatches", "searchMaxMatches", "number"],
+    ["settingSearchLineMaxChars", "searchLineMaxChars", "number"],
     ["settingInterval", "interval", "number"],
     ["settingVerbose", "verbose", "bool"],
     ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
@@ -113,6 +121,12 @@ function createSettingsModule(deps) {
     el.settingMaxEditHunks.value = String(settings.maxEditHunks);
     el.settingBoardQueryLimit.value = String(settings.boardQueryLimit);
     el.settingBoardSearchLimit.value = String(settings.boardSearchLimit);
+    el.settingSearchSkipDirs.value = Array.isArray(settings.searchSkipDirs)
+      ? settings.searchSkipDirs.join(", ")
+      : "";
+    el.settingSearchContextLines.value = String(settings.searchContextLines);
+    el.settingSearchMaxMatches.value = String(settings.searchMaxMatches);
+    el.settingSearchLineMaxChars.value = String(settings.searchLineMaxChars);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
@@ -144,6 +158,17 @@ function createSettingsModule(deps) {
       return Boolean(node.checked) !== Boolean(def);
     }
     const current = node.value.trim();
+    if (spec[2] === "list") {
+      // Comma-separated list field (search skip dirs): compare the
+      // cleaned entries, so whitespace-only edits do not count.
+      const clean = (text) => text.split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "")
+        .join(",");
+      const def = Array.isArray(defaults[spec[1]])
+        ? defaults[spec[1]].join(",") : "";
+      return clean(current) !== clean(def);
+    }
     if (spec[2] === "number") {
       if (current === "") return true;
       const num = Number(current);
@@ -358,6 +383,13 @@ function createSettingsModule(deps) {
       maxEditHunks: Number(el.settingMaxEditHunks.value),
       boardQueryLimit: Number(el.settingBoardQueryLimit.value),
       boardSearchLimit: Number(el.settingBoardSearchLimit.value),
+      searchSkipDirs: el.settingSearchSkipDirs.value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+      searchContextLines: Number(el.settingSearchContextLines.value),
+      searchMaxMatches: Number(el.settingSearchMaxMatches.value),
+      searchLineMaxChars: Number(el.settingSearchLineMaxChars.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
@@ -429,6 +461,23 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1) {
       return "Board search limit must be at least 1.";
+    }
+    if (!Array.isArray(data.searchSkipDirs)) {
+      return "Search skip dirs must be a list of directory names.";
+    }
+    for (const dir of data.searchSkipDirs) {
+      if (typeof dir !== "string" || !dir.trim()) {
+        return "Search skip dirs must be non-empty strings.";
+      }
+    }
+    if (!Number.isInteger(data.searchContextLines) || data.searchContextLines < 0) {
+      return "Search context lines must be at least 0.";
+    }
+    if (!Number.isInteger(data.searchMaxMatches) || data.searchMaxMatches < 1) {
+      return "Search max matches must be at least 1.";
+    }
+    if (!Number.isInteger(data.searchLineMaxChars) || data.searchLineMaxChars < 50) {
+      return "Search line max chars must be at least 50.";
     }
     if (!Number.isFinite(data.interval) || data.interval < 0) {
       return "Interval must be at least 0.";

@@ -68,6 +68,10 @@ def run_iteration(
     taskkill_timeout: float = None,
     max_write_size: int = None,
     max_edit_hunks: int = None,
+    search_skip_dirs: str = None,
+    search_context_lines: int = None,
+    search_max_matches: int = None,
+    search_line_max_chars: int = None,
 ) -> IterationResult:
     duplicate_states: dict[str, DuplicateState] = {}
     thresholds = DuplicateThresholds()
@@ -249,8 +253,20 @@ def run_iteration(
                                 tool_kwargs["taskkill_timeout"] = taskkill_timeout
                             if max_write_size is not None:
                                 tool_kwargs["max_write_size"] = max_write_size
-                            if max_edit_hunks is not None:
-                                tool_kwargs["max_hunks"] = max_edit_hunks
+                            if search_skip_dirs is not None:
+                                tool_kwargs["search_skip_dirs"] = [
+                                    d.strip() for d in search_skip_dirs.split(",")
+                                    if d.strip()
+                                ]
+                            if search_context_lines is not None:
+                                tool_kwargs["search_context_lines"] = (
+                                    search_context_lines)
+                            if search_max_matches is not None:
+                                tool_kwargs["search_max_matches"] = (
+                                    search_max_matches)
+                            if search_line_max_chars is not None:
+                                tool_kwargs["search_line_max_chars"] = (
+                                    search_line_max_chars)
                             outcome = _execute_tool(
                                 name,
                                 arguments,

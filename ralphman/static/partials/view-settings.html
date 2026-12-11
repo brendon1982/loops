@@ -82,6 +82,22 @@
               <small class="hint">Max rows returned by board_search in chat.</small>
             </section>
             <section class="settings-section">
+              <h3>Search</h3>
+              <label for="setting-search-skip-dirs">Skip dirs</label>
+              <input id="setting-search-skip-dirs" type="text"
+                     placeholder=".git, __pycache__, node_modules, .ralph">
+              <small class="hint">Comma-separated directory names skipped during search_file recursion; empty skips nothing.</small>
+              <label for="setting-search-context-lines">Default context lines</label>
+              <input id="setting-search-context-lines" type="number" min="0">
+              <small class="hint">Default context lines around search_file matches; per-call arguments still win.</small>
+              <label for="setting-search-max-matches">Default max matches</label>
+              <input id="setting-search-max-matches" type="number" min="1">
+              <small class="hint">Default match cap for search_file; per-call arguments still win.</small>
+              <label for="setting-search-line-max-chars">Line max chars</label>
+              <input id="setting-search-line-max-chars" type="number" min="50">
+              <small class="hint">Per-line truncation threshold for search_file output.</small>
+            </section>
+            <section class="settings-section">
               <h3>Command tool execution</h3>
               <label for="setting-poll-interval">Poll interval (s)</label>
               <input id="setting-poll-interval" type="number" min="0.01" step="any">

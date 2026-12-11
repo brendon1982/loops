@@ -1013,6 +1013,11 @@ def _build_loop_settings(settings: dict):
         taskkill_timeout=float(settings.get("taskkillTimeout", 10.0)),
         max_write_size=int(settings.get("maxWriteSize", 1_000_000)),
         max_edit_hunks=int(settings.get("maxEditHunks", 50)),
+        search_skip_dirs=list(settings.get(
+            "searchSkipDirs", [".git", "__pycache__", "node_modules", ".ralph"])),
+        search_context_lines=int(settings.get("searchContextLines", 5)),
+        search_max_matches=int(settings.get("searchMaxMatches", 20)),
+        search_line_max_chars=int(settings.get("searchLineMaxChars", 500)),
         progress_limit=int(settings.get("progressPromptLimit", 20000)),
         interval=float(settings.get("interval", 1)),
         board_path=board_path,

@@ -163,6 +163,10 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                 max_edit_hunks=int(settings["maxEditHunks"]),
                 query_limit=int(settings["boardQueryLimit"]),
                 search_limit=int(settings["boardSearchLimit"]),
+                search_skip_dirs=list(settings["searchSkipDirs"]),
+                search_context_lines=int(settings["searchContextLines"]),
+                search_max_matches=int(settings["searchMaxMatches"]),
+                search_line_max_chars=int(settings["searchLineMaxChars"]),
                 duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),
@@ -256,6 +260,10 @@ def resume_chat_turn(chat_id: str) -> dict:
                 max_edit_hunks=int(settings["maxEditHunks"]),
                 query_limit=int(settings["boardQueryLimit"]),
                 search_limit=int(settings["boardSearchLimit"]),
+                search_skip_dirs=list(settings["searchSkipDirs"]),
+                search_context_lines=int(settings["searchContextLines"]),
+                search_max_matches=int(settings["searchMaxMatches"]),
+                search_line_max_chars=int(settings["searchLineMaxChars"]),
                 duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
                 emit=lambda event_type, payload: event_bus_module.bus.publish(
                     chat_id, event_type, payload),

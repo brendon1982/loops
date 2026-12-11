@@ -263,7 +263,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   max_write_size: int = None,
                   max_edit_hunks: int = None,
                   query_limit: int = None,
-                  search_limit: int = None) -> dict:
+                  search_limit: int = None,
+                  search_skip_dirs: list = None,
+                  search_context_lines: int = None,
+                  search_max_matches: int = None,
+                  search_line_max_chars: int = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
@@ -452,6 +456,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             tool_kwargs["query_limit"] = query_limit
                         if search_limit is not None:
                             tool_kwargs["search_limit"] = search_limit
+                        if search_skip_dirs is not None:
+                            tool_kwargs["search_skip_dirs"] = search_skip_dirs
+                        if search_context_lines is not None:
+                            tool_kwargs["search_context_lines"] = (
+                                search_context_lines)
+                        if search_max_matches is not None:
+                            tool_kwargs["search_max_matches"] = (
+                                search_max_matches)
+                        if search_line_max_chars is not None:
+                            tool_kwargs["search_line_max_chars"] = (
+                                search_line_max_chars)
                         outcome = execute_tool(
                             name,
                             arguments,

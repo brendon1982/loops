@@ -330,7 +330,49 @@ class RegistryTests(unittest.TestCase):
             "one\ntwo needle here\nfour\n", encoding="utf-8")
         outcome = self.execute("search_file", {"pattern": "needle"})
         self.assertIn("matches: 1 of 1", outcome.result)
-        self.assertIn("two needle here", outcome.result)
+
+    def test_dispatch_search_file_forwards_settings(self):
+        """The search settings kwargs are forwarded into search_file."""
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = execute_tool(
+            "search_file",
+            {"pattern": "needle"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            search_context_lines=1,
+            search_max_matches=1,
+            search_line_max_chars=50,
+            search_skip_dirs=[".git"],
+        )
+        # default_context_lines=1 replaces the module constant (5).
+        self.assertIn("matches: 1 of 1", outcome.result)
+        self.assertIn("1: one", outcome.result)
+        self.assertIn("2: two needle here", outcome.result)
+        self.assertIn("3: four", outcome.result)
+        self.assertNotIn("4: ", outcome.result)
+
+    def test_dispatch_search_file_skip_dirs_excluded(self):
+        """search_skip_dirs excludes those directories from recursion."""
+        (self.workspace / "a.txt").write_text("needle here\n", encoding="utf-8")
+        skip = self.workspace / "skipme"
+        skip.mkdir()
+        (skip / "b.txt").write_text("needle there\n", encoding="utf-8")
+        outcome = execute_tool(
+            "search_file",
+            {"pattern": "needle"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            search_skip_dirs=["skipme"],
+        )
+        self.assertIn("a.txt", outcome.result)
+        self.assertNotIn("b.txt", outcome.result)
         self.assertEqual(outcome.command, "search_file needle")
         self.assertEqual(outcome.metadata["tool"], "search_file")
         self.assertEqual(outcome.metadata["pattern"], "needle")

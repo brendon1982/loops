@@ -97,7 +97,9 @@ class CliSettingsTests(unittest.TestCase):
         saved = {k: os.environ.get(k) for k in (
             "RALPH_MAX_TOKENS", "RALPH_POLL_INTERVAL",
             "RALPH_KILL_GRACE_TIMEOUT", "RALPH_TASKKILL_TIMEOUT",
-            "RALPH_MAX_WRITE_SIZE", "RALPH_MAX_EDIT_HUNKS")}
+            "RALPH_MAX_WRITE_SIZE", "RALPH_MAX_EDIT_HUNKS",
+            "RALPH_SEARCH_SKIP_DIRS", "RALPH_SEARCH_CONTEXT_LINES",
+            "RALPH_SEARCH_MAX_MATCHES", "RALPH_SEARCH_LINE_MAX_CHARS")}
         try:
             for key, value in (env or {}).items():
                 os.environ[key] = value
@@ -118,6 +120,12 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(args.taskkill_timeout, 10.0)
         self.assertEqual(args.max_write_size, 1_000_000)
         self.assertEqual(args.max_edit_hunks, 50)
+        self.assertEqual(
+            args.search_skip_dirs,
+            ",".join(sorted([".git", "__pycache__", "node_modules"])))
+        self.assertEqual(args.search_context_lines, 5)
+        self.assertEqual(args.search_max_matches, 20)
+        self.assertEqual(args.search_line_max_chars, 500)
 
     def test_flags_override_defaults(self):
         args = self._parse([
@@ -127,6 +135,10 @@ class CliSettingsTests(unittest.TestCase):
             "--taskkill-timeout", "3",
             "--max-write-size", "2048",
             "--max-edit-hunks", "7",
+            "--search-skip-dirs", ".git,logs",
+            "--search-context-lines", "2",
+            "--search-max-matches", "5",
+            "--search-line-max-chars", "120",
         ])
         self.assertEqual(args.max_tokens, 4096)
         self.assertEqual(args.poll_interval, 0.5)
@@ -134,6 +146,10 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(args.taskkill_timeout, 3.0)
         self.assertEqual(args.max_write_size, 2048)
         self.assertEqual(args.max_edit_hunks, 7)
+        self.assertEqual(args.search_skip_dirs, ".git,logs")
+        self.assertEqual(args.search_context_lines, 2)
+        self.assertEqual(args.search_max_matches, 5)
+        self.assertEqual(args.search_line_max_chars, 120)
 
     def test_env_vars_override_defaults(self):
         args = self._parse([], env={
@@ -143,6 +159,10 @@ class CliSettingsTests(unittest.TestCase):
             "RALPH_TASKKILL_TIMEOUT": "2.5",
             "RALPH_MAX_WRITE_SIZE": "4096",
             "RALPH_MAX_EDIT_HUNKS": "3",
+            "RALPH_SEARCH_SKIP_DIRS": "logs,tmp",
+            "RALPH_SEARCH_CONTEXT_LINES": "1",
+            "RALPH_SEARCH_MAX_MATCHES": "3",
+            "RALPH_SEARCH_LINE_MAX_CHARS": "80",
         })
         self.assertEqual(args.max_tokens, 8192)
         self.assertEqual(args.poll_interval, 0.1)
@@ -150,6 +170,10 @@ class CliSettingsTests(unittest.TestCase):
         self.assertEqual(args.taskkill_timeout, 2.5)
         self.assertEqual(args.max_write_size, 4096)
         self.assertEqual(args.max_edit_hunks, 3)
+        self.assertEqual(args.search_skip_dirs, "logs,tmp")
+        self.assertEqual(args.search_context_lines, 1)
+        self.assertEqual(args.search_max_matches, 3)
+        self.assertEqual(args.search_line_max_chars, 80)
 
     def test_out_of_range_values_are_rejected(self):
         cases = [
@@ -159,6 +183,9 @@ class CliSettingsTests(unittest.TestCase):
             (["--taskkill-timeout", "0"], "--taskkill-timeout"),
             (["--max-write-size", "0"], "--max-write-size"),
             (["--max-edit-hunks", "0"], "--max-edit-hunks"),
+            (["--search-context-lines", "-1"], "--search-context-lines"),
+            (["--search-max-matches", "0"], "--search-max-matches"),
+            (["--search-line-max-chars", "49"], "--search-line-max-chars"),
         ]
         for argv, flag in cases:
             with self.subTest(flag=flag):
@@ -184,6 +211,10 @@ class CliSettingsTests(unittest.TestCase):
                 "--taskkill-timeout", "3",
                 "--max-write-size", "2048",
                 "--max-edit-hunks", "7",
+                "--search-skip-dirs", ".git,logs",
+                "--search-context-lines", "2",
+                "--search-max-matches", "5",
+                "--search-line-max-chars", "120",
             ]
             with mock.patch.object(ralph, "resolve_model", return_value="fake"), \
                     mock.patch.object(
@@ -202,6 +233,10 @@ class CliSettingsTests(unittest.TestCase):
             self.assertEqual(kwargs["taskkill_timeout"], 3.0)
             self.assertEqual(kwargs["max_write_size"], 2048)
             self.assertEqual(kwargs["max_edit_hunks"], 7)
+            self.assertEqual(kwargs["search_skip_dirs"], ".git,logs")
+            self.assertEqual(kwargs["search_context_lines"], 2)
+            self.assertEqual(kwargs["search_max_matches"], 5)
+            self.assertEqual(kwargs["search_line_max_chars"], 120)
 
 
 if __name__ == "__main__":

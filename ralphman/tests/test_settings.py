@@ -52,6 +52,15 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["contextWindow"], 128000)
 
+    def test_search_setting_defaults(self):
+        """Goal 54: the search knobs default to the tool constants."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["searchSkipDirs"],
+                         [".git", "__pycache__", "node_modules", ".ralph"])
+        self.assertEqual(defaults["searchContextLines"], 5)
+        self.assertEqual(defaults["searchMaxMatches"], 20)
+        self.assertEqual(defaults["searchLineMaxChars"], 500)
+
     def test_review_pipeline_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["maxPipelineRounds"], 5)
@@ -126,6 +135,48 @@ class ValidateSettingsTest(unittest.TestCase):
         ok = loop_settings.validate_settings(
             {"progressPromptLimit": 1000})
         self.assertEqual(ok["progressPromptLimit"], 1000)
+
+    def test_search_skip_dirs_must_be_a_list_of_non_empty_strings(self):
+        for bad in (".git", {}, 5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"searchSkipDirs": bad})
+        for bad in ([""], ["  "], [5], [None]):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({"searchSkipDirs": bad})
+
+    def test_search_skip_dirs_empty_list_is_allowed(self):
+        result = loop_settings.validate_settings({"searchSkipDirs": []})
+        self.assertEqual(result["searchSkipDirs"], [])
+
+    def test_search_skip_dirs_entries_are_trimmed(self):
+        result = loop_settings.validate_settings(
+            {"searchSkipDirs": ["  .git  ", "build"]})
+        self.assertEqual(result["searchSkipDirs"], [".git", "build"])
+
+    def test_search_int_fields_must_be_integers(self):
+        for field in ("searchContextLines", "searchMaxMatches",
+                      "searchLineMaxChars"):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: "10"})
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings({field: True})
+
+    def test_search_int_range_checks(self):
+        cases = [
+            ({"searchContextLines": -1}, "Search context lines"),
+            ({"searchMaxMatches": 0}, "Search max matches"),
+            ({"searchLineMaxChars": 49}, "Search line max chars"),
+        ]
+        for data, message in cases:
+            with self.assertRaises(ValueError) as ctx:
+                loop_settings.validate_settings(data)
+            self.assertIn(message, str(ctx.exception))
+        ok = loop_settings.validate_settings(
+            {"searchContextLines": 0, "searchMaxMatches": 1,
+             "searchLineMaxChars": 50})
+        self.assertEqual(ok["searchContextLines"], 0)
+        self.assertEqual(ok["searchMaxMatches"], 1)
+        self.assertEqual(ok["searchLineMaxChars"], 50)
 
     def test_float_fields_must_be_numbers(self):
         for field in ("commandTimeout", "interval"):
@@ -403,6 +454,10 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--taskkill-timeout", "10.0",
             "--max-write-size", "1000000",
             "--max-edit-hunks", "50",
+            "--search-skip-dirs", ".git,__pycache__,node_modules,.ralph",
+            "--search-context-lines", "5",
+            "--search-max-matches", "20",
+            "--search-line-max-chars", "500",
             "--interval", "1",
             "--verbose",
         ])
@@ -458,6 +513,22 @@ class BuildRalphArgsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--taskkill-timeout") + 1], "3.0")
         self.assertEqual(args[args.index("--max-write-size") + 1], "2048")
         self.assertEqual(args[args.index("--max-edit-hunks") + 1], "7")
+
+    def test_search_settings_flow_through(self):
+        settings = loop_settings.default_settings()
+        settings.update({
+            "searchSkipDirs": [".git", "build"],
+            "searchContextLines": 3,
+            "searchMaxMatches": 50,
+            "searchLineMaxChars": 200,
+        })
+        args = loop_settings.build_ralph_args(settings)
+        self.assertEqual(args[args.index("--search-skip-dirs") + 1],
+                         ".git,build")
+        self.assertEqual(args[args.index("--search-context-lines") + 1], "3")
+        self.assertEqual(args[args.index("--search-max-matches") + 1], "50")
+        self.assertEqual(args[args.index("--search-line-max-chars") + 1],
+                         "200")
 
 
 class ResolveReviewPipelineTest(unittest.TestCase):
@@ -523,6 +594,15 @@ class ChannelParityTest(unittest.TestCase):
                            "RALPH_MAX_WRITE_SIZE"),
         "max_edit_hunks": ("maxEditHunks", "--max-edit-hunks",
                            "RALPH_MAX_EDIT_HUNKS"),
+        "search_skip_dirs": ("searchSkipDirs", "--search-skip-dirs",
+                             "RALPH_SEARCH_SKIP_DIRS"),
+        "search_context_lines": ("searchContextLines", "--search-context-lines",
+                                 "RALPH_SEARCH_CONTEXT_LINES"),
+        "search_max_matches": ("searchMaxMatches", "--search-max-matches",
+                               "RALPH_SEARCH_MAX_MATCHES"),
+        "search_line_max_chars": ("searchLineMaxChars",
+                                  "--search-line-max-chars",
+                                  "RALPH_SEARCH_LINE_MAX_CHARS"),
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
     }
 

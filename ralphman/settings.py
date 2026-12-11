@@ -78,6 +78,16 @@ DEFAULTS = {
     "taskkillTimeout": 10.0,
     "maxWriteSize": 1_000_000,
     "maxEditHunks": 50,
+    # search_file behaviour (goal 54). ``searchSkipDirs`` lists directory
+    # names skipped during workspace-wide recursion (the module constant
+    # SKIP_DIRS in tools/search_file.py plus ``.ralph``, which caused the
+    # original context blowup). The other three replace the module
+    # constants DEFAULT_CONTEXT_LINES / DEFAULT_MAX_MATCHES /
+    # MAX_LINE_CHARS; the model's per-call arguments still win.
+    "searchSkipDirs": [".git", "__pycache__", "node_modules", ".ralph"],
+    "searchContextLines": 5,
+    "searchMaxMatches": 20,
+    "searchLineMaxChars": 500,
     # Character cap for the progress record in the loop's system prompt
     # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
     # cuts the record to this limit; the v1 loop reads PROGRESS.md and
@@ -245,7 +255,8 @@ LEGACY_LOOP_PROMPT = (
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
-               "progressPromptLimit")
+               "progressPromptLimit", "searchContextLines", "searchMaxMatches",
+               "searchLineMaxChars")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -388,6 +399,16 @@ def validate_settings(data) -> dict:
         raise ValueError("Max pipeline rounds must be an integer.")
     result["maxPipelineRounds"] = max_rounds
 
+    skip_dirs = data.get("searchSkipDirs", result["searchSkipDirs"])
+    if not isinstance(skip_dirs, list):
+        raise ValueError("Search skip dirs must be a list of directory names.")
+    clean_dirs = []
+    for item in skip_dirs:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("Search skip dirs must be non-empty strings.")
+        clean_dirs.append(item.strip())
+    result["searchSkipDirs"] = clean_dirs
+
     loop_prompt = data.get("loopPrompt", result["loopPrompt"])
     if not isinstance(loop_prompt, str):
         raise ValueError("Loop prompt must be a string.")
@@ -436,6 +457,12 @@ def validate_settings(data) -> dict:
         raise ValueError("Board search limit must be at least 1.")
     if result["maxPipelineRounds"] < 1:
         raise ValueError("Max pipeline rounds must be at least 1.")
+    if result["searchContextLines"] < 0:
+        raise ValueError("Search context lines must be at least 0.")
+    if result["searchMaxMatches"] < 1:
+        raise ValueError("Search max matches must be at least 1.")
+    if result["searchLineMaxChars"] < 50:
+        raise ValueError("Search line max chars must be at least 50.")
     return result
 
 
@@ -514,6 +541,14 @@ def build_ralph_args(settings: dict) -> list:
     args.extend(["--taskkill-timeout", str(settings["taskkillTimeout"])])
     args.extend(["--max-write-size", str(int(settings["maxWriteSize"]))])
     args.extend(["--max-edit-hunks", str(int(settings["maxEditHunks"]))])
+    args.extend(["--search-skip-dirs",
+                 ",".join(str(d) for d in settings["searchSkipDirs"])])
+    args.extend(["--search-context-lines",
+                 str(int(settings["searchContextLines"]))])
+    args.extend(["--search-max-matches",
+                 str(int(settings["searchMaxMatches"]))])
+    args.extend(["--search-line-max-chars",
+                 str(int(settings["searchLineMaxChars"]))])
     args.extend(["--interval", str(settings["interval"])])
     if settings.get("verbose"):
         args.append("--verbose")

@@ -90,10 +90,14 @@ MARKER_RESERVE = 128
 #: Maximum characters of any single line printed in the output. Longer
 #: lines are centered-truncated (head + marker + tail), mirroring the
 #: head/tail style of `run_command`'s output truncation. Matching still
-#: happens on the full line; only printing is truncated.
+#: happens on the full line; only printing is truncated. The
+#: ``searchLineMaxChars`` setting is threaded in by `tools/core.py` as the
+#: effective threshold; this constant is the no-setting fallback.
 MAX_LINE_CHARS = 500
 
-# Directories skipped during recursion: heavy or irrelevant to source search.
+# Directories skipped during recursion: heavy or irrelevant to source
+# search. The ``searchSkipDirs`` setting is threaded in by `tools/core.py`;
+# this constant is the no-setting fallback.
 SKIP_DIRS = {".git", "__pycache__", "node_modules"}
 
 
@@ -102,18 +106,18 @@ def _is_binary(data: bytes) -> bool:
     return b"\x00" in data
 
 
-def _truncate_line(line: str) -> str:
+def _truncate_line(line: str, max_chars: int = MAX_LINE_CHARS) -> str:
     """Centered truncation of one line: head + marker + tail.
 
-    Lines longer than `MAX_LINE_CHARS` keep a head portion (roughly a
+    Lines longer than `max_chars` keep a head portion (roughly a
     third, like `run_command`'s output truncation) and a tail portion,
     joined by a marker naming the line's true length. Short lines are
     returned untouched.
     """
-    if len(line) <= MAX_LINE_CHARS:
+    if len(line) <= max_chars:
         return line
-    head = line[: MAX_LINE_CHARS // 3]
-    tail = line[-(MAX_LINE_CHARS // 3) :]
+    head = line[: max_chars // 3]
+    tail = line[-(max_chars // 3) :]
     marker = f"... [line truncated: {len(line)} chars] ..."
     return head + marker + tail
 
@@ -175,6 +179,7 @@ def _search_one_file(
     regex: bool,
     context: int,
     remaining: int,
+    line_max_chars: int = MAX_LINE_CHARS,
 ):
     """Search one file. Returns (header, body, matches_used) or None if skipped."""
     try:
@@ -210,7 +215,8 @@ def _search_one_file(
     body_parts = []
     for start, end in windows:
         for lineno in range(start, end + 1):
-            body_parts.append(f"{lineno + 1}: {_truncate_line(lines[lineno])}")
+            body_parts.append(
+                f"{lineno + 1}: {_truncate_line(lines[lineno], line_max_chars)}")
         body_parts.append("--")
     if body_parts and body_parts[-1] == "--":
         body_parts.pop()
@@ -227,6 +233,10 @@ def search_file(
     regex: bool = False,
     max_bytes: int | None = None,
     default_max_bytes: int | None = None,
+    default_context_lines: int | None = None,
+    default_max_matches: int | None = None,
+    skip_dirs: list[str] | None = None,
+    line_max_chars: int | None = None,
 ) -> str:
     """Search `path` (file or directory) under `workspace` for `pattern`.
 
@@ -238,23 +248,40 @@ def search_file(
     threaded in by `tools/core.py`), otherwise `DEFAULT_MAX_BYTES`. When the
     next section would exceed the budget, accumulation stops and a marker
     reports the true totals so the model can narrow the search.
+
+    The per-call `context_lines` / `max_matches` arguments always win; the
+    `default_*` parameters (the settings threaded in by `tools/core.py`)
+    only replace the module constants when the model omits the arguments.
+    `skip_dirs` replaces `SKIP_DIRS` for directory recursion, and
+    `line_max_chars` replaces `MAX_LINE_CHARS` for per-line truncation.
     """
     if pattern is None or not pattern:
         return "error: pattern must not be empty"
     if context_lines is None:
+        context_lines = default_context_lines
+    if context_lines is None:
         context_lines = DEFAULT_CONTEXT_LINES
+    if max_matches is None:
+        max_matches = default_max_matches
     if max_matches is None:
         max_matches = DEFAULT_MAX_MATCHES
     if max_bytes is None:
         max_bytes = default_max_bytes
     if max_bytes is None:
         max_bytes = DEFAULT_MAX_BYTES
+    if line_max_chars is None:
+        line_max_chars = MAX_LINE_CHARS
     if context_lines < 0:
         return "error: context_lines must be at least 0"
     if max_matches < 1:
         return "error: max_matches must be at least 1"
     if max_bytes < 1:
         return "error: max_bytes must be at least 1"
+    if line_max_chars < 50:
+        return "error: line_max_chars must be at least 50"
+    if skip_dirs is None:
+        skip_dirs = sorted(SKIP_DIRS)
+    skip_set = set(skip_dirs)
 
     if regex:
         try:
@@ -280,7 +307,7 @@ def search_file(
         candidates = []
         for root, dirs, files in os.walk(target):
             root_path = Path(root)
-            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            dirs[:] = sorted(d for d in dirs if d not in skip_set)
             for name in sorted(files):
                 candidates.append(root_path / name)
 
@@ -301,7 +328,8 @@ def search_file(
         except ValueError:
             display = str(candidate)
         result = _search_one_file(
-            candidate, display, pattern, regex, context_lines, remaining
+            candidate, display, pattern, regex, context_lines, remaining,
+            line_max_chars=line_max_chars,
         )
         if result is None:
             continue

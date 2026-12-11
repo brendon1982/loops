@@ -8,6 +8,12 @@ from pathlib import Path
 
 from .constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
 from tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.search_file import (
+    DEFAULT_CONTEXT_LINES,
+    DEFAULT_MAX_MATCHES,
+    MAX_LINE_CHARS,
+    SKIP_DIRS,
+)
 from tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -123,6 +129,38 @@ def parse_args() -> argparse.Namespace:
         "update phase (default: %d)." % DEFAULT_PROGRESS_STEPS,
     )
     parser.add_argument(
+        "--search-skip-dirs",
+        default=os.environ.get(
+            "RALPH_SEARCH_SKIP_DIRS",
+            ",".join(sorted(SKIP_DIRS))),
+        help="Comma-separated directory names skipped during search_file "
+        "recursion (default: %s)." % ",".join(sorted(SKIP_DIRS)),
+    )
+    parser.add_argument(
+        "--search-context-lines",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_SEARCH_CONTEXT_LINES", str(DEFAULT_CONTEXT_LINES))),
+        help="Default context lines for search_file matches "
+        "(default: %d)." % DEFAULT_CONTEXT_LINES,
+    )
+    parser.add_argument(
+        "--search-max-matches",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_SEARCH_MAX_MATCHES", str(DEFAULT_MAX_MATCHES))),
+        help="Default match cap for search_file (default: %d)."
+        % DEFAULT_MAX_MATCHES,
+    )
+    parser.add_argument(
+        "--search-line-max-chars",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_SEARCH_LINE_MAX_CHARS", str(MAX_LINE_CHARS))),
+        help="Per-line truncation threshold for search_file output "
+        "(default: %d)." % MAX_LINE_CHARS,
+    )
+    parser.add_argument(
         "--interval",
         type=float,
         default=float(os.environ.get("RALPH_INTERVAL", "1")),
@@ -159,4 +197,10 @@ def parse_args() -> argparse.Namespace:
         parser.error("--max-write-size must be at least 1")
     if args.max_edit_hunks < 1:
         parser.error("--max-edit-hunks must be at least 1")
+    if args.search_context_lines < 0:
+        parser.error("--search-context-lines must be at least 0")
+    if args.search_max_matches < 1:
+        parser.error("--search-max-matches must be at least 1")
+    if args.search_line_max_chars < 50:
+        parser.error("--search-line-max-chars must be at least 50")
     return args

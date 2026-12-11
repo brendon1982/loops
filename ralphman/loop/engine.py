@@ -622,6 +622,10 @@ def _execute_calls(state: _RunState, iteration: int, step: int,
                         taskkill_timeout=state.settings.taskkill_timeout,
                         max_write_size=state.settings.max_write_size,
                         max_hunks=state.settings.max_edit_hunks,
+                        search_skip_dirs=state.settings.search_skip_dirs,
+                        search_context_lines=state.settings.search_context_lines,
+                        search_max_matches=state.settings.search_max_matches,
+                        search_line_max_chars=state.settings.search_line_max_chars,
                         board_path=state.settings.board_path,
                         progress_read=(
                             state.progress_store.read

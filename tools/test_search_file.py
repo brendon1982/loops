@@ -295,6 +295,74 @@ class SearchFileTests(unittest.TestCase):
         self.assertIn(_line_marker(length), result)
         self.assertNotIn(_line_marker(MAX_LINE_CHARS), result)
 
+    def test_custom_line_max_chars_truncates_at_configured_length(self):
+        # A 300-char line is under the module default (500) but over a
+        # custom threshold of 100: it must be truncated at 100.
+        length = 300
+        self._make_long_line_file(length)
+        result = search_file(
+            "needle", self.workspace, "long.txt", context_lines=0,
+            line_max_chars=100,
+        )
+        self.assertIn(_line_marker(length), result)
+        head = "x" * (100 // 3)
+        tail = "y" * (100 // 3)
+        self.assertIn(f"3: {head}{_line_marker(length)}{tail}", result)
+        self.assertNotIn("x" * (100 // 3 + 1), result)
+
+    def test_line_max_chars_below_minimum_is_rejected(self):
+        result = search_file(
+            "needle", self.workspace, "sample.txt", line_max_chars=49
+        )
+        self.assertIn("error", result)
+
+    def test_custom_skip_dirs_excludes_those_directories(self):
+        for name in ("build", "dist"):
+            d = self.workspace / name
+            d.mkdir()
+            (d / "junk.txt").write_text("needle\n", encoding="utf-8")
+        result = search_file(
+            "needle", self.workspace, ".",
+            skip_dirs=["build", "dist", "__pycache__", "node_modules", ".git"],
+        )
+        self.assertNotIn("build", result)
+        self.assertNotIn("dist", result)
+        self.assertIn("path: sample.txt", result)
+
+    def test_empty_skip_dirs_searches_everything(self):
+        d = self.workspace / "__pycache__"
+        d.mkdir()
+        (d / "junk.txt").write_text("needle\n", encoding="utf-8")
+        result = search_file("needle", self.workspace, ".", skip_dirs=[])
+        self.assertIn("__pycache__", result)
+
+    def test_default_context_lines_used_when_model_omits_argument(self):
+        # The model passes no context_lines; the setting default (1)
+        # replaces the module constant (5).
+        result = search_file(
+            "needle here", self.workspace, "sample.txt",
+            default_context_lines=1,
+        )
+        self.assertIn("3: gamma", result)
+        self.assertIn("5: epsilon", result)
+        self.assertNotIn("1: alpha", result)
+
+    def test_default_max_matches_used_when_model_omits_argument(self):
+        result = search_file(
+            "needle", self.workspace, "sample.txt",
+            default_max_matches=1,
+        )
+        self.assertIn("matches: 1 of 2 (truncated)", result)
+
+    def test_per_call_arguments_win_over_settings_defaults(self):
+        result = search_file(
+            "needle", self.workspace, "sample.txt",
+            context_lines=0, default_context_lines=5,
+            max_matches=1, default_max_matches=2,
+        )
+        self.assertIn("matches: 1 of 2 (truncated)", result)
+        self.assertNotIn("3: gamma", result)
+
     def test_matching_uses_full_line_not_truncated_printing(self):
         # A pattern occurring only in the truncated-away middle of a long
         # line still counts as a match (matching on the full line).

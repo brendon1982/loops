@@ -382,6 +382,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
         max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
         max_hunks: int = DEFAULT_MAX_HUNKS,
+        search_skip_dirs: list[str] | None = None,
+        search_context_lines: int = None,
+        search_max_matches: int = None,
+        search_line_max_chars: int = None,
         query_limit: int = None,
         search_limit: int = None,
         board_path: str | None = None,
@@ -403,11 +407,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         defaults to the value the tool module used to hard-code, so direct
         callers and tests are unaffected.
 
-        ``query_limit`` / ``search_limit`` (optional) replace the row /
-        card caps ``board_query`` / ``board_search`` use when the caller
-        omits ``limit``; ``None`` keeps the value the tool module
-        hard-codes (100 / 20), so direct callers and tests are
-        unaffected.
+        ``search_skip_dirs`` / ``search_context_lines`` /
+        ``search_max_matches`` / ``search_line_max_chars`` (optional) are
+        the ``search_file`` settings (goal 54): the skip-dir list for
+        directory recursion, the default context-lines / max-matches
+        (the model's per-call arguments still win), and the per-line
+        truncation threshold. ``None`` keeps the values the tool module
+        hard-codes, so direct callers and tests are unaffected.
 
         ``board_path`` (optional) is the Kanban board database the board
         tools operate on. It is forwarded to the board tool dispatch
@@ -496,6 +502,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 max_matches=arguments.get("max_matches"),
                 regex=bool(arguments.get("regex", False)),
                 default_max_bytes=max_output,
+                default_context_lines=search_context_lines,
+                default_max_matches=search_max_matches,
+                skip_dirs=search_skip_dirs,
+                line_max_chars=search_line_max_chars,
             )
             return ToolOutcome(
                 result=result,

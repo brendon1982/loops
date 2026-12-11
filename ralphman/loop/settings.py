@@ -34,6 +34,12 @@ from shared.constants import (
     DUPLICATE_WARN_AT,
 )
 from tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.search_file import (
+    DEFAULT_CONTEXT_LINES,
+    DEFAULT_MAX_MATCHES,
+    MAX_LINE_CHARS,
+    SKIP_DIRS,
+)
 from tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -77,6 +83,18 @@ class Settings:
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE
     #: Maximum number of hunks in a single ``edit_file`` call.
     max_edit_hunks: int = DEFAULT_MAX_HUNKS
+    #: Directory names skipped during ``search_file`` recursion
+    #: (``searchSkipDirs``).
+    search_skip_dirs: list[str] | None = None
+    #: Default context lines for ``search_file`` matches
+    #: (``searchContextLines``); the model's per-call argument wins.
+    search_context_lines: int = DEFAULT_CONTEXT_LINES
+    #: Default max matches for ``search_file`` (``searchMaxMatches``);
+    #: the model's per-call argument wins.
+    search_max_matches: int = DEFAULT_MAX_MATCHES
+    #: Per-line truncation threshold for ``search_file`` output
+    #: (``searchLineMaxChars``).
+    search_line_max_chars: int = MAX_LINE_CHARS
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
     #: head+tail-cuts the record to this limit.
@@ -86,3 +104,7 @@ class Settings:
     #: (``<workspace>/ralphman/data/board.db``); the scheduler passes the
     #: configured value from ``ralphman/paths.py``.
     board_path: str | None = None
+
+    def __post_init__(self):
+        if self.search_skip_dirs is None:
+            self.search_skip_dirs = sorted(SKIP_DIRS)

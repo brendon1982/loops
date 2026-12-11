@@ -25,6 +25,10 @@ const SETTINGS = {
   maxEditHunks: 50,
   boardQueryLimit: 100,
   boardSearchLimit: 20,
+  searchSkipDirs: [".git", "__pycache__", "node_modules", ".ralph"],
+  searchContextLines: 5,
+  searchMaxMatches: 20,
+  searchLineMaxChars: 500,
   interval: 1,
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
@@ -65,6 +69,10 @@ describe("Settings view", () => {
       settingMaxEditHunks: dom.getElementById("setting-max-edit-hunks"),
       settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
       settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
+      settingSearchSkipDirs: dom.getElementById("setting-search-skip-dirs"),
+      settingSearchContextLines: dom.getElementById("setting-search-context-lines"),
+      settingSearchMaxMatches: dom.getElementById("setting-search-max-matches"),
+      settingSearchLineMaxChars: dom.getElementById("setting-search-line-max-chars"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
@@ -113,6 +121,7 @@ describe("Settings view", () => {
     "Loop progress record",
     "Loop prompt",
     "Tool limits",
+    "Search",
     "Command tool execution",
     "Chat",
     "Review",
@@ -122,7 +131,7 @@ describe("Settings view", () => {
     setup();
     const sections = el.settingsForm.children.filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(8);
+    expect(sections).toHaveLength(9);
     const headings = sections.map((s) => s.children.find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -142,9 +151,11 @@ describe("Settings view", () => {
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
       "setting-board-query-limit", "setting-board-search-limit",
+      "setting-search-skip-dirs", "setting-search-context-lines",
+      "setting-search-max-matches", "setting-search-line-max-chars",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(22);
+    expect(fieldIds).toHaveLength(26);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -168,9 +179,11 @@ describe("Settings view", () => {
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
       "setting-board-query-limit", "setting-board-search-limit",
+      "setting-search-skip-dirs", "setting-search-context-lines",
+      "setting-search-max-matches", "setting-search-line-max-chars",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(22);
+    expect(fieldIds).toHaveLength(26);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -225,6 +238,10 @@ describe("Settings view", () => {
     expect(el.settingMaxEditHunks.value).toBe("50");
     expect(el.settingBoardQueryLimit.value).toBe("100");
     expect(el.settingBoardSearchLimit.value).toBe("20");
+    expect(el.settingSearchSkipDirs.value).toBe(".git, __pycache__, node_modules, .ralph");
+    expect(el.settingSearchContextLines.value).toBe("5");
+    expect(el.settingSearchMaxMatches.value).toBe("20");
+    expect(el.settingSearchLineMaxChars.value).toBe("500");
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.checked).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
@@ -745,6 +762,65 @@ describe("Settings view", () => {
     const ok = await mod.save();
     expect(ok).toBe(false);
     expect(el.settingsMessage.textContent).toContain("Board search limit");
+  });
+
+  it("rejects a search context lines below 0", async () => {
+    setup();
+    await mod.refresh();
+    el.settingSearchContextLines.value = "-1";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Search context lines");
+  });
+
+  it("rejects a search max matches below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingSearchMaxMatches.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Search max matches");
+  });
+
+  it("rejects a search line max chars below 50", async () => {
+    setup();
+    await mod.refresh();
+    el.settingSearchLineMaxChars.value = "49";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Search line max chars");
+  });
+
+  it("accepts an empty search skip dirs list", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingSearchSkipDirs.value = "";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+    expect(fetchMock.lastBody.searchSkipDirs).toEqual([]);
+  });
+
+  it("sends the search settings in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingSearchSkipDirs.value = ".git, logs";
+    el.settingSearchContextLines.value = "2";
+    el.settingSearchMaxMatches.value = "5";
+    el.settingSearchLineMaxChars.value = "120";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.searchSkipDirs).toEqual([".git", "logs"]);
+    expect(fetchMock.lastBody.searchContextLines).toBe(2);
+    expect(fetchMock.lastBody.searchMaxMatches).toBe(5);
+    expect(fetchMock.lastBody.searchLineMaxChars).toBe(120);
   });
 
   it("rejects a progress prompt limit below 1000", async () => {
