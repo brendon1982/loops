@@ -209,10 +209,9 @@ function createChatModule(deps) {
       + " chat-message-collapsible chat-message-collapsible-"
       + message.role;
     if (roleLabel) {
-      const role = document.createElement("div");
-      role.className = "chat-message-role";
-      role.textContent = roleLabel;
-      div.appendChild(role);
+      // Tool messages never carry usage, so the readout is a no-op
+      // here; buildRoleLine keeps the role line consistent anyway.
+      div.appendChild(buildRoleLine(message, roleLabel));
     }
     // Append first, then configure via the appendChild return value: the
     // browser upgrades the element on insertion, and the returned node is
@@ -236,6 +235,46 @@ function createChatModule(deps) {
       });
     }
     return div;
+  }
+
+  // Build the role-label line: the label on the left, and — when the
+  // message carries usage — a right-aligned token readout on the same
+  // line (goal 55). The line is a flex row so the readout sits flush
+  // right without disturbing the label's own styling.
+  function buildRoleLine(message, label) {
+    const line = document.createElement("div");
+    line.className = "chat-message-role-line";
+    const role = document.createElement("div");
+    role.className = "chat-message-role";
+    role.textContent = label;
+    line.appendChild(role);
+    const readout = buildUsageReadout(message.usage);
+    if (readout) line.appendChild(readout);
+    return line;
+  }
+
+  // Build the per-message token readout from a raw OpenAI-style usage
+  // dict: "5.8k in / 67 out", plus a "· 5.8k cached" suffix when the
+  // prompt tokens included cached ones. Returns null when usage is
+  // absent or malformed (non-numeric counts): never zeros, never
+  // garbage — the same discipline as the context meter.
+  function buildUsageReadout(usage) {
+    if (!usage || typeof usage !== "object") return null;
+    const prompt = Number(usage.prompt_tokens);
+    const completion = Number(usage.completion_tokens);
+    if (!(prompt >= 0) || !(completion >= 0)) return null;
+    const details = usage.prompt_tokens_details;
+    const cached = details ? Number(details.cached_tokens) : 0;
+    const readout = document.createElement("span");
+    readout.className = "chat-message-usage";
+    let text = formatTokens(prompt) + " in / " + formatTokens(completion)
+      + " out";
+    if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
+    readout.textContent = text;
+    // Exact raw numbers on hover for debugging individual tool calls.
+    readout.title = "prompt: " + prompt + ", completion: " + completion
+      + ", cached: " + (cached > 0 ? cached : 0);
+    return readout;
   }
 
   // Append one message to the thread, skipping seqs already rendered.
@@ -263,10 +302,8 @@ function createChatModule(deps) {
         div.appendChild(buildCollapsibleBubble(
           message, null, toolCallSummary(call), toolCallDetail(call)));
       }
-      const role = document.createElement("div");
-      role.className = "chat-message-role";
-      role.textContent = message.role;
-      div.insertBefore(role, div.children[0]);
+      div.insertBefore(buildRoleLine(message, message.role),
+        div.children[0]);
     } else if (message.role === "tool") {
       div = buildCollapsibleBubble(
         message, "tool result", toolResultSummary(message.content),
@@ -274,13 +311,10 @@ function createChatModule(deps) {
     } else {
       div = document.createElement("div");
       div.className = "chat-message chat-message-" + message.role;
-      const role = document.createElement("div");
-      role.className = "chat-message-role";
-      role.textContent = message.role;
       const body = document.createElement("pre");
       body.className = "chat-message-body";
       body.textContent = message.content || "";
-      div.appendChild(role);
+      div.appendChild(buildRoleLine(message, message.role));
       div.appendChild(body);
     }
     // Stick-to-bottom: decide whether to follow *before* appending. The

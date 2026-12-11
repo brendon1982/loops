@@ -1,7 +1,7 @@
-# Goal 51: Fix the browser-breaking `children.find` calls in app code
+# Goal 63: Fix the browser-breaking `children.find` calls in app code
 
-Depends on goal 50 (the browser-faithful harness + the red
-regression tests). Do not start until goal 50's expected-red state is
+Depends on goal 62 (the browser-faithful harness + the red
+regression tests). Do not start until goal 62's expected-red state is
 confirmed in PROGRESS.md.
 
 ## The bug
@@ -16,7 +16,7 @@ chat list item never updates, and the stale title only corrects on
 the next `refresh()`.
 
 Goal 50 made the harness browser-faithful so these failures are now
-observable in the JS test suite (the red tests listed in goal 50's
+observable in the JS test suite (the red tests listed in goal 62's
 PROGRESS.md notes).
 
 ## What to fix
@@ -45,7 +45,7 @@ The 7 sites (verify line numbers against current code):
 For the class-based lookups (sites 2-7), prefer
 `Array.from(element.children).find(...)` or the element's existing
 `find`/`querySelector` helper — whichever matches the surrounding
-style. Do NOT add `find` to the harness collection (goal 50 forbids
+style. Do NOT add `find` to the harness collection (goal 62 forbids
 it); the app must use browser-valid APIs only.
 
 Also sweep `ralphman/static/js/**` for any other array-method call on
@@ -56,7 +56,7 @@ before declaring done.
 ## Constraints
 
 - App code only: no harness changes, no test changes needed (the
-  goal-50 regression tests are the acceptance criteria).
+  goal-62 regression tests are the acceptance criteria).
 - Keep the in-place-update discipline (no full re-render, no flicker)
   in `updateListItemTitle`.
 - Follow existing code style and comment conventions.
@@ -67,7 +67,7 @@ before declaring done.
   children\.filter\|children\.map\|children\.forEach\|children\.indexOf\|
   children\.slice" ralphman/static/js/` returns nothing.
 - `node ralphman/tests/run-all.js`: fully green, including the
-  goal-50 regression tests (the exact tests that were red per
+  goal-62 regression tests (the exact tests that were red per
   PROGRESS.md).
 - `python run_tests.py` fully green.
 - Manual sanity check (optional but recommended): reload the UI,

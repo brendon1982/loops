@@ -1,4 +1,4 @@
-# Goal 50: Browser-faithful `children` in the test harness (make the rename bug observable)
+# Goal 62: Browser-faithful `children` in the test harness (make the rename bug observable)
 
 Depends on nothing. Goal 51 (the app-side fix) depends on this goal.
 
@@ -88,12 +88,12 @@ Everything else must be green: all other JS test files, and the full
 Python suite (`python run_tests.py`) is untouched by this goal.
 
 Record the exact failing test names and error messages in
-PROGRESS.md so goal 51 can confirm it fixed precisely these.
+PROGRESS.md so goal 63 can confirm it fixed precisely these.
 
 ## Constraints
 
 - Do NOT change any app code (`ralphman/static/js/**`) in this goal —
-  the app fix is goal 51. The red suite is the point.
+  the app fix is goal 63. The red suite is the point.
 - Do not weaken the harness to keep tests green (e.g. no
   `find`-shim on the collection).
 - Keep the harness's existing style and comment discipline.
@@ -110,4 +110,4 @@ PROGRESS.md so goal 51 can confirm it fixed precisely these.
 - `node ralphman/tests/run-all.js`: every failure is a
   `children.find` TypeError in chat/board app code — nothing else.
 - `python run_tests.py` fully green.
-- PROGRESS.md lists the expected-red tests for goal 51.
+- PROGRESS.md lists the expected-red tests for goal 63.

@@ -861,8 +861,10 @@ describe("Chat view", () => {
     const messages = messageDivs();
     expect(messages).toHaveLength(3);
     // The wrapper carries the "assistant" role label exactly once.
+    // The label sits inside the role line (goal 55), so search the
+    // whole subtree rather than only the direct children.
     const wrapper = messages[0];
-    const wrapperRoles = wrapper.children.filter(
+    const wrapperRoles = wrapper.findAll(
       (c) => c.hasClass("chat-message-role"));
     expect(wrapperRoles).toHaveLength(1);
     expect(wrapperRoles[0].textContent).toBe("assistant");
@@ -878,7 +880,7 @@ describe("Chat view", () => {
     }
     // Standalone tool-result bubbles still show their "tool result" label.
     for (const result of [messages[1], messages[2]]) {
-      const roles = result.children.filter(
+      const roles = result.findAll(
         (c) => c.hasClass("chat-message-role"));
       expect(roles).toHaveLength(1);
       expect(roles[0].textContent).toBe("tool result");
@@ -1497,6 +1499,119 @@ describe("Chat view", () => {
     await flush();
     expect(contextMeter().hidden).toBeTruthy();
     expect(contextMeter().textContent).toBe("");
+  });
+
+  // -- per-message token readout (goal 55) -------------------------------
+
+  function usageReadouts() {
+    const out = [];
+    for (const div of messageDivs()) {
+      out.push(...div.findAll((node) => node.hasClass("chat-message-usage")));
+    }
+    return out;
+  }
+
+  it("renders a right-aligned token readout on the role line", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "hello" },
+          { seq: 2, role: "assistant", content: "hi there",
+            usage: {
+              prompt_tokens: 5800, completion_tokens: 67,
+              total_tokens: 5867,
+              prompt_tokens_details: { cached_tokens: 4096 },
+            } },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const divs = messageDivs();
+    // The readout lives on the role-label line, after the label.
+    const line = divs[1].find((node) => node.hasClass("chat-message-role-line"));
+    expect(line).toBeTruthy();
+    const readout = line.find((node) => node.hasClass("chat-message-usage"));
+    expect(readout).toBeTruthy();
+    // Compact counts plus the cached suffix (a subset of the prompt).
+    expect(readout.textContent).toBe("5.8k in / 67 out \u00b7 4.1k cached");
+    // The exact raw numbers are on the tooltip for debugging.
+    expect(readout.title).toContain("5800");
+    expect(readout.title).toContain("67");
+    expect(readout.title).toContain("4096");
+    // The user message carries no usage: no readout at all.
+    expect(divs[0].find((node) => node.hasClass("chat-message-usage")))
+      .toBe(null);
+  });
+
+  it("renders no readout when usage is absent or malformed", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "assistant", content: "old chat, pre-migration" },
+          { seq: 2, role: "assistant", content: "garbage",
+            usage: { prompt_tokens: "lots", completion_tokens: null } },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // No badge, no zeros, no placeholder — nothing at all.
+    expect(usageReadouts()).toHaveLength(0);
+    for (const div of messageDivs()) {
+      expect(div.textContent).not.toContain("in /");
+    }
+  });
+
+  it("omits the cached suffix when cached_tokens is zero", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "assistant", content: "no cache",
+            usage: {
+              prompt_tokens: 1200, completion_tokens: 34,
+              total_tokens: 1234,
+              prompt_tokens_details: { cached_tokens: 0 },
+            } },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const readouts = usageReadouts();
+    expect(readouts).toHaveLength(1);
+    expect(readouts[0].textContent).toBe("1.2k in / 34 out");
+    expect(readouts[0].textContent).not.toContain("cached");
+  });
+
+  it("renders the readout on live message events identically", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+      content: "live", usage: {
+        prompt_tokens: 900, completion_tokens: 12,
+        total_tokens: 912,
+      } });
+    const divs = messageDivs();
+    const readouts = usageReadouts();
+    expect(readouts).toHaveLength(1);
+    expect(readouts[0].textContent).toBe("900 in / 12 out");
+    // The readout sits on the role line of the live message.
+    const line = divs[divs.length - 1]
+      .find((node) => node.hasClass("chat-message-role-line"));
+    expect(line.find((node) => node.hasClass("chat-message-usage")))
+      .toBe(readouts[0]);
   });
 
   it("shows API errors in the message line", async () => {
