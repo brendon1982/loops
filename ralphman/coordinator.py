@@ -84,7 +84,19 @@ Crash recovery
 :meth:`Coordinator.recover` (server startup) marks the in-flight
 pipeline runs of features left in ``reviewing`` as ``failed`` and
 flags the feature ``attention`` with an explanatory note. The user
-decides whether to re-run; a partial pipeline is never auto-re-run.
+decides whether to re-run; a partial pipeline is never auto-re-run
+(goal 33, Option A: the round is *not* re-queued automatically — a
+step that crashed the process may crash it again in a loop).
+
+Goal 33 adds the replay capability around that degradation:
+
+* every stale run's recovery also publishes a durable
+  ``pipeline.interrupted`` event (feature channel + board channel),
+  so the UI/agent can see what happened and a re-run is one action
+  away;
+* :meth:`Coordinator.recover` also runs the startup cursor hygiene
+  (:meth:`events_log.EventLog.reset_lagging_cursors`), so a restart
+  never strands a durable-queue consumer behind the pruned window.
 """
 
 from __future__ import annotations
@@ -115,6 +127,11 @@ REFRESH_INTERVAL = 2.0
 
 #: Error text used by :meth:`Coordinator.recover` for stale runs.
 RECOVERY_ERROR = "pipeline run died with server shutdown"
+
+#: The durable event type published for every stale run recovered at
+#: startup (goal 33, Option A): the UI/agent sees what happened and a
+#: re-run is one action away. The round is never auto-re-queued.
+PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
 
 #: The goal text template for materialized proposals.
 GOAL_TEXT_TEMPLATE = "{title}\n\n{body}\n\nRationale: {rationale}"
@@ -235,9 +252,22 @@ class Coordinator:
         (``running``) run of such a feature is marked ``failed`` with
         the recovery outcome, and the feature is flagged
         ``attention`` with an explanatory note. The partial pipeline
-        is never auto-re-run — the user decides. Returns the list of
-        recovered feature ids.
+        is never auto-re-run — the user decides (goal 33, Option A).
+
+        Goal 33 additions around the existing behaviour:
+
+        * every stale run also publishes a durable
+          ``pipeline.interrupted`` event (the feature channel plus the
+          board channel), so the UI/agent can see what happened and a
+          re-run is one action away;
+        * the startup cursor hygiene runs first
+          (:meth:`events_log.EventLog.reset_lagging_cursors`): a
+          consumer cursor behind the pruned window is reset per the
+          documented rule, so a restart never strands a consumer.
+
+        Returns the list of recovered feature ids.
         """
+        self._reset_lagging_cursors()
         recovered = []
         for feature in self.store.features_by_status().get("reviewing", []):
             feature_id = feature["id"]
@@ -246,10 +276,58 @@ class Coordinator:
             for run in stale:
                 self.store.finish_pipeline_run(
                     run["id"], "failed", outcome=RECOVERY_ERROR)
+                self._publish_interrupted(feature_id, run)
             self.store.update_feature(feature_id, needs_attention=1)
             self._note_attention(feature_id, RECOVERY_ERROR)
             recovered.append(feature_id)
         return recovered
+
+    def _reset_lagging_cursors(self) -> None:
+        """Startup cursor hygiene (goal 33): reset lagging cursors.
+
+        Best-effort: a failure here must never block the rest of the
+        recovery (the per-read clamp in ``read_events`` is the
+        backstop anyway).
+        """
+        try:
+            events_log.reset_lagging_cursors()
+        except Exception:  # noqa: BLE001 - hygiene is best-effort
+            pass
+
+    def _publish_interrupted(self, feature_id: str, run: dict) -> None:
+        """Publish the durable ``pipeline.interrupted`` event (goal 33).
+
+        The event rides the feature's channel (the UI reconciles from
+        the feature view) and the board channel (wrapped as
+        ``{type, data}``, the ``scheduler_status`` convention), so the
+        board view sees the interruption without a second
+        subscription. Best-effort: recovery must never die because the
+        publish hiccuped.
+        """
+        payload = {
+            "type": PIPELINE_INTERRUPTED_EVENT,
+            "featureId": feature_id,
+            "runId": run["id"],
+            "round": run.get("round"),
+            "outcome": RECOVERY_ERROR,
+        }
+        try:
+            # Publish directly on the durable log (the feature channel
+            # plus the board channel, the ``{type, data}``
+            # convention). Deliberately NOT via
+            # ``board_api._publish_pipeline``: the board_api module may
+            # be a distinct import object whose default log differs
+            # from the coordinator's ``events_log`` (goal 33), and the
+            # durable row is the point of the event.
+            events_log.publish(
+                events_log.FEATURE_CHANNEL_PREFIX + feature_id,
+                PIPELINE_INTERRUPTED_EVENT, payload)
+            events_log.publish(
+                events_log.BOARD_CHANNEL, PIPELINE_INTERRUPTED_EVENT,
+                {"type": PIPELINE_INTERRUPTED_EVENT,
+                 "data": payload})
+        except Exception:  # noqa: BLE001 - recovery never dies here
+            pass
 
     # -- scheduler hooks (cheap; called inline on the scheduler thread) --------
 

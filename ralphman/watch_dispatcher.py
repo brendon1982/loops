@@ -44,6 +44,15 @@ Design (settled per the goal)
 * **Failure handling**: a chat deleted between fire and delivery
   expires the subscription and the notification is dropped silently
   (logged).
+* **Delivery replay (goal 33)**: a subscription marked ``fired`` by a
+  process that died before the notification pair reached the chat
+  store is delivered exactly once by the restarted process
+  (:meth:`WatchDispatcher._deliver_fired`, run at startup and by the
+  housekeeping sweep). The message pair itself is the delivery
+  marker: a chat whose tail is a watch notification is considered
+  delivered; otherwise the pair is (re-)appended and the resume turn
+  requested. The fire stays idempotent (goal 29) — the replay only
+  ever re-delivers, never re-fires.
 """
 
 from __future__ import annotations
@@ -166,11 +175,21 @@ class WatchDispatcher:
         return thread is not None and thread.is_alive()
 
     def start(self) -> None:
-        """Start the consumer thread. No-op when already running."""
+        """Start the consumer thread. No-op when already running.
+
+        The goal 33 delivery replay runs first: a subscription fired
+        by the previous process but never delivered (the pair never
+        reached the chat store) is delivered exactly once before the
+        consumer thread starts polling.
+        """
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop_event.clear()
+            try:
+                self._deliver_fired()
+            except Exception:  # noqa: BLE001 - the replay is best-effort
+                pass
             self._thread = threading.Thread(
                 target=self._run, name="ralphman-watch-dispatcher",
                 daemon=True)
@@ -718,6 +737,72 @@ class WatchDispatcher:
             return []
         return rows[-HISTORY_ROWS:]
 
+    def _deliver_fired(self) -> int:
+        """Deliver every ``fired`` subscription whose pair is missing.
+
+        The goal 33 replay path: a subscription marked ``fired`` by a
+        process that died before the notification pair reached the chat
+        store is delivered exactly once by the restarted process. The
+        delivery marker is the message pair itself (the last two
+        messages of the chat carrying the watch tool call): a chat
+        whose last pair is a watch notification is considered
+        delivered; otherwise the pair is (re-)appended and the resume
+        turn requested. Returns the number of deliveries performed.
+        """
+        delivered = 0
+        for sub in self._fired_subscriptions():
+            if self._delivered(sub):
+                continue
+            try:
+                self.chat_store.get_chat(sub["chat_id"])
+            except Exception:  # noqa: BLE001 - the chat is gone
+                self._log_drop(sub, "chat deleted before delivery")
+                continue
+            target = (self._card(sub["target_id"]) if sub["target_kind"] == "goal"
+                      else self._feature(sub["target_id"]))
+            if target is None:
+                continue  # the target vanished: nothing to deliver
+            self._start_delivery(sub, target)
+            delivered += 1
+        return delivered
+
+    def _fired_subscriptions(self) -> list:
+        """Every ``fired`` subscription row, oldest first."""
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                rows = conn.execute(
+                    "SELECT id, chat_id, target_kind, target_id, condition, "
+                    "status, created, fired_at FROM watch_subscriptions "
+                    "WHERE status = ? ORDER BY id",
+                    (watch_support.STATUS_FIRED,)).fetchall()
+            return [dict(row) for row in rows]
+        except Exception:  # noqa: BLE001 - an empty replay is not fatal
+            return []
+
+    def _delivered(self, sub: dict) -> bool:
+        """True when the subscription's notification pair is in the chat.
+
+        The pair is the delivery marker: the chat's last two messages
+        are the assistant message carrying a watch tool call and its
+        ``tool`` result. A chat whose tail is not a watch pair has not
+        received this notification (the pair was lost with the process
+        that fired the subscription).
+        """
+        try:
+            messages = self.chat_store.list_messages(sub["chat_id"])
+        except Exception:  # noqa: BLE001 - an unreadable chat replays
+            return False
+        if len(messages) < 2:
+            return False
+        last, second_last = messages[-1], messages[-2]
+        if (last.get("role") == "tool"
+                and second_last.get("role") == "assistant"
+                and second_last.get("tool_calls")):
+            call_id = last.get("tool_call_id")
+            if call_id and call_id == second_last["tool_calls"][0].get("id"):
+                return True
+        return False
+
     # -- the sweep backstop ------------------------------------------------------
 
     def sweep(self) -> int:
@@ -735,6 +820,10 @@ class WatchDispatcher:
                 fired += self.evaluate_goal(sub["target_id"])
             else:
                 fired += self.evaluate_feature(sub["target_id"])
+        # Goal 33 delivery replay: a subscription fired by a process
+        # that died before the notification pair was stored is
+        # delivered exactly once here (the pair is the marker).
+        fired += self._deliver_fired()
         return fired
 
     # -- subscription queries ----------------------------------------------------

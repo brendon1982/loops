@@ -221,6 +221,35 @@ class EventLogTests(unittest.TestCase):
         rows = self.log.read_events("consumer-a")
         self.assertEqual([r["seq"] for r in rows], [3])
 
+    def test_reset_lagging_cursors_resets_per_policy(self):
+        # Goal 33 cursor hygiene: the startup validation resets every
+        # cursor behind the pruned window per the documented rule
+        # (clamp to the oldest surviving seq minus one); cursors inside
+        # the window are left untouched.
+        self.log.publish("board", "card_created", {"cardId": "c1"})
+        self.log.publish("board", "card_updated", {"cardId": "c1"})
+        self.log.publish("board", "card_moved", {"cardId": "c1"})
+        self.log.ack("lagging", 1)   # behind the pruned window
+        self.log.ack("current", 2)   # inside the window
+        self.log.ack("ahead", 99)    # ahead of the log: untouched
+        # Prune with a row-count cap: rows 1-2 fall out of the window.
+        capped = events_log.EventLog(self.db_path, journal_mode="OFF",
+                                     max_rows=1)
+        deleted = capped.prune()
+        self.assertEqual(deleted, 2)
+        reset = self.log.reset_lagging_cursors()
+        self.assertEqual(reset, {"lagging": {"from": 1, "to": 2}})
+        # The lagging cursor was reset: the consumer re-reads from the
+        # oldest surviving row and keeps receiving everything after.
+        self.assertEqual(self.log.get_cursor("lagging"), 2)
+        rows = self.log.read_events("lagging")
+        self.assertEqual([r["seq"] for r in rows], [3])
+        # The other cursors are untouched.
+        self.assertEqual(self.log.get_cursor("current"), 2)
+        self.assertEqual(self.log.get_cursor("ahead"), 99)
+        # A second call is a no-op (nothing lags any more).
+        self.assertEqual(self.log.reset_lagging_cursors(), {})
+
     def test_prune_row_count_cap(self):
         log = events_log.EventLog(self.db_path, journal_mode="OFF",
                                   max_rows=5)

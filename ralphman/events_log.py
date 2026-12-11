@@ -68,6 +68,11 @@ Durable topics (written to ``events_log`` by the retrofit sites in
   feature's cards are all done (``running -> reviewing``); the
   pipeline consumer thread reads it and runs the review pipeline off
   the scheduler thread.
+* ``pipeline.interrupted`` — crash recovery (goal 33): the
+  coordinator's ``recover()`` publishes it for every stale ``running``
+  pipeline run it fails at startup, so the UI/agent can see what
+  happened and a re-run is one action away (the user still decides —
+  the round is never auto-re-queued).
 
 UI-only topics (in-memory bus only, never durable): the chat channels
 (``<chat-id>`` with ``chat_updated`` / ``turn_error``) and the
@@ -323,6 +328,71 @@ class EventLog:
         finally:
             conn.close()
 
+    def oldest_seq(self) -> int:
+        """The lowest surviving ``seq`` in the log (0 when empty)."""
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
+        try:
+            row = conn.execute(
+                "SELECT MIN(seq) AS m FROM events_log").fetchone()
+            return int(row["m"]) if row and row["m"] is not None else 0
+        finally:
+            conn.close()
+
+    def list_consumers(self) -> list[str]:
+        """Every consumer name with a cursor row, sorted."""
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
+        try:
+            rows = conn.execute(
+                "SELECT consumer FROM event_cursors ORDER BY consumer").fetchall()
+            return [str(r["consumer"]) for r in rows]
+        finally:
+            conn.close()
+
+    def reset_lagging_cursors(self) -> dict:
+        """Startup cursor hygiene (goal 33): reset cursors behind pruning.
+
+        Validates every consumer cursor against the pruned window and
+        applies the documented reset rule (goal 27): a cursor that
+        points at deleted rows is clamped forward to the oldest
+        surviving ``seq`` minus one, so the consumer re-reads from the
+        oldest surviving row and never stays stuck on rows that no
+        longer exist. Cursors inside the window (or ahead of it) are
+        left untouched.
+
+        Returns ``{consumer: {"from": old_seq, "to": new_seq}}`` for
+        the cursors that were reset (empty when nothing lagged).
+        """
+        conn = sqlite_conn.connect(self.db_path,
+                                   journal_mode=self.journal_mode)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                "SELECT consumer, last_seq FROM event_cursors").fetchall()
+            row = conn.execute(
+                "SELECT MIN(seq) AS m FROM events_log").fetchone()
+            oldest = int(row["m"]) if row and row["m"] is not None else 0
+            reset = {}
+            if oldest:
+                floor = oldest - 1
+                for r in rows:
+                    if int(r["last_seq"]) < floor:
+                        conn.execute(
+                            "UPDATE event_cursors SET last_seq = ?, "
+                            "updated = ? WHERE consumer = ?",
+                            (floor, time.time(), r["consumer"]))
+                        reset[r["consumer"]] = {
+                            "from": int(r["last_seq"]), "to": floor}
+            conn.execute("COMMIT")
+            return reset
+        except BaseException:
+            with _suppress():
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+
     # -- retention ------------------------------------------------------------
 
     def prune(self, now: float = None) -> int:
@@ -438,3 +508,8 @@ def read_events(consumer: str, after_seq: int = None, channel: str = None,
 def ack(consumer: str, seq: int) -> None:
     """Advance ``consumer``'s cursor on the default log."""
     get_default_log().ack(consumer, seq)
+
+
+def reset_lagging_cursors() -> dict:
+    """Startup cursor hygiene on the default log (goal 33)."""
+    return get_default_log().reset_lagging_cursors()

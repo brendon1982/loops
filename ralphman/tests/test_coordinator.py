@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
     GOAL_TEXT_TEMPLATE,
+    PIPELINE_INTERRUPTED_EVENT,
     RECOVERY_ERROR,
     Coordinator,
 )
@@ -597,6 +598,51 @@ class RecoveryTest(CoordinatorTestBase):
             self.store.get_pipeline_run(
                 self.store.list_pipeline_runs(running["id"])[0]["id"]
             )["status"], "running")
+
+    def test_recovery_publishes_pipeline_interrupted_event(self):
+        # Goal 33 (Option A): the interrupted run is failed + flagged
+        # attention (the existing semantics) AND a durable
+        # ``pipeline.interrupted`` event is published so the UI/agent
+        # can see what happened and a re-run is one action away.
+        feature = self.make_feature(status="reviewing")
+        run_id = self.store.create_pipeline_run(feature["id"], 1)
+        self.coordinator.recover()
+        rows = self.log.read_events(
+            "recovery-test", channel="feature-%s" % feature["id"])
+        interrupted = [r for r in rows
+                       if r["payload"].get("type") == PIPELINE_INTERRUPTED_EVENT]
+        self.assertEqual(len(interrupted), 1)
+        payload = interrupted[0]["payload"]
+        self.assertEqual(payload["featureId"], feature["id"])
+        self.assertEqual(payload["runId"], run_id)
+        self.assertEqual(payload["round"], 1)
+        self.assertEqual(payload["outcome"], RECOVERY_ERROR)
+        # The board channel also carries the event (the
+        # ``{type, data}`` convention), so the board view reconciles.
+        board_rows = self.log.read_events(
+            "recovery-test", channel="board")
+        self.assertTrue(any(
+            r["payload"].get("type") == PIPELINE_INTERRUPTED_EVENT
+            for r in board_rows))
+
+    def test_recovery_resets_lagging_consumer_cursors(self):
+        # Goal 33 cursor hygiene: a cursor behind the pruned window is
+        # reset per the documented rule during recovery, so a restart
+        # never strands a consumer.
+        self.log.publish("board", "card_created", {"cardId": "c1"})
+        self.log.publish("board", "card_updated", {"cardId": "c1"})
+        self.log.ack("lagging-consumer", 1)
+        # Prune with a row-count cap: rows 1-2 fall out of the window
+        # and the cursor now points at deleted rows.
+        capped = events_log.EventLog(self.board_path, max_rows=1)
+        self.assertEqual(capped.prune(), 1)
+        self.coordinator.recover()
+        # The stored cursor was reset to the oldest surviving row minus
+        # one (the documented rule): the consumer re-reads from the
+        # oldest surviving row.
+        self.assertEqual(self.log.get_cursor("lagging-consumer"), 1)
+        rows = self.log.read_events("lagging-consumer")
+        self.assertEqual([r["seq"] for r in rows], [2])
 
 
 class StoppedCoordinatorTest(CoordinatorTestBase):

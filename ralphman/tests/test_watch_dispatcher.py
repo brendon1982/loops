@@ -61,6 +61,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
             with self.resume_lock:
                 self.resume_calls.append(chat_id)
 
+        self._fake_resume = fake_resume
         self.dispatcher = WatchDispatcher(
             self.store, self.chat_store, event_log=self.log,
             turn_manager=turn_manager_module.manager,
@@ -185,6 +186,55 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
     # -- the idempotency test ---------------------------------------------------
+
+    def test_restart_between_fire_and_delivery_delivers_exactly_once(self):
+        # Goal 33 notification replay: a restart between "condition
+        # satisfied" (the subscription fired) and "notification
+        # delivered" (the message pair stored) still delivers exactly
+        # once after the restart. The subscription row is durable, the
+        # dispatcher's cursor is durable, and the fire is idempotent —
+        # the replay path is the sweep backstop plus the re-read queue.
+        chat_id = self.make_chat()
+        card = self.make_card()
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card["id"]})
+
+        # The old process fires the subscription (the conditional
+        # UPDATE marks it ``fired``) but dies before the notification
+        # pair reaches the chat store.
+        self.assertEqual(self.dispatcher._fire(
+            self.subscription(sub_id)), True)
+        self.assertEqual(self.subscription(sub_id)["status"],
+                         watch_support.STATUS_FIRED)
+        self.assertEqual(self.chat_store.list_messages(chat_id), [])
+
+        # "Restart": a brand-new dispatcher (fresh in-memory state) on
+        # the same durable stores. The subscription row survived; the
+        # fired row is no longer pending, so the sweep does not
+        # re-fire it — the delivery replay is what must happen.
+        restarted = WatchDispatcher(
+            self.store, self.chat_store, event_log=self.log,
+            turn_manager=turn_manager_module.manager,
+            resume_fn=self._fake_resume, poll_interval=0.02)
+        try:
+            # The re-fired subscription is delivered exactly once: the
+            # notification pair lands in the chat, one resume turn is
+            # requested, and a second sweep delivers nothing more.
+            self.assertEqual(restarted._deliver_fired(), 1)
+            messages = self.chat_store.list_messages(chat_id)
+            self.assertEqual(len(messages), 2)
+            self.assertEqual(messages[0]["role"], "assistant")
+            self.assertEqual(messages[1]["role"], "tool")
+            self.assertTrue(self.wait_for(lambda: self.resume_calls))
+            self.assertEqual(self.resume_calls, [chat_id])
+            self.assertTrue(self.wait_for_turn_end(chat_id))
+            self.assertEqual(restarted._deliver_fired(), 0)
+            self.assertEqual(len(self.chat_store.list_messages(chat_id)), 2)
+            self.assertEqual(len(self.resume_calls), 1)
+        finally:
+            restarted.stop()
 
     def test_duplicate_event_fires_nothing(self):
         chat_id = self.make_chat()
