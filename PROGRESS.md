@@ -1,30 +1,32 @@
-# Progress — Goal 71: chat list drag-and-drop reordering
+# Progress — Goal 72: shared formatting utilities in format.js
 
-## Done this iteration
+## Done
 
-- **Fixed the two remaining DnD test failures** (73/73 in chat.test.js):
-  - `tests/chat.test.js`: the `CHATS` fixture was missing `position`
-    fields (PROGRESS.md claimed they were added, but they weren't in the
-    file). Added `position: 1` / `position: 2` so midpoint math works.
-  - `static/js/chat.js` `dropPosition()`: the same-slot guard was wrong.
-    It compared `state.chats[index + 1] !== li` (node identity, which
-    never holds in the harness) and then, after a first fix attempt,
-    returned null whenever the target was the chat *below* the dragged
-    one — which is exactly the valid "drop below the last item" case.
-    Correct rule: the drop is a no-op only when the target slot equals
-    the dragged item's own slot, i.e. `targetIndex === index` or
-    (`targetIndex === index + 1` and the target is the dragged item
-    itself, `targetId === dragId`).
-- Deleted the `_debug_dnd*.js` scratch files.
+- Created `ralphman/static/js/format.js` with pure helpers:
+  - `formatTokens` (moved verbatim from board-pipeline.js, chat.js, runs.js;
+    all three local copies and their "duplicated here" comments deleted)
+  - `formatDurationSeconds` (moved out of board.js; removed from the
+    `boardHelpers` bags in board.js and from the destructuring in
+    board-pipeline.js and board-goal-dialog.js)
+  - `formatDate` (moved out of board-helpers.js)
+  - `truncate` (moved out of board-helpers.js, null-safe; absorbed
+    tool-bubble.js's `truncateText` — deleted, callers in runs.js,
+    tool-bubble.js and chat.js repointed at `truncate`)
+  - `metaLine(...parts)` — new; joins non-empty parts with " · ". Adopted
+    in board-goal-dialog.js (`iterationEntryText`), board-pipeline.js
+    (`stepMetaText`, `updateStepLine`).
+- Load order: `format.js` added to `tests/load.js` (right after dom.js,
+  before every consumer) and to `static/partials/foot.html`.
+  `tests/load.js` exports the new helpers via `__exports`.
+- Added `ralphman/tests/format.test.js` (15 tests: boundary cases for
+  formatTokens 0/<1000, null/undefined in truncate, falsy epoch in
+  formatDate, rounding in formatDurationSeconds, metaLine empty-part
+  skipping).
 
-## Current state
+## Verification
 
-- `node tests/chat.test.js`: **73 passed, 0 failed**.
-- Full suite `python run_tests.py` (from `ralphman/`): **15/15 test
-  files passed, RESULT: PASS**.
+- `node ralphman/tests/format.test.js` — 15 passed.
+- `node ralphman/tests/run-all.js` — 16/16 files, RESULT: PASS.
+- `python run_tests.py` — RESULT: PASS (js: PASS).
 
-## Next step
-
-- Goal 71 is complete: draggable items, drop indicator, single reorder
-  call on drop, same-slot no-op, `chat_reordered` reconciliation,
-  styling, and tests all in place. Commit and finish.
+Goal 72 complete.

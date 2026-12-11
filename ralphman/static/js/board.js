@@ -159,7 +159,6 @@ function createBoardModule(deps) {
       setMessage,
       buildEventNode,
       buildHistoryRow,
-      formatDurationSeconds,
     },
   });
 
@@ -212,7 +211,6 @@ function createBoardModule(deps) {
       setMessage,
       buildEventNode,
       buildHistoryRow,
-      formatDurationSeconds,
     },
   });
 
@@ -226,9 +224,8 @@ function createBoardModule(deps) {
     return null;
   }
 
-  // truncate, formatDate and setMessage live in board-helpers.js
-  // (loaded before this file); setMessage takes the element map:
-  // setMessage(text, severity, el).
+  // truncate and formatDate live in format.js; setMessage lives in
+  // board-helpers.js (both loaded before this file).
 
   // -- board rendering ------------------------------------------------------
 
@@ -588,22 +585,9 @@ function createBoardModule(deps) {
   //
   // The pipeline section, its history tab and the tab switcher live in
   // board-pipeline.js (goal 59); board.js delegates through the
-  // `pipeline` facade. What stays here is the shared duration
-  // formatter (the goal dialog's iteration rail uses it too) and the
-  // shared history-row builder (both dialogs use it).
-
-  // "12s" / "1m 5s" / "2h 5m" from a duration in seconds. Shared by
-  // the pipeline step meta line (board-pipeline.js) and the goal
-  // dialog's iteration rail.
-  function formatDurationSeconds(seconds) {
-    const total = Math.round(seconds);
-    if (total < 60) return total + "s";
-    const minutes = Math.floor(total / 60);
-    const rest = total % 60;
-    if (minutes < 60) return minutes + "m " + rest + "s";
-    const hours = Math.floor(minutes / 60);
-    return hours + "h " + (minutes % 60) + "m";
-  }
+  // `pipeline` facade. What stays here is the shared history-row
+  // builder (both dialogs use it). The duration formatter lives in
+  // format.js.
 
   // The shared history-row renderer, used by both the goal and the
   // feature dialog (feature history lives in the same card_history

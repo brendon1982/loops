@@ -78,7 +78,7 @@ function loadClientModules() {
     }
   };
   vm.createContext(context);
-  for (const file of ["api.js", "dom.js", "registry.js", "confirm.js",
+  for (const file of ["api.js", "dom.js", "format.js", "registry.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
                       "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
@@ -90,7 +90,8 @@ function loadClientModules() {
   }
   vm.runInContext(
     "Object.assign(__exports, { api, h, renderList, clear, createConfirmElement, ToolBubbleElement, " +
-    "truncateText, toolCallHint, toolCallSummary, toolCallDetail, " +
+    "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
+    "toolCallHint, toolCallSummary, toolCallDetail, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
     "registerView, getViewRegistry });",

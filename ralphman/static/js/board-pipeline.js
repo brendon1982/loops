@@ -24,16 +24,13 @@
 //             (the pipeline payload, the per-step transcript state, the
 //             expanded run ids) is private to this module.
 //   boardHelpers — the shared builders board.js passes in:
-//             { setMessage, buildEventNode, buildHistoryRow,
-//               formatDurationSeconds }. board-helpers.js provides the
-//             first two; the history-row builder and the duration
-//             formatter stay in board.js (the goal dialog uses them
-//             too) and are handed over here.
+//             { setMessage, buildEventNode, buildHistoryRow }. board-
+//             helpers.js provides all three and they are handed over
+//             here. The duration formatter lives in format.js.
 
 function createPipelineModule(deps) {
   const { api, el, shared, boardHelpers } = deps;
-  const { setMessage, buildEventNode, buildHistoryRow,
-          formatDurationSeconds } = boardHelpers;
+  const { setMessage, buildEventNode, buildHistoryRow } = boardHelpers;
 
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
   // Used to label the feature dialog's history rows.
@@ -110,19 +107,6 @@ function createPipelineModule(deps) {
     return formatDurationSeconds(Math.max(0, finished - started));
   }
 
-  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
-  // Same helper as the chat's context meter (goal 49); duplicated here
-  // because chat.js keeps its copy private.
-  function formatTokens(count) {
-    if (count >= 1000) {
-      const thousands = count / 1000;
-      const text = thousands >= 100 ? String(Math.round(thousands))
-        : String(Math.round(thousands * 10) / 10);
-      return text + "k";
-    }
-    return String(count);
-  }
-
   // One step's meta line: name, status, duration, tokens/steps, error.
   function stepMetaText(step) {
     const parts = [step.name || "step"];
@@ -132,7 +116,7 @@ function createPipelineModule(deps) {
     if (step.tokens) parts.push(formatTokens(step.tokens) + " tokens");
     if (step.steps) parts.push(step.steps + " steps");
     if (step.error) parts.push("\u2716 " + step.error);
-    return parts.join(" \u00b7 ");
+    return metaLine(...parts);
   }
 
   // The attention state: why the feature needs attention (the
@@ -429,7 +413,7 @@ function createPipelineModule(deps) {
     if (!line) return;
     const parts = [payload.name || "step", payload.status || "?"];
     if (payload.error) parts.push("\u2716 " + payload.error);
-    line.textContent = parts.join(" \u00b7 ");
+    line.textContent = metaLine(...parts);
   }
 
   function updateProposalStatus(payload) {

@@ -1,78 +1,73 @@
-# Goal 71: Drag-and-drop reordering of the chat list
+# Goal 72: Extract shared formatting utilities into format.js
 
-Depends on goals 69 and 70 (position storage and the reorder API).
+Depends on nothing. Goals 73–76 build on this file's existence but do
+not depend on its exact contents; only goal 74 (dom.js) and goal 75
+(board-helpers) consume these helpers directly.
 
 ## Context
 
-The chat list (`ralphman/static/partials/view-chat.html`:
-`<ul id="chat-list">`, items built by `buildChatItem` in
-`ralphman/static/js/chat.js`) is rendered through the keyed
-`renderList` from `dom.js`, keyed by chat id — nodes survive
-re-renders in place, so an in-flight drag is not destroyed by SSE
-churn. The board already implements native HTML5 drag-and-drop in
-`ralphman/static/js/board.js` (`draggable`, `dragstart`/`dragover`/
-`drop`/`dragend`, `dataTransfer.effectAllowed = "move"`, a
-`state.dragging` in-flight record, and a no-op when dropped back in
-place) — reuse those patterns rather than inventing new ones.
+The board client-side code was recently split into
+`ralphman/static/js/` (board.js, board-helpers.js, board-goal-dialog.js,
+board-feature-dialog.js, board-pipeline.js, plus dom.js). The audit
+found several pure formatting helpers duplicated verbatim across
+views. This goal creates the shared home for them.
+
+Plain browser scripts, no modules, no build step: every file is a
+classic script loaded in order (see `tests/load.js` and the foot
+partial in `ralphman/static/partials/`), so top-level function
+declarations are shared globals.
 
 ## What to build
 
-1. **Draggable items** (`chat.js`): set `draggable = true` on each
-   chat `<li>` in `buildChatItem`; wire `dragstart`/`dragend`
-   handlers that record `{ id }` in a module-level drag state (the
-   chat list has no columns, so no `from` field is needed). Set
-   `dataTransfer.effectAllowed = "move"` in `dragstart` exactly as
-   board.js does.
+1. **New file `ralphman/static/js/format.js`** with these pure
+   functions (no DOM access):
 
-2. **Drop targets and indicator**: on `dragover` over the list (or
-   per-item), `preventDefault()` and set `dropEffect = "move"`; show
-   a drop-indicator line between items at the hovered slot (a CSS
-   class on the `<li>`, e.g. `.chat-drop-above`/`.chat-drop-below`,
-   styled in `ralphman/static/css/chat.css` or `lists.css` following
-   the existing conventions). Clear the indicator on `dragleave` and
-   `dragend`.
+   - `formatTokens(count)` — compact token count: 1234 → "1.2k",
+     128000 → "128k". Move the verbatim copy from
+     `board-pipeline.js` (~line 116), `chat.js` (~line 346) and
+     `runs.js` (~line 37); delete all three local copies and their
+     "duplicated here because chat.js keeps its copy private"
+     comments.
+   - `formatDurationSeconds(seconds)` — "12s" / "1m 5s" / "2h 5m".
+     Move out of `board.js` (~line 598). Remove it from the
+     `boardHelpers` bag that board.js hands to the pipeline and goal
+     dialog modules, and from their destructuring.
+   - `formatDate(epochSeconds)` — move out of `board-helpers.js`
+     (~line 23). Also used by `chat.js`.
+   - `truncate(text, max)` — move out of `board-helpers.js`
+     (~line 18), keeping its null-safety (`String(text || "")`).
+     Absorb `tool-bubble.js`'s `truncateText` (~line 142): delete
+     `truncateText` and repoint its callers (runs.js, tool-bubble.js)
+     at `truncate`.
+   - `metaLine(...parts)` — new one-liner: joins the non-empty parts
+     with " · " (U+00B7). Adopt in `board-goal-dialog.js`
+     (`iterationEntryText`), `board-pipeline.js` (`stepMetaText`,
+     `updateStepLine`).
 
-3. **Reorder on drop only**: on `drop`, compute the new position as
-   the midpoint between the neighbouring chats (or past-the-end when
-   dropped at the bottom — mirror board.js's `endPosition`), then call
-   `api.reorderChat(id, position)`. **No API call during the drag** —
-   the reorder fires exactly once, on drop. Dropping a chat back in
-   its own slot is a no-op (no call), matching board.js. On success,
-   update `state.chats` locally (or refetch) and re-render; on error,
-   show the message via the existing `setMessage` error path and
-   refresh.
+2. **Load order**: add `format.js` to `tests/load.js` and to the foot
+   partial (search `ralphman/static/partials/` for the script tags
+   listing dom.js / board-helpers.js). `format.js` must load before
+   every consumer (board-helpers.js, board.js, chat.js, runs.js,
+   tool-bubble.js).
 
-4. **Subscribe to `chat_reordered`** on the stream so a reorder from
-   another tab/window reconciles the list (mirror the `chat_updated`
-   subscription pattern in chat.js).
-
-5. **Styling**: `cursor: grab` on draggable items (board.css already
-   has `.board-card[draggable="true"] { cursor: grab; }` as the
-   precedent); ensure the drag does not trigger the item's button
-   click or the Delete button.
-
-6. **Tests** (`ralphman/tests/chat.test.js`, following the
-   drag-and-drop test style in `board-render.test.js` — dispatch
-   synthetic `dragstart`/`dragover`/`drop` events via the harness's
-   `listeners`):
-   - chat items are draggable;
-   - dragstart → dragover → drop on another slot calls
-     `reorderChat` exactly once with a midpoint position;
-   - dropping in the same slot makes no API call;
-   - the drop indicator appears during dragover and clears on drop;
-   - `chat_reordered` event reorders the list.
+3. **Tests**: add `ralphman/tests/format.test.js` covering each
+   function (including the boundary cases the old copies handled:
+   null/undefined text in truncate, 0 and <1000 in formatTokens,
+   falsy epoch in formatDate). Update existing tests only if they
+   referenced the deleted local copies.
 
 ## Constraints
 
-- Native HTML5 DnD only — no libraries, no pointer-event
-  reimplementations.
-- Do not change the keyed-render contract in dom.js.
-- Keyboard reordering is explicitly out of scope.
+- Pure functions only in format.js — no DOM, no globals beyond the
+  function declarations themselves.
+- Behaviour must be byte-identical to the copies being replaced
+  (same output strings, same edge cases).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Chat list items drag with standard native DnD affordances, a drop
-  indicator shows the target slot, the reorder API fires once on drop
-  (never mid-drag), same-slot drops are no-ops, and the list
-  reconciles on `chat_reordered` — all covered by tests.
+- `format.js` exists and is loaded everywhere the helpers are used;
+  `formatTokens`, `formatDurationSeconds`, `formatDate`, `truncate`
+  and `truncateText` each exist in exactly one place; `metaLine` is
+  adopted at the three call sites; format.test.js passes and the full
+  suite is green.

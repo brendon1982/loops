@@ -21,16 +21,13 @@
 //             the iteration rail, the Goal-tab blocks, the edit form)
 //             is private to this module.
 //   boardHelpers — the shared builders board.js passes in:
-//             { setMessage, buildEventNode, buildHistoryRow,
-//               formatDurationSeconds }. board-helpers.js provides the
-//             first two; the history-row builder and the duration
-//             formatter stay in board.js (the feature dialog uses them
-//             too) and are handed over here.
+//             { setMessage, buildEventNode, buildHistoryRow }. board-
+//             helpers.js provides all three and they are handed over
+//             here. The duration formatter lives in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared, boardHelpers } = deps;
-  const { setMessage, buildEventNode, buildHistoryRow,
-          formatDurationSeconds } = boardHelpers;
+  const { setMessage, buildEventNode, buildHistoryRow } = boardHelpers;
 
   // Goal columns, in board order (mirrors board.COLUMNS). Used to
   // label the history rows.
@@ -178,7 +175,7 @@ function createGoalDialogModule(deps) {
     const duration = iterationDuration(entry);
     if (duration !== null) parts.push(formatDurationSeconds(duration));
     parts.push((entry.steps || 0) + " steps");
-    return parts.join(" \u00b7 ");
+    return metaLine(...parts);
   }
 
   function iterationDuration(entry) {

@@ -15,16 +15,7 @@
 //     per-seq expansion Set (state.expandedSeqs), mutated in place by
 //     the toggle handler.
 
-function truncate(text, max) {
-  text = String(text || "").replace(/\s+/g, " ").trim();
-  return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
-}
-
-function formatDate(epochSeconds) {
-  if (!epochSeconds) return "";
-  const date = new Date(epochSeconds * 1000);
-  return date.toLocaleDateString() + " " + date.toLocaleTimeString();
-}
+// truncate and formatDate live in format.js (loaded before this file).
 
 function setMessage(text, severity) {
   const node = byId("board-message");

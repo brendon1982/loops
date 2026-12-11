@@ -139,10 +139,7 @@ if (typeof customElements !== "undefined"
 
 const TOOL_SUMMARY_MAX = 120;
 
-function truncateText(text, max) {
-  text = String(text).replace(/\s+/g, " ").trim();
-  return text.length > max ? text.slice(0, max - 1) + "\u2026" : text;
-}
+// truncate lives in format.js (loaded before this file).
 
 // Short argument hint for a tool call: the command for run_command,
 // the path for file tools, otherwise a compact JSON of the arguments.
@@ -170,7 +167,7 @@ function toolCallSummary(call) {
     try { args = JSON.parse(args); } catch (err) { /* keep raw */ }
   }
   const hint = toolCallHint(name, args);
-  return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncateText(hint, TOOL_SUMMARY_MAX) : "");
+  return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, TOOL_SUMMARY_MAX) : "");
 }
 
 // Full payload shown when a tool-call bubble is expanded.

@@ -215,7 +215,7 @@ function createChatModule(deps) {
   function toolResultSummary(content) {
     const text = String(content || "");
     const lines = text.split("\n");
-    let summary = truncateText(lines[0] || "(empty result)", SUMMARY_MAX);
+    let summary = truncate(lines[0] || "(empty result)", SUMMARY_MAX);
     if (lines.length > 1) {
       summary += " (" + lines.length + " lines)";
     }
@@ -359,17 +359,6 @@ function createChatModule(deps) {
   // below CONTEXT_WARN_AT, amber from there, red from CONTEXT_DANGER_AT.
   const CONTEXT_WARN_AT = 0.7;
   const CONTEXT_DANGER_AT = 0.85;
-
-  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
-  function formatTokens(count) {
-    if (count >= 1000) {
-      const thousands = count / 1000;
-      const text = thousands >= 100 ? String(Math.round(thousands))
-        : String(Math.round(thousands * 10) / 10);
-      return text + "k";
-    }
-    return String(count);
-  }
 
   // Render the meter from a usage record: {promptTokens, contextWindow,
   // percent} — the shape of both the live `context_usage` event and the
@@ -686,8 +675,7 @@ function createChatModule(deps) {
     return (chat && chat.title) || "Chat";
   }
 
-  // formatDate lives in board-helpers.js (loaded before this file); the
-  // bodies were identical, so the module-local copy was removed.
+  // formatDate and truncate live in format.js (loaded before this file).
 
   // Render messages oldest-to-newest: the first message ends up at the top
   // of the scroll area, the newest at the bottom. Resets the seen-seq set

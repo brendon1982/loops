@@ -31,19 +31,6 @@ function createRunsModule(deps) {
     eventFilter: "",
   };
 
-  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
-  // Same helper as the chat's context meter (goal 49); duplicated here
-  // because chat.js keeps its copy private.
-  function formatTokens(count) {
-    if (count >= 1000) {
-      const thousands = count / 1000;
-      const text = thousands >= 100 ? String(Math.round(thousands))
-        : String(Math.round(thousands * 10) / 10);
-      return text + "k";
-    }
-    return String(count);
-  }
-
   async function refresh() {
     try {
       const data = await api.listRuns();
@@ -266,11 +253,11 @@ function createRunsModule(deps) {
   // the first output line when there is room.
   function toolResultSummary(event) {
     const parts = [];
-    if (event.command) parts.push("$ " + truncateText(event.command, 60));
+    if (event.command) parts.push("$ " + truncate(event.command, 60));
     if (event.exit_code !== undefined) parts.push("→ exit " + event.exit_code);
     const text = String(event.result || "");
     const lines = text.split("\n");
-    if (lines[0]) parts.push(truncateText(lines[0], 60));
+    if (lines[0]) parts.push(truncate(lines[0], 60));
     if (lines.length > 1) parts.push("(" + lines.length + " lines)");
     return "✓ " + parts.join(" ");
   }
