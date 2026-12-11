@@ -66,6 +66,27 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .settings-form input[type="checkbox"] { justify-self: start; }
 
+/* Modified marker: a small dot next to fields whose value differs from
+   the built-in default (toggled by settings.js). */
+.settings-form .modified {
+  outline: 1px solid var(--warn);
+  outline-offset: 1px;
+}
+
+.settings-form .modified + .hint::after {
+  content: " \2022 modified";
+  color: var(--warn);
+}
+
+/* Dot next to the review-pipeline label when the step list differs. */
+.modified-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
 /* One-line orientation hint under each field, spanning the full row. */
 .settings-section .hint {
   grid-column: 1 / -1;

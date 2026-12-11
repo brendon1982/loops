@@ -39,6 +39,7 @@ function createSettingsModule(deps) {
     settingLoopPrompt: byId("setting-loop-prompt"),
     settingMaxPipelineRounds: byId("setting-max-pipeline-rounds"),
     pipelineSteps: byId("pipeline-steps"),
+    pipelineModifiedDot: byId("pipeline-modified-dot"),
     btnAddPipelineStep: byId("btn-add-pipeline-step"),
     settingsMessage: byId("settings-message"),
     btnSaveSettings: byId("btn-save-settings"),
@@ -56,6 +57,35 @@ function createSettingsModule(deps) {
 
   // Per-step integer caps (mirrors ralphman/settings.py).
   const PIPELINE_STEP_INT_FIELDS = ["maxIterations", "maxSteps"];
+
+  // Fields compared against the built-in defaults to decide whether the
+  // form shows a "modified" marker. Each entry: [el key, settings key,
+  // kind] where kind is "text" (trimmed string compare), "number"
+  // (numeric compare) or "bool" (checkbox).
+  const MODIFIED_FIELD_SPECS = [
+    ["settingModel", "model", "text"],
+    ["settingBaseUrl", "baseUrl", "text"],
+    ["settingMaxIterations", "maxIterations", "number"],
+    ["settingMaxSteps", "maxSteps", "number"],
+    ["settingProgressSteps", "progressSteps", "number"],
+    ["settingProgressPromptLimit", "progressPromptLimit", "number"],
+    ["settingCommandTimeout", "commandTimeout", "number"],
+    ["settingMaxOutput", "maxOutput", "number"],
+    ["settingMaxTokens", "maxTokens", "number"],
+    ["settingPollInterval", "pollInterval", "number"],
+    ["settingKillGraceTimeout", "killGraceTimeout", "number"],
+    ["settingTaskkillTimeout", "taskkillTimeout", "number"],
+    ["settingMaxWriteSize", "maxWriteSize", "number"],
+    ["settingMaxEditHunks", "maxEditHunks", "number"],
+    ["settingBoardQueryLimit", "boardQueryLimit", "number"],
+    ["settingBoardSearchLimit", "boardSearchLimit", "number"],
+    ["settingInterval", "interval", "number"],
+    ["settingVerbose", "verbose", "bool"],
+    ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
+    ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
+    ["settingLoopPrompt", "loopPrompt", "text"],
+    ["settingMaxPipelineRounds", "maxPipelineRounds", "number"],
+  ];
 
   function setMessage(text, isError) {
     el.settingsMessage.textContent = text;
@@ -95,6 +125,62 @@ function createSettingsModule(deps) {
       if (step._key === undefined) step._key = nextStepKey();
     }
     renderPipeline();
+    markModified();
+  }
+
+  // -- modified markers --------------------------------------------------
+
+  // True when a field's current value differs from the built-in default.
+  // Without defaults (not loaded yet) nothing is marked.
+  function isFieldModified(spec) {
+    const defaults = state.defaults;
+    if (!defaults) return false;
+    const node = el[spec[0]];
+    const def = defaults[spec[1]];
+    if (spec[2] === "bool") {
+      return Boolean(node.checked) !== Boolean(def);
+    }
+    const current = node.value.trim();
+    if (spec[2] === "number") {
+      if (current === "") return true;
+      const num = Number(current);
+      if (!Number.isFinite(num)) return true;
+      return num !== Number(def);
+    }
+    return current !== String(def === undefined || def === null ? "" : def);
+  }
+
+  // The pipeline is marked as a whole: the step list differs from the
+  // default pipeline when the cleaned step objects differ (same cleaning
+  // as collect(), so whitespace-only edits do not count).
+  function pipelineModified() {
+    const defaults = state.defaults;
+    if (!defaults) return false;
+    const clean = (steps) => JSON.stringify((steps || []).map((step) => {
+      const c = {
+        name: (step.name || "").trim(),
+        systemPrompt: (step.systemPrompt || "").trim(),
+        model: (step.model || "").trim(),
+      };
+      for (const field of PIPELINE_STEP_INT_FIELDS) {
+        if (step[field] !== undefined) c[field] = step[field];
+      }
+      return c;
+    }));
+    return clean(state.pipeline) !== clean(defaults.reviewPipeline);
+  }
+
+  // Toggles the "modified" class on every field whose value differs from
+  // the default, and on the pipeline container when the step list does.
+  function markModified() {
+    for (const spec of MODIFIED_FIELD_SPECS) {
+      el[spec[0]].classList.toggle("modified", isFieldModified(spec));
+    }
+    const pipelineDiffers = pipelineModified();
+    el.pipelineSteps.classList.toggle("modified", pipelineDiffers);
+    if (el.pipelineModifiedDot) {
+      el.pipelineModifiedDot.hidden = !pipelineDiffers;
+    }
   }
 
   // -- review pipeline editor -------------------------------------------
@@ -224,17 +310,20 @@ function createSettingsModule(deps) {
     const moved = steps.splice(index, 1)[0];
     steps.splice(target, 0, moved);
     renderPipeline();
+    markModified();
   }
 
   function removeStep(index) {
     state.pipeline.splice(index, 1);
     renderPipeline();
+    markModified();
   }
 
   function addStep() {
     state.pipeline.push({ name: "", systemPrompt: "", model: "",
       _key: nextStepKey() });
     renderPipeline();
+    markModified();
   }
 
   function collect() {
@@ -415,6 +504,11 @@ function createSettingsModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       addStep();
     });
+    // The markers track unsaved edits: re-evaluate on every input/change
+    // event in the form (both bubble up from the fields and the
+    // dynamically created pipeline rows).
+    el.settingsForm.addEventListener("input", () => markModified());
+    el.settingsForm.addEventListener("change", () => markModified());
   }
 
   return { refresh, render, save, reset, validate, collect, wire, state };

@@ -70,6 +70,7 @@ describe("Settings view", () => {
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
       settingMaxPipelineRounds: dom.getElementById("setting-max-pipeline-rounds"),
       pipelineSteps: dom.getElementById("pipeline-steps"),
+      pipelineModifiedDot: dom.getElementById("pipeline-modified-dot"),
       btnAddPipelineStep: dom.getElementById("btn-add-pipeline-step"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
@@ -725,6 +726,102 @@ describe("Settings view", () => {
     await flush();
     expect(el.settingMaxIterations.value).toBe("100");
     expect(el.settingsMessage.textContent).toContain("Defaults loaded");
+  });
+
+  // -- modified markers --------------------------------------------------
+
+  it("marks no field when every value equals the default", async () => {
+    setup();
+    await mod.refresh();
+    const marked = el.settingsForm.findAll(
+      (node) => node.hasClass("modified"));
+    expect(marked).toHaveLength(0);
+    expect(el.pipelineModifiedDot.hidden).toBe(true);
+  });
+
+  it("marks a field whose value differs from the default", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "10";
+    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
+  });
+
+  it("unmarks the field again when the edit is reverted", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "10";
+    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
+    el.settingMaxIterations.value = "100";
+    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
+  });
+
+  it("marks text fields by trimmed string and checkboxes by boolean", async () => {
+    setup();
+    await mod.refresh();
+    // Whitespace-only edits do not count as modified for text fields.
+    el.settingModel.value = "  gpt-test  ";
+    el.settingModel.dispatchEvent({ type: "input" });
+    expect(el.settingModel.hasClass("modified")).toBe(false);
+    el.settingModel.value = "other-model";
+    el.settingModel.dispatchEvent({ type: "input" });
+    expect(el.settingModel.hasClass("modified")).toBe(true);
+    // Checkbox: toggling marks, toggling back unmarks.
+    el.settingVerbose.checked = false;
+    el.settingVerbose.dispatchEvent({ type: "change" });
+    expect(el.settingVerbose.hasClass("modified")).toBe(true);
+    el.settingVerbose.checked = true;
+    el.settingVerbose.dispatchEvent({ type: "change" });
+    expect(el.settingVerbose.hasClass("modified")).toBe(false);
+  });
+
+  it("marks the big textareas by trimmed text", async () => {
+    setup();
+    await mod.refresh();
+    el.settingLoopPrompt.value = "  " + SETTINGS.loopPrompt + "  ";
+    el.settingLoopPrompt.dispatchEvent({ type: "input" });
+    expect(el.settingLoopPrompt.hasClass("modified")).toBe(false);
+    el.settingLoopPrompt.value = "Something else entirely.";
+    el.settingLoopPrompt.dispatchEvent({ type: "input" });
+    expect(el.settingLoopPrompt.hasClass("modified")).toBe(true);
+    el.settingChatSystemPrompt.value = "Be terse.";
+    el.settingChatSystemPrompt.dispatchEvent({ type: "input" });
+    expect(el.settingChatSystemPrompt.hasClass("modified")).toBe(true);
+  });
+
+  it("marks the pipeline section when the step list differs", async () => {
+    setup();
+    await mod.refresh();
+    expect(el.pipelineSteps.hasClass("modified")).toBe(false);
+    expect(el.pipelineModifiedDot.hidden).toBe(true);
+    el.btnAddPipelineStep.click();
+    expect(el.pipelineSteps.hasClass("modified")).toBe(true);
+    expect(el.pipelineModifiedDot.hidden).toBe(false);
+    // Removing the added step again restores the default pipeline.
+    pipelineRows()[2].children.find(
+      (c) => c.hasClass("pipeline-step-remove")).click();
+    expect(el.pipelineSteps.hasClass("modified")).toBe(false);
+    expect(el.pipelineModifiedDot.hidden).toBe(true);
+  });
+
+  it("reset marks exactly the fields that changed", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "10";
+    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    el.settingModel.value = "custom";
+    el.settingModel.dispatchEvent({ type: "input" });
+    el.btnResetSettings.click();
+    await flush();
+    // The changed fields are back to their defaults: unmarked.
+    expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
+    expect(el.settingModel.hasClass("modified")).toBe(false);
+    // No field is marked after a reset.
+    const marked = el.settingsForm.findAll(
+      (node) => node.hasClass("modified"));
+    expect(marked).toHaveLength(0);
   });
 
   it("reports API errors on load in the message line", async () => {
