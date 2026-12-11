@@ -9,7 +9,21 @@
 /* The chat list panel width is controlled by the .view grid column
    (320px) in layout.css; no max-width is needed here. */
 
-.chat-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+/* Two-line chat list item: the name and the date stack in a column
+   inside the item button. The name is left-aligned and ellipsised;
+   the date sits on the second line, right-aligned against the Delete
+   button (the li's gap accounts for the space between them). */
+.chat-item-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chat-item-stack .meta { align-self: flex-end; }
 
 .chat-delete { margin-left: 8px; }
 

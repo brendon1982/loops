@@ -327,14 +327,21 @@ function createChatModule(deps) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "item-button";
+      // Two-line layout: the name and the date stack in a column inside
+      // the item button (name on the first line, date on the second,
+      // right-aligned against the Delete button); the Delete button
+      // stays a sibling of the button.
+      const stack = document.createElement("span");
+      stack.className = "chat-item-stack";
       const title = document.createElement("span");
       title.className = "chat-item-title";
       title.textContent = chat.title || "Chat";
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = formatDate(chat.updated);
-      button.appendChild(title);
-      button.appendChild(meta);
+      stack.appendChild(title);
+      stack.appendChild(meta);
+      button.appendChild(stack);
       button.addEventListener("click", () => open(chat.id));
       const del = document.createElement("button");
       del.className = "danger chat-delete";

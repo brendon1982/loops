@@ -109,6 +109,32 @@ describe("Chat view", () => {
     expect(button.text()).toContain("First");
   });
 
+  it("renders the title and the date as separate lines in the item", async () => {
+    setup();
+    await chat.refresh();
+    const li = dom.getElementById("chat-list").children[0];
+    const button = li.children[0];
+    // The name and the date stack in a column container inside the item
+    // button: the title on the first line, the date on the second.
+    const stack = button.find((c) => c.hasClass("chat-item-stack"));
+    expect(stack).toBeTruthy();
+    const title = stack.find((c) => c.hasClass("chat-item-title"));
+    const meta = stack.find((c) => c.hasClass("meta"));
+    expect(title).toBeTruthy();
+    expect(meta).toBeTruthy();
+    // Title first, date second (the two-line order).
+    expect(stack.children[0]).toBe(title);
+    expect(stack.children[1]).toBe(meta);
+    expect(title.textContent).toBe("First");
+    // The date is the formatted updated timestamp, not the raw epoch.
+    expect(meta.textContent).toBeTruthy();
+    expect(meta.textContent).not.toBe("200");
+    // The Delete button remains a sibling of the item button.
+    const del = li.children.find((c) => c.hasClass("chat-delete"));
+    expect(del).toBeTruthy();
+    expect(del.tagName).toBe("BUTTON");
+  });
+
   it("opens a chat when its button is activated", async () => {
     setup();
     await chat.refresh();
