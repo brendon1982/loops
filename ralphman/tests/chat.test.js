@@ -12,8 +12,8 @@ const path = require("path");
 const INDEX_HTML = assembleIndexHtml();
 
 const CHATS = [
-  { id: "c1", title: "First", created: 100, updated: 200 },
-  { id: "c2", title: "Second", created: 300, updated: 400 },
+  { id: "c1", title: "First", created: 100, updated: 200, position: 1 },
+  { id: "c2", title: "Second", created: 300, updated: 400, position: 2 },
 ];
 
 const CHAT_C1 = {
@@ -1775,6 +1775,183 @@ describe("Chat view", () => {
     await flush();
     expect(dom.getElementById("chat-message").textContent)
       .toContain("Chat not found");
+  });
+
+  // -- drag-and-drop reordering (goal 71) ----------------------------------
+
+  function chatItems() {
+    return [...dom.getElementById("chat-list").children];
+  }
+
+  function positionCalls() {
+    return fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/position$/.test(String(c.url)));
+  }
+
+  it("chat list items are draggable", async () => {
+    setup();
+    await chat.refresh();
+    for (const li of chatItems()) {
+      expect(li.draggable).toBe(true);
+    }
+  });
+
+  it("dragstart records the in-flight drag and sets effectAllowed", async () => {
+    setup();
+    await chat.refresh();
+    const dataTransfer = {};
+    const event = { dataTransfer, preventDefault() {} };
+    chatItems()[0].listeners.dragstart[0](event);
+    // deepStrictEqual compares prototypes too, and the module runs in a
+    // vm context: compare the fields instead of the object identity.
+    expect(chat.state.dragging.id).toBe("c1");
+    expect(dataTransfer.effectAllowed).toBe("move");
+    chatItems()[0].listeners.dragend[0](event);
+    expect(chat.state.dragging).toBe(null);
+  });
+
+  it("dragover over another item shows the drop indicator", async () => {
+    setup();
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // Hover the lower half of the second item: indicator below it.
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    expect(second.hasClass("chat-drop-below")).toBeTruthy();
+    expect(first.hasClass("chat-drop-above")).toBeFalsy();
+    // Hover the upper half: the indicator moves above the item.
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 2,
+    });
+    expect(second.hasClass("chat-drop-above")).toBeTruthy();
+    expect(second.hasClass("chat-drop-below")).toBeFalsy();
+    // dragend clears the indicator and the in-flight record.
+    first.listeners.dragend[0](dragEvent);
+    expect(second.hasClass("chat-drop-above")).toBeFalsy();
+    expect(chat.state.dragging).toBe(null);
+  });
+
+  it("dropping on another slot calls reorderChat once with a midpoint", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        body: { id: "c1", position: 2.5 } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // No API call during the drag itself.
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    expect(positionCalls()).toHaveLength(0);
+    // Drop below the second item: past the end -> last position + 1.
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    await flush();
+    const calls = positionCalls();
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0].options.body)).toEqual({ position: 3 });
+    // The indicator is cleared and the drag record is gone.
+    expect(second.hasClass("chat-drop-below")).toBeFalsy();
+    expect(chat.state.dragging).toBe(null);
+  });
+
+  it("dropping between two chats uses the midpoint position", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: CHATS } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        body: { id: "c1", position: 1.5 } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // Drop above the second item: between c1 (1) and c2 (2) -> 1.5.
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 2,
+    });
+    await flush();
+    const calls = positionCalls();
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0].options.body)).toEqual({ position: 1.5 });
+  });
+
+  it("dropping a chat back in its own slot makes no API call", async () => {
+    setup();
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    // Hover the dragged item itself: no indicator, and the drop is a
+    // no-op (no reorder call).
+    list.listeners.dragover[0]({
+      dataTransfer: {}, preventDefault() {}, target: first,
+      clientY: 20,
+    });
+    expect(first.hasClass("chat-drop-above")).toBeFalsy();
+    expect(first.hasClass("chat-drop-below")).toBeFalsy();
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: first,
+      clientY: 20,
+    });
+    await flush();
+    expect(positionCalls()).toHaveLength(0);
+    expect(chat.state.dragging).toBe(null);
+  });
+
+  it("a failed reorder shows the error and refreshes", async () => {
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: CHATS };
+      } },
+      { method: "POST", url: /\/api\/chats\/c1\/position$/,
+        status: 400, body: { error: "Position must be a number." } },
+    ]);
+    await chat.refresh();
+    const list = dom.getElementById("chat-list");
+    const [first, second] = chatItems();
+    const dragEvent = { dataTransfer: {}, preventDefault() {} };
+    first.listeners.dragstart[0](dragEvent);
+    list.listeners.drop[0]({
+      dataTransfer: {}, preventDefault() {}, target: second,
+      clientY: 20,
+    });
+    await flush();
+    await flush();
+    expect(dom.getElementById("chat-message").textContent)
+      .toContain("Position must be a number.");
+    expect(dom.getElementById("chat-message").hasClass("error")).toBeTruthy();
+    // The failure path refreshed the catalogue (two list calls total).
+    expect(listCalls).toBe(2);
+  });
+
+  it("chat_reordered reorders the list in place", async () => {
+    setup();
+    await chat.refresh();
+    // The server moved c2 before c1 and published the new position.
+    streamStub.emit("chat_reordered", { chatId: "c2", position: 0.5 });
+    const items = chatItems();
+    expect(items).toHaveLength(2);
+    expect(items[0].dataset.chatId).toBe("c2");
+    expect(items[1].dataset.chatId).toBe("c1");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
   });
 });
 

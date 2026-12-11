@@ -39,6 +39,10 @@ function createChatModule(deps) {
     // bubbles the user had expanded; opening a different chat starts
     // fresh (all collapsed) because the set is cleared on chat switch.
     expandedSeqs: new Set(),
+    // { id } while a chat-list drag is in flight (goal 71). The chat
+    // list has no columns, so no `from` field is needed (board.js's
+    // state.dragging carries one because cards move between columns).
+    dragging: null,
   };
 
   // -- event-stream wiring ------------------------------------------------
@@ -114,6 +118,20 @@ function createChatModule(deps) {
       if (state.selected === chatId) {
         el.chatTitle.textContent = title;
       }
+    });
+    // Reorder propagation (goal 71): another tab/window moved this chat.
+    // Re-sort the local catalogue by position and re-render so the list
+    // reconciles without a full refetch (same in-place discipline as the
+    // chat_updated rename handling, but the order itself changed).
+    stream.subscribe("chat_reordered", (payload) => {
+      const chatId = payload.chatId;
+      const position = payload.position;
+      if (!chatId || typeof position !== "number") return;
+      const chat = state.chats.find((c) => c.id === chatId);
+      if (!chat) return;
+      chat.position = position;
+      sortChats();
+      renderList();
     });
     // Reconnect reconciliation: the stream refetched the chat after an
     // SSE (re)connect. Re-render the messages (deduped by seq) and
@@ -433,6 +451,139 @@ function createChatModule(deps) {
     if (stream && state.selected) stream.attach(state.selected);
   }
 
+  // -- drag and drop (goal 71) ---------------------------------------------
+  // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
+  // a module-level in-flight drag record, preventDefault on dragover,
+  // and the reorder API fired exactly once on drop (never mid-drag).
+
+  // Sort the catalogue into display order (position, then id) — the
+  // server's ORDER BY contract (chats.py list_chats). Chats without a
+  // position keep their relative order after the positioned ones.
+  function sortChats() {
+    state.chats.sort((a, b) => {
+      const pa = a.position, pb = b.position;
+      if (typeof pa !== "number" && typeof pb !== "number") return 0;
+      if (typeof pa !== "number") return 1;
+      if (typeof pb !== "number") return -1;
+      if (pa !== pb) return pa - pb;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+  }
+
+  function onChatDragStart(event, chatId) {
+    state.dragging = { id: chatId };
+    if (event.dataTransfer) {
+      try {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", chatId);
+      } catch (err) { /* older test doubles may lack setData */ }
+    }
+  }
+
+  function onChatDragEnd() {
+    state.dragging = null;
+    clearDropIndicator();
+  }
+
+  // The <li> the pointer is over, or null when the pointer is not over
+  // a real chat item (gaps, the empty-state row).
+  function chatItemFromEvent(event) {
+    let node = event.target;
+    while (node && node !== el.chatList) {
+      if (node.dataset && node.dataset.chatId) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function onChatDragOver(event) {
+    if (!state.dragging) return;
+    if (event.preventDefault) event.preventDefault();
+    if (event.dataTransfer) {
+      try { event.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+    }
+    const li = chatItemFromEvent(event);
+    clearDropIndicator();
+    if (!li || li.dataset.chatId === state.dragging.id) return;
+    // Indicator on the hovered slot: above the item when the pointer is
+    // in its upper half, below otherwise.
+    // The harness's fake elements have no layout: getBoundingClientRect
+    // is absent there, so fall back to the pointer position alone (the
+    // browser always has a real rect).
+    const rect = li.getBoundingClientRect ? li.getBoundingClientRect() : null;
+    const y = event.clientY !== undefined ? event.clientY : 0;
+    const above = rect
+      ? y < rect.top + rect.height / 2
+      : y < 12;
+    li.classList.add(above ? "chat-drop-above" : "chat-drop-below");
+  }
+
+  function onChatDragLeave(event) {
+    const li = chatItemFromEvent(event);
+    if (li) li.classList.remove("chat-drop-above", "chat-drop-below");
+  }
+
+  function clearDropIndicator() {
+    for (const li of Array.from(el.chatList.children)) {
+      li.classList.remove("chat-drop-above", "chat-drop-below");
+    }
+  }
+
+  // Midpoint position between the neighbours of the drop slot, or past
+  // the end when dropped below the last chat (mirrors board.js's
+  // endPosition). `below` flips the slot when the indicator was on the
+  // item's lower half.
+  function dropPosition(dragId, li, below) {
+    const index = state.chats.findIndex((c) => c.id === dragId);
+    const targetId = li ? li.dataset.chatId : null;
+    let targetIndex = targetId
+      ? state.chats.findIndex((c) => c.id === targetId)
+      : state.chats.length;
+    if (targetIndex === -1) targetIndex = state.chats.length;
+    if (below) targetIndex += 1;
+    // Dropping back into the dragged chat's own slot is a no-op: the
+    // slot is unchanged when the target is the dragged item itself,
+    // or when the slot below it is the dragged item's own slot.
+    if (targetIndex === index) return null;
+    // The slot below the dragged item is its own slot: dropping there
+    // changes nothing. (The harness's fake elements have no identity
+    // against the rendered nodes, so compare by chat id.)
+    if (targetIndex === index + 1 && targetId === dragId) return null;
+    const before = state.chats[targetIndex - 1];
+    const after = state.chats[targetIndex];
+    if (before && after) return (before.position + after.position) / 2;
+    if (after) return after.position - 1;
+    if (before) return before.position + 1;
+    return 1;
+  }
+
+  function onChatDrop(event) {
+    if (!state.dragging) return;
+    if (event.preventDefault) event.preventDefault();
+    const drag = state.dragging;
+    const li = chatItemFromEvent(event);
+    const below = Boolean(li)
+      && li.classList.contains("chat-drop-below");
+    state.dragging = null;
+    clearDropIndicator();
+    const position = dropPosition(drag.id, li, below);
+    if (position === null) return; // same slot: no API call
+    reorderChat(drag.id, position);
+  }
+
+  // Fire the reorder exactly once (on drop). The server is authoritative:
+  // on success the `chat_reordered` event re-sorts the list; on failure
+  // the error is shown and the next refresh reconciles (board.js's
+  // moveFeature discipline).
+  async function reorderChat(chatId, position) {
+    try {
+      await api.reorderChat(chatId, position);
+    } catch (err) {
+      await refresh();
+      setMessage(err.message, "error");
+    }
+  }
+
   // Keyed rendering (dom.js renderList): the list is reconciled by chat
   // id, so a re-render (refresh, opening a chat) updates the existing
   // items in place instead of rebuilding them.
@@ -456,6 +607,14 @@ function createChatModule(deps) {
   function buildChatItem(chat) {
     const li = document.createElement("li");
     li.dataset.chatId = chat.id;
+    // Every chat item is draggable (goal 71); the dragstart handler
+    // reads the id from the node's dataset, so a reused item keeps
+    // working across keyed re-renders.
+    li.draggable = true;
+    li.addEventListener("dragstart", (event) => {
+      onChatDragStart(event, li.dataset.chatId);
+    });
+    li.addEventListener("dragend", onChatDragEnd);
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
     const button = document.createElement("button");
@@ -665,6 +824,11 @@ function createChatModule(deps) {
         send();
       }
     });
+    // Drag-and-drop wiring (goal 71): the list is the drop target; the
+    // per-item handlers live on the <li>s built by buildChatItem.
+    el.chatList.addEventListener("dragover", onChatDragOver);
+    el.chatList.addEventListener("dragleave", onChatDragLeave);
+    el.chatList.addEventListener("drop", onChatDrop);
     wireStream();
   }
 

@@ -50,6 +50,14 @@
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
+/* Drag-and-drop reordering (goal 71): draggable items show a grab
+   cursor (board.css's .board-card[draggable] is the precedent), and the
+   hovered drop slot carries a 2px accent indicator line above or below
+   the item while a drag is in flight. */
+.item-list li[draggable="true"] { cursor: grab; }
+.item-list li.chat-drop-above { box-shadow: inset 0 2px 0 0 var(--accent); }
+.item-list li.chat-drop-below { box-shadow: inset 0 -2px 0 0 var(--accent); }
+
 .item-list .meta { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }

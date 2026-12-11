@@ -1,55 +1,78 @@
-# Goal 70: Chat reorder API endpoint
+# Goal 71: Drag-and-drop reordering of the chat list
 
-Depends on goal 69 (the `chats.position` column, `list_chats` ordering,
-and `ChatStore.reorder_chat`).
+Depends on goals 69 and 70 (position storage and the reorder API).
 
 ## Context
 
-The board exposes reordering through its move endpoint
-(`ralphman/board_api.py`: same-column → `store.reorder`, cross-column →
-`store.move_card`, then a `_publish_board` SSE event). The chat API
-(`ralphman/chat_api.py`, routes dispatched from `ralphman/server.py`)
-currently has GET/POST/DELETE on `/api/chats` and `/api/chats/<id>/...`
-but no reorder route.
+The chat list (`ralphman/static/partials/view-chat.html`:
+`<ul id="chat-list">`, items built by `buildChatItem` in
+`ralphman/static/js/chat.js`) is rendered through the keyed
+`renderList` from `dom.js`, keyed by chat id — nodes survive
+re-renders in place, so an in-flight drag is not destroyed by SSE
+churn. The board already implements native HTML5 drag-and-drop in
+`ralphman/static/js/board.js` (`draggable`, `dragstart`/`dragover`/
+`drop`/`dragend`, `dataTransfer.effectAllowed = "move"`, a
+`state.dragging` in-flight record, and a no-op when dropped back in
+place) — reuse those patterns rather than inventing new ones.
 
 ## What to build
 
-1. **Route**: `POST /api/chats/<id>/position` with JSON body
-   `{"position": <number>}`.
-   - Wire it in `ralphman/server.py`'s POST dispatch alongside the
-     existing `/api/chats/.../messages` and `.../stop` branches
-     (follow the existing path-matching style exactly).
-   - Handler in `ralphman/chat_api.py`: parse the body, validate
-     `position` is a number (raise the existing ValueError → 400 path
-     for bad input), call `reorder_chat`, return the updated chat
-     record as JSON. Unknown chat id → the existing 404 path.
-   - Publish an SSE event `chat_reordered` with `{"chatId": ...,
-     "position": ...}` on the chat channel after a successful reorder
-     (mirror how `card_moved` is published in board_api.py; the chat
-     stream plumbing in `chat_api.py`/`events.py` already exists —
-     reuse the same publish helper the rename flow uses).
+1. **Draggable items** (`chat.js`): set `draggable = true` on each
+   chat `<li>` in `buildChatItem`; wire `dragstart`/`dragend`
+   handlers that record `{ id }` in a module-level drag state (the
+   chat list has no columns, so no `from` field is needed). Set
+   `dataTransfer.effectAllowed = "move"` in `dragstart` exactly as
+   board.js does.
 
-2. **Client API** (`ralphman/static/js/api.js`): add a
-   `reorderChat(id, position)` method following the existing method
-   style (POST JSON, throw on error).
+2. **Drop targets and indicator**: on `dragover` over the list (or
+   per-item), `preventDefault()` and set `dropEffect = "move"`; show
+   a drop-indicator line between items at the hovered slot (a CSS
+   class on the `<li>`, e.g. `.chat-drop-above`/`.chat-drop-below`,
+   styled in `ralphman/static/css/chat.css` or `lists.css` following
+   the existing conventions). Clear the indicator on `dragleave` and
+   `dragend`.
 
-3. **Tests** (`ralphman/tests/test_chat_endpoints.py`):
-   - reorder success: POST returns the updated record, `list_chats`
-     reflects the new order, and a `chat_reordered` event was
-     published;
-   - non-numeric/missing position → 400;
-   - unknown chat id → 404.
+3. **Reorder on drop only**: on `drop`, compute the new position as
+   the midpoint between the neighbouring chats (or past-the-end when
+   dropped at the bottom — mirror board.js's `endPosition`), then call
+   `api.reorderChat(id, position)`. **No API call during the drag** —
+   the reorder fires exactly once, on drop. Dropping a chat back in
+   its own slot is a no-op (no call), matching board.js. On success,
+   update `state.chats` locally (or refetch) and re-render; on error,
+   show the message via the existing `setMessage` error path and
+   refresh.
+
+4. **Subscribe to `chat_reordered`** on the stream so a reorder from
+   another tab/window reconciles the list (mirror the `chat_updated`
+   subscription pattern in chat.js).
+
+5. **Styling**: `cursor: grab` on draggable items (board.css already
+   has `.board-card[draggable="true"] { cursor: grab; }` as the
+   precedent); ensure the drag does not trigger the item's button
+   click or the Delete button.
+
+6. **Tests** (`ralphman/tests/chat.test.js`, following the
+   drag-and-drop test style in `board-render.test.js` — dispatch
+   synthetic `dragstart`/`dragover`/`drop` events via the harness's
+   `listeners`):
+   - chat items are draggable;
+   - dragstart → dragover → drop on another slot calls
+     `reorderChat` exactly once with a midpoint position;
+   - dropping in the same slot makes no API call;
+   - the drop indicator appears during dragover and clears on drop;
+   - `chat_reordered` event reorders the list.
 
 ## Constraints
 
-- No schema changes (goal 69 owns those).
-- Do not change existing chat endpoints' contracts.
-- The SSE event is additive; existing events and channels are
-  untouched.
+- Native HTML5 DnD only — no libraries, no pointer-event
+  reimplementations.
+- Do not change the keyed-render contract in dom.js.
+- Keyboard reordering is explicitly out of scope.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `POST /api/chats/<id>/position` reorders a chat, validates input,
-  returns the updated record, publishes `chat_reordered`, and
-  `api.reorderChat` exists on the client — all covered by tests.
+- Chat list items drag with standard native DnD affordances, a drop
+  indicator shows the target slot, the reorder API fires once on drop
+  (never mid-drag), same-slot drops are no-ops, and the list
+  reconciles on `chat_reordered` — all covered by tests.

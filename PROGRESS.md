@@ -1,24 +1,30 @@
-# Progress — Goal 70: Chat reorder API endpoint
+# Progress — Goal 71: chat list drag-and-drop reordering
 
-## Done
+## Done this iteration
 
-- **Route** (`ralphman/chat_api.py`): new `reorder_chat(chat_id, position)`
-  helper validates `position` is a number (bool rejected → ValueError → 400),
-  writes via `ChatStore.reorder_chat` (ChatNotFoundError → 404), publishes
-  `chat_reordered` `{"chatId", "position"}` on the chat's bus channel
-  (same publish helper as the rename flow), and returns the updated record.
-  `handle_chats_post` gained a `.../position` branch matching the existing
-  path-matching style; `server.py` already dispatches all `/api/chats/...`
-  POSTs to `handle_chats_post`, so no server change was needed.
-- **Client** (`ralphman/static/js/api.js`): `reorderChat(id, position)`
-  POSTs `{position}` to `/api/chats/<id>/position`, following the existing
-  method style.
-- **Tests** (`ralphman/tests/test_chat_endpoints.py`): reorder success
-  (updated record returned, `list_chats` reflects new order, `chat_reordered`
-  event published on the chat channel), non-numeric position → 400, missing
-  position → 400, unknown chat id → 404.
+- **Fixed the two remaining DnD test failures** (73/73 in chat.test.js):
+  - `tests/chat.test.js`: the `CHATS` fixture was missing `position`
+    fields (PROGRESS.md claimed they were added, but they weren't in the
+    file). Added `position: 1` / `position: 2` so midpoint math works.
+  - `static/js/chat.js` `dropPosition()`: the same-slot guard was wrong.
+    It compared `state.chats[index + 1] !== li` (node identity, which
+    never holds in the harness) and then, after a first fix attempt,
+    returned null whenever the target was the chat *below* the dragged
+    one — which is exactly the valid "drop below the last item" case.
+    Correct rule: the drop is a no-op only when the target slot equals
+    the dragged item's own slot, i.e. `targetIndex === index` or
+    (`targetIndex === index + 1` and the target is the dragged item
+    itself, `targetId === dragId`).
+- Deleted the `_debug_dnd*.js` scratch files.
 
-## Verification
+## Current state
 
-- `python -m unittest tests.test_chat_endpoints -v` — 23/23 pass.
-- `python run_tests.py` — 15/15 test files pass (RESULT: PASS, js: PASS).
+- `node tests/chat.test.js`: **73 passed, 0 failed**.
+- Full suite `python run_tests.py` (from `ralphman/`): **15/15 test
+  files passed, RESULT: PASS**.
+
+## Next step
+
+- Goal 71 is complete: draggable items, drop indicator, single reorder
+  call on drop, same-slot no-op, `chat_reordered` reconciliation,
+  styling, and tests all in place. Commit and finish.
