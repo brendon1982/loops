@@ -49,6 +49,7 @@ function createBoardModule(deps) {
     featureEditForm: byId("feature-edit-form"),
     featureEditTitle: byId("feature-edit-title"),
     featureEditDescription: byId("feature-edit-description"),
+    featureDescription: byId("feature-description"),
     featureGoals: byId("feature-goals"),
     featurePipeline: byId("feature-pipeline"),
     featureHistory: byId("feature-history"),
@@ -583,10 +584,25 @@ function createBoardModule(deps) {
       && state.system.running
       && state.system.currentFeatureId === feature.id;
     el.btnFeatureStop.toggleAttribute("hidden", !inFlight);
+    renderFeatureDescription(feature);
     renderFeatureEditForm(feature);
     renderFeatureGoals(feature);
     renderFeaturePipeline(feature);
     loadFeatureHistory(feature.id);
+  }
+
+  // The full description under the title (the board card truncates it;
+  // the dialog shows everything). Hidden when empty.
+  function renderFeatureDescription(feature) {
+    clear(el.featureDescription);
+    const text = (feature.description || "").trim();
+    if (!text) {
+      el.featureDescription.toggleAttribute("hidden", true);
+      return;
+    }
+    el.featureDescription.appendChild(
+      textNode("board-feature-description-text", text));
+    el.featureDescription.toggleAttribute("hidden", false);
   }
 
   function renderFeatureEditForm(feature) {
@@ -1114,26 +1130,7 @@ function createBoardModule(deps) {
       return;
     }
     renderList(el.featureHistory, rows, (row) => row.id,
-      (row) => buildFeatureHistoryRow(row));
-  }
-
-  function buildFeatureHistoryRow(row) {
-    const div = document.createElement("div");
-    div.className = "board-history-row";
-    const text = textNode("board-history-text", "");
-    div.appendChild(text);
-
-    function update(next) {
-      const from = next.from_column
-        ? COLUMN_LABELS[next.from_column] || next.from_column : "\u2014";
-      const to = COLUMN_LABELS[next.to_column] || next.to_column;
-      const reason = REASON_LABELS[next.reason] || next.reason || "?";
-      text.textContent = formatDate(next.created) + " \u2014 " + from
-        + " \u2192 " + to + " (" + reason + ")";
-    }
-
-    update(row);
-    return { key: row.id, node: div, update };
+      (row) => buildHistoryRow(row, COLUMN_LABELS));
   }
 
   function setFeatureTab(tab) {
@@ -1518,26 +1515,42 @@ function createBoardModule(deps) {
 
   // -- goal dialog: history --------------------------------------------------
 
+  // The shared history-row renderer, used by both the goal and the
+  // feature dialog (feature history lives in the same card_history
+  // table). `labels` picks the column-label map: goal columns vs
+  // feature statuses. Renders date, from \u2192 to, reason, and appends
+  // \u00b7 exit_status and \u00b7 error when present.
+  function buildHistoryRow(row, labels) {
+    const div = document.createElement("div");
+    div.className = "board-history-row";
+    const text = textNode("board-history-text", "");
+    div.appendChild(text);
+
+    function update(next) {
+      const from = next.from_column
+        ? labels[next.from_column] || next.from_column : "\u2014";
+      const to = labels[next.to_column] || next.to_column;
+      const reason = REASON_LABELS[next.reason] || next.reason || "?";
+      let line = formatDate(next.created) + " \u2014 " + from
+        + " \u2192 " + to + " (" + reason + ")";
+      if (next.exit_status) line += " \u00b7 " + next.exit_status;
+      if (next.error) line += " \u00b7 " + next.error;
+      text.textContent = line;
+    }
+
+    update(row);
+    return { key: row.id, node: div, update };
+  }
+
   function renderHistory(rows) {
-    el.goalHistory.innerHTML = "";
     if (!rows || rows.length === 0) {
+      clear(el.goalHistory);
       el.goalHistory.appendChild(textNode("board-history-empty",
         "No history yet."));
       return;
     }
-    for (const row of rows) {
-      const div = document.createElement("div");
-      div.className = "board-history-row";
-      const from = row.from_column ? GOAL_COLUMN_LABELS[row.from_column] || row.from_column : "\u2014";
-      const to = GOAL_COLUMN_LABELS[row.to_column] || row.to_column;
-      const reason = REASON_LABELS[row.reason] || row.reason || "?";
-      let text = formatDate(row.created) + " \u2014 " + from + " \u2192 " + to
-        + " (" + reason + ")";
-      if (row.exit_status) text += " \u00b7 " + row.exit_status;
-      if (row.error) text += " \u00b7 " + row.error;
-      div.appendChild(textNode("board-history-text", text));
-      el.goalHistory.appendChild(div);
-    }
+    renderList(el.goalHistory, rows, (row) => row.id,
+      (row) => buildHistoryRow(row, GOAL_COLUMN_LABELS));
   }
 
   async function loadHistory(cardId) {

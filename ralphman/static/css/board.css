@@ -407,6 +407,19 @@
   padding-left: 8px;
 }
 
+/* The feature dialog's description block under the title: full text,
+   preserving paragraph breaks and wrapping long lines. */
+.board-feature-description {
+  margin: 4px 0 8px;
+}
+
+.board-feature-description-text {
+  margin: 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .board-history-text {
   margin: 0;
   font-size: 0.78rem;

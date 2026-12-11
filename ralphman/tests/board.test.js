@@ -580,6 +580,40 @@ describe("Board view", () => {
     });
   });
 
+  it("the feature dialog shows the full description under the title", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY } },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    const block = dom.getElementById("feature-description");
+    expect(block.hidden).toBeFalsy();
+    // Full text, not the card's 160-char truncation.
+    expect(block.textContent).toBe("A draft feature.");
+  });
+
+  it("the feature description block is hidden when the description is empty", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f3", body: FEATURES.features[2] },
+      { method: "GET", url: "/api/board/features/f3/history",
+        body: { history: [] } },
+    ]);
+    await board.refresh();
+    await board.openFeature("f3");
+    expect(dom.getElementById("feature-description").hidden).toBeTruthy();
+  });
+
+  it("the feature edit description is a multi-line textarea", () => {
+    setup();
+    const field = dom.getElementById("feature-edit-description");
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.attributes.rows).toBe("4");
+  });
+
   it("saving an empty feature title shows a client-side error", async () => {
     setup();
     await board.refresh();
@@ -892,6 +926,29 @@ describe("Board view", () => {
     expect(rows[0].textContent).toContain("created");
     expect(rows[1].textContent).toContain("Draft");
     expect(rows[1].textContent).toContain("Running");
+  });
+
+  it("feature history rows show exit status and error like goal history", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY.concat([
+          { id: 3, card_id: "f1", from_column: "running", to_column: "attention",
+            reason: "scheduler", exit_status: "failed", error: "loop crashed",
+            created: 300 },
+        ]) } },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("feature-tab-history").click();
+    await flush();
+    const rows = dom.getElementById("feature-history").children;
+    expect(rows).toHaveLength(3);
+    expect(rows[2].textContent).toContain("Running");
+    expect(rows[2].textContent).toContain("Attention");
+    expect(rows[2].textContent).toContain("failed");
+    expect(rows[2].textContent).toContain("loop crashed");
   });
 
   it("the feature dialog's Stop button shows while the loop is in flight", async () => {

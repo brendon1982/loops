@@ -1,65 +1,59 @@
-# Goal 43: `search_file` prompt tuning and end-to-end verification
+# Goal 44: Unified history renderer + feature dialog description fixes
 
-Goals 40–42 built and registered the `search_file` tool. This goal is
-the soft layer: tune the prompt nudge so the small model actually uses
-the tool for locate-and-show tasks, verify end-to-end, and keep the
-docs consistent.
+Two small coherence fixes across the dialogs, grouped because they
+touch the same renderers and markup.
 
-Depends on Goals 40, 41, and 42.
+## Part 1 — one history renderer for goals and features
 
-## What to build
+The goal dialog's History tab (`renderHistory` in board.js) renders
+date, from → to, reason, **plus exit_status and error**. The feature
+dialog's History tab (`buildFeatureHistoryRow`) renders only date,
+from → to, reason — dropping exit_status and error even though the
+rows carry them (feature history lives in the same `card_history`
+table). Unify:
 
-### 1. Refine the prompt nudge
+1. Extract a single shared history-row renderer used by both tabs.
+2. Both render: formatted date, from → to (with the appropriate column
+   label maps — goal columns vs feature statuses), reason, and
+   append `· exit_status` and `· error` when present.
+3. Keep the existing keyed-render behaviour (`renderList` with row id
+   keys) for both.
 
-Goal 41 added a first-pass nudge to the loop prompt. Refine it based on
-the observed failure mode: the model drifts across many slightly
-different greps instead of committing to a hypothesis. The nudge should
-steer toward:
+## Part 2 — feature description surfaced properly
 
-- using `search_file` (with `context_lines`) instead of grep/sed chains
-  for locating code;
-- after a few searches for the same concept, reading the region
-  directly with `read_file` rather than issuing more searches;
-- optionally, a one-line example of the preferred call shape.
+The feature dialog never shows the feature's description outside the
+edit form, and the edit form uses a single-line `<input>` for a
+description that is often multi-paragraph (the board card truncates it
+to 160 chars, which is fine for the card but the dialog should show
+the full text).
 
-Keep it concise — steer, do not bloat. If the chat prompt enumerates
-tools, keep it consistent with the loop prompt.
+1. Add a description block to the feature dialog under the title,
+   rendered from the feature record (full text, hidden when empty).
+   It refreshes with the dialog like the other sections.
+2. Change `#feature-edit-description` in
+   `ralphman/static/partials/view-board.html` from `<input>` to
+   `<textarea>` (rows=4, matching the goal edit form's goal textarea).
+3. The board card keeps its 160-char truncation — unchanged.
 
-### 2. End-to-end verification
+## Scope
 
-Run a short loop iteration (or a manual test harness) where the task
-requires finding a function in a large file (e.g. locate `wireStream`
-in `ralphman/static/js/board.js` and understand its body). Confirm:
+- `ralphman/static/js/board.js`: shared history renderer; feature
+  dialog description block; edit-form wiring for the textarea.
+- `ralphman/static/partials/view-board.html`: description block
+  markup; input → textarea.
+- `ralphman/static/css/board.css`: minor styling for the description
+  block (preserve whitespace / wrap long lines).
 
-- the model reaches for `search_file` rather than grep/sed chains;
-- the result includes the surrounding code (context lines), not just
-  the match line;
-- the duplicate ladder does not false-positive on a single legitimate
-  search.
+## Explicitly out of scope
 
-Record the observation in PROGRESS.md (which tool the model chose and
-how many steps it took).
-
-### 3. Documentation consistency
-
-- If `README.md` or `PROMPT.md` enumerate the tool set, add
-  `search_file` so the docs match the registered tools.
-- Ensure the tool description in `TOOL_SPEC` (from Goal 40) reads well
-  alongside the others.
-
-## Constraints
-
-- Do NOT change the tool implementation (Goal 40), registration
-  (Goal 41), or intent signature (Goal 42) — this goal only tunes
-  prompts, verifies, and documents.
-- Do NOT remove or weaken any existing tool guidance.
-- The end-to-end check is observational; do not add new automated test
-  infrastructure unless it is trivial.
+- Changes to the goal dialog's tabs (Goals 42–43).
+- Surfacing `worktree_path` (deliberately hidden — internal detail).
+- Any API changes (the data is already returned).
 
 ## Acceptance criteria
 
-- The loop (and chat) prompt nudge is refined and concise.
-- An end-to-end run shows `search_file` being used for a locate-and-show
-  task, with the observation recorded.
-- `README.md` / `PROMPT.md` (where tools are listed) include
-  `search_file`.
+- Goal and feature History tabs render identically-shaped rows,
+  including exit_status and error when present.
+- The feature dialog shows the full description under the title, and
+  the edit form uses a multi-line textarea that round-trips the text.
+- Board cards are unchanged.
