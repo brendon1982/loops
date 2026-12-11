@@ -578,8 +578,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         # Implemented board tools dispatch through the table above; the
         # resolved board path is what each branch forwards to its tool
         # function. A missing/broken store degrades to an error string.
-        # ``goal_watch`` is the one board tool that blocks, so its
-        # branch also forwards the caller's ``cancel_check``.
+        # ``goal_watch`` registers a watch subscription and returns
+        # immediately (goal 28), so its branch forwards the caller's
+        # ``chat_id`` (the chat the notification will be delivered to).
         if name == "goal_watch":
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
@@ -597,8 +598,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 result = goal_watch(
                     store, goal_id=arguments.get("goal_id", ""),
                     until=arguments.get("until"),
-                    timeout_s=arguments.get("timeout_s"),
-                    cancel_check=cancel_check,
+                    chat_id=chat_id,
                 )
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"

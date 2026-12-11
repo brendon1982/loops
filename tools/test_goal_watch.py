@@ -1,10 +1,16 @@
 """Unit tests for the goal-watching board tool (tools/goal_watch.py).
 
-Covers the immediate return for an already-terminal goal, waiting until
-a simulated move to done/failed, the timeout path with its marker, the
-cancellation path, argument validation, unknown-goal errors, dispatch
+Covers the register-and-return contract (goal 28): registration
+returns immediately with the subscription id, a ``pending`` row exists
+with the right chat/target/condition, the tool performs no polling (no
+sleep/wait), argument validation, unknown-goal errors, lazy expiry of
+pending subscriptions when the watched goal is deleted, the shared
+contract's reusability for the feature kind (goal 31's tool), dispatch
 through the chat registry, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
+
+The old blocking-mode tests (polling loop, timeout, cancellation) are
+replaced, not extended: the blocking mode is gone.
 """
 
 import os
@@ -18,37 +24,14 @@ from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.goal_watch import (  # noqa: E402
-    MAX_TIMEOUT_S,
-    POLL_INTERVAL_S,
-    goal_watch,
+from tools.test_db import inspect_connect  # noqa: E402
+from tools.goal_watch import goal_watch  # noqa: E402
+from tools.watch_support import (  # noqa: E402
+    expire_pending_for,
+    register_subscription,
 )
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
-
-
-class FakeClock:
-    """A deterministic stand-in for the polling loop's time source.
-
-    ``sleep`` advances the clock by the requested amount (so the
-    deadline is reached after the requested number of polls) and then
-    invokes an optional callback — used to simulate the goal moving
-    between polls.
-    """
-
-    def __init__(self, on_sleep=None):
-        self.now = 0.0
-        self.sleeps = 0
-        self.on_sleep = on_sleep
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.now += seconds
-        self.sleeps += 1
-        if self.on_sleep is not None:
-            self.on_sleep(self)
 
 
 class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
@@ -57,6 +40,15 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
     # setUp/tearDown come from the shared template harness
     # (tools/db_template.py): one pre-migrated template per class, one
     # copy per test; shell/kind are detected once per class.
+
+    def setUp(self):
+        super().setUp()
+        # The template database is shared per class: start each test
+        # with an empty watch_subscriptions table so row assertions
+        # are not polluted by earlier tests in the same class.
+        from tools.test_db import connection
+        with connection(self.board_path) as conn:
+            conn.execute("DELETE FROM watch_subscriptions")
 
     def dispatch(self, name, arguments, execute=None, **kwargs):
         return (execute or execute_tool)(
@@ -68,249 +60,234 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
             timeout=30,
             max_output=8000,
             board_path=self.board_path,
+            chat_id="chat-1",
             **kwargs,
         )
 
+    def subscriptions(self):
+        """All watch_subscriptions rows, as dicts."""
+        conn = inspect_connect(self.board_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, chat_id, target_kind, target_id, condition, "
+                "status, created, fired_at FROM watch_subscriptions "
+                "ORDER BY id").fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
 
-class GoalWatchImmediateTests(WatchToolTestCase):
-    def test_already_done_goal_returns_immediately(self):
-        goal = self.store.create_card("Alpha", column="done")
-        clock = FakeClock()
+
+class GoalWatchRegistrationTests(WatchToolTestCase):
+    def test_registration_returns_immediately_with_subscription_id(self):
+        goal = self.store.create_card("Alpha")
         result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
+                            chat_id="chat-1")
         self.assertFalse(result.startswith("error:"))
-        self.assertIn("reached done", result)
-        self.assertEqual(clock.sleeps, 0)  # never slept
+        self.assertIn("subscription #1 created", result)
+        self.assertIn("you will be notified", result)
 
-    def test_already_failed_goal_returns_immediately(self):
-        goal = self.store.create_card("Alpha", column="failed")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], until="failed",
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached failed", result)
-        self.assertEqual(clock.sleeps, 0)
-
-    def test_until_done_on_a_failed_goal_returns_immediately(self):
-        # 'done' is terminal too: a failed goal is not in 'wip', so
-        # 'any' is satisfied, but 'done' specifically is not — the
-        # goal is terminal, so waiting for 'done' would never end.
-        # The tool waits until the timeout for 'done' specifically.
-        goal = self.store.create_card("Alpha", column="failed")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], until="done",
-                            timeout_s=4, sleep=clock.sleep,
-                            monotonic=clock.monotonic)
-        self.assertIn("timed_out: true", result)
-        self.assertIn("column: failed", result)
-
-    def test_result_includes_history_rows(self):
-        goal = self.store.create_card("Alpha", column="done")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("recent history:", result)
-        self.assertIn("(new) -> done", result)
-
-    def test_started_and_finished_timestamps_rendered(self):
-        # The goal record always carries the started_at/finished_at
-        # fields (empty renders as "-").
-        goal = self.store.create_card("Alpha", column="done")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("started_at: ", result)
-        self.assertIn("finished_at: ", result)
-
-
-class GoalWatchWaitingTests(WatchToolTestCase):
-    def test_waits_until_moved_to_done(self):
+    def test_pending_row_has_right_chat_target_condition(self):
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        goal_watch(self.store, goal_id=goal["id"], until="done",
+                   chat_id="chat-7")
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["id"], 1)
+        self.assertEqual(row["chat_id"], "chat-7")
+        self.assertEqual(row["target_kind"], "goal")
+        self.assertEqual(row["target_id"], goal["id"])
+        self.assertEqual(row["condition"], "done")
+        self.assertEqual(row["status"], "pending")
+        self.assertIsNotNone(row["created"])
+        self.assertIsNone(row["fired_at"])
 
-        def move_done(clock):
-            if clock.sleeps == 2:
-                self.store.move_card(goal["id"], "done", reason="scheduler",
-                                     exit_status="success")
-
-        clock = FakeClock(on_sleep=move_done)
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached done", result)
-        # The move's exit_status is recorded in the history rows.
-        self.assertIn("wip -> done reason=scheduler exit_status=success",
-                      result)
-        self.assertEqual(clock.sleeps, 2)  # polled twice before the move
-
-    def test_waits_until_moved_to_failed(self):
+    def test_default_condition_is_any(self):
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        rows = self.subscriptions()
+        self.assertEqual(rows[0]["condition"], "any")
 
-        def move_failed(clock):
-            if clock.sleeps == 1:
-                self.store.move_card(goal["id"], "failed", reason="stop",
-                                     error="crashed")
+    def test_tool_performs_no_polling(self):
+        # The register-and-return contract: no sleep, no wait. The
+        # tool module must not import or call time.sleep / time.wait
+        # (the old polling loop is gone), and the timeout parameter is
+        # gone with it.
+        import tools.goal_watch as module
+        source = Path(module.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("sleep", source)
+        self.assertNotIn("monotonic", source)
+        self.assertNotIn("POLL_INTERVAL", source)
+        self.assertNotIn("timeout_s", source)
+        self.assertNotIn("cancel_check", source)
+        # The spec exposes no timeout parameter either.
+        params = module.TOOL_SPEC_WATCH["function"]["parameters"]
+        self.assertNotIn("timeout_s", params["properties"])
 
-        clock = FakeClock(on_sleep=move_failed)
-        result = goal_watch(self.store, goal_id=goal["id"], until="failed",
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached failed", result)
-        self.assertIn("wip -> failed reason=stop exit_status=- error=crashed",
-                      result)
-
-    def test_until_any_accepts_done(self):
+    def test_multiple_registrations_allowed(self):
+        # Dedup happens at fire time (goal 29), not registration:
+        # duplicate registrations are allowed.
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        self.store.move_card(goal["id"], "done", reason="scheduler")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached done", result)
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([r["id"] for r in rows], [1, 2])
 
-    def test_until_any_accepts_failed(self):
+    def test_registration_survives_a_new_store_instance(self):
+        # Durability replaces the old blocking wait: the subscription
+        # is a row in board.db, readable by a fresh store.
+        from tools.board_support import get_board_store
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        self.store.move_card(goal["id"], "failed", reason="stop")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached failed", result)
-
-    def test_until_done_ignores_a_move_to_failed(self):
-        goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        self.store.move_card(goal["id"], "failed", reason="stop")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], until="done",
-                            timeout_s=4, sleep=clock.sleep,
-                            monotonic=clock.monotonic)
-        self.assertIn("timed_out: true", result)
-        self.assertIn("column: failed", result)
-
-
-class GoalWatchTimeoutTests(WatchToolTestCase):
-    def test_timeout_returns_current_state_with_marker(self):
-        goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], timeout_s=10,
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertFalse(result.startswith("error:"))
-        self.assertIn("timed_out: true", result)
-        self.assertIn("column: wip", result)
-        self.assertIn("waited: 10.0s", result)
-        # 10s timeout at the 2s poll interval: 5 polls.
-        self.assertEqual(clock.sleeps, 5)
-
-    def test_timeout_is_not_an_error(self):
-        goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], timeout_s=2,
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertFalse(result.startswith("error:"))
-        self.assertIn("timed_out: true", result)
-
-    def test_timeout_includes_recent_history(self):
-        goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"], timeout_s=2,
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("recent history:", result)
-        self.assertIn("backlog -> wip", result)
-
-
-class GoalWatchCancelTests(WatchToolTestCase):
-    def test_cancel_check_stops_the_wait(self):
-        goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        calls = []
-
-        def cancel_check():
-            calls.append(1)
-            return len(calls) >= 3
-
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            cancel_check=cancel_check,
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("cancelled", result)
-        self.assertIn("column: wip", result)
-        self.assertEqual(len(calls), 3)
-
-    def test_cancel_check_not_consulted_when_already_terminal(self):
-        goal = self.store.create_card("Alpha", column="done")
-        calls = []
-
-        def cancel_check():
-            calls.append(1)
-            return True
-
-        clock = FakeClock()
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            cancel_check=cancel_check,
-                            sleep=clock.sleep, monotonic=clock.monotonic)
-        self.assertIn("reached done", result)
-        self.assertEqual(calls, [])
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        fresh = get_board_store(self.board_path, self.workspace)
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["target_id"], goal["id"])
+        self.assertIsNotNone(fresh)
 
 
 class GoalWatchErrorTests(WatchToolTestCase):
     def test_missing_goal_id_is_error(self):
-        result = goal_watch(self.store, goal_id="")
+        result = goal_watch(self.store, goal_id="", chat_id="chat-1")
         self.assertTrue(result.startswith("error:"))
+        self.assertEqual(self.subscriptions(), [])
+
+    def test_missing_chat_id_is_error(self):
+        goal = self.store.create_card("Alpha")
+        result = goal_watch(self.store, goal_id=goal["id"])
+        self.assertTrue(result.startswith("error:"))
+        self.assertIn("chat_id", result)
+        self.assertEqual(self.subscriptions(), [])
 
     def test_unknown_goal_is_error(self):
-        result = goal_watch(self.store, goal_id="nope")
+        result = goal_watch(self.store, goal_id="nope", chat_id="chat-1")
         self.assertTrue(result.startswith("error:"))
+        self.assertEqual(self.subscriptions(), [])
 
     def test_invalid_until_is_error(self):
         goal = self.store.create_card("Alpha")
-        result = goal_watch(self.store, goal_id=goal["id"], until="wip")
+        result = goal_watch(self.store, goal_id=goal["id"], until="wip",
+                            chat_id="chat-1")
         self.assertTrue(result.startswith("error:"))
-        self.assertIn("invalid until", result)
+        self.assertIn("invalid condition", result)
+        self.assertEqual(self.subscriptions(), [])
 
-    def test_non_positive_timeout_is_error(self):
-        goal = self.store.create_card("Alpha")
-        result = goal_watch(self.store, goal_id=goal["id"], timeout_s=0)
-        self.assertTrue(result.startswith("error:"))
 
-    def test_timeout_above_hard_maximum_is_error(self):
+class GoalWatchExpiryTests(WatchToolTestCase):
+    def test_deleting_the_goal_expires_pending_subscriptions(self):
+        # Lazy evaluation (goal 28 decision): deletion needs no hook —
+        # the fire-time helper marks the pending subscription expired.
         goal = self.store.create_card("Alpha")
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            timeout_s=MAX_TIMEOUT_S + 1)
-        self.assertTrue(result.startswith("error:"))
-        self.assertIn("hard maximum", result)
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        self.store.delete_card(goal["id"])
+        expired = expire_pending_for(self.store, "goal", goal["id"])
+        self.assertEqual(expired, 1)
+        rows = self.subscriptions()
+        self.assertEqual(rows[0]["status"], "expired")
+        self.assertIsNone(rows[0]["fired_at"])
 
-    def test_non_numeric_timeout_is_error(self):
+    def test_expiry_is_idempotent_and_never_fires(self):
         goal = self.store.create_card("Alpha")
-        result = goal_watch(self.store, goal_id=goal["id"],
-                            timeout_s="soon")
-        self.assertTrue(result.startswith("error:"))
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        self.store.delete_card(goal["id"])
+        self.assertEqual(expire_pending_for(self.store, "goal",
+                                            goal["id"]), 1)
+        # A second pass finds nothing pending to expire.
+        self.assertEqual(expire_pending_for(self.store, "goal",
+                                            goal["id"]), 0)
+
+    def test_existing_goal_is_not_expired(self):
+        goal = self.store.create_card("Alpha")
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        self.assertEqual(expire_pending_for(self.store, "goal",
+                                            goal["id"]), 0)
+        rows = self.subscriptions()
+        self.assertEqual(rows[0]["status"], "pending")
+
+
+class SharedContractTests(WatchToolTestCase):
+    """The shared registration helper is reusable by a second tool
+    (the feature kind, goal 31) without changes."""
+
+    def test_register_subscription_works_for_feature_kind(self):
+        feature = self.store.create_feature("Feature A")
+        sub_id, error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "complete")
+        self.assertIsNone(error)
+        self.assertEqual(sub_id, 1)
+        rows = self.subscriptions()
+        self.assertEqual(rows[0]["target_kind"], "feature")
+        self.assertEqual(rows[0]["target_id"], feature["id"])
+        self.assertEqual(rows[0]["condition"], "complete")
+        self.assertEqual(rows[0]["status"], "pending")
+
+    def test_feature_default_condition_is_left_running(self):
+        feature = self.store.create_feature("Feature A")
+        sub_id, error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"])
+        self.assertIsNone(error)
+        self.assertEqual(self.subscriptions()[0]["condition"],
+                         "left_running")
+
+    def test_feature_condition_vocabulary_is_enforced(self):
+        feature = self.store.create_feature("Feature A")
+        _, error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "done")
+        self.assertIsNotNone(error)
+        self.assertIn("invalid condition", error)
+
+    def test_goal_condition_vocabulary_rejects_feature_conditions(self):
+        goal = self.store.create_card("Alpha")
+        _, error = register_subscription(
+            self.store, "chat-1", "goal", goal["id"], "complete")
+        self.assertIsNotNone(error)
+        self.assertIn("invalid condition", error)
+
+    def test_unknown_target_kind_is_error(self):
+        _, error = register_subscription(
+            self.store, "chat-1", "card", "x", "any")
+        self.assertIsNotNone(error)
+        self.assertIn("unknown target kind", error)
+
+    def test_feature_expiry_uses_the_same_helper(self):
+        feature = self.store.create_feature("Feature A")
+        register_subscription(self.store, "chat-2", "feature",
+                              feature["id"], "complete")
+        self.store.delete_feature(feature["id"])
+        self.assertEqual(expire_pending_for(self.store, "feature",
+                                            feature["id"]), 1)
+        self.assertEqual(self.subscriptions()[0]["status"], "expired")
 
 
 class GoalWatchDispatchTests(WatchToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        goal = self.store.create_card("Alpha", column="done")
+        goal = self.store.create_card("Alpha")
         outcome = self.dispatch("goal_watch", {"goal_id": goal["id"]})
         self.assertFalse(outcome.result.startswith("error:"))
-        self.assertIn("reached done", outcome.result)
+        self.assertIn("subscription #1 created", outcome.result)
         self.assertEqual(outcome.metadata["tool"], "goal_watch")
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
+        rows = self.subscriptions()
+        self.assertEqual(rows[0]["chat_id"], "chat-1")
+        self.assertEqual(rows[0]["target_id"], goal["id"])
 
-    def test_dispatch_forwards_until_and_timeout(self):
+    def test_dispatch_forwards_until(self):
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
         outcome = self.dispatch("goal_watch", {
-            "goal_id": goal["id"], "until": "done", "timeout_s": 2})
-        self.assertIn("timed_out: true", outcome.result)
+            "goal_id": goal["id"], "until": "failed"})
+        self.assertIn("subscription #1 created", outcome.result)
+        self.assertEqual(self.subscriptions()[0]["condition"], "failed")
 
-    def test_dispatch_forwards_cancel_check(self):
+    def test_dispatch_without_chat_id_is_error(self):
         goal = self.store.create_card("Alpha")
-        self.store.move_card(goal["id"], "wip", reason="scheduler")
-        outcome = self.dispatch(
-            "goal_watch", {"goal_id": goal["id"]},
-            cancel_check=lambda: True)
-        self.assertIn("cancelled", outcome.result)
+        kwargs = dict(workspace=self.workspace, shell=self.shell,
+                      shell_kind=self.kind, timeout=30, max_output=8000,
+                      board_path=self.board_path)
+        outcome = execute_tool("goal_watch", {"goal_id": goal["id"]},
+                               **kwargs)
+        self.assertTrue(outcome.result.startswith("error:"))
+        self.assertIn("chat_id", outcome.result)
 
     def test_broken_store_degrades_to_error_string(self):
         blocker = self.workspace / "blocker"
@@ -320,7 +297,7 @@ class GoalWatchDispatchTests(WatchToolTestCase):
             "goal_watch", {"goal_id": "x"},
             workspace=self.workspace, shell=self.shell,
             shell_kind=self.kind, timeout=30, max_output=8000,
-            board_path=bad_path,
+            board_path=bad_path, chat_id="chat-1",
         )
         self.assertTrue(outcome.result.startswith("error:"))
         self.assertIn("cannot open board database", outcome.result)

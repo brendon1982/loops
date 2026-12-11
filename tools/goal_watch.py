@@ -5,30 +5,31 @@ The tool is a pure function taking a ``BoardStore`` (obtained via
 returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
-``goal_watch`` blocks until a goal reaches a terminal state and returns
-the outcome:
+``goal_watch`` follows the register-and-return contract (goal 28): it
+writes one ``watch_subscriptions`` row through the shared contract in
+:mod:`tools.watch_support` and returns immediately —
 
-* ``until`` — ``done``, ``failed``, or ``any`` (default ``any``; ``any``
-  means the goal leaves ``wip``, i.e. reaches ``done`` or ``failed``);
-* ``timeout_s`` — maximum seconds to wait (default 300, hard maximum
-  1800).
+* ``goal_id`` — the goal to watch (required);
+* ``until``   — ``done``, ``failed``, or ``any`` (default ``any``;
+  ``any`` means the goal leaves ``wip``, i.e. reaches ``done`` or
+  ``failed``).
 
-The goal's column is polled every ~2 seconds (a cheap single-row read).
-An optional ``cancel_check`` callable (the same pattern ``run_command``
-uses) is polled between reads; when it returns true the wait stops and a
-clear "cancelled" result is returned. On timeout the goal's current
-state is returned with an explicit ``timed_out: true`` marker — that is
-a result, not an error. A goal that is already terminal (or already
-past the watched state) returns immediately.
+The result arrives later as an injected tool result: goal 29's
+dispatcher evaluates pending subscriptions when the goal transitions
+(coalescing duplicates so one transition produces one notification per
+subscription) and goal 30 delivers it to the chat. There is no polling
+loop, no blocking, and no timeout parameter — the wait is unbounded by
+design and durability replaces it (the subscription survives restarts).
 
-The output is the final goal record (column, exit_status, error,
-started_at, finished_at) plus the goal's most recent history rows.
+Expiry is lazy: when the watched goal is deleted, its pending
+subscriptions never fire — the dispatcher marks them ``expired`` at
+fire time via :func:`tools.watch_support.expire_pending_for`.
 
 Read-only contract
 ------------------
 
-The tool never mutates any database: it only reads the goal row and the
-goal's history.
+The tool never mutates the goal or the board catalogue: it only reads
+the goal row (existence check) and writes its own subscription row.
 
 Registration
 ------------
@@ -41,10 +42,11 @@ the loops.
 
 from __future__ import annotations
 
-import time
-
 from tools.board_support import get_board_store  # noqa: F401  (convention)
-from tools.goal_tools import _fmt_history_rows, _fmt_time
+from tools.watch_support import (
+    format_registration,
+    register_subscription,
+)
 
 #: The terminal columns a goal can reach.
 TERMINAL_COLUMNS = ("done", "failed")
@@ -52,31 +54,19 @@ TERMINAL_COLUMNS = ("done", "failed")
 #: The column a goal leaves when it reaches a terminal state.
 ACTIVE_COLUMN = "wip"
 
-#: Poll interval between single-row goal reads (seconds).
-POLL_INTERVAL_S = 2.0
-
-#: Default and hard-maximum wait (seconds).
-DEFAULT_TIMEOUT_S = 300.0
-MAX_TIMEOUT_S = 1800.0
-
-#: Number of most-recent history rows included in the output.
-HISTORY_ROWS = 5
-
 TOOL_SPEC_WATCH = {
     "type": "function",
     "function": {
         "name": "goal_watch",
         "description": (
-            "Block until one goal reaches a terminal state and return "
-            "the outcome. 'until' selects the target: 'done', "
-            "'failed', or 'any' (default; the goal leaves 'wip', i.e. "
-            "reaches done or failed). 'timeout_s' caps the wait "
-            "(default 300, maximum 1800); on timeout the goal's "
-            "current state is returned with a 'timed_out: true' "
-            "marker. A goal already in the target state returns "
-            "immediately. Returns the final goal record (column, "
-            "exit_status, error, started_at, finished_at) plus the "
-            "goal's most recent history rows."
+            "Register a watch on one goal and return immediately; you "
+            "will be notified when the goal's condition is met. "
+            "'until' selects the condition: 'done', 'failed', or 'any' "
+            "(default; the goal leaves 'wip', i.e. reaches done or "
+            "failed). The notification arrives later as an injected "
+            "result — the watch survives restarts and never blocks. "
+            "If the goal is deleted before the condition is met, the "
+            "watch expires silently."
         ),
         "parameters": {
             "type": "object",
@@ -89,15 +79,8 @@ TOOL_SPEC_WATCH = {
                     "type": "string",
                     "enum": ["done", "failed", "any"],
                     "description": (
-                        "The terminal state to wait for (default "
-                        "'any': the goal leaves 'wip')."
-                    ),
-                },
-                "timeout_s": {
-                    "type": "number",
-                    "description": (
-                        "Maximum seconds to wait (default 300, hard "
-                        "maximum 1800)."
+                        "The condition to watch for (default 'any': "
+                        "the goal leaves 'wip')."
                     ),
                 },
             },
@@ -112,129 +95,25 @@ TOOL_SPEC_WATCH = {
 GOAL_WATCH_TOOL_SPECS = [TOOL_SPEC_WATCH]
 
 
-# -- helpers -------------------------------------------------------------------
-
-def _validate_until(until):
-    """Return the normalised ``until`` value, or an error string."""
-    until = str(until or "").strip().lower() or "any"
-    if until not in ("done", "failed", "any"):
-        return "error: invalid until %r (allowed: done, failed, any)" % until
-    return until
-
-
-def _validate_timeout(timeout_s):
-    """Return the bounded timeout in seconds, or an error string."""
-    if timeout_s is None:
-        return DEFAULT_TIMEOUT_S
-    try:
-        timeout = float(timeout_s)
-    except (TypeError, ValueError):
-        return "error: timeout_s must be a number"
-    if timeout <= 0:
-        return "error: timeout_s must be positive"
-    if timeout > MAX_TIMEOUT_S:
-        return "error: timeout_s exceeds the hard maximum of %g seconds" % (
-            MAX_TIMEOUT_S,)
-    return timeout
-
-
-def _is_target(goal: dict, until: str) -> bool:
-    """Whether the goal's column satisfies the ``until`` condition."""
-    column = goal.get("column")
-    if until == "any":
-        return column != ACTIVE_COLUMN
-    return column == until
-
-
-def _fmt_watch_result(goal: dict, history: list[dict], *,
-                      timed_out: bool, cancelled: bool,
-                      waited_s: float) -> str:
-    """The final goal record plus recent history as a result string."""
-    lines = []
-    if cancelled:
-        lines.append("cancelled: stopped waiting for goal %s"
-                     % goal.get("id"))
-    elif timed_out:
-        lines.append("timed_out: true (goal %s did not reach the target "
-                     "state within the timeout)" % goal.get("id"))
-    else:
-        lines.append("goal %s reached %s" % (goal.get("id"),
-                                             goal.get("column")))
-    lines.append("  waited: %.1fs" % waited_s)
-    lines.append("  column: %s" % (goal.get("column") or ""))
-    lines.append("  exit_status: %s" % (goal.get("exit_status") or "-"))
-    lines.append("  error: %s" % (goal.get("error") or "-"))
-    lines.append("  started_at: %s" % (
-        _fmt_time(goal.get("started_at")) or "-"))
-    lines.append("  finished_at: %s" % (
-        _fmt_time(goal.get("finished_at")) or "-"))
-    lines.append("  recent history:")
-    lines.append(_fmt_history_rows(history[-HISTORY_ROWS:]))
-    return "\n".join(lines)
-
-
 # -- the tool --------------------------------------------------------------------
 
 def goal_watch(store, goal_id: str, until: str = None,
-               timeout_s: float = None, cancel_check=None,
-               sleep=time.sleep, monotonic=time.monotonic) -> str:
-    """Block until one goal reaches a terminal state; return the outcome.
+               chat_id: str = None) -> str:
+    """Register a watch on one goal; return the registration result.
 
-    ``sleep`` and ``monotonic`` are injectable (defaults ``time.sleep``
-    and ``time.monotonic``) so tests can drive the polling loop without
-    real waiting.
+    Thin tool on top of the shared contract in
+    :mod:`tools.watch_support` (goal 31's ``feature_watch`` builds on
+    the same contract). Returns immediately — no polling, no blocking,
+    no timeout.
     """
     goal_id = str(goal_id or "").strip()
     if not goal_id:
         return "error: goal_id is required"
 
-    until = _validate_until(until)
-    if isinstance(until, str) and until.startswith("error:"):
-        return until
-    timeout = _validate_timeout(timeout_s)
-    if isinstance(timeout, str):
-        return timeout
-
-    try:
-        goal = store.get_card(goal_id)  # existence check
-    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
-        return "error: %s: %s" % (type(exc).__name__, exc)
-
-    started = monotonic()
-    deadline = started + timeout
-
-    while True:
-        if _is_target(goal, until):
-            try:
-                history = store.card_history(goal_id)
-            except Exception as exc:  # noqa: BLE001 — degrade to a result
-                history = []
-                note = " (history unavailable: %s: %s)" % (
-                    type(exc).__name__, exc)
-            else:
-                note = ""
-            result = _fmt_watch_result(goal, history, timed_out=False,
-                                       cancelled=False,
-                                       waited_s=monotonic() - started)
-            return result + note
-
-        if cancel_check is not None and cancel_check():
-            return _fmt_watch_result(goal, [], timed_out=False,
-                                     cancelled=True,
-                                     waited_s=monotonic() - started)
-
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            try:
-                history = store.card_history(goal_id)
-            except Exception:  # noqa: BLE001 — history is decoration
-                history = []
-            return _fmt_watch_result(goal, history, timed_out=True,
-                                     cancelled=False,
-                                     waited_s=monotonic() - started)
-
-        sleep(min(POLL_INTERVAL_S, remaining))
-        try:
-            goal = store.get_card(goal_id)
-        except Exception as exc:  # noqa: BLE001 — degrade to a tool result
-            return "error: %s: %s" % (type(exc).__name__, exc)
+    sub_id, error = register_subscription(
+        store, chat_id, "goal", goal_id, until)
+    if error is not None:
+        return error
+    return format_registration("goal", goal_id,
+                               str(until or "").strip().lower() or "any",
+                               sub_id)

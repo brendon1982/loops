@@ -79,7 +79,8 @@ class MigrationTests(unittest.TestCase):
             conn.close()
 
     def test_existing_database_migrates_cleanly(self):
-        """A v11 database steps up to v12 and the log is usable."""
+        """A v11 database steps up to the latest version and the log
+        is usable."""
         db_path = os.path.join(self.tmpdir, "board.db")
         conn = migrations.connect(db_path, journal_mode="OFF")
         try:
@@ -90,7 +91,8 @@ class MigrationTests(unittest.TestCase):
             self.assertNotIn("events_log", _tables(conn))
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 12)
+            self.assertEqual(schema.current_version(conn),
+                             schema.latest_version)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             # The log is usable through the real EventLog class.

@@ -15,7 +15,8 @@ the :mod:`migrations` registry:
   from the global ``loopPrompt`` setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals`` — goal 13), and the durable event queue tables
-  (``events_log``, ``event_cursors`` — goal 27);
+  (``events_log``, ``event_cursors`` — goal 27), and the
+  ``watch_subscriptions`` table (goal 28);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -93,6 +94,14 @@ Design notes
   internal topics (``board``, ``feature-<id>``, ``pipeline.finished``,
   ``goal.transition``, ``feature.transition``) are durable — see
   :mod:`ralphman.events` for the taxonomy.
+* ``watch_subscriptions`` holds the register-and-return watch
+  subscriptions (goal 28): one row per watch registration, keyed by
+  ``(chat_id, target_kind, target_id, condition)``. ``target_kind`` /
+  ``target_id`` are deliberately NOT foreign keys (the log-style
+  tables in this schema outlive cards/features): expiry is evaluated
+  lazily at fire time — when the dispatcher (goal 29) finds a pending
+  subscription whose target no longer exists, it marks the row
+  ``expired`` and never fires it. No deletion hooks are needed.
 * Feature status changes are recorded in ``card_history`` with the
   feature id as ``card_id`` (``from_column``/``to_column`` hold the
   feature status, ``reason`` is ``create`` or ``status``). The table
@@ -429,6 +438,45 @@ def _create_pipeline_tables(conn):
                             "goal_proposals", "run_id")
 
 
+@migrations.migration(13, "create watch_subscriptions table")
+def _create_watch_subscriptions_table(conn):
+    # The watch subscriptions table (goal 28). A watch tool
+    # (``goal_watch`` today, ``feature_watch`` in goal 31) registers a
+    # subscription row and returns immediately; the result arrives
+    # later as an injected tool result (goal 29 dispatches, goal 30
+    # delivers). Durability replaces the old blocking wait: the wait
+    # is unbounded by design and survives restarts.
+    #
+    # ``target_kind`` selects the condition vocabulary: goals watch
+    # ``done`` / ``failed`` / ``any`` (leaves ``wip``); features watch
+    # ``complete`` / ``attention`` / ``left_running``. ``status`` is
+    # ``pending`` until the dispatcher fires it (``fired``) or the
+    # watched target is deleted (``expired`` — expiry is evaluated
+    # lazily at fire time, so no deletion hooks are needed).
+    # ``fired_at`` is set when the subscription fires.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS watch_subscriptions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               chat_id TEXT NOT NULL,
+               target_kind TEXT NOT NULL
+                   CHECK (target_kind IN ('goal', 'feature')),
+               target_id TEXT NOT NULL,
+               condition TEXT NOT NULL,
+               status TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'fired', 'expired')),
+               created REAL NOT NULL,
+               fired_at REAL
+           )"""
+    )
+    # The dispatcher looks subscriptions up by target (fire-time
+    # lookup); the chat delivery path looks them up by chat.
+    migrations.create_index(conn, "idx_watch_subscriptions_target",
+                            "watch_subscriptions",
+                            ["target_kind", "target_id"])
+    migrations.create_index(conn, "idx_watch_subscriptions_chat_id",
+                            "watch_subscriptions", "chat_id")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _create_cards_table,
@@ -443,6 +491,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _add_cards_feature_id,
     _create_pipeline_tables,
     _create_event_queue_tables,
+    _create_watch_subscriptions_table,
 ])
 
 

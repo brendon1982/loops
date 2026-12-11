@@ -1,74 +1,71 @@
-# Goal 27: Durable event queue (SQLite-backed producer-consumer log)
+# Goal 28: Watch subscriptions table and register-and-return watch contract
 
-The system has no durable producer-consumer channel. `ralphman/events.py`
-is a pure in-memory fan-out bus: dict of channel -> list of
-`queue.Queue` (max 256), `put_nowait` publish, subscriber dropped on
-overflow, nothing persisted, single-process, lost on restart. It is a
-UI transport for SSE, not a queue. Watch subscriptions (Goal 28+),
-the scheduler-coordinator handoff (Goal 32), and replay-based recovery
-(Goal 33) all need a durable signal channel: "this transition just
-happened, here is the payload", delivered at-least-once, surviving
-restarts.
+Watches must survive restarts and must not hold resources. Today
+`goal_watch` (`tools/goal_watch.py`) blocks a chat worker thread for up
+to 30 minutes polling the goal's column every ~2s, and during that
+time `TurnBusyError` locks the chat — the user cannot even send a
+message. The replacement contract: watch tools **register and return
+immediately**; the result arrives later as an injected tool result
+(Goal 29 dispatches, Goal 30 delivers).
 
 ## Scope
 
 1. New migration in `ralphman/migrations/board_migrations.py`:
-   - an events log table in board.db: autoincrement `seq` (primary
-     key), `channel` (topic name), `payload` (JSON text), `created`
-     (REAL).
-   - a consumer-cursor mechanism for at-least-once delivery (e.g. a
-     cursors table keyed by consumer name, or a per-consumer
-     high-water-mark column — decide and document).
-2. Retrofit the existing publish sites so each publish writes a
-   durable row *in addition to* the in-memory bus fan-out. The
-   producers already funnel through a small number of call sites:
-   - `ralphman/board_api.py`: `_publish_board` (board channel),
-     `_publish_pipeline` (feature channels), the card poller's
-     `card-<id>` publishes.
-   - `ralphman/chat_api.py` / `ralphman/chat_engine.py`: chat-channel
-     publishes (turn lifecycle, `chat_updated`, `turn_error`).
-   - `ralphman/scheduler_service.py` publishes only via the
-     `board_api` helpers — no direct bus access.
-3. Topic naming: reuse the existing channel names (`board`,
-   `card-<id>`, `feature-<id>`) and add internal topics for state
-   transitions the watch machinery needs, e.g. `goal.transition`,
-   `feature.transition`, `pipeline.finished`. Document the taxonomy.
-4. Retention/pruning: the log grows without bound; cap by age or row
-   count (decide; a simple "prune rows older than N days / beyond N
-   rows, keep consumer cursors valid" policy is fine).
-5. Atomicity rule: a producer writes the durable row and the bus
-   publish in one step (same transaction where the row write is
-   involved), so a consumer never sees a transition the log missed.
+   `watch_subscriptions` table in board.db:
+   - `id` (autoincrement PK)
+   - `chat_id` (TEXT NOT NULL) — the chat to notify
+   - `target_kind` (TEXT: `goal` | `feature`)
+   - `target_id` (TEXT NOT NULL)
+   - `condition` (TEXT NOT NULL) — for goals: `done` / `failed` /
+     `any` (leaves `wip`); for features: `complete` / `attention` /
+     `left_running` (any terminal-ish move)
+   - `status` (TEXT: `pending` / `fired` / `expired`, CHECK
+     constrained)
+   - `created` (REAL NOT NULL), `fired_at` (REAL nullable)
+2. Rewrite `goal_watch` to the register-and-return contract: it
+   writes a subscription row and returns immediately ("subscription
+   #N created; you will be notified when the condition is met"). No
+   polling loop, no blocking, no timeout parameter (the wait is now
+   unbounded by design — durability replaces it).
+3. Define the shared contract both `goal_watch` and `feature_watch`
+   use (registration helper, result formatting, expiry rules) so
+   Goal 31's `feature_watch` is a thin tool on top.
+4. Expiry rules: when the watched goal or feature is deleted, its
+   pending subscriptions expire (status `expired`) — they never fire.
+   Hook the deletion paths (`goal_delete`, `feature_delete` cascade)
+   or evaluate expiry lazily at fire time (decide; lazy evaluation is
+   simpler and needs no hooks).
+5. Dedup: allow multiple subscriptions per chat+target+condition at
+   registration time, but coalesce at fire time (Goal 29) so one
+   transition produces one notification per subscription, not a
+   storm.
 
 ## Key decisions to settle in this goal
 
-- Cursor model: single global cursor vs per-consumer cursors.
-- Whether chat-channel events go in the durable log at all (they are
-  high-volume and UI-oriented) or only board/feature/pipeline topics.
-  Recommendation: internal topics only; the UI channels stay
-  in-memory.
-- Pruning policy and its interaction with slow consumers (a consumer
-  whose cursor falls behind the pruned window must be reset, not
-  stuck).
+- Whether `goal_watch` keeps any synchronous mode at all.
+  Recommendation: drop it — the blocking mode is exactly the
+  resource-holding problem this goal removes, and its 30-minute cap
+  was arbitrary.
+- Condition vocabulary: keep it small and explicit; document each
+  condition's exact predicate against the DB state.
 
 ## Explicitly out of scope
 
-- SSE resume/replay for UI clients: clients already refetch full
-  state from the API; the bus does not need replay for the UI.
-- Any consumer logic (the dispatcher is Goal 29).
-- Replacing or changing the in-memory `EventBus` behaviour.
+- The dispatcher and firing logic (Goal 29).
+- The `feature_watch` tool itself (Goal 31) — this goal defines the
+  contract it builds on.
+- Chat-engine delivery mechanics (Goal 30).
 
 ## Tests
 
-- Migration test: fresh board.db gets the new tables; existing dbs
-  migrate cleanly.
-- Producer test: publishing through the retrofit sites writes a log
-  row with the right channel/payload and still fans out on the bus.
-- Consumer test: a consumer reads events after its cursor, advances
-  the cursor, and re-reads nothing; a second consumer with its own
-  cursor sees the same events independently.
-- Durability test: events written before a "restart" (new store
-  instance on the same db file) are still readable.
-- Pruning test: old rows are removed and a lagging cursor is handled
-  per the documented policy.
+- Migration test: fresh and existing board.db migrate cleanly.
+- `goal_watch` registration test: returns immediately with the
+  subscription id; a `pending` row exists with the right chat/target/
+  condition; the tool performs no polling (assert no sleep/wait).
+- Expiry test: deleting the watched goal expires its pending
+  subscriptions (or lazy evaluation marks them expired at fire time).
+- Contract test: the shared registration helper is reusable by a
+  second tool (feature kind) without changes.
+- Rewrite the existing `tools/test_goal_watch.py` suite for the new
+  contract (the old blocking tests are replaced, not extended).
 - Run the full suite (`python run_tests.py`) — all suites must pass.

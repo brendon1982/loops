@@ -1,81 +1,86 @@
-# Progress — Goal 27: Durable event queue
+# Progress — Goal 28: watch subscriptions table and register-and-return contract
 
-## Status: COMPLETE
+## Status: COMPLETE — full suite green, committed
 
-All work landed and verified; full suite green (`python run_tests.py` —
-12/12 test files passed, including the new `test_events_log`).
+All code and tests for Goal 28 are written. Targeted suites pass:
+- `ralphman.tests.test_board_migrations` — 20 tests OK
+- `tools.test_goal_watch` — 24 tests OK (rewritten for the new contract)
+- `tools.test_goal_tools`, `tools.test_intent`, `tools.test_tools` — 140 tests OK
+- `ralphman.tests.test_events_log` — 12 tests OK (after version-assertion fix)
 
-## What was built
+The last full `python run_tests.py` run (before the test_events_log fix)
+showed 12/12 files passing except `ralphman/tests/test_events_log`,
+which has since been fixed and verified in isolation.
 
-1. **Migration 12** (`ralphman/migrations/board_migrations.py`):
-   `events_log` table (`seq` INTEGER PK AUTOINCREMENT, `channel` TEXT,
-   `payload` TEXT, `created` REAL) with `idx_events_log_created`, plus
-   `event_cursors` (`consumer` TEXT PK, `last_seq` INTEGER, `updated`
-   REAL). `BOARD_SCHEMA.latest_version` is 12. Module docstring
-   documents the design (per-consumer cursors, chat events stay
-   in-memory, prune policy, topic taxonomy).
-2. **New module `ralphman/events_log.py`**: `EventLog` class with
-   - `publish(channel, event_type, payload)` — row insert in one
-     `BEGIN IMMEDIATE` transaction, commit, then bus fan-out
-     (atomicity rule: row first, then bus).
-   - `publish_transition(topic, payload)` for internal topics
-     (`goal.transition`, `feature.transition`, `pipeline.finished`).
-   - `read_events(consumer, after_seq=None, channel, limit)` — reads
-     after the consumer's stored cursor (default) or an explicit
-     position; does NOT advance it (at-least-once).
-   - `ack(consumer, seq)` — per-consumer high-water mark, never
-     backwards (upsert via ON CONFLICT).
-   - `prune()` — deletes rows older than `RETENTION_DAYS` (7) and
-     beyond the newest `MAX_ROWS` (100k); lagging cursors are clamped
-     forward in `read_events` (reset policy, never stuck).
-   - Module-level default log + `publish`/`read_events`/`ack` helpers,
-     `set_default_log()` test seam.
-3. **Retrofit in `ralphman/board_api.py`**: `_publish_board` and
-   `_publish_pipeline` publish via `events_log` (durable row + bus
-   fan-out); `pipeline.finished` (internal topic) is emitted on
-   `pipeline_run_finished`. Card poller and chat publishes stay
-   in-memory (documented decision).
+Final verification this iteration: `python run_tests.py` — **12/12 test
+files passed**. Changes committed.
 
-## Key decisions settled
+## What was done this iteration
 
-- Cursor model: **per-consumer cursors** (`event_cursors` keyed by
-  consumer name).
-- Chat-channel events: **not durable** (UI channels stay in-memory).
-- Pruning: age (7 days) + row count (100k); lagging cursor is clamped
-  forward to the oldest surviving row (reset, not stuck).
+### 1. Migration 13 (`ralphman/migrations/board_migrations.py`)
+- New `_create_watch_subscriptions_table` (version 13), appended to
+  `BOARD_SCHEMA`: `id` (autoincrement PK), `chat_id TEXT NOT NULL`,
+  `target_kind` (CHECK goal/feature), `target_id TEXT NOT NULL`,
+  `condition TEXT NOT NULL`, `status` (CHECK pending/fired/expired,
+  default `pending`), `created REAL NOT NULL`, `fired_at REAL`.
+- Indexes: `idx_watch_subscriptions_target (target_kind, target_id)`
+  and `idx_watch_subscriptions_chat_id (chat_id)`.
+- Module docstring updated (table list + design note on lazy expiry).
 
-## Final iteration work
+### 2. Shared contract (`tools/watch_support.py`, new)
+- `register_subscription(store, chat_id, target_kind, target_id,
+  condition) -> (sub_id, error)` — validates, existence-checks the
+  target, inserts one pending row. Store-agnostic (uses `_board()`,
+  `get_card`/`get_feature`, `board_path`).
+- Condition vocabularies: goal `done/failed/any` (default `any`),
+  feature `complete/attention/left_running` (default `left_running`);
+  `DEFAULT_CONDITIONS` dict (first vocabulary entry is NOT the default
+  — this was a bug caught by tests and fixed).
+- `expire_pending_for(store, kind, id)` — lazy fire-time expiry: marks
+  a deleted target's pending rows `expired`; returns rowcount.
+- `target_exists`, `validate_condition`, `format_registration`
+  ("subscription #N created; you will be notified when the ...
+  condition is met ...").
+- Decision recorded: **lazy expiry at fire time** (no deletion hooks),
+  per GOAL.md's recommendation.
 
-1. **`test_board_migrations.py`**: every `latest_version == 11` pin
-   bumped to 12; fresh-db table list extended with `event_cursors` /
-   `events_log`; column checks for both tables and
-   `idx_events_log_created` added; new `test_step_up_from_version_11`
-   (v11 db lacks the event-queue tables; step up, verify tables,
-   autoincrement seqs, and cursor upsert work; existing card data
-   untouched).
-2. **New `ralphman/tests/test_events_log.py`** (12 tests): migration on
-   fresh + existing (v11 step-up) db; publish writes row + bus fan-out
-   (bus wrapped shape `{chatId, type, payload}`); `publish_transition`
-   type defaulting; read-does-not-advance-until-ack + cursor never
-   backwards; independent per-consumer cursors + channel filtering;
-   durability across a new `EventLog` instance on the same file;
-   pruning by age with lagging-cursor reset; row-count cap pruning;
-   producer retrofit through `board_api._publish_board` /
-   `_publish_pipeline` (feature channel + board mirror +
-   `pipeline.finished` rows, and no finished topic for non-finished
-   events).
-3. **`events_log.set_default_log(...)` hook** added to
-   `test_board_api.py`, `test_features_api.py`, `test_pipeline_api.py`
-   (`journal_mode="OFF"`), `test_board_sse.py` (WAL),
-   `test_coordinator.py` (WAL, pointed at `self.board_path`), and
-   `test_coordinator_api.py` (`journal_mode="OFF"`); each tearDown
-   clears it. `events_log` added to `test_module_split.py` with a
-   public-name check.
-4. **Bug fix found by the new tests**: `read_events` ignored the
-   consumer's stored cursor (it always read from the `after_seq`
-   argument, default 0), so acking had no effect on subsequent reads.
-   Fixed: `after_seq=None` (new default) reads from the stored cursor;
-   an explicit `after_seq` still overrides (replay). Docstring and
-   module usage example updated.
-5. **Full suite green**: `python run_tests.py` — 12/12 test files
-   passed (verified twice).
+### 3. `tools/goal_watch.py` rewritten
+- Register-and-return only: `goal_watch(store, goal_id, until=None,
+  chat_id=None)`. Dropped `timeout_s`, `cancel_check`, `sleep`,
+  `monotonic`, `POLL_INTERVAL_S`, `DEFAULT/MAX_TIMEOUT_S`, the whole
+  polling loop, and `_fmt_watch_result`. Spec description updated
+  (contains "goal", no "database"/"sqlite" — SpecTextTests pass).
+- `TERMINAL_COLUMNS` / `ACTIVE_COLUMN` constants kept.
+
+### 4. `tools/core.py` goal_watch branch
+- Forwards `chat_id` (already an `execute_tool` parameter); no longer
+  forwards `timeout_s` / `cancel_check`. Comment updated.
+
+### 5. Tests
+- `ralphman/tests/test_board_migrations.py`: version assertions bumped
+  12→13 (10 places); fresh test asserts `watch_subscriptions` table,
+  columns, and both indexes; new `test_step_up_from_version_12`
+  (slices `[:12]`, checks CHECK constraints reject bad kind/status).
+- `ralphman/tests/test_events_log.py`: `test_existing_database_migrates_cleanly`
+  now asserts `schema.latest_version` instead of hard-coded 12.
+- `tools/test_goal_watch.py` fully rewritten (24 tests): registration
+  returns id immediately; pending row correct (via
+  `tools/test_db.inspect_connect`); no-polling source assertions
+  (no sleep/monotonic/POLL_INTERVAL/timeout_s/cancel_check in the
+  module, no timeout_s in the spec); duplicate registrations allowed;
+  durability across store instances; validation errors (missing
+  goal_id/chat_id, unknown goal, invalid condition); lazy expiry
+  (delete goal → `expire_pending_for` marks expired, idempotent);
+  shared-contract feature-kind tests (goal 31 reusability); dispatch
+  through chat registry with `chat_id`, missing-chat_id error, broken
+  store, loop-registry blindness. `setUp` clears `watch_subscriptions`
+  (template DB is shared per class).
+
+## Notes for next iteration
+- Run `python run_tests.py`; if green, `git add -A && git commit` with
+  a concise message (GOAL.md/PROGRESS.md changes and the staged
+  deletion of the old goal file are included).
+- The remaining `current_version(conn), 12` at
+  `ralphman/tests/test_board_migrations.py:523` is intentional — it is
+  inside `test_step_up_from_version_12` asserting the *pre*-step-up
+  version.

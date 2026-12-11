@@ -1,0 +1,189 @@
+"""The shared watch contract: register-and-return subscriptions.
+
+Both watch tools — ``goal_watch`` (goal 28, this module's first
+consumer) and ``feature_watch`` (goal 31) — are thin tools on top of
+the contract defined here:
+
+* **Register and return immediately.** A watch tool writes one
+  ``watch_subscriptions`` row (board migration 13) and returns
+  ``"subscription #N created; you will be notified when the condition
+  is met"``. There is no polling loop, no blocking, and no timeout
+  parameter: the wait is unbounded by design and durability replaces
+  it (the subscription survives restarts).
+* **The result arrives later.** Goal 29's dispatcher evaluates pending
+  subscriptions when a target transitions and coalesces duplicates
+  (one transition produces one notification per subscription); goal
+  30 delivers the notification to the chat as an injected tool result.
+* **Lazy expiry.** When the watched goal or feature is deleted, its
+  pending subscriptions never fire: the dispatcher (goal 29) evaluates
+  expiry lazily at fire time via :func:`expire_pending_for` — a
+  pending subscription whose target no longer exists is marked
+  ``expired``. No deletion hooks are needed.
+
+Condition vocabulary (kept small and explicit; exact predicates
+against the board state):
+
+``goal`` (target: a card in ``cards``):
+
+* ``done``   — fires when the card's ``column`` becomes ``'done'``;
+* ``failed`` — fires when the card's ``column`` becomes ``'failed'``;
+* ``any``    — fires when the card leaves ``'wip'`` (i.e. reaches
+  ``done`` or ``failed``).
+
+``feature`` (target: a row in ``features``):
+
+* ``complete``     — fires when the feature's ``status`` becomes
+  ``'complete'``;
+* ``attention``    — fires when the feature's ``status`` becomes
+  ``'attention'``;
+* ``left_running`` — fires when the feature leaves ``'running'``
+  (any terminal-ish move: ``complete``, ``attention``, or back to
+  ``draft``/``reviewing``).
+
+The module is store-agnostic: it only needs a ``BoardStore``-shaped
+object exposing ``_board()`` (the connection context manager),
+``get_card`` / ``get_feature`` (existence checks), and ``board_path``.
+"""
+
+from __future__ import annotations
+
+import time
+
+#: The target kinds a subscription may watch.
+TARGET_KINDS = ("goal", "feature")
+
+#: Condition vocabulary per target kind.
+GOAL_CONDITIONS = ("done", "failed", "any")
+FEATURE_CONDITIONS = ("complete", "attention", "left_running")
+
+CONDITIONS_BY_KIND = {
+    "goal": GOAL_CONDITIONS,
+    "feature": FEATURE_CONDITIONS,
+}
+
+#: The default condition per target kind (the first vocabulary entry
+#: is NOT the default: a goal's default is ``any``, a feature's is
+#: ``left_running``).
+DEFAULT_CONDITIONS = {
+    "goal": "any",
+    "feature": "left_running",
+}
+
+#: The subscription statuses (mirrors the table's CHECK constraint).
+STATUS_PENDING = "pending"
+STATUS_FIRED = "fired"
+STATUS_EXPIRED = "expired"
+
+
+def validate_condition(target_kind: str, condition) -> str:
+    """Return the normalised condition for ``target_kind``, or an error.
+
+    The condition is lower-cased and stripped; the default per kind is
+    ``any`` for goals and ``left_running`` for features (see
+    :data:`DEFAULT_CONDITIONS`).
+    """
+    if target_kind not in CONDITIONS_BY_KIND:
+        return ("error: unknown target kind %r (allowed: %s)"
+                % (target_kind, ", ".join(TARGET_KINDS)))
+    allowed = CONDITIONS_BY_KIND[target_kind]
+    condition = (str(condition or "").strip().lower()
+                 or DEFAULT_CONDITIONS[target_kind])
+    if condition not in allowed:
+        return ("error: invalid condition %r for a %s watch "
+                "(allowed: %s)" % (condition, target_kind,
+                                   ", ".join(allowed)))
+    return condition
+
+
+def register_subscription(store, chat_id: str, target_kind: str,
+                          target_id: str, condition=None):
+    """Register a watch subscription; return ``(sub_id, None)`` or
+    ``(None, error_string)``.
+
+    Validates the arguments, checks the target exists (a watch on a
+    deleted/unknown target is an error, not a subscription that can
+    never fire), and inserts one ``pending`` row. Duplicate
+    registrations (same chat + target + condition) are allowed at
+    registration time; the dispatcher (goal 29) coalesces them at fire
+    time so one transition produces one notification per subscription.
+    """
+    chat_id = str(chat_id or "").strip()
+    if not chat_id:
+        return None, "error: chat_id is required"
+    if target_kind not in TARGET_KINDS:
+        return None, ("error: unknown target kind %r (allowed: %s)"
+                      % (target_kind, ", ".join(TARGET_KINDS)))
+    target_id = str(target_id or "").strip()
+    if not target_id:
+        return None, "error: %s_id is required" % target_kind
+    condition = validate_condition(target_kind, condition)
+    if isinstance(condition, str) and condition.startswith("error:"):
+        return None, condition
+
+    # Existence check: the target must exist now, or the subscription
+    # would sit pending forever (expiry only applies to deletion after
+    # registration).
+    try:
+        if target_kind == "goal":
+            store.get_card(target_id)
+        else:
+            store.get_feature(target_id)
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return None, "error: %s: %s" % (type(exc).__name__, exc)
+
+    try:
+        with store._board() as conn:  # noqa: SLF001 — store-agnostic seam
+            cur = conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, status, "
+                "created) VALUES (?, ?, ?, ?, ?, ?)",
+                (chat_id, target_kind, target_id, condition,
+                 STATUS_PENDING, time.time()),
+            )
+            sub_id = cur.lastrowid
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return None, "error: %s: %s" % (type(exc).__name__, exc)
+    return sub_id, None
+
+
+def target_exists(store, target_kind: str, target_id: str) -> bool:
+    """Whether the watched target still exists (lazy-expiry predicate)."""
+    try:
+        if target_kind == "goal":
+            store.get_card(target_id)
+        else:
+            store.get_feature(target_id)
+    except Exception:  # noqa: BLE001 — a broken read counts as gone
+        return False
+    return True
+
+
+def expire_pending_for(store, target_kind: str, target_id: str) -> int:
+    """Mark a deleted target's pending subscriptions ``expired``.
+
+    Lazy evaluation (goal 28 decision): the dispatcher (goal 29) calls
+    this at fire time — a pending subscription whose target no longer
+    exists is expired and never fires. Returns the number of rows
+    expired.
+    """
+    if target_exists(store, target_kind, target_id):
+        return 0
+    try:
+        with store._board() as conn:  # noqa: SLF001 — store-agnostic seam
+            cur = conn.execute(
+                "UPDATE watch_subscriptions SET status = ? "
+                "WHERE target_kind = ? AND target_id = ? "
+                "AND status = ?",
+                (STATUS_EXPIRED, target_kind, target_id, STATUS_PENDING),
+            )
+            return cur.rowcount
+    except Exception:  # noqa: BLE001 — expiry is best-effort decoration
+        return 0
+
+
+def format_registration(target_kind: str, target_id: str, condition: str,
+                        sub_id: int) -> str:
+    """The register-and-return result string (shared by both tools)."""
+    return ("subscription #%s created; you will be notified when the "
+            "%s condition is met (watching %s %s, condition '%s')"
+            % (sub_id, target_kind, target_kind, target_id, condition))
