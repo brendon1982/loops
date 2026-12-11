@@ -151,6 +151,37 @@ describe("Settings view", () => {
     }
   });
 
+  it("every field has a one-line hint with non-empty text", () => {
+    setup();
+    const sections = el.settingsForm.children.filter(
+      (c) => c.hasClass("settings-section"));
+    const fieldIds = [
+      "setting-model", "setting-base-url", "setting-max-tokens",
+      "setting-max-iterations", "setting-max-steps", "setting-interval",
+      "setting-verbose", "setting-progress-steps",
+      "setting-progress-prompt-limit", "setting-command-timeout",
+      "setting-max-output", "setting-max-write-size",
+      "setting-max-edit-hunks", "setting-poll-interval",
+      "setting-kill-grace-timeout", "setting-taskkill-timeout",
+      "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-board-query-limit", "setting-board-search-limit",
+      "setting-loop-prompt", "setting-max-pipeline-rounds",
+    ];
+    expect(fieldIds).toHaveLength(22);
+    for (const id of fieldIds) {
+      const field = dom.getElementById(id);
+      const section = sections.find((s) => s.find(
+        (node) => node.attributes.id === id));
+      const index = section.children.indexOf(field);
+      const hint = section.children[index + 1];
+      expect(hint).toBeTruthy();
+      expect(hint.hasClass("hint")).toBe(true);
+      expect(hint.textContent.trim().length > 0).toBe(true);
+      // One line only: no embedded newlines in the hint text.
+      expect(hint.textContent).not.toContain("\n");
+    }
+  });
+
   it("has a side menu item called Settings", () => {
     setup();
     const button = dom.querySelectorAll("button")

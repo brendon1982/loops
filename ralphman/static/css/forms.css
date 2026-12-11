@@ -66,6 +66,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .settings-form input[type="checkbox"] { justify-self: start; }
 
+/* One-line orientation hint under each field, spanning the full row. */
+.settings-section .hint {
+  grid-column: 1 / -1;
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: -0.25rem;
+}
+
 .settings-form textarea {
   width: 100%;
   max-width: 20rem;
