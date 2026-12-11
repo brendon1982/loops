@@ -1,39 +1,55 @@
-# Goal 39: Column headers for the review pipeline editor
+# Goal 36: Group the settings form into labelled sections
 
-The review pipeline editor (`#pipeline-steps`, built by
-`buildPipelineRow` in `ralphman/static/js/settings.js`) renders rows of
-unlabelled inputs: name, system prompt textarea, model, maxIterations,
-maxSteps, then Up/Down/Remove buttons. A new user cannot tell which
-input is which.
+The settings page (`ralphman/static/partials/view-settings.html`) is a
+single flat `<label>/<input>` list of 22 fields in arbitrary order.
+Model settings, tool safety caps, Windows process-kill timeouts, chat
+settings, and the loop prompt all sit in the same undifferentiated
+column, so the page reads as a wall of settings.
 
 ## Scope
 
-1. Add a header row above `#pipeline-steps` labelling the columns:
-   Name / System prompt / Model / Max iterations / Max steps (the
-   action buttons need no header).
-2. Implement it so headers align with the actual row layout: either a
-   CSS grid shared by the header row and `.pipeline-step` rows, or
-   per-row `aria-label`/placeholder text as a fallback. Prefer the grid
-   approach; keep the Up/Down/Remove buttons in a trailing action
-   column.
-3. Keep the existing row behaviour unchanged: input events update
-   `state.pipeline`, Up/Down reorder, Remove deletes, Add step appends.
-4. Style in `ralphman/static/css/forms.css` alongside the existing
-   `.pipeline-step` rules.
+1. Restructure `#settings-form` into labelled sections (`<fieldset>` or
+   `<section>` with a heading), in this order:
+   - **Model & API** — Model, Base URL, Max tokens
+   - **Loop budget** — Max iterations, Max steps, Interval, Verbose
+   - **Loop progress record** — Progress steps, Progress prompt limit
+   - **Loop prompt** — Loop prompt (its own section; the 10-row
+     textarea must not dominate the Loop budget section)
+   - **Tool limits** — Command timeout, Max output, Max write size,
+     Max edit hunks, Board query limit, Board search limit (the former
+     "Tool safety limits" and "Board tools" sections merged into one;
+     note the board limits are chat-only row caps, not safety limits,
+     hence "Tool limits")
+   - **Command tool execution** — Poll interval, Kill grace timeout,
+     Taskkill timeout (the former "Process control" section, renamed:
+     all three settings only impact the run_command tool's execution
+     and teardown of shell commands)
+   - **Chat** — Chat system prompt, Chat duplicate stop threshold
+   - **Review** — Review pipeline, Max pipeline rounds (the loop
+     prompt no longer lives here)
+2. Keep every existing field id unchanged (`setting-model`,
+   `setting-base-url`, ...) so `settings.js` (`el.settingModel` etc.),
+   `collect()`, `render()`, and the tests keep working without changes
+   beyond any DOM traversal that assumed a flat form.
+3. Style the sections in `ralphman/static/css/forms.css`: section
+   heading, consistent spacing, and the existing two-column
+   label/input grid preserved inside each section.
+4. All sections are always visible — do NOT add a common/advanced
+   split or any show/hide toggle (explicitly rejected by the user).
 
 ## Explicitly out of scope
 
-- Changing the pipeline data model, validation, or API.
-- The section grouping of the rest of the settings form (Goal 36) —
-  this goal only touches the pipeline editor area.
-- Default-value markers on pipeline rows (Goal 38 covers the section-
-  level marker).
+- Field descriptions/hints (Goal 37).
+- Default-value markers (Goal 38).
+- Pipeline editor column headers (Goal 39).
+- Any change to the settings schema, validation, or API.
 
 ## Tests
 
-- Update `ralphman/tests/settings.test.js`: the header row renders
-  with the five column labels; adding/removing/reordering steps still
-  works and rows stay aligned with the headers.
-- Manual smoke test: add a step, confirm each input is identifiable
-  and the layout holds at narrow widths.
+- Update `ralphman/tests/settings.test.js`: the form renders all
+  sections in the order above with the exact section names, every
+  field is still populated by GET, Save still issues the same PUT
+  payload, Reset still restores defaults.
+- Manual smoke test: open the settings view, confirm all 22 fields are
+  present, editable, and save round-trips.
 - Run the full suite (`python run_tests.py`) — all suites must pass.

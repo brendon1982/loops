@@ -42,7 +42,7 @@
               <small class="hint">Print full command output instead of a truncated view.</small>
             </section>
             <section class="settings-section">
-              <h3>Progress record</h3>
+              <h3>Loop progress record</h3>
               <label for="setting-progress-steps">Progress steps</label>
               <input id="setting-progress-steps" type="number" min="1">
               <small class="hint">Iterations between automatic PROGRESS.md updates.</small>
@@ -51,7 +51,14 @@
               <small class="hint">Character cap on the progress record injected into the prompt.</small>
             </section>
             <section class="settings-section">
-              <h3>Tool safety limits</h3>
+              <h3>Loop prompt</h3>
+              <label for="setting-loop-prompt">Loop prompt</label>
+              <textarea id="setting-loop-prompt" rows="10"
+                        placeholder="(the loop's instruction text; must not be empty)"></textarea>
+              <small class="hint">Instruction text the loop agent starts each iteration with.</small>
+            </section>
+            <section class="settings-section">
+              <h3>Tool limits</h3>
               <label for="setting-command-timeout">Command timeout (s)</label>
               <input id="setting-command-timeout" type="number" min="0.1" step="any">
               <small class="hint">Seconds before a shell command is killed.</small>
@@ -64,9 +71,15 @@
               <label for="setting-max-edit-hunks">Max edit hunks</label>
               <input id="setting-max-edit-hunks" type="number" min="1">
               <small class="hint">Find/replace hunks allowed per edit call.</small>
+              <label for="setting-board-query-limit">Board query limit</label>
+              <input id="setting-board-query-limit" type="number" min="1">
+              <small class="hint">Max rows returned by board_query in chat.</small>
+              <label for="setting-board-search-limit">Board search limit</label>
+              <input id="setting-board-search-limit" type="number" min="1">
+              <small class="hint">Max rows returned by board_search in chat.</small>
             </section>
             <section class="settings-section">
-              <h3>Process control</h3>
+              <h3>Command tool execution</h3>
               <label for="setting-poll-interval">Poll interval (s)</label>
               <input id="setting-poll-interval" type="number" min="0.01" step="any">
               <small class="hint">Seconds between checks on a running process.</small>
@@ -88,23 +101,7 @@
               <small class="hint">Repeated identical tool calls that stop a chat turn.</small>
             </section>
             <section class="settings-section">
-              <h3>Board tools</h3>
-              <label for="setting-board-query-limit">Board query limit</label>
-              <input id="setting-board-query-limit" type="number" min="1">
-              <small class="hint">Max rows returned by board_query in chat.</small>
-              <label for="setting-board-search-limit">Board search limit</label>
-              <input id="setting-board-search-limit" type="number" min="1">
-              <small class="hint">Max rows returned by board_search in chat.</small>
-            </section>
-            <section class="settings-section">
-              <h3>Prompts & review</h3>
-              <label for="setting-loop-prompt">Loop prompt</label>
-              <textarea id="setting-loop-prompt" rows="10"
-                        placeholder="(the loop's instruction text; must not be empty)"></textarea>
-              <small class="hint">Instruction text the loop agent starts each iteration with.</small>
-              <label for="setting-max-pipeline-rounds">Max pipeline rounds</label>
-              <input id="setting-max-pipeline-rounds" type="number" min="1">
-              <small class="hint">How many times the whole review pipeline may run per review.</small>
+              <h3>Review</h3>
               <label>Review pipeline</label>
               <div class="pipeline-editor">
                 <div class="pipeline-header" aria-hidden="true">
@@ -121,6 +118,9 @@
                     title="Differs from the default pipeline" hidden></span>
               <small class="hint">Ordered review steps run after the loop finishes.</small>
               <button id="btn-add-pipeline-step" type="button">Add step</button>
+              <label for="setting-max-pipeline-rounds">Max pipeline rounds</label>
+              <input id="setting-max-pipeline-rounds" type="number" min="1">
+              <small class="hint">How many times the whole review pipeline may run per review.</small>
             </section>
           </form>
           <p id="settings-message" class="message"></p>

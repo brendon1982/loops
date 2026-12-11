@@ -108,12 +108,12 @@ describe("Settings view", () => {
   const SECTION_HEADINGS = [
     "Model & API",
     "Loop budget",
-    "Progress record",
-    "Tool safety limits",
-    "Process control",
+    "Loop progress record",
+    "Loop prompt",
+    "Tool limits",
+    "Command tool execution",
     "Chat",
-    "Board tools",
-    "Prompts & review",
+    "Review",
   ];
 
   it("renders the form as labelled sections in order", () => {
