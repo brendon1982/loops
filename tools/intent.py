@@ -12,6 +12,11 @@ signature, so the existing warn/block/stuck ladder fires early.
 * `write_file` -> ``write:<path>`` (mode is ignored; appending to the same
   file repeatedly is the same intent)
 * `edit_file`  -> ``edit:<path>``
+* `search_file` -> ``search:<path>:<pattern>`` where `<path>` is the
+  searched path (or ``*`` when omitted, meaning workspace-wide) and
+  `<pattern>` is the search pattern verbatim. Different patterns are
+  genuinely different searches and must not collapse; the same pattern
+  on the same path is the duplicate the ladder should catch.
 * `run_command` -> the command is parsed into ``<kind>:<target>`` where
   kind is one of read/write/append/test/commit/other and target is the
   primary file or directory touched (or a normalised command prefix).
@@ -334,6 +339,10 @@ def intent_signature(name: str, arguments: dict) -> str:
         return f"write:{_norm_path(str(arguments.get('path', '')))}"
     if name == "edit_file":
         return f"edit:{_norm_path(str(arguments.get('path', '')))}"
+    if name == "search_file":
+        path = str(arguments.get("path", "")).strip()
+        pattern = str(arguments.get("pattern", ""))
+        return f"search:{_norm_path(path) or '*'}:{pattern}"
     if name == "run_command":
         command = str(arguments.get("command", "")).strip()
         return shell_intent(command)
@@ -380,7 +389,8 @@ def operation_key(name: str, arguments: dict) -> str | None:
     """
     if name in _LADDER_EXEMPT_TOOLS:
         return None
-    if name == "run_command" or name.startswith("board_") \
+    if name == "run_command" or name == "search_file" \
+            or name.startswith("board_") \
             or name.startswith("goal_") \
             or name.startswith("feature_") or name == "pipeline_events":
         return intent_signature(name, arguments)
