@@ -130,8 +130,6 @@ function createPipelineModule(deps) {
   // coordinator's explanatory note in the description) plus the
   // resolve affordance (move the feature back to running).
   function buildAttentionBlock(feature) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-attention";
     const failed = (feature.cards || [])
       .filter((card) => card.column === "failed");
     let why = "";
@@ -145,20 +143,14 @@ function createPipelineModule(deps) {
         + failed.map((card) => displayName(card)).join(", ")
         + ". Resolve the failed goal(s) to clear the flag.";
     }
-    if (why) {
-      div.appendChild(textNode("board-pipeline-attention-why", "\u26a0 " + why));
-    }
-    if (feature.status === "attention") {
-      const resolve = document.createElement("button");
-      resolve.type = "button";
-      resolve.className = "board-pipeline-resolve";
-      resolve.textContent = "Resolve";
-      resolve.addEventListener("click", () => {
-        resolveAttention(feature.id);
-      });
-      div.appendChild(resolve);
-    }
-    return div;
+    return h("div", { class: "board-pipeline-attention" },
+      why && textNode("board-pipeline-attention-why", "\u26a0 " + why),
+      feature.status === "attention" && h("button", {
+        type: "button",
+        class: "board-pipeline-resolve",
+        text: "Resolve",
+        on: { click: () => resolveAttention(feature.id) },
+      }));
   }
 
   // The coordinator's explanatory note ("[attention] ..." appended to
@@ -210,16 +202,13 @@ function createPipelineModule(deps) {
   // One round: the header line (round, status, outcome summary) and,
   // when expanded, the steps and the run's proposals.
   function buildPipelineRun(feature, run) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-run";
-    div.dataset.runId = String(run.id);
-    const line = document.createElement("button");
-    line.type = "button";
-    line.className = "board-pipeline-run-line";
-    line.textContent = "Round " + (run.round || 0) + " \u2014 "
-      + (run.status || "?") + " \u00b7 " + outcomeSummary(run);
-    const body = document.createElement("div");
-    body.className = "board-pipeline-run-body";
+    const line = h("button", {
+      type: "button",
+      class: "board-pipeline-run-line",
+      text: "Round " + (run.round || 0) + " \u2014 "
+        + (run.status || "?") + " \u00b7 " + outcomeSummary(run),
+    });
+    const body = h("div", { class: "board-pipeline-run-body" });
     // The steps and proposals are built once and kept in the body;
     // expanding only toggles visibility (the transcript inside each
     // step still loads lazily on first expand).
@@ -233,61 +222,58 @@ function createPipelineModule(deps) {
       expanded: state.expandedRuns.has(run.id),
       onExpand: () => state.expandedRuns.add(run.id),
     });
-    div.appendChild(line);
-    div.appendChild(body);
-    return div;
+    return h("div", {
+      class: "board-pipeline-run",
+      dataset: { runId: String(run.id) },
+    }, line, body);
   }
 
   // One step: the meta line and the expandable transcript container.
   // The transcript loads lazily on first expand (the paged endpoint).
   function buildPipelineStep(feature, run, step) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-step";
-    div.dataset.stepId = String(step.id);
-    const line = document.createElement("button");
-    line.type = "button";
-    line.className = "board-pipeline-step-line";
-    line.textContent = stepMetaText(step);
-    const transcript = document.createElement("div");
-    transcript.className = "board-pipeline-transcript";
+    const line = h("button", {
+      type: "button",
+      class: "board-pipeline-step-line",
+      text: stepMetaText(step),
+    });
+    const transcript = h("div", { class: "board-pipeline-transcript" });
     makeToggle(line, transcript, {
       onExpand: () => loadStepTranscript(feature.id, run.id, step.id),
     });
-    div.appendChild(line);
-    div.appendChild(transcript);
-    return div;
+    return h("div", {
+      class: "board-pipeline-step",
+      dataset: { stepId: String(step.id) },
+    }, line, transcript);
   }
 
   // One proposal row: title, rationale, status; materialized proposals
   // link to the goal dialog.
   function buildProposalRow(feature, proposal) {
-    const div = document.createElement("div");
-    div.className = "board-pipeline-proposal";
-    div.dataset.proposalId = String(proposal.id);
-    const title = document.createElement("div");
-    title.className = "board-pipeline-proposal-title";
-    title.textContent = displayName(proposal);
-    div.appendChild(title);
-    if (proposal.rationale) {
-      div.appendChild(textNode("board-pipeline-proposal-rationale",
-        proposal.rationale));
-    }
-    const status = document.createElement("div");
-    status.className = "board-pipeline-proposal-status";
-    status.textContent = proposal.status || "proposed";
-    div.appendChild(status);
-    if (proposal.status === "materialized" && proposal.materialized_card_id) {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "board-pipeline-proposal-open";
-      open.textContent = "Open goal";
-      open.addEventListener("click", (event) => {
-        event.stopPropagation();
-        shared.openGoal(proposal.materialized_card_id);
-      });
-      div.appendChild(open);
-    }
-    return div;
+    const materialized = proposal.status === "materialized"
+      && proposal.materialized_card_id;
+    return h("div", {
+      class: "board-pipeline-proposal",
+      dataset: { proposalId: String(proposal.id) },
+    },
+      h("div", {
+        class: "board-pipeline-proposal-title",
+        text: displayName(proposal),
+      }),
+      proposal.rationale && textNode("board-pipeline-proposal-rationale",
+        proposal.rationale),
+      h("div", {
+        class: "board-pipeline-proposal-status",
+        text: proposal.status || "proposed",
+      }),
+      materialized && h("button", {
+        type: "button",
+        class: "board-pipeline-proposal-open",
+        text: "Open goal",
+        on: { click: (event) => {
+          event.stopPropagation();
+          shared.openGoal(proposal.materialized_card_id);
+        } },
+      }));
   }
 
   // Load (once) and render one step's transcript into its container.
@@ -418,15 +404,15 @@ function createPipelineModule(deps) {
     const status = div.querySelector(".board-pipeline-proposal-status");
     if (status) status.textContent = "materialized";
     if (!div.querySelector(".board-pipeline-proposal-open")) {
-      const open = document.createElement("button");
-      open.type = "button";
-      open.className = "board-pipeline-proposal-open";
-      open.textContent = "Open goal";
-      open.addEventListener("click", (event) => {
-        event.stopPropagation();
-        shared.openGoal(payload.cardId);
-      });
-      div.appendChild(open);
+      div.appendChild(h("button", {
+        type: "button",
+        class: "board-pipeline-proposal-open",
+        text: "Open goal",
+        on: { click: (event) => {
+          event.stopPropagation();
+          shared.openGoal(payload.cardId);
+        } },
+      }));
     }
   }
 

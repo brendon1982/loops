@@ -33,8 +33,8 @@ function createGoalDialogModule(deps) {
   // the Events tab's iteration rail, the Goal tab's blocks, and the
   // edit form. `selectedGoal` stays shared with board.js and is read
   // through the `shared` accessor. `expandedSeqs` is shared too: the
-  // pipeline transcript (board.js) keys its collapsible bubbles by the
-  // same seq-keyed Set, so it is handed in via deps.
+  // pipeline transcript (board-pipeline.js) keys its collapsible bubbles
+  // by the same seq-keyed Set, so it is handed in via deps.
   const state = {
     // Goal-dialog event state (replay/dedupe, per the old side pane).
     seqTracker: createSeqTracker(),
@@ -59,9 +59,6 @@ function createGoalDialogModule(deps) {
 
   // -- goal dialog: events ---------------------------------------------------
 
-  // textNode, isAtBottom, scrollBottom, buildEventNode and the other
-  // shared builders live in board-helpers.js (loaded before this file).
-
   // Append one goal event to the dialog thread, skipping seqs already
   // seen (the SSE channel and the paged replay can overlap). The event
   // always joins the cached list; it is only added to the DOM when it
@@ -78,11 +75,11 @@ function createGoalDialogModule(deps) {
     if (stick) scrollBottom(el.goalEvents);
   }
 
-  // isAtBottom, scrollBottom, buildEventNode, buildEventWrapper,
-  // noteText, textNode, buildToolCallBubble and buildCollapsible live in
-  // board-helpers.js (loaded before board.js). buildCollapsible takes
-  // the expansion Set explicitly: buildCollapsible(event, summary,
-  // detail, state.expandedSeqs).
+  // The shared builders (isAtBottom, scrollBottom, textNode,
+  // buildEventNode, buildEventWrapper, noteText, buildToolCallBubble,
+  // buildCollapsible) live in dom.js / board-helpers.js (loaded before
+  // this file). buildCollapsible takes the expansion Set explicitly:
+  // buildCollapsible(event, summary, detail, state.expandedSeqs).
 
   // Full re-render of the events thread (open goal, reconnect refetch).
   // The full list is kept in state so the iteration rail's selection
@@ -140,16 +137,14 @@ function createGoalDialogModule(deps) {
     const selection = state.goalIterationSelection;
     const entries = [{ number: null }].concat(iterations);
     for (const entry of entries) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "board-iter-entry";
-      button.classList.toggle("selected",
-        entry.number === selection);
-      button.textContent = entry.number === null
-        ? "All" : iterationEntryText(entry);
-      button.addEventListener("click", () => {
-        selectGoalIteration(entry.number);
+      const button = h("button", {
+        type: "button",
+        class: "board-iter-entry",
+        text: entry.number === null
+          ? "All" : iterationEntryText(entry),
+        on: { click: () => selectGoalIteration(entry.number) },
       });
+      button.classList.toggle("selected", entry.number === selection);
       el.goalEventsRail.appendChild(button);
     }
   }
@@ -346,10 +341,11 @@ function createGoalDialogModule(deps) {
       row.appendChild(chip);
     }
     if (editable) {
-      const input = document.createElement("input");
-      input.type = "text";
-      input.className = "board-goal-tag-input";
-      input.placeholder = "Add tag";
+      const input = h("input", {
+        type: "text",
+        class: "board-goal-tag-input",
+        placeholder: "Add tag",
+      });
       const add = () => addGoalTag(input.value);
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -357,12 +353,12 @@ function createGoalDialogModule(deps) {
           add();
         }
       });
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "Add";
-      button.addEventListener("click", add);
       row.appendChild(input);
-      row.appendChild(button);
+      row.appendChild(h("button", {
+        type: "button",
+        text: "Add",
+        on: { click: add },
+      }));
     }
     el.goalDetailTags.appendChild(row);
   }
@@ -437,27 +433,25 @@ function createGoalDialogModule(deps) {
         "No comments yet."));
     }
     for (const comment of comments) {
-      const row = document.createElement("div");
-      row.className = "board-goal-comment";
-      const meta = document.createElement("div");
-      meta.className = "board-goal-comment-meta";
-      meta.textContent = (comment.author || "?") + " \u00b7 "
-        + formatDate(comment.created);
-      row.appendChild(meta);
-      row.appendChild(textNode("board-goal-comment-text", comment.text || ""));
+      const row = h("div", { class: "board-goal-comment" },
+        h("div", {
+          class: "board-goal-comment-meta",
+          text: (comment.author || "?") + " \u00b7 "
+            + formatDate(comment.created),
+        }),
+        textNode("board-goal-comment-text", comment.text || ""));
       el.goalDetailComments.appendChild(row);
     }
-    const box = document.createElement("div");
-    box.className = "board-goal-comment-box";
-    const textarea = document.createElement("textarea");
-    textarea.rows = 2;
-    textarea.placeholder = "Add a comment\u2026";
-    const submit = document.createElement("button");
-    submit.type = "button";
-    submit.textContent = "Add comment";
-    submit.addEventListener("click", () => addGoalComment(textarea));
-    box.appendChild(textarea);
-    box.appendChild(submit);
+    const textarea = h("textarea", {
+      rows: 2,
+      placeholder: "Add a comment\u2026",
+    });
+    const box = h("div", { class: "board-goal-comment-box" },
+      textarea, h("button", {
+        type: "button",
+        text: "Add comment",
+        on: { click: () => addGoalComment(textarea) },
+      }));
     el.goalDetailComments.appendChild(box);
   }
 

@@ -1,54 +1,64 @@
-# Goal 75: Converge tool-call rendering on tool-bubble.js helpers
+# Goal 76: Board JS cleanup — adopt h(), simplify deps wiring, full test pass
 
-Depends on goal 72 (truncate lives in format.js; truncateText is
-gone).
+Depends on goals 72, 73, 74 and 75 (all extractions and
+convergences landed).
 
 ## Context
 
-`ralphman/static/js/tool-bubble.js` already provides the shared
-tool-call rendering helpers: `toolCallHint(name, args)` (the
-"path/file_path/filename" key list + JSON fallback),
-`toolCallSummary(call)` ("🔧 name — hint") and `toolCallDetail(call)`
-("tool_call: name\n" + pretty JSON). `board-helpers.js`'s
-`buildToolCallBubble` (~line 199) reimplements all three inline for
-the board's event shape.
+The final cleanup goal for the board client-side refactor audit. The
+previous goals moved the duplicated code; this one removes the
+plumbing that existed only to hand it around, adopts the existing
+`h()` helper where it shortens the board builders, and makes sure
+the whole suite is green.
 
 ## What to build
 
-1. **Adapt the shapes.** tool-bubble.js helpers read the OpenAI-style
-   `{ function: { name, arguments } }` shape; the board event shape
-   is flat `{ name, arguments, command }`. Either:
-   - teach `toolCallSummary`/`toolCallDetail`/`toolCallHint` to
-     accept both shapes (preferred — one small normalization at the
-     top of each helper), or
-   - add thin adapters in board-helpers.js.
-   Pick whichever keeps tool-bubble.js's existing callers
-   (runs.js, chat.js) untouched.
+1. **Simplify the board.js deps wiring.** After goals 72–74 the
+   `boardHelpers` bag passed from board.js to the pipeline, feature
+   dialog and goal dialog modules should be empty or gone entirely
+   (setMessage wrapper, buildEventNode, buildHistoryRow and
+   formatDurationSeconds are all shared-scope globals now). Remove
+   the bag from `createPipelineModule`, `createFeatureDialogModule`
+   and `createGoalDialogModule` deps, from board.js's construction
+   of the three facades, and update the header comments in each
+   module that document the bag.
 
-2. **Rewrite `buildToolCallBubble`** in `board-helpers.js` to use
-   the shared helpers for the hint, the summary line and the detail
-   text, keeping the board-specific bits: the `call.command` hint
-   preference (run_command events carry the command outside the
-   args) and the `buildCollapsible(event, summary, detail,
-   expandedSeqs)` wrapper.
+2. **Adopt `h()` opportunistically** in the board builders where it
+   clearly shortens the code — e.g. `buildAttentionBlock` and
+   `buildProposalRow` (board-pipeline.js), the tag-chip loop and
+   comment box (board-goal-dialog.js), the feature card's static
+   child rows (board.js `buildFeatureCard`). Do NOT do a sweeping
+   rewrite: only convert chains that are pure
+   createElement/className/textContent/addEventListener sequences,
+   and only where the result is visibly shorter. Leave keyed
+   renderList builders alone if converting them would hurt the
+   in-place `update()` readability.
 
-3. **Verify output parity.** The board's summary/detail strings must
-   stay byte-identical where they already match tool-bubble's format
-   (same "🔧 name — hint" truncation at 120 chars, same JSON
-   pretty-print). Where the board deliberately differs (the command
-   hint), keep the difference.
+3. **Sweep for leftovers.** Grep for any remaining references to
+   the deleted copies (`truncateText`, private `isAtBottom`,
+   `formatTokens` definitions outside format.js, `GOAL_COLUMN_LABELS`
+   definitions outside board-helpers.js) and for stale comments that
+   describe the old duplication ("duplicated here because chat.js
+   keeps its copy private", "stays in board.js", etc.).
+
+4. **Tests.** Update any test that referenced moved/renamed helpers
+   (board-render.test.js, board-pipeline.test.js,
+   board-goal-dialog.test.js, board-feature-dialog.test.js,
+   dom.test.js, chat.test.js, runs.test.js). Run the full suite
+   (`python run_tests.py`) and the JS tests directly
+   (`node ralphman/tests/run-all.js` or the project's runner) until
+   green.
 
 ## Constraints
 
-- Do not change tool-bubble.js's public behaviour for its existing
-  callers (runs.js, chat.js) — their tests must pass unchanged.
-- No new files; this is a convergence, not an extraction.
+- No new utilities in this goal — cleanup and adoption only.
+- Behaviour must be identical; this goal must not change any
+  user-visible output.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- The "path/file_path/filename" key list, the "🔧 name — hint"
-  summary format and the "tool_call: name" detail format each exist
-  in exactly one place (tool-bubble.js); buildToolCallBubble is a
-  thin adapter over them; board and tool-bubble tests pass and the
-  full suite is green.
+- The boardHelpers bag is gone (or trivially small); no duplicate
+  helper definitions or stale duplication comments remain anywhere
+  in static/js; h() adoption landed where it paid off; the full test
+  suite is green.

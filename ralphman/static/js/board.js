@@ -95,8 +95,8 @@ function createBoardModule(deps) {
   };
 
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
-  // The column labels live in board-pipeline.js (the feature dialog's
-  // history tab is the only consumer).
+  // The history-row labels for these statuses live in board-pipeline.js
+  // (COLUMN_LABELS); the goal labels live in board-helpers.js.
   const COLUMNS = ["draft", "running", "reviewing", "complete", "attention"];
   // Goal columns, in board order (mirrors board.COLUMNS). The column
   // labels and the history-row reason labels live in board-helpers.js
@@ -286,39 +286,33 @@ function createBoardModule(deps) {
       onDragStart(event, findFeature(div.dataset.featureId), div.dataset.column);
     });
     div.addEventListener("dragend", onDragEnd);
-    const title = document.createElement("div");
-    title.className = "board-card-title";
-    div.appendChild(title);
-    const attention = document.createElement("div");
-    attention.className = "board-feature-attention";
-    attention.textContent = "\u26a0 needs attention";
-    attention.hidden = true;
-    div.appendChild(attention);
-    const desc = document.createElement("div");
-    desc.className = "board-card-desc";
-    div.appendChild(desc);
-    const summary = document.createElement("div");
-    summary.className = "board-feature-summary";
-    div.appendChild(summary);
-    const roundLine = document.createElement("div");
-    roundLine.className = "board-feature-rounds";
-    div.appendChild(roundLine);
+    const title = h("div", { class: "board-card-title" });
+    const attention = h("div", {
+      class: "board-feature-attention",
+      text: "\u26a0 needs attention",
+      hidden: true,
+    });
+    const desc = h("div", { class: "board-card-desc" });
+    const summary = h("div", { class: "board-feature-summary" });
+    const roundLine = h("div", { class: "board-feature-rounds" });
     // The nested goal list: a compact row per goal (title, column
     // state, failed indicator). Clicking a goal opens the goal dialog.
     // Keyed by goal id, like the columns themselves.
-    const goals = document.createElement("div");
-    goals.className = "board-feature-goals";
-    div.appendChild(goals);
+    const goals = h("div", { class: "board-feature-goals" });
     // The Stop button appears only while this feature's loop runs.
-    const stop = document.createElement("button");
-    stop.type = "button";
-    stop.className = "danger board-card-stop";
-    stop.textContent = "Stop";
-    stop.addEventListener("click", (event) => {
-      event.stopPropagation();
-      stopFeature(div.dataset.featureId);
+    const stop = h("button", {
+      type: "button",
+      class: "danger board-card-stop",
+      text: "Stop",
+      on: { click: (event) => {
+        event.stopPropagation();
+        stopFeature(div.dataset.featureId);
+      } },
     });
-    div.appendChild(stop);
+    for (const child of [title, attention, desc, summary, roundLine,
+        goals, stop]) {
+      div.appendChild(child);
+    }
     // Clicking the card opens the feature dialog.
     div.addEventListener("click", () => featureDialog.open(div.dataset.featureId));
 
