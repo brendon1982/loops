@@ -14,7 +14,7 @@
 // Event types the server publishes on the chat stream.
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
-  "duplicate_warning", "duplicate_blocked",
+  "duplicate_warning", "duplicate_blocked", "chat_updated",
 ];
 
 // Event types the server publishes on board-scoped channels: card

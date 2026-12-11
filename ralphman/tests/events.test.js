@@ -213,6 +213,21 @@ describe("Event stream", () => {
     expect(sources[0].closed).toBeFalsy();
   });
 
+  it("dispatches chat_updated events on the chat stream", () => {
+    // chat_updated is a chat-channel event (published by the shared
+    // rename helper); the stream must register a listener for it and
+    // dispatch the parsed payload to subscribers.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("chat_updated", (payload) => seen.push(payload));
+    stream.attach("c1");
+    sources[0].fire("chat_updated", { chatId: "c1", title: "Renamed" });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].chatId).toBe("c1");
+    expect(seen[0].title).toBe("Renamed");
+  });
+
   it("close() closes the stream", () => {
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });

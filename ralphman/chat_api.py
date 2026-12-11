@@ -46,6 +46,25 @@ def get_chat(chat_id: str) -> dict:
     return chat
 
 
+def rename_chat(chat_id: str, title: str) -> dict:
+    """Rename a chat and publish ``chat_updated`` on its SSE channel.
+
+    The single shared rename path: both the auto-classifier (goal 2) and
+    the ``chat_rename`` tool (goal 3) must go through this helper so the
+    two paths cannot drift. It renames the chat in the store and then
+    publishes the updated record on the chat's own bus channel (the same
+    channel ``message`` / ``turn_completed`` events use), mirroring the
+    board's ``card_updated`` pattern in ``board_api.py``. There is no
+    HTTP route: renames originate server-side; the UI only receives.
+    """
+    chat = paths.get_chat_store().rename_chat(chat_id, title)
+    event_bus_module.bus.publish(chat_id, "chat_updated", {
+        "chatId": chat["id"],
+        "title": chat["title"],
+    })
+    return chat
+
+
 def delete_chat(chat_id: str) -> None:
     """Delete a chat. Chats with a running turn are rejected (409).
 

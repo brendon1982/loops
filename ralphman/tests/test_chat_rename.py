@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Unit tests for the shared chat rename helper (ralphman/chat_api.py).
+
+The helper is the single rename path both the auto-classifier (goal 2)
+and the ``chat_rename`` tool (goal 3) go through: it renames the chat in
+the store AND publishes ``chat_updated`` on the chat's own SSE channel
+with the new title, so the UI can reconcile without an HTTP route.
+
+Run with:  python -m unittest ralphman.tests.test_chat_rename -v
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+import chat_api  # noqa: E402
+import events as event_bus_module  # noqa: E402
+import paths  # noqa: E402
+
+_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
+               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
+               "INSTANCE",
+               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
+               "settings_store")
+
+
+class ChatRenameTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # close-time checkpoint.
+        paths.configure(root=self.tmpdir,
+                        data_dir=os.path.join(self.tmpdir, "data"),
+                        journal_mode="OFF")
+
+    def tearDown(self):
+        for name, value in self._orig.items():
+            setattr(paths, name, value)
+        if paths.chat_store is not None:
+            paths.chat_store.close()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_rename_updates_store_and_publishes_chat_updated(self):
+        store = paths.get_chat_store()
+        chat = store.create_chat("Old Title")
+        chat_id = chat["id"]
+        # Subscribe on the chat's channel BEFORE the rename so the event
+        # cannot be missed.
+        q = event_bus_module.bus.subscribe(chat_id)
+        try:
+            renamed = chat_api.rename_chat(chat_id, "New Title")
+        finally:
+            event_bus_module.bus.unsubscribe(chat_id, q)
+        # The store carries the new title.
+        self.assertEqual(store.get_chat(chat_id)["title"], "New Title")
+        self.assertEqual(renamed["title"], "New Title")
+        # The event was published on the chat's own channel with the
+        # new title (the bus wraps payloads with chatId and type).
+        self.assertFalse(q.empty())
+        event = q.get_nowait()
+        self.assertEqual(event["type"], "chat_updated")
+        self.assertEqual(event["chatId"], chat_id)
+        self.assertEqual(event["payload"]["chatId"], chat_id)
+        self.assertEqual(event["payload"]["title"], "New Title")
+
+    def test_rename_event_is_not_delivered_to_other_chats(self):
+        store = paths.get_chat_store()
+        chat = store.create_chat("Old Title")
+        chat_id = chat["id"]
+        other = store.create_chat("Other")
+        other_q = event_bus_module.bus.subscribe(other["id"])
+        try:
+            chat_api.rename_chat(chat_id, "New Title")
+        finally:
+            event_bus_module.bus.unsubscribe(other["id"], other_q)
+        # Only subscribers of the renamed chat's channel see the event.
+        self.assertTrue(other_q.empty())
+
+    def test_rename_unknown_chat_raises_and_publishes_nothing(self):
+        q = event_bus_module.bus.subscribe("nope")
+        try:
+            with self.assertRaises(Exception):
+                chat_api.rename_chat("nope", "Whatever")
+        finally:
+            event_bus_module.bus.unsubscribe("nope", q)
+        self.assertTrue(q.empty())
+
+
+if __name__ == "__main__":
+    unittest.main()

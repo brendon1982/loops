@@ -69,6 +69,21 @@ function createChatModule(deps) {
         refresh();
       });
     }
+    // Rename propagation: the server renamed this chat (auto-classifier
+    // or the chat_rename tool) and published the new title. Update the
+    // list item in place (no full re-render: no flicker, no scroll jump)
+    // and, when it is the open chat, the header title too.
+    stream.subscribe("chat_updated", (payload) => {
+      const chatId = payload.chatId;
+      const title = payload.title;
+      if (!chatId || !title) return;
+      const chat = state.chats.find((c) => c.id === chatId);
+      if (chat) chat.title = title;
+      updateListItemTitle(chatId, title);
+      if (state.selected === chatId) {
+        el.chatTitle.textContent = title;
+      }
+    });
     // Reconnect reconciliation: the stream refetched the chat after an
     // SSE (re)connect. Re-render the messages (deduped by seq) and
     // reconcile the turn UI against the server's authoritative state, so
@@ -332,6 +347,20 @@ function createChatModule(deps) {
       li.appendChild(del);
       el.chatList.appendChild(li);
     }
+  }
+
+  // Update one chat list item's title in place, without re-rendering the
+  // list (a full renderList() would flicker and could jump the scroll).
+  // The item is located by its button's click closure indirectly: the
+  // list is rendered in catalogue order, so the item's index matches the
+  // chat's index in state.chats.
+  function updateListItemTitle(chatId, title) {
+    const index = state.chats.findIndex((c) => c.id === chatId);
+    if (index === -1) return;
+    const li = el.chatList.children[index];
+    if (!li) return;
+    const titleSpan = li.find((c) => c.hasClass("chat-item-title"));
+    if (titleSpan) titleSpan.textContent = title;
   }
 
   function chatTitle(id) {
