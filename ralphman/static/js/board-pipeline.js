@@ -110,13 +110,26 @@ function createPipelineModule(deps) {
     return formatDurationSeconds(Math.max(0, finished - started));
   }
 
+  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
+  // Same helper as the chat's context meter (goal 49); duplicated here
+  // because chat.js keeps its copy private.
+  function formatTokens(count) {
+    if (count >= 1000) {
+      const thousands = count / 1000;
+      const text = thousands >= 100 ? String(Math.round(thousands))
+        : String(Math.round(thousands * 10) / 10);
+      return text + "k";
+    }
+    return String(count);
+  }
+
   // One step's meta line: name, status, duration, tokens/steps, error.
   function stepMetaText(step) {
     const parts = [step.name || "step"];
     parts.push(step.status || "?");
     const duration = formatDuration(step.started, step.finished);
     if (duration) parts.push(duration);
-    if (step.tokens) parts.push(step.tokens + " tokens");
+    if (step.tokens) parts.push(formatTokens(step.tokens) + " tokens");
     if (step.steps) parts.push(step.steps + " steps");
     if (step.error) parts.push("\u2716 " + step.error);
     return parts.join(" \u00b7 ");

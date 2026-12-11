@@ -587,6 +587,98 @@ describe("Logs panel (loop history)", () => {
     expect(events[2].text()).toContain("Loop stopped (cancel requested).");
   });
 
+  it("shows the iteration token total when the run detail records usage", async () => {
+    const runWithTokens = Object.assign({}, SAMPLE_RUN, {
+      iteration_tokens: { "1": 48200, "2": null },
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: runWithTokens },
+      { method: "GET", url: /\/iterations\/1$/,
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const items = dom.getElementById("iteration-list").children;
+    // Iteration 1 has a recorded total: compact k formatting.
+    expect(items[0].text()).toContain("Iteration 1");
+    expect(items[0].text()).toContain("48.2k tokens");
+    // Iteration 2's total is NULL (older run): the tokens part is hidden.
+    expect(items[1].text()).not.toContain("tokens");
+    const tokens = items[1].querySelector(".iteration-tokens");
+    expect(tokens.hidden).toBeTruthy();
+  });
+
+  it("hides the iteration tokens when the run detail has no usage data", async () => {
+    // SAMPLE_RUN carries no iteration_tokens map at all (older runs).
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/,
+        body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const items = dom.getElementById("iteration-list").children;
+    expect(items[0].text()).toContain("Iteration 1");
+    expect(items[0].text()).not.toContain("tokens");
+  });
+
+  it("shows per-message usage on assistant bubbles when present", async () => {
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: [
+        { event: "assistant", iteration: 1, step: 1, content: "Inspecting.",
+          usage: { prompt_tokens: 12400, completion_tokens: 512,
+                   total_tokens: 12912 } },
+        { event: "assistant", iteration: 1, step: 2, content: "Done.",
+          usage: null },
+      ],
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/,
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    // Usage present: compact readout in the bubble head.
+    expect(events[0].text()).toContain("\u2191 12.4k / \u2193 512 tokens");
+    expect(events[0].querySelector(".event-usage")).toBeTruthy();
+    // Usage null (older runs): no usage line at all.
+    expect(events[1].text()).not.toContain("tokens");
+    expect(events[1].querySelector(".event-usage")).toBeFalsy();
+  });
+
+  it("shows usage on tool-call-only assistant bubbles", async () => {
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: [
+        { event: "assistant", iteration: 1, step: 1, content: "",
+          tool_calls: [{ id: "c1", type: "function",
+            function: { name: "run_command",
+              arguments: '{"command": "ls -la"}' } }],
+          usage: { prompt_tokens: 900, completion_tokens: 40,
+                   total_tokens: 940 } },
+      ],
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/,
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    const events = dom.getElementById("iteration-events").children;
+    expect(events).toHaveLength(1);
+    expect(events[0].text()).toContain("\u2191 900 / \u2193 40 tokens");
+  });
+
   it("filters events from the input element via the input event", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },

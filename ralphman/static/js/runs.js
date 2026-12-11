@@ -27,8 +27,22 @@ function createRunsModule(deps) {
     selectedRun: null,
     selectedIteration: null,
     iterationData: null,
+    iterationTokens: {},
     eventFilter: "",
   };
+
+  // Format a token count compactly: 1234 -> "1.2k", 128000 -> "128k".
+  // Same helper as the chat's context meter (goal 49); duplicated here
+  // because chat.js keeps its copy private.
+  function formatTokens(count) {
+    if (count >= 1000) {
+      const thousands = count / 1000;
+      const text = thousands >= 100 ? String(Math.round(thousands))
+        : String(Math.round(thousands * 10) / 10);
+      return text + "k";
+    }
+    return String(count);
+  }
 
   async function refresh() {
     try {
@@ -106,6 +120,7 @@ function createRunsModule(deps) {
     state.selectedRun = id;
     state.selectedIteration = null;
     state.iterationData = null;
+    state.iterationTokens = {};
     el.runDetail.hidden = false;
     el.runTitle.textContent = "Run " + formatRunId(id);
     el.runConfig.textContent = "Loading...";
@@ -117,6 +132,11 @@ function createRunsModule(deps) {
     try {
       const run = await api.getRun(id);
       el.runConfig.textContent = JSON.stringify(run.config, null, 2);
+      // Per-iteration token totals (goal 68): the run detail carries an
+      // optional iteration_tokens map (number -> total, or null for runs
+      // recorded before usage existed). Kept in state so the iteration
+      // list items can render it.
+      state.iterationTokens = run.iteration_tokens || {};
       renderIterationList(run.iterations);
       if (run.iterations.length > 0) {
         await openIteration(run.iterations[0]);
@@ -135,7 +155,10 @@ function createRunsModule(deps) {
   }
 
   // One iteration list item. Built once per iteration number; later
-  // renders call `update` to mutate the node in place.
+  // renders call `update` to mutate the node in place. The label carries
+  // the iteration's token total when the run detail recorded usage
+  // (goal 68); the tokens part is hidden for NULL/absent values (older
+  // runs).
   function buildIterationItem(it) {
     const li = document.createElement("li");
     li.dataset.iteration = String(it);
@@ -144,13 +167,26 @@ function createRunsModule(deps) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "item-button";
-    button.textContent = "Iteration " + it;
+    const name = document.createElement("span");
+    name.className = "iteration-name";
+    button.appendChild(name);
+    const tokens = document.createElement("span");
+    tokens.className = "meta iteration-tokens";
+    button.appendChild(tokens);
     button.addEventListener("click", () => openIteration(Number(li.dataset.iteration)));
     li.appendChild(button);
 
     function update(next) {
       li.dataset.iteration = String(next);
-      button.textContent = "Iteration " + next;
+      name.textContent = "Iteration " + next;
+      const total = state.iterationTokens[String(next)];
+      if (typeof total === "number" && total > 0) {
+        tokens.textContent = formatTokens(total) + " tokens";
+        tokens.hidden = false;
+      } else {
+        tokens.textContent = "";
+        tokens.hidden = true;
+      }
     }
 
     update(it);
@@ -281,7 +317,10 @@ function createRunsModule(deps) {
     return li;
   }
 
-  // A non-collapsible bubble: label + body, styled by severity.
+  // A non-collapsible bubble: label + body, styled by severity. When the
+  // event carries usage (assistant events, goal 63/65), a small usage
+  // line joins the head: "\u2191 12.4k / \u2193 512 tokens". Hidden when
+  // usage is null/absent (older runs).
   function buildEventBubble(event, style, text) {
     const li = document.createElement("li");
     li.className = "event event-" + (event.event || "unknown")
@@ -298,12 +337,30 @@ function createRunsModule(deps) {
       step.textContent = "step " + event.step;
       head.appendChild(step);
     }
+    const usage = buildUsageMeta(event);
+    if (usage) head.appendChild(usage);
     const body = document.createElement("pre");
     body.className = "event-body";
     body.textContent = text;
     li.appendChild(head);
     li.appendChild(body);
     return li;
+  }
+
+  // The per-message usage readout for an event, or null when the event
+  // carries no usable usage record. Compact (k) formatting, matching the
+  // chat meter (goal 49).
+  function buildUsageMeta(event) {
+    const usage = event.usage;
+    if (!usage || typeof usage !== "object") return null;
+    const prompt = Number(usage.prompt_tokens);
+    const completion = Number(usage.completion_tokens);
+    if (!(prompt >= 0) || !(completion >= 0)) return null;
+    const meta = document.createElement("span");
+    meta.className = "event-meta event-usage";
+    meta.textContent = "\u2191 " + formatTokens(prompt)
+      + " / \u2193 " + formatTokens(completion) + " tokens";
+    return meta;
   }
 
   // Map one exported event to its bubble(s). Returns an array (an
@@ -321,6 +378,15 @@ function createRunsModule(deps) {
         }
         if (nodes.length === 0) {
           nodes.push(buildEventBubble(event, "model", "(empty response)"));
+        }
+        // Tool-call-only assistant events render as collapsible bubbles
+        // without a usage line; attach the usage readout to the head of
+        // the first bubble so the message's usage is still visible.
+        if (event.tool_calls && event.tool_calls.length > 0
+            && !event.content && nodes.length > 0) {
+          const usage = buildUsageMeta(event);
+          const head = nodes[0].querySelector(".event-head");
+          if (usage && head) head.appendChild(usage);
         }
         return nodes;
       }

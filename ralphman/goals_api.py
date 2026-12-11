@@ -150,6 +150,39 @@ def list_runs() -> list[dict]:
     return runs
 
 
+def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
+    """Sum the assistant events' usage for one iteration, or None.
+
+    Returns ``None`` when no assistant event carries usage (runs recorded
+    before token usage existed, goal 63/65), so the Runs view can hide
+    the tokens part entirely instead of showing a misleading zero.
+    """
+    jsonl_path = os.path.join(run_dir, "iter-%02d.jsonl" % iteration)
+    if not os.path.isfile(jsonl_path):
+        return None
+    total = 0
+    found = False
+    try:
+        with open(jsonl_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                usage = event.get("usage")
+                if isinstance(usage, dict):
+                    tokens = usage.get("total_tokens")
+                    if isinstance(tokens, int):
+                        total += tokens
+                        found = True
+    except OSError:
+        return None
+    return total if found else None
+
+
 def read_run(run_id: str) -> dict:
     """Return run config plus the list of iteration numbers."""
     run_dir = os.path.join(paths.RUNS_DIR, run_id)
@@ -168,7 +201,12 @@ def read_run(run_id: str) -> dict:
         m = _ITER_RE.match(entry)
         if m and entry.endswith(".jsonl"):
             iterations.append(int(m.group(1)))
-    return {"id": run_id, "config": config, "iterations": sorted(set(iterations))}
+    iterations = sorted(set(iterations))
+    # Per-iteration token totals (goal 68): summed from the exported
+    # assistant events' usage. ``None`` when no usage was recorded.
+    tokens = {str(n): _iteration_tokens(run_dir, n) for n in iterations}
+    return {"id": run_id, "config": config, "iterations": iterations,
+            "iteration_tokens": tokens}
 
 
 def read_run_iteration(run_id: str, iteration: int) -> dict:

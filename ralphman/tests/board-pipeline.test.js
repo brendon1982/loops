@@ -42,7 +42,7 @@ const PIPELINE_F3 = {
       outcome: "findings",
       steps: [
         { id: 11, name: "review", status: "complete", started: 200,
-          finished: 230, tokens: 1200, steps: 4, error: null },
+          finished: 230, tokens: 1234, steps: 4, error: null },
         { id: 12, name: "consolidate", status: "complete", started: 230,
           finished: 260, tokens: 800, steps: 2, error: null },
       ],
@@ -147,8 +147,13 @@ it("expanding a run line reveals its steps and proposals", async () => {
   expect(body.hidden).toBeFalsy();
   const steps = Array.from(body.children).filter((c) => c.hasClass("board-pipeline-step"));
   expect(steps).toHaveLength(2);
+  // The step's real token total (goal 65), formatted compactly like
+  // the chat meter (goal 49): 1234 -> "1.2k".
   expect(steps[0].children[0].textContent)
-    .toContain("review \u00b7 complete \u00b7 30s \u00b7 1200 tokens \u00b7 4 steps");
+    .toContain("review \u00b7 complete \u00b7 30s \u00b7 1.2k tokens \u00b7 4 steps");
+  // Sub-1000 totals stay raw; large totals round to whole k.
+  expect(steps[1].children[0].textContent)
+    .toContain("consolidate \u00b7 complete \u00b7 30s \u00b7 800 tokens \u00b7 2 steps");
   const proposal = Array.from(body.children)
     .find((c) => c.hasClass("board-pipeline-proposal"));
   expect(proposal).toBeTruthy();

@@ -1,38 +1,48 @@
-# Goal 67: Carry usage through the log exporter into .ralph exports
+# Goal 68: Show token usage in the Runs view and pipeline step lines
 
-Depends on goal 63 (board.db `events` payloads carry usage on
-`model_message`).
+Depends on goals 63, 64, and 65 (model_message events carry usage;
+iterations table records per-iteration totals; pipeline steps record
+real token totals).
 
-`ralphman/log_exporter.py` converts board.db event rows into the
-`.ralph` JSONL shape (`_to_event`) so exported runs render identically
-in the Logs view. `model_message` becomes an `assistant` event with
-`content` and `tool_calls` — and currently drops everything else in
-the payload, including the new `usage` key.
+With usage flowing through every sink, surface it where loop and
+pipeline runs are inspected.
 
 ## What to build
 
-1. **`_to_event`**: carry `usage` from the `model_message` payload onto
-   the exported `assistant` event, matching the shape goal 66 writes
-   for native runs (same key, same None handling — the two formats
-   must stay in sync so the Logs view cannot tell exported runs from
-   native ones).
+1. **Runs view — per-iteration tokens** (`ralphman/static/js/runs.js`):
+   the iteration list already renders status/steps per iteration; add
+   the iteration's token total from the `iterations` row (goal 64's
+   data, already exposed by the board API's iteration rows) — e.g.
+   "iter 2 · complete · 14 steps · 48.2k tokens". Hide the tokens
+   part when the value is NULL (older runs).
 
-2. **Tests** (extend `test_log_exporter.py`):
-   - a `model_message` row with usage exports an `assistant` line
-     carrying it;
-   - a row with `usage: None` (or absent) exports consistently with
-     the goal 66 choice;
-   - other event kinds are unaffected.
+2. **Runs view — per-message usage on assistant events**: the event
+   bubbles render `model_message`/`assistant` events; when the event
+   carries `usage`, show a small line (e.g. "↑ 12.4k / ↓ 512 tokens")
+   on the bubble. Hidden when usage is None. Keep it inside the
+   existing bubble chrome — no new event kinds.
+
+3. **Pipeline step lines**: these already render a tokens slot (fed by
+   goal 65's fix); verify the label reads correctly now that the value
+   is real tokens, and format large numbers compactly (k) consistent
+   with the chat meter (goal 49).
+
+4. **Tests** (`runs.test.js`, `board-pipeline.test.js`):
+   - iteration line shows tokens when present, hides when NULL;
+   - assistant bubble shows usage when present, hides when None;
+   - pipeline step line formats the real token total.
 
 ## Constraints
 
-- Exported JSONL stays byte-compatible in shape with native `.ralph`
-  logs (additive key only).
-- Do not change the exporter's batching, side files, or config
-  handling.
+- Presentation only: no changes to APIs, sinks, or event contracts —
+  read what goals 63–65 already expose.
+- Follow the existing runs.js rendering patterns and the test
+  harness; extend the harness only if it lacks a needed behaviour,
+  minimally and in its existing style.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- Exported runs' `assistant` events carry usage exactly like native
-  runs; a round-trip test proves the two shapes match.
+- Loop runs show per-iteration and per-message token usage; pipeline
+  step lines show real token totals; everything degrades cleanly for
+  runs recorded before usage existed.
