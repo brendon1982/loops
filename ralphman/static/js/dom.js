@@ -173,3 +173,52 @@ function makeToggle(trigger, body, opts) {
 function setHidden(node, bool) {
   node.toggleAttribute("hidden", Boolean(bool));
 }
+
+// Seq-dedupe tracker: the "seenSeqs Set + lastSeq + skip-if-seen +
+// track-max" pattern shared by the goal dialog's event thread, the
+// pipeline transcripts and the chat message list. `reset()` clears the
+// tracker (full re-render / dialog close); `shouldProcess(item)`
+// returns false when the item's seq was already seen (the caller
+// skips it) and otherwise records the seq and returns true. Items
+// without a seq always pass.
+function createSeqTracker() {
+  return {
+    seenSeqs: new Set(),
+    lastSeq: 0,
+    reset() {
+      this.seenSeqs.clear();
+      this.lastSeq = 0;
+    },
+    shouldProcess(item) {
+      if (item.seq === undefined) return true;
+      if (this.seenSeqs.has(item.seq)) return false;
+      this.seenSeqs.add(item.seq);
+      if (item.seq > this.lastSeq) this.lastSeq = item.seq;
+      return true;
+    },
+  };
+}
+
+// Stale-guarded loader: fetch, then check `isStale()` (the selection
+// may have changed while the request was in flight), apply the result
+// to state and render. On failure the same guard runs before the
+// fallback apply; when an `onError(err)` callback is given it runs
+// instead of the fallback apply (the caller owns the error display,
+// e.g. the logs panel's config pane). Returns whether the result was
+// applied.
+async function loadGuarded(fetcher, apply, isStale, onError) {
+  try {
+    const data = await fetcher();
+    if (isStale()) return false;
+    apply(data);
+    return true;
+  } catch (err) {
+    if (isStale()) return false;
+    if (onError) {
+      onError(err);
+    } else {
+      apply(null);
+    }
+    return true;
+  }
+}

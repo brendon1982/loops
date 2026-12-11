@@ -16,8 +16,9 @@
 //     the toggle handler.
 
 // truncate and formatDate live in format.js; setMessage, isAtBottom,
-// scrollBottom, textNode, renderEmpty, makeToggle and setHidden live in
-// dom.js (loaded before this file).
+// scrollBottom, textNode, renderEmpty, makeToggle, setHidden,
+// createSeqTracker and loadGuarded live in dom.js (loaded before this
+// file).
 
 // History-row reason labels (card_history.reason), shared by both
 // dialogs' history tabs via buildHistoryRow.
@@ -44,48 +45,6 @@ function displayName(x) {
 function eventLabel(event) {
   return "iter " + (event.iteration || 0)
     + (event.step ? " \u00b7 step " + event.step : "");
-}
-
-// Seq-dedupe tracker: the "seenSeqs Set + lastSeq + skip-if-seen +
-// track-max" pattern shared by the goal dialog's event thread, the
-// pipeline transcripts and the chat message list. `reset()` clears the
-// tracker (full re-render / dialog close); `shouldProcess(item)`
-// returns false when the item's seq was already seen (the caller
-// skips it) and otherwise records the seq and returns true. Items
-// without a seq always pass.
-function createSeqTracker() {
-  return {
-    seenSeqs: new Set(),
-    lastSeq: 0,
-    reset() {
-      this.seenSeqs.clear();
-      this.lastSeq = 0;
-    },
-    shouldProcess(item) {
-      if (item.seq === undefined) return true;
-      if (this.seenSeqs.has(item.seq)) return false;
-      this.seenSeqs.add(item.seq);
-      if (item.seq > this.lastSeq) this.lastSeq = item.seq;
-      return true;
-    },
-  };
-}
-
-// Stale-guarded loader: fetch, then check `isStale()` (the selection
-// may have changed while the request was in flight), apply the result
-// to state and render. On failure the same guard runs before the
-// fallback apply. Returns whether the result was applied.
-async function loadGuarded(fetcher, apply, isStale) {
-  try {
-    const data = await fetcher();
-    if (isStale()) return false;
-    apply(data);
-    return true;
-  } catch (err) {
-    if (isStale()) return false;
-    apply(null);
-    return true;
-  }
 }
 
 // Tab switching: toggle `.active` on the tab buttons and `hidden` on

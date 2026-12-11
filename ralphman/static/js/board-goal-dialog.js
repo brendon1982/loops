@@ -22,9 +22,9 @@
 //             is private to this module.
 //
 // The shared builders (setMessage, buildEventNode, buildHistoryRow,
-// GOAL_COLUMN_LABELS, createSeqTracker, loadGuarded, wireTabs) live in
-// board-helpers.js and are read as shared globals. The duration
-// formatter lives in format.js.
+// GOAL_COLUMN_LABELS, wireTabs) live in board-helpers.js and the
+// generic helpers (createSeqTracker, loadGuarded) in dom.js, all read
+// as shared globals. The duration formatter lives in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -484,7 +484,7 @@ function createGoalDialogModule(deps) {
 
   // The three loaders share one shape (fetch → stale-check against
   // the selection → set state → render, with the same fallback on
-  // failure), so they go through loadGuarded (board-helpers.js).
+  // failure), so they go through loadGuarded (dom.js).
   async function loadGoalDetailTags(cardId) {
     await loadGuarded(
       () => api.cardTags(cardId),

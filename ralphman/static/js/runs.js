@@ -108,21 +108,30 @@ function createRunsModule(deps) {
     // previously opened run are removed there; no manual wipe needed.
     setHidden(el.iterationDetail, true);
     renderRunList();
-    try {
-      const run = await api.getRun(id);
-      el.runConfig.textContent = JSON.stringify(run.config, null, 2);
-      // Per-iteration token totals (goal 68): the run detail carries an
-      // optional iteration_tokens map (number -> summed completion
-      // tokens, or null for runs recorded before usage existed). Kept
-      // in state so the iteration list items can render it.
-      state.iterationTokens = run.iteration_tokens || {};
-      renderIterationList(run.iterations);
-      if (run.iterations.length > 0) {
-        await openIteration(run.iterations[0]);
-      }
-    } catch (err) {
-      el.runConfig.textContent = err.message;
-    }
+    // Fetch → stale-check (the user may have selected another run while
+    // the request was in flight) → apply, via dom.js loadGuarded. The
+    // error path shows the message in the config pane, so it goes
+    // through the onError callback instead of the fallback apply(null).
+    const applied = await loadGuarded(
+      () => api.getRun(id),
+      (run) => {
+        el.runConfig.textContent = JSON.stringify(run.config, null, 2);
+        // Per-iteration token totals (goal 68): the run detail carries an
+        // optional iteration_tokens map (number -> summed completion
+        // tokens, or null for runs recorded before usage existed). Kept
+        // in state so the iteration list items can render it.
+        state.iterationTokens = run.iteration_tokens || {};
+        renderIterationList(run.iterations);
+        if (run.iterations.length > 0) {
+          // Fire-and-forget: the apply callback is synchronous, so the
+          // iteration fetch cannot be awaited from inside it. The stale
+          // guard in openIteration covers a run switch mid-flight.
+          openIteration(run.iterations[0]);
+        }
+      },
+      () => state.selectedRun !== id,
+      (err) => { el.runConfig.textContent = err.message; });
+    return applied;
   }
 
   // Keyed rendering (dom.js renderList): the iteration list is
@@ -189,15 +198,28 @@ function createRunsModule(deps) {
     setEventFilter("");
     el.iterationEvents.textContent = "Loading...";
     el.systemPrompt.textContent = "Loading...";
-    try {
-      const data = await api.getRunIteration(state.selectedRun, iteration);
-      state.iterationData = data;
-      renderEvents(data.events);
-      el.systemPrompt.textContent = data.system_prompt || "(no system prompt recorded)";
-    } catch (err) {
-      el.iterationEvents.textContent = err.message;
-      el.systemPrompt.textContent = "";
-    }
+    // Fetch → stale-check (the user may have selected another run while
+    // the request was in flight) → apply, via dom.js loadGuarded. The
+    // error path shows the message in the events pane (and clears the
+    // system prompt), so it goes through the onError callback instead of
+    // the fallback apply(null). The guard checks the run only, not the
+    // iteration: openIteration sets state.selectedIteration synchronously
+    // before fetching, so an iteration-based guard would classify its own
+    // in-flight request as stale. The run is captured before the await so
+    // the guard compares against the run this request was made for.
+    const runId = state.selectedRun;
+    await loadGuarded(
+      () => api.getRunIteration(runId, iteration),
+      (data) => {
+        state.iterationData = data;
+        renderEvents(data.events);
+        el.systemPrompt.textContent = data.system_prompt || "(no system prompt recorded)";
+      },
+      () => state.selectedRun !== runId,
+      (err) => {
+        el.iterationEvents.textContent = err.message;
+        el.systemPrompt.textContent = "";
+      });
   }
 
   // Case-insensitive "contains" search over the whole event record.

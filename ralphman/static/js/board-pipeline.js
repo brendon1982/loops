@@ -25,9 +25,9 @@
 //             expanded run ids) is private to this module.
 //
 // The shared builders (setMessage, buildEventNode, buildHistoryRow,
-// createSeqTracker, wireTabs, displayName) live in board-helpers.js
-// and are read as shared globals. The duration formatter lives in
-// format.js.
+// wireTabs, displayName) live in board-helpers.js and the generic
+// seq-dedupe tracker (createSeqTracker) in dom.js, all read as shared
+// globals. The duration formatter lives in format.js.
 
 function createPipelineModule(deps) {
   const { api, el, shared } = deps;
@@ -54,7 +54,7 @@ function createPipelineModule(deps) {
   const state = {
     pipeline: null,        // the last /pipeline payload for the dialog
     // stepId -> { loaded, tracker } — the per-step transcript state:
-    // the loaded flag plus the seq-dedupe tracker (board-helpers.js).
+    // the loaded flag plus the seq-dedupe tracker (dom.js).
     pipelineSteps: {},
     expandedRuns: new Set(),
     expandedSeqs: deps.expandedSeqs,

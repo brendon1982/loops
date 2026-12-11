@@ -350,6 +350,90 @@ describe("dom.js", () => {
       expect(list.children).toHaveLength(0);
     });
   });
+
+  describe("createSeqTracker()", () => {
+    it("skips already-seen seqs and tracks the max", () => {
+      setup();
+      const tracker = ctx.createSeqTracker();
+      expect(tracker.shouldProcess({ seq: 3 })).toBe(true);
+      expect(tracker.shouldProcess({ seq: 3 })).toBe(false);
+      expect(tracker.shouldProcess({ seq: 1 })).toBe(true);
+      expect(tracker.lastSeq).toBe(3);
+    });
+
+    it("lets items without a seq through and resets", () => {
+      setup();
+      const tracker = ctx.createSeqTracker();
+      expect(tracker.shouldProcess({})).toBe(true);
+      tracker.shouldProcess({ seq: 7 });
+      tracker.reset();
+      expect(tracker.lastSeq).toBe(0);
+      expect(tracker.shouldProcess({ seq: 7 })).toBe(true);
+    });
+  });
+
+  describe("loadGuarded()", () => {
+    it("applies the fetched data when the selection is current", async () => {
+      setup();
+      const applied = [];
+      const result = await ctx.loadGuarded(
+        async () => ({ value: 42 }),
+        (data) => applied.push(data),
+        () => false);
+      expect(result).toBe(true);
+      expect(applied).toEqual([{ value: 42 }]);
+    });
+
+    it("skips the apply when the selection went stale", async () => {
+      setup();
+      const applied = [];
+      const result = await ctx.loadGuarded(
+        async () => ({ value: 42 }),
+        (data) => applied.push(data),
+        () => true);
+      expect(result).toBe(false);
+      expect(applied).toEqual([]);
+    });
+
+    it("applies null on failure (the fallback path)", async () => {
+      setup();
+      const applied = [];
+      const result = await ctx.loadGuarded(
+        async () => { throw new Error("boom"); },
+        (data) => applied.push(data),
+        () => false);
+      expect(result).toBe(true);
+      expect(applied).toEqual([null]);
+    });
+
+    it("routes failures to onError instead of the fallback apply", async () => {
+      setup();
+      const applied = [];
+      const errors = [];
+      const result = await ctx.loadGuarded(
+        async () => { throw new Error("boom"); },
+        (data) => applied.push(data),
+        () => false,
+        (err) => errors.push(err.message));
+      expect(result).toBe(true);
+      expect(applied).toEqual([]);
+      expect(errors).toEqual(["boom"]);
+    });
+
+    it("skips both apply and onError when the failure is stale", async () => {
+      setup();
+      const applied = [];
+      const errors = [];
+      const result = await ctx.loadGuarded(
+        async () => { throw new Error("boom"); },
+        (data) => applied.push(data),
+        () => true,
+        (err) => errors.push(err.message));
+      expect(result).toBe(false);
+      expect(applied).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  });
 });
 
 run();

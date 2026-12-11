@@ -33,7 +33,7 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
-    // Seqs already rendered, for dedupe on replay (board-helpers.js).
+    // Seqs already rendered, for dedupe on replay (dom.js).
     seqTracker: createSeqTracker(),
     // Per-chat expansion state for collapsible tool bubbles, keyed by
     // message seq. A full re-render (reconnect refetch) restores the
@@ -723,31 +723,41 @@ function createChatModule(deps) {
     domSetMessage(el.chatMessage, text, severity);
   }
 
+  // Open one chat: fetch it, then apply the record (dom.js loadGuarded).
+  // The stale guard covers the user switching chats while the request is
+  // in flight; on failure the error goes to the message line via onError.
+  // Stale means "the selection *changed* to some other chat while the
+  // request was in flight": the selection at open time is captured as
+  // `prev`, so a plain switch away from the chat being opened (prev is
+  // still the old selection) stays current, while switching to a third
+  // chat mid-flight (selected !== prev and !== id) is stale.
   async function open(id) {
-    try {
-      const chat = await api.getChat(id);
-      // Opening a chat (even the same one again) starts with all tool
-      // bubbles collapsed: expansion state never leaks across opens.
-      state.expandedSeqs.clear();
-      state.selected = id;
-      el.chatTitle.textContent = chat.title || "Chat";
-      // Reconcile the context meter from the refetched record (goal 49):
-      // the server carries the latest stored usage plus the configured
-      // window, so the meter is correct after a refresh or reconnect.
-      // Live `context_usage` events override it afterwards.
-      renderContextMeter(chat.contextUsage || null);
-      renderMessages(chat.messages);
-      setMessage("");
-      // Attach the shared event stream to the newly opened chat and reset
-      // the turn UI: the server is the source of truth for whether a turn
-      // is running (a turn_started event will re-show the Stop button).
-      if (stream) stream.attach(id);
-      setTurnRunning(false);
-      syncPanels();
-      renderList();
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
+    const prev = state.selected;
+    await loadGuarded(
+      () => api.getChat(id),
+      (chat) => {
+        // Opening a chat (even the same one again) starts with all tool
+        // bubbles collapsed: expansion state never leaks across opens.
+        state.expandedSeqs.clear();
+        state.selected = id;
+        el.chatTitle.textContent = chat.title || "Chat";
+        // Reconcile the context meter from the refetched record (goal 49):
+        // the server carries the latest stored usage plus the configured
+        // window, so the meter is correct after a refresh or reconnect.
+        // Live `context_usage` events override it afterwards.
+        renderContextMeter(chat.contextUsage || null);
+        renderMessages(chat.messages);
+        setMessage("");
+        // Attach the shared event stream to the newly opened chat and reset
+        // the turn UI: the server is the source of truth for whether a turn
+        // is running (a turn_started event will re-show the Stop button).
+        if (stream) stream.attach(id);
+        setTurnRunning(false);
+        syncPanels();
+        renderList();
+      },
+      () => state.selected !== prev && state.selected !== id,
+      (err) => setMessage(err.message, "error"));
   }
 
   async function create() {

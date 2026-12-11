@@ -1,74 +1,65 @@
-# Goal H1: dom.js consistency sweep — clear/setHidden/renderEmptyItem across consumers
+# Goal H2: Relocate generic helpers out of board scope, adopt loadGuarded in runs/chat
 
-First goal of the helper-adoption series (H1–H5), from the
-reconnaissance in `investigations/helper-adoption-recon/` (see its
-INDEX.md). This goal is mechanical: every change is a substitution to
-an existing dom.js helper, plus one tiny new list-empty variant. Do it
-first so later goals don't re-touch the same lines.
+Second goal of the helper-adoption series (H1–H5), from
+`investigations/helper-adoption-recon/` (board-helpers.md, runs.md,
+chat.md). Depends on H1 landing first (H1 touches the same files'
+render paths; keep the sweeps from colliding).
 
 ## Background
 
-The refactor extracted generic DOM helpers into `dom.js`
-(`clear`, `setHidden`, `renderEmpty`, …) and the board modules adopted
-them, but several consumers still hand-roll the same patterns. The
-recon flagged the leftovers per module; this goal sweeps them all.
+`board-helpers.js` is the shared *board* scope, but two of its helpers
+have zero board dependencies and are already used (or should be used)
+outside the board:
+
+- `createSeqTracker` (~L56): its own doc comment says it is shared by
+  the goal dialog, pipeline transcripts *and the chat message list* —
+  and `chat.js` does use it (`state.seqTracker`). Today the dependency
+  direction is backwards: a view depending on the board scope.
+- `loadGuarded(fetcher, apply, isStale)` (~L78): pure async control
+  flow (fetch → stale-check → apply → catch). `runs.js`
+  `openRun`/`openIteration` and `chat.js` `open` hand-roll the same
+  shape.
 
 ## What to build
 
-1. **`innerHTML = ""` → `clear(container)`** at:
-   - `chat.js` `renderMessages` (~L701-702), `syncPanels` (~L423);
-   - `board-goal-dialog.js` `renderFilteredEvents` (~L104), `sync`
-     (~L544-545);
-   - `board-pipeline.js` `renderFeaturePipeline` (~L184);
-   - `runs.js` `renderEvents` (~L444);
-   - `feeder.js` `clearLog` (`textContent = ""` → `clear`).
-   Behaviour note: `innerHTML = ""` also drops text nodes and
-   listeners on removed children; `clear()` only removes element
-   children — equivalent for these containers, which only hold element
-   children. Check the chat/board test doubles for assertions on
-   innerHTML writes before switching.
+1. **Move `createSeqTracker` and `loadGuarded` from
+   `board-helpers.js` to `dom.js`.** dom.js loads first (check
+   `foot.html`/template partials and `tests/load.js` load order — both
+   already load dom.js before board-helpers.js, so this is
+   load-order safe). Update the doc comments; no call-site changes
+   needed for existing board/chat consumers (shared-scope globals).
 
-2. **Hand-rolled hidden toggles → `setHidden(node, bool)`** at:
-   - `chat.js` `setTurnRunning` (~L198), `renderContextMeter`
-     (~L373/389), `setPanelVisible` (~L394-395);
-   - `runs.js` `openRun`/`openIteration`/`closeRun` (~L111/117/193/516)
-     and `buildIterationItem` update (~L172-175);
-   - `goals.js` `openEditor`/`closeEditor` (~L103/109);
-   - `board.js` `buildFeatureCard` update (~L322-337: attention, desc,
-     roundLine, stop);
-   - `board-goal-dialog.js` `renderIterationRail` (~L133/136);
-   - `settings.js` `markModified` (~L209-210).
-   `toggleAttribute("hidden", false)` and `hidden = false` are
-   equivalent; no behavioural change. board.js already uses setHidden
-   elsewhere, so this is a missed-adoption consistency sweep.
+2. **Adopt `loadGuarded` in `runs.js`**:
+   - `openRun` (~L106-137) and `openIteration` (~L189-208) with
+     `isStale = () => state.selectedRun !== id` (and the iteration
+     equivalent).
+   - Adaptation required: runs' error path shows the error in the
+     config pane, whereas `loadGuarded` applies null on failure.
+     Either extend `loadGuarded` with an optional `onError` callback
+     or keep a thin catch in runs — pick one, justify it in the
+     completion comment. Do not change the visible error behaviour.
 
-3. **New `renderEmptyItem(container, className, text)` in dom.js** —
-   `clear(container)` + append a `<li>` with the given class list and
-   text. (The existing `renderEmpty` emits a `<pre>`, which doesn't fit
-   `<ul>` lists; CSS targets `.empty` inside lists, so the tag must
-   stay `<li>`.) Adopt at:
-   - `chat.js` `renderList` empty branch (~L595-601);
-   - `runs.js` `renderRunList` empty branch (~L47-53),
-     `renderRunListError` (~L91-97, class `"empty error"` — the helper
-     takes a class list), `renderEvents` empty branches (~L444-451,
-     ~L465-469);
-   - `goals.js` `render` empty branch (~L47-53).
+3. **Adopt `loadGuarded` in `chat.js` `open`** (~L719-744) — a clean
+   fit. Do **not** convert `reconcile` (~L177-193): its
+   catch-and-retry semantics differ (it returns silently on transient
+   failure), so it is not a clean fit — leave it.
 
-4. **Tests**: add a `renderEmptyItem` case to `dom.test.js` (li tag,
-   class list, text, container cleared first). Update any view tests
-   that assert on the old hand-built markup only if the assertion
-   breaks — the rendered DOM should be identical.
+4. **Tests**: update `runs.test.js` / `chat.test.js` stubs if they
+   assert on the fetch/stale-check internals; add a `loadGuarded`
+   error-path case to `dom.test.js` covering whatever adaptation you
+   chose in step 2.
 
 ## Constraints
 
-- Mechanical substitutions only; no behaviour changes, no restructuring.
-- Do not touch `settings.js` `buildPipelineRow` or `runs.js`
-  `buildCollapsible` (h()/makeToggle questions belong to later goals).
+- Pure relocation + adoption; no behaviour changes to the board views.
+- Do not move `displayName` (its `"(untitled)"` fallback is board
+  copy) or `setMessage` (board-specific by design).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- All listed sites use `clear`/`setHidden`/`renderEmptyItem`; no
-  `innerHTML = ""` wipes or hand-rolled hidden toggles remain in the
-  listed modules; `renderEmptyItem` exists, is tested, and is adopted
-  in chat/runs/goals; the suite is green.
+- `createSeqTracker` and `loadGuarded` live in dom.js; board-helpers
+  no longer defines them; chat/runs no longer depend on board-helpers
+  for them.
+- `runs.js` openRun/openIteration and `chat.js` open use `loadGuarded`
+  with unchanged visible behaviour; the suite is green.
