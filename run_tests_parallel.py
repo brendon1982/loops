@@ -240,19 +240,13 @@ def main():
     print("wall time: %.2fs (sequential sum: %.2fs)"
           % (wall, sum(r[2] for r in results)))
 
-    # One unambiguous verdict line for humans and agents alike: the
-    # per-module output is captured (not echoed on success), so this is
-    # the only place the Python test totals appear.
+    # The JS suite runs before the verdict block so the block is the
+    # last thing printed: one tail window captures the whole verdict.
     py_total = sum(r[4] for r in results if r[4])
-    if failed:
-        print("RESULT: FAIL (%d python modules failed, %d tests ran)"
-              % (len(failed), py_total))
-    else:
-        print("RESULT: PASS (%d python modules, %d tests, 0 failures)"
-              % (len(results), py_total))
-
     js_ok = True
     js_summary = "skipped"
+    js_files = 0
+    js_failed = 0
     if args.js:
         if shutil.which("node") is None:
             print("[js] skipped: node is not on PATH")
@@ -261,17 +255,41 @@ def main():
             print("\n=== js ===", flush=True)
             proc = subprocess.run(
                 ["node", os.path.join("ralphman", "tests", "run-all.js")],
-                cwd=ROOT)
+                cwd=ROOT, capture_output=True, text=True)
+            print(proc.stdout, end="", flush=True)
+            if proc.stderr:
+                print(proc.stderr, end="", flush=True)
             js_ok = proc.returncode == 0
             js_summary = "PASS" if js_ok else "FAIL"
+            # Parse the machine-readable totals line run-all.js prints.
+            for line in (proc.stdout or "").splitlines():
+                if line.startswith("JS_TOTALS"):
+                    for part in line.split()[1:]:
+                        key, _, value = part.partition("=")
+                        if key == "files":
+                            js_files = int(value)
+                        elif key == "failed":
+                            js_failed = int(value)
 
-    if failed or not js_ok:
-        if failed:
-            print("\nfailed modules: %s" % ", ".join(failed))
-        print("RESULT: FAIL (js: %s)" % js_summary)
-        return 1
-    print("RESULT: PASS (js: %s)" % js_summary)
-    return 0
+    # One unambiguous verdict block for humans and agents alike: the
+    # per-module output is captured (not echoed on success), so this is
+    # the only place the Python test totals appear. It is the last thing
+    # printed, so a single tail window captures the whole verdict.
+    print("\n" + "=" * 60)
+    print("VERDICT: %s" % ("PASS" if not failed and js_ok else "FAIL"))
+    print("python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
+          % (len(results), py_total, len(failed), wall))
+    if js_summary == "skipped":
+        print("js:     skipped (node not on PATH)")
+    else:
+        print("js:     %d files, %d failed" % (js_files, js_failed))
+    if failed:
+        print("failed: %s" % ", ".join(failed))
+        print("        (per-module output above, under '=== FAIL: ...')")
+    else:
+        print("failed: none")
+    print("=" * 60)
+    return 0 if not failed and js_ok else 1
 
 
 if __name__ == "__main__":
