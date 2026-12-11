@@ -82,6 +82,9 @@ from tools.feature_tools import feature_delete
 from tools.feature_tools import feature_list
 from tools.feature_tools import feature_read
 from tools.feature_tools import feature_update
+from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
+from tools.feature_pipeline_tools import feature_pipeline
+from tools.feature_pipeline_tools import pipeline_events
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.edit_file import edit_file
@@ -156,6 +159,8 @@ FEATURE_TOOLS = frozenset({
     "feature_read",
     "feature_update",
     "feature_delete",
+    "feature_pipeline",
+    "pipeline_events",
 })
 
 #: Feature tools whose intent signature is per-feature
@@ -165,6 +170,7 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_read",
     "feature_update",
     "feature_delete",
+    "feature_pipeline",
 })
 
 
@@ -279,6 +285,12 @@ _FEATURE_DISPATCH = {
         description=a.get("description"), status=a.get("status")),
     "feature_delete": lambda store, a: feature_delete(
         store, feature_id=a.get("feature_id", "")),
+    "feature_pipeline": lambda store, a: feature_pipeline(
+        store, feature_id=a.get("feature_id", ""),
+        runs_limit=a.get("runs_limit")),
+    "pipeline_events": lambda store, a: pipeline_events(
+        store, run_id=a.get("run_id"), step_id=a.get("step_id"),
+        after=a.get("after"), limit=a.get("limit")),
 }
 
 

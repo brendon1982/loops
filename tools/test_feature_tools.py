@@ -27,10 +27,15 @@ from tools.feature_tools import (  # noqa: E402
     feature_read,
     feature_update,
 )
+from tools.feature_pipeline_tools import (  # noqa: E402
+    feature_pipeline,
+    pipeline_events,
+)
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
 FEATURE_TOOL_NAMES = ("feature_create", "feature_list", "feature_read",
-                      "feature_update", "feature_delete")
+                      "feature_update", "feature_delete",
+                      "feature_pipeline", "pipeline_events")
 
 
 class FeatureToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
@@ -230,17 +235,147 @@ class GoalCreateFeatureTests(FeatureToolTestCase):
         self.assertTrue(outcome.result.startswith("error:"))
 
 
+class FeaturePipelineTests(FeatureToolTestCase):
+    """``feature_pipeline``: runs + steps + proposals, newest first."""
+
+    def _seed(self, title="Pipeline Feature"):
+        feature = self._create(title)
+        run_one = self.store.create_pipeline_run(feature["id"], 1)
+        step_one = self.store.create_pipeline_step(run_one, "review",
+                                                   "prompt")
+        self.store.finish_pipeline_step(run_one, step_one, "complete",
+                                        tokens=100, steps=2)
+        self.store.finish_pipeline_run(run_one, "complete", outcome="ok")
+        run_two = self.store.create_pipeline_run(feature["id"], 2)
+        step_two = self.store.create_pipeline_step(run_two, "review",
+                                                   "prompt")
+        self.store.finish_pipeline_step(run_two, step_two, "failed",
+                                        error="boom")
+        self.store.finish_pipeline_run(run_two, "failed", outcome="error")
+        self.store.record_proposal(feature["id"], run_one, "Follow-up goal",
+                                   body="body", rationale="why")
+        return feature, run_one, step_one, run_two, step_two
+
+    def test_happy_path_runs_steps_and_proposals(self):
+        feature, run_one, step_one, run_two, step_two = self._seed()
+        result = feature_pipeline(self.store, feature["id"])
+        self.assertIn("2 run(s)", result)
+        # Newest first: round 2 before round 1.
+        self.assertLess(result.index("round=2"), result.index("round=1"))
+        self.assertIn("status=failed", result)
+        self.assertIn("outcome=error", result)
+        self.assertIn("name='review'", result)
+        self.assertIn("tokens=100", result)
+        self.assertIn("error=boom", result)
+        self.assertIn("title='Follow-up goal'", result)
+        self.assertIn("status=proposed", result)
+
+    def test_empty_pipeline_marker(self):
+        feature = self._create()
+        result = feature_pipeline(self.store, feature["id"])
+        self.assertIn("0 run(s)", result)
+        self.assertIn("(no pipeline runs)", result)
+
+    def test_unknown_feature_is_error(self):
+        result = feature_pipeline(self.store, "nope")
+        self.assertTrue(result.startswith("error:"), result)
+
+    def test_missing_feature_id_is_error(self):
+        result = feature_pipeline(self.store, "")
+        self.assertEqual(result, "error: feature_id is required")
+
+    def test_runs_limit_truncates_with_marker(self):
+        feature = self._create()
+        for round_number in range(1, 4):
+            self.store.create_pipeline_run(feature["id"], round_number)
+        result = feature_pipeline(self.store, feature["id"], runs_limit=2)
+        self.assertIn("3 run(s), showing 2", result)
+        self.assertIn("1 more run(s) not shown", result)
+        self.assertNotIn("round=1", result)
+
+    def test_bad_runs_limit_is_error(self):
+        feature = self._create()
+        self.assertEqual(
+            feature_pipeline(self.store, feature["id"], runs_limit=0),
+            "error: runs_limit must be at least 1")
+        self.assertEqual(
+            feature_pipeline(self.store, feature["id"], runs_limit="x"),
+            "error: runs_limit must be an integer")
+
+
+class PipelineEventsTests(FeatureToolTestCase):
+    """``pipeline_events``: one step's transcript, paged by seq."""
+
+    def _seed(self):
+        feature = self._create()
+        run_id = self.store.create_pipeline_run(feature["id"], 1)
+        step_id = self.store.create_pipeline_step(run_id, "review",
+                                                  "prompt")
+        with self.store._board() as conn:
+            for index in range(3):
+                conn.execute(
+                    "INSERT INTO pipeline_events (run_id, step_id, "
+                    "iteration, kind, step, payload, created) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (run_id, step_id, index, "message", index,
+                     '{"text": "event %d"}' % index, 1000.0 + index))
+        return run_id, step_id
+
+    def test_happy_path_returns_events_in_seq_order(self):
+        run_id, step_id = self._seed()
+        result = pipeline_events(self.store, run_id, step_id)
+        self.assertIn("3 matching, showing 3", result)
+        self.assertIn("kind=message", result)
+        self.assertIn("event 0", result)
+        self.assertIn("event 2", result)
+        self.assertLess(result.index("event 0"), result.index("event 2"))
+
+    def test_after_pages_by_seq(self):
+        run_id, step_id = self._seed()
+        result = pipeline_events(self.store, run_id, step_id, after=1)
+        self.assertIn("2 matching, showing 2", result)
+        self.assertNotIn("event 0", result)
+
+    def test_limit_truncates_with_marker(self):
+        run_id, step_id = self._seed()
+        result = pipeline_events(self.store, run_id, step_id, limit=2)
+        self.assertIn("3 matching, showing 2", result)
+        self.assertIn("1 more event(s) not shown", result)
+
+    def test_unknown_run_is_error(self):
+        result = pipeline_events(self.store, 999, 1)
+        self.assertIn("pipeline run not found", result)
+
+    def test_unknown_step_is_error(self):
+        run_id, _step_id = self._seed()
+        result = pipeline_events(self.store, run_id, 999)
+        self.assertIn("pipeline step not found", result)
+
+    def test_missing_ids_are_errors(self):
+        self.assertEqual(pipeline_events(self.store, None, 1),
+                         "error: run_id is required")
+        self.assertEqual(pipeline_events(self.store, 1, None),
+                         "error: step_id is required")
+        self.assertEqual(pipeline_events(self.store, -1, 1),
+                         "error: run_id must be at least 1")
+
+
 class RegistryDispatchTests(FeatureToolTestCase):
     """The tools are dispatchable through the chat registry only."""
 
-    def test_all_five_dispatch_through_chat_registry(self):
+    def test_all_feature_tools_dispatch_through_chat_registry(self):
         outcome = self.dispatch("feature_create", {"title": "Dispatched"})
         self.assertIn("created feature:", outcome.result)
         feature_id = self.store.list_features()[0]["id"]
+        run_id = self.store.create_pipeline_run(feature_id, 1)
+        step_id = self.store.create_pipeline_step(run_id, "review",
+                                                  "prompt")
         for name, arguments in (
             ("feature_list", {}),
             ("feature_read", {"feature_id": feature_id}),
             ("feature_update", {"feature_id": feature_id, "title": "Renamed"}),
+            ("feature_pipeline", {"feature_id": feature_id}),
+            ("pipeline_events", {"run_id": run_id, "step_id": step_id}),
             ("feature_delete", {"feature_id": feature_id}),
         ):
             outcome = self.dispatch(name, arguments)
@@ -256,6 +391,8 @@ class RegistryDispatchTests(FeatureToolTestCase):
             ("feature_read", {"feature_id": "x"}),
             ("feature_create", {"title": "x"}),
             ("feature_update", {"feature_id": "x"}),
+            ("feature_pipeline", {"feature_id": "x"}),
+            ("pipeline_events", {"run_id": 1, "step_id": 1}),
             ("feature_delete", {"feature_id": "x"}),
         ):
             outcome = execute_tool(

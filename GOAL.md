@@ -1,46 +1,45 @@
-# Goal 24: Coordinator must not complete a feature when the pipeline failed
+# Goal 25: New chat tool for feature pipeline visibility
 
-A feature reached `complete` even though its only pipeline run had
-failed. Observed on feature "Hello world file feature": pipeline round 1
-failed at 20:49:10 (`step architecture: failed`), yet the feature moved
-`reviewing -> complete` at 20:50:00.
+The chat tool set cannot see a feature's review pipeline at all. The
+HTTP API can (`GET /api/board/features/<id>/pipeline`, plus the
+pipeline summary embedded in `list_features`/`get_feature`), but the
+chat tools have no equivalent — `feature_read` shows only the record,
+cards, and history. This is why a failed pipeline round was invisible
+through the tools without dropping to raw `board_query`.
 
-## Root cause
+## Decision (settled)
 
-In `ralphman/coordinator.py`:
+Build this as a **separate tool**, not as a section inside
+`feature_read`: a feature that goes through many review rounds can
+produce a voluminous pipeline transcript, and folding it into
+`feature_read` would pollute that tool's output.
 
-- `_execute_round` returns `"failed"` when a review step or the
-  consolidation errors, and records the failed run — but it never
-  changes the feature status on that path.
-- `_run_pipeline_locked` discards the returned outcome entirely; the
-  only status transitions live inside `_execute_round` (`clean` →
-  `complete`, `findings` → `running`, `cap` → `attention`).
-- The feature therefore sits in `reviewing` after a failed run, and any
-  later rollup re-evaluation (the housekeeping thread / a re-fired
-  `on_card_done` rollup, or a manual status change) can complete it
-  without anything ever checking that a pipeline run succeeded.
+## Scope
 
-## Required behaviour
+1. New tool `feature_pipeline(store, feature_id, ...)` in
+   `tools/feature_tools.py` (or a sibling module), mirroring the data
+   the API's `_feature_pipeline_payload` exposes:
+   - every pipeline run (round, status, outcome, started/finished)
+   - each run's steps (name, status, tokens, steps, error)
+   - the run's proposals (title, status, materialized card id)
+   - optional paging/limit knobs so a long history stays bounded
+     (follow the `history_limit` convention from `goal_read` /
+     `feature_read`).
+2. Optionally a companion `pipeline_events` tool (paged event
+   transcript for one run/step, mirroring `goal_events` and the API's
+   `pipeline_step_events`) — include it if it stays small; otherwise
+   file it as follow-up.
+3. Register the tool in `tools/core.py` (`FEATURE_TOOLS` and the
+   chat-only routing sets), add dispatch + labelling in
+   `make_execute_tool` / `make_tool_metadata`, and add the intent
+   signature (`feature:<feature_id>`) where the other feature tools
+   are handled.
+4. Tests in `tools/test_feature_tools.py` (or a new test module):
+   happy path against a seeded board, unknown feature id, limit
+   handling, and registry routing (the tool must be chat-only, like
+   the other feature tools).
 
-1. A feature may only move to `complete` when its latest pipeline run
-   finished with status `complete` (outcome `clean`, or `findings`
-   whose proposals have been materialized and re-reviewed).
-2. When a pipeline run fails, the feature must go to `attention` with
-   `needs_attention=1` and an explanatory note (reuse the existing
-   `_note_attention` machinery), and must never be completed.
-3. Guard the completion path itself: before `set_feature_status(fid,
-   "complete")`, verify the latest run's status; and make the rollup /
-   `refresh_attention` paths refuse to complete a feature whose latest
-   pipeline run is `failed` or still `running`.
-4. `stopped` runs (user stop) should follow the same rule as `failed`
-   (attention, not complete).
+## Out of scope
 
-## Tests
-
-- Coordinator test: a pipeline whose step fails leaves the feature in
-  `attention` (not `complete`, not `reviewing`), with a note.
-- Coordinator test: a clean run still completes the feature; a findings
-  run still returns it to `running`.
-- Regression test reproducing the observed sequence (failed run, then
-  rollup re-evaluation) must not complete the feature.
-- Run the full suite (`python run_tests.py`) — all suites must pass.
+- Search indexing of pipeline data (Goal 26).
+- Any write operations on pipeline rows (read-only visibility).

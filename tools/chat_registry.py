@@ -26,6 +26,7 @@ from tools.goal_tools import GOAL_CORE_TOOL_SPECS
 from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 from tools.feature_tools import FEATURE_TOOL_SPECS
+from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
 
 #: The tools the chat offers to the model. Append new chat-only tool
 #: specs here (board tools included) when they land.
@@ -33,7 +34,8 @@ TOOLS = (list(CORE_TOOL_SPECS) + list(GOAL_CORE_TOOL_SPECS)
          + list(BOARD_INSIGHT_TOOL_SPECS) + list(BOARD_QUERY_TOOL_SPECS)
          + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
          + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
-         + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS))
+         + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
+         + list(FEATURE_PIPELINE_TOOL_SPECS))
 
 execute_tool = make_execute_tool(TOOLS, board_tools=True)
 tool_metadata = make_tool_metadata(TOOLS, board_tools=True)

@@ -21,6 +21,11 @@ signature, so the existing warn/block/stuck ladder fires early.
   `goal_update`, `goal_delete`, `goal_move`, `board_history`,
   `goal_events`, `board_query`, `board_stats`, `board_search`,
   `goal_tag`, `goal_link`, `goal_comment`, `goal_watch`.
+* feature tools -> per-feature operations collapse to
+  ``feature:<feature_id>``; listing operations collapse to
+  ``feature:list:<status-or-filter>``. The tool names are
+  `feature_create`, `feature_list`, `feature_read`, `feature_update`,
+  `feature_delete`, `feature_pipeline`, `pipeline_events`.
 """
 
 from __future__ import annotations
@@ -251,6 +256,43 @@ GOAL_CARD_TOOLS = frozenset({
 })
 
 
+# Feature tools whose intent signature is per-feature
+# (`feature:<feature_id>`); the rest are listing operations
+# (`feature:list:<status-or-filter>`). Kept in sync with
+# `tools/core.py::FEATURE_CARD_TOOLS`.
+FEATURE_CARD_TOOLS = frozenset({
+    "feature_read",
+    "feature_update",
+    "feature_delete",
+    "feature_pipeline",
+})
+
+
+def feature_intent(name: str, arguments: dict) -> str:
+    """Intent signature for one feature tool call.
+
+    Per-feature operations (read/update/delete/pipeline) collapse to
+    ``feature:<feature_id>``: repeated calls against the same feature
+    are the same intent regardless of the other arguments. Listing
+    operations (list/create) collapse to
+    ``feature:list:<status-or-filter>`` where the filter is the first of
+    ``status`` or ``title`` present, or ``all`` when none is given.
+    """
+    if name in FEATURE_CARD_TOOLS:
+        feature_id = str(arguments.get("feature_id", "")).strip()
+        return f"feature:{feature_id or 'unknown'}"
+    if name == "pipeline_events":
+        # The transcript is scoped to one run/step, not a feature id.
+        run_id = str(arguments.get("run_id", "")).strip()
+        step_id = str(arguments.get("step_id", "")).strip()
+        return f"pipeline_events:{run_id or 'unknown'}:{step_id or 'unknown'}"
+    for key in ("status", "title"):
+        value = str(arguments.get(key, "")).strip()
+        if value:
+            return f"feature:list:{value}"
+    return "feature:list:all"
+
+
 def board_intent(name: str, arguments: dict) -> str:
     """Intent signature for one board tool call.
 
@@ -289,6 +331,8 @@ def intent_signature(name: str, arguments: dict) -> str:
         return shell_intent(command)
     if name.startswith("board_") or name.startswith("goal_"):
         return board_intent(name, arguments)
+    if name.startswith("feature_") or name == "pipeline_events":
+        return feature_intent(name, arguments)
     return f"other:{name}"
 
 
@@ -329,7 +373,8 @@ def operation_key(name: str, arguments: dict) -> str | None:
     if name in _LADDER_EXEMPT_TOOLS:
         return None
     if name == "run_command" or name.startswith("board_") \
-            or name.startswith("goal_"):
+            or name.startswith("goal_") \
+            or name.startswith("feature_") or name == "pipeline_events":
         return intent_signature(name, arguments)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
     return f"{name}:{digest[:16]}"

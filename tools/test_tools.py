@@ -295,7 +295,8 @@ class RegistryTests(unittest.TestCase):
              "board_search", "goal_tag", "goal_link",
              "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
-             "feature_update", "feature_delete"],
+             "feature_update", "feature_delete", "feature_pipeline",
+             "pipeline_events"],
         )
 
     def test_dispatch_run_command(self):
@@ -492,7 +493,8 @@ class RegistrySplitTests(unittest.TestCase):
              "board_search", "goal_tag", "goal_link",
              "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
-             "feature_update", "feature_delete"],
+             "feature_update", "feature_delete", "feature_pipeline",
+             "pipeline_events"],
         )
 
     def test_loop_registry_exposes_four_core_tools(self):

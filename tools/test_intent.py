@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.intent import (  # noqa: E402
     board_intent,
     canonical_json,
+    feature_intent,
     intent_signature,
     operation_key,
     shell_intent,
@@ -258,6 +259,65 @@ class BoardIntentTests(unittest.TestCase):
 
     def test_non_board_unknown_tool_still_falls_back(self):
         self.assertEqual(intent_signature("nope", {}), "other:nope")
+
+
+class FeatureIntentTests(unittest.TestCase):
+    """Feature tool signatures: per-feature and listing operations."""
+
+    def test_per_feature_tools_collapse_to_feature_id(self):
+        for name in ("feature_read", "feature_update", "feature_delete",
+                     "feature_pipeline"):
+            with self.subTest(tool=name):
+                self.assertEqual(
+                    intent_signature(name, {"feature_id": "feat1"}),
+                    "feature:feat1",
+                )
+
+    def test_per_feature_tools_ignore_other_arguments(self):
+        first = intent_signature("feature_pipeline",
+                                 {"feature_id": "feat1", "runs_limit": 5})
+        second = intent_signature("feature_pipeline",
+                                  {"feature_id": "feat1"})
+        self.assertEqual(first, second)
+        self.assertEqual(first, "feature:feat1")
+
+    def test_per_feature_missing_feature_id(self):
+        self.assertEqual(intent_signature("feature_read", {}),
+                         "feature:unknown")
+
+    def test_listing_tools_use_status_or_title(self):
+        self.assertEqual(
+            feature_intent("feature_list", {"status": "running"}),
+            "feature:list:running",
+        )
+        self.assertEqual(
+            feature_intent("feature_create", {"title": "Alpha"}),
+            "feature:list:Alpha",
+        )
+
+    def test_listing_without_filter_is_all(self):
+        self.assertEqual(intent_signature("feature_list", {}),
+                         "feature:list:all")
+        self.assertEqual(intent_signature("feature_create", {}),
+                         "feature:list:all")
+
+    def test_operation_key_uses_feature_signature(self):
+        args = {"feature_id": "feat1", "runs_limit": 5}
+        self.assertEqual(operation_key("feature_pipeline", args),
+                         "feature:feat1")
+        other = {"feature_id": "feat1"}
+        self.assertEqual(operation_key("feature_pipeline", args),
+                         operation_key("feature_pipeline", other))
+
+    def test_pipeline_events_scopes_to_run_and_step(self):
+        # pipeline_events carries run_id/step_id, not feature_id: the
+        # transcript of one step is one intent regardless of paging.
+        first = intent_signature("pipeline_events",
+                                 {"run_id": 1, "step_id": 2})
+        second = intent_signature("pipeline_events",
+                                  {"run_id": 1, "step_id": 2, "after": 5})
+        self.assertEqual(first, second)
+        self.assertEqual(first, "pipeline_events:1:2")
 
 
 if __name__ == "__main__":
