@@ -1,89 +1,47 @@
-# Progress
+# Progress — Goal 43: iteration-aware Events tab
 
-## Goal 42: Goal dialog "Goal" tab — implementation done, tests written but NOT yet run
+## Status: COMPLETE
 
-### Done this iteration
+## Done this iteration
 
-- `ralphman/static/js/api.js`: added `cardTags`, `updateCardTags`,
-  `cardLinks`, `cardComments`, `addCardComment` endpoint wrappers.
-- `ralphman/static/partials/view-board.html`: goal dialog now has three
-  tabs — **Goal** (default, active), Events, History — plus a
-  `#goal-detail` section with six blocks: `#goal-detail-body`,
-  `#goal-detail-progress`, `#goal-detail-prompt` (a `<details>`
-  disclosure), `#goal-detail-tags`, `#goal-detail-links`,
-  `#goal-detail-comments`. Events/History sections start hidden.
-- `ralphman/static/js/board.js`:
-  - Header comment block updated to describe the three-tab structure.
-  - New el entries (`goalTabGoal`, `goalDetail*`) and state
-    (`goalTab: "goal"`, `goalDetailCard/Tags/Links/Comments/Loaded`).
-  - `setGoalTab` extended for "goal"; activating it lazily loads
-    tags/links/comments via `loadGoalDetailExtras` (guarded by
-    `goalDetailLoaded` + card id).
-  - New module section rendering the six blocks: body (read-only, all
-    columns), latest progress (+ empty state "No progress recorded
-    yet."), collapsed prompt, tag chips (editable add/remove for
-    backlog cards via the Goal 41 endpoints), link rows labelled
-    "depends on"/"blocks"/"linked to" (click opens the linked goal via
-    `openGoal`; dead links non-clickable), comment thread (oldest
-    first) + add-comment box (any column; refetches thread after add).
-  - `openGoal` now renders the Goal tab by default and resets the
-    goal-detail state; `syncGoalDialog` clears it on close; `wire()`
-    binds the new tab button.
-- `ralphman/static/css/board.css`: styles for the new blocks
-  (`.board-goal-*`: heading, body/progress/prompt text, empty state,
-  tag chips + input, link rows, comment rows + add box), consistent
-  with existing dialog styles.
-- `ralphman/tests/board.test.js`: added `goalTabGoal`/`goalDetail*` to
-  the test el map and 9 new tests covering: default Goal tab + body,
-  progress record + empty state, collapsed prompt, lazy tags/links/
-  comments load, backlog tag editing (add + remove), link-row click
-  opening the linked goal, comment add + thread refresh, and Events/
-  History tabs still working.
+1. Diagnosed the last failing test (`appends live SSE card events and
+   dedupes by seq`): the goal-43 rewrite of `renderEvents` replaced the
+   old `for (const event of events) appendEvent(event)` loop (which
+   seeded `state.seenSeqs` with the replayed seqs) with a direct
+   `renderFilteredEvents()`, so replayed seqs 1–2 were never added to
+   the dedupe set. The "duplicate" seq-2 SSE emit therefore appended a
+   4th DOM child instead of being skipped.
+2. Fix: `renderEvents` now seeds `state.seenSeqs` / `state.lastSeq`
+   from the replayed events before rendering (ralphman/static/js/board.js).
+3. Verified:
+   - `node --check` passes on board.js.
+   - `node ralphman/tests/board.test.js`: **72 passed, 0 failed**.
+   - `python ralphman/tests/test_board_api.py`: **62 tests, OK**.
+   - Full JS suite (`ralphman/tests/*.test.js`): all 12 files pass,
+     0 failures.
 
-### This iteration (test run + fixes)
+## Acceptance criteria check
 
-- Ran `node tests/board.test.js`: 71 passed, 1 failed. The failure was
-  "adding a comment posts to the comments endpoint and refreshes the
-  thread" — the harness `expect` has no `toBeLessThan` matcher.
-- Fixed the test: added `const assert = require("assert")` to
-  board.test.js and replaced the `toBeLessThan` call with
-  `assert.ok(text.indexOf("First note.") < text.indexOf("Second note."), ...)`.
-- Re-ran: still 71 passed, 1 failed — now the assertion itself fails,
-  meaning the comment thread is NOT refreshing after the add (or the
-  second comment is not rendering). The POST assertion
-  (`postCalls` length 1, body `{ text: "Second note." }`) passes, so
-  `addGoalComment` fires and posts correctly; the problem is in the
-  refresh path (`loadGoalDetailComments` → `renderGoalComments`) or in
-  the test's DOM inspection.
-- Investigation so far (all verified in code, no bug found yet):
-  - Harness `installFetch` calls route `body` functions with only
-    `(url)` — the test's POST route `body: (url, options) => ...`
-    dereferences `options.body`, so `options` is `undefined` and the
-    route function throws a TypeError inside the mocked fetch. That
-    rejection propagates out of `api.request` (the `.catch(() => ({}))`
-    only guards `response.json()`), so `addGoalComment`'s catch runs
-    (`setMessage(err, "error")`) and the thread refresh never happens.
-    **Root cause: the POST route's body function must read the posted
-    text from `fetchMock.calls` (the harness records
-    `{ method, url, options }` per call) instead of a second callback
-    argument.**
-  - `textContent` getter, `clear()`, `removeChild`, `formatDate`,
-    `attachStreams` (stream stub is safe), `openGoal`/`setGoalTab`
-    ordering all checked and look correct.
+- Iteration rail renders from `GET /api/board/cards/<id>/iterations`
+  (api.js `cardIterations`), one entry per iteration with status
+  (NULL → "running"), duration, and step count; no tokens rendered.
+- "All" entry plus per-iteration entries; client-side filtering via
+  `eventMatchesSelection`; default selection is the latest iteration.
+- Live SSE `card_event` appends honour the selection; events outside
+  the selection stay in `state.goalEvents` so switching re-renders
+  from cache; expansion state is seq-keyed and survives re-renders.
+- Rail refreshes on `iteration_start`/`iteration_end` events and on
+  the periodic board refresh.
 
-### This iteration (fix + verification)
+## Commit
 
-- Fixed the POST route in the "adding a comment" test: the harness
-  passes only `(url)` to body functions, so the route now reads the
-  posted text from `fetchMock.calls` (last POST to
-  `/api/board/cards/g3/comments`, `JSON.parse(c.options.body).text`).
-- Re-ran `node tests/board.test.js`: **72 passed, 0 failed**.
-- Ran the full JS suite `node tests/run-all.js`: **12/12 test files
-  passed** (board, chat, confirm, css, dom, events, feeder, goals,
-  main, nav, runs, settings).
-- Python suite not run: Goal 42 is frontend-only (static js/css/html),
-  no server code touched.
+All goal-43 files are staged (GOAL.md, PROGRESS.md, board.css, api.js,
+board.js, view-board.html, board.test.js, and the deletion of
+goals/goal-43-goal-dialog-iteration-events-tab.md). The untracked
+goals/goal-46..49 files belong to other goals and were NOT staged.
 
-### Next step
-
-None — goal complete. Committed.
+Committed as e7f2572 "Goal 43: iteration-aware Events tab in the goal
+dialog" (8 files, +315/−233). Tests re-verified before commit:
+board.test.js 72/72, test_board_api.py 62/62 OK. Remaining untracked
+goal-46..49 files belong to other goals and were intentionally left
+out. Goal 43 is complete.

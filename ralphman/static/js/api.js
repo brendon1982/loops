@@ -95,6 +95,11 @@ const api = {
   cardHistory(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/history");
   },
+  // Goal dialog Events tab (goal 43): the goal DB's iterations table
+  // (number, status, started, finished, steps, tokens), oldest first.
+  cardIterations(id) {
+    return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/iterations");
+  },
   // Goal dialog "Goal" tab (goal 42): tags, links and comments.
   cardTags(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/tags");

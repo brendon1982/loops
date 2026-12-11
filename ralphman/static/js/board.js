@@ -75,6 +75,8 @@ function createBoardModule(deps) {
     goalDetailTags: byId("goal-detail-tags"),
     goalDetailLinks: byId("goal-detail-links"),
     goalDetailComments: byId("goal-detail-comments"),
+    goalEventsWrap: byId("goal-events-wrap"),
+    goalEventsRail: byId("goal-events-rail"),
     goalEvents: byId("goal-events"),
     goalHistory: byId("goal-history"),
     goalThinking: byId("goal-thinking"),
@@ -127,6 +129,12 @@ function createBoardModule(deps) {
     seenSeqs: new Set(),
     expandedSeqs: new Set(),
     lastSeq: 0,
+    // Goal-dialog Events tab (goal 43): the full event list (kept so
+    // selection changes re-render without a refetch), the goal DB's
+    // iterations rows, and the selected iteration (null = "All").
+    goalEvents: [],
+    goalIterations: [],
+    goalIterationSelection: null,
     editingGoal: false,
     goalTab: "goal",
     // Goal-tab state (goal 42): the card the tab was rendered from
@@ -721,12 +729,22 @@ function createBoardModule(deps) {
     return outcome || "\u2014";
   }
 
+  // "12s" / "1m 5s" / "2h 5m" from a duration in seconds. Shared by
+  // the pipeline step meta line and the goal dialog's iteration rail.
+  function formatDurationSeconds(seconds) {
+    const total = Math.round(seconds);
+    if (total < 60) return total + "s";
+    const minutes = Math.floor(total / 60);
+    const rest = total % 60;
+    if (minutes < 60) return minutes + "m " + rest + "s";
+    const hours = Math.floor(minutes / 60);
+    return hours + "h " + (minutes % 60) + "m";
+  }
+
   // "12s" / "1m 5s" from the step's started/finished timestamps.
   function formatDuration(started, finished) {
     if (!started || !finished) return "";
-    const seconds = Math.max(0, Math.round(finished - started));
-    if (seconds < 60) return seconds + "s";
-    return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
+    return formatDurationSeconds(Math.max(0, finished - started));
   }
 
   // One step's meta line: name, status, duration, tokens/steps, error.
@@ -1132,13 +1150,18 @@ function createBoardModule(deps) {
   // -- goal dialog: events ---------------------------------------------------
 
   // Append one goal event to the dialog thread, skipping seqs already
-  // rendered (the SSE channel and the paged replay can overlap).
+  // seen (the SSE channel and the paged replay can overlap). The event
+  // always joins the cached list; it is only added to the DOM when it
+  // matches the selected iteration, so switching selection re-renders
+  // without a refetch.
   function appendEvent(event) {
     if (event.seq !== undefined) {
       if (state.seenSeqs.has(event.seq)) return;
       state.seenSeqs.add(event.seq);
       if (event.seq > state.lastSeq) state.lastSeq = event.seq;
     }
+    state.goalEvents.push(event);
+    if (!eventMatchesSelection(event)) return;
     const div = buildEventNode(event);
     if (!div) return;
     const stick = isAtBottom(el.goalEvents);
@@ -1371,12 +1394,126 @@ function createBoardModule(deps) {
   }
 
   // Full re-render of the events thread (open goal, reconnect refetch).
+  // The full list is kept in state so the iteration rail's selection
+  // can re-render from cache; only the selected iteration's rows are
+  // in the DOM.
   function renderEvents(events) {
-    el.goalEvents.innerHTML = "";
+    state.goalEvents = (events || []).slice();
     state.seenSeqs.clear();
     state.lastSeq = 0;
-    for (const event of events) appendEvent(event);
+    // Seed the dedupe set with the replayed seqs: the SSE channel and
+    // the paged replay can overlap, and a replayed seq must not be
+    // appended a second time when it arrives live.
+    for (const event of state.goalEvents) {
+      if (event.seq === undefined) continue;
+      state.seenSeqs.add(event.seq);
+      if (event.seq > state.lastSeq) state.lastSeq = event.seq;
+    }
+    renderFilteredEvents();
+  }
+
+  // Re-render the events thread from the cached list, filtered to the
+  // selected iteration (null = "All"). Expansion state is seq-keyed
+  // (state.expandedSeqs), so it survives the re-render as-is.
+  function renderFilteredEvents() {
+    el.goalEvents.innerHTML = "";
+    for (const event of state.goalEvents) {
+      if (!eventMatchesSelection(event)) continue;
+      const div = buildEventNode(event);
+      if (div) el.goalEvents.appendChild(div);
+    }
     scrollBottom(el.goalEvents);
+  }
+
+  function eventMatchesSelection(event) {
+    return state.goalIterationSelection === null
+      || (event.iteration || 0) === state.goalIterationSelection;
+  }
+
+  // -- goal dialog: the iteration rail (goal 43) ------------------------------
+  //
+  // A slim horizontal list above the events thread: an "All" entry plus
+  // one entry per iteration from the goal DB's iterations table
+  // (GET /api/board/cards/<id>/iterations). Each entry shows the
+  // iteration number, status (NULL while running renders as
+  // "running"), duration (finished - started) and step count. Tokens
+  // are never rendered (the column is always NULL). Selecting an entry
+  // filters the rendered stream client-side; the default selection is
+  // the latest iteration (mirroring the Runs view's auto-open).
+
+  function renderIterationRail() {
+    clear(el.goalEventsRail);
+    const iterations = state.goalIterations;
+    if (!iterations.length) {
+      el.goalEventsRail.hidden = true;
+      return;
+    }
+    el.goalEventsRail.hidden = false;
+    const selection = state.goalIterationSelection;
+    const entries = [{ number: null }].concat(iterations);
+    for (const entry of entries) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "board-iter-entry";
+      button.classList.toggle("selected",
+        entry.number === selection);
+      button.textContent = entry.number === null
+        ? "All" : iterationEntryText(entry);
+      button.addEventListener("click", () => {
+        selectGoalIteration(entry.number);
+      });
+      el.goalEventsRail.appendChild(button);
+    }
+  }
+
+  function iterationEntryText(entry) {
+    const status = entry.status || "running";
+    const parts = ["iter " + entry.number, status];
+    const duration = iterationDuration(entry);
+    if (duration !== null) parts.push(formatDurationSeconds(duration));
+    parts.push((entry.steps || 0) + " steps");
+    return parts.join(" \u00b7 ");
+  }
+
+  function iterationDuration(entry) {
+    if (entry.started == null || entry.finished == null) return null;
+    return Math.max(0, entry.finished - entry.started);
+  }
+
+  function selectGoalIteration(number) {
+    state.goalIterationSelection = number;
+    renderIterationRail();
+    renderFilteredEvents();
+  }
+
+  // Fetch the goal DB's iterations rows and refresh the rail. The
+  // selection is preserved when it still exists; otherwise it falls
+  // back to the latest iteration (or "All" when there are none).
+  async function loadGoalIterations(cardId) {
+    try {
+      const data = await api.cardIterations(cardId);
+      if (state.selectedGoal !== cardId) return;
+      state.goalIterations = data.iterations || [];
+      const numbers = state.goalIterations.map((it) => it.number);
+      const previous = state.goalIterationSelection;
+      if (previous !== null
+          && numbers.indexOf(previous) === -1) {
+        state.goalIterationSelection = null;
+      }
+      if (state.goalIterationSelection === null && numbers.length) {
+        // Default selection: the latest iteration (mirrors the Runs
+        // view's auto-open).
+        state.goalIterationSelection = numbers[numbers.length - 1];
+      }
+      renderIterationRail();
+      if (state.goalIterationSelection !== previous) {
+        renderFilteredEvents();
+      }
+    } catch (err) {
+      if (state.selectedGoal !== cardId) return;
+      state.goalIterations = [];
+      renderIterationRail();
+    }
   }
 
   // -- goal dialog: history --------------------------------------------------
@@ -1421,7 +1558,7 @@ function createBoardModule(deps) {
     el.goalTabEvents.classList.toggle("active", state.goalTab === "events");
     el.goalTabHistory.classList.toggle("active", state.goalTab === "history");
     el.goalDetail.toggleAttribute("hidden", state.goalTab !== "goal");
-    el.goalEvents.toggleAttribute("hidden", state.goalTab !== "events");
+    el.goalEventsWrap.toggleAttribute("hidden", state.goalTab !== "events");
     el.goalHistory.toggleAttribute("hidden", state.goalTab !== "history");
     if (state.goalTab === "history" && state.selectedGoal) {
       loadHistory(state.selectedGoal);
@@ -1728,6 +1865,11 @@ function createBoardModule(deps) {
       clear(el.goalDetailLinks);
       clear(el.goalDetailComments);
       el.goalDetailPromptText.textContent = "";
+      state.goalEvents = [];
+      state.goalIterations = [];
+      state.goalIterationSelection = null;
+      el.goalEventsRail.hidden = true;
+      clear(el.goalEventsRail);
       el.goalEvents.innerHTML = "";
       el.goalHistory.innerHTML = "";
       setRunning(false);
@@ -1743,6 +1885,12 @@ function createBoardModule(deps) {
       state.selectedGoal = cardId;
       state.editingGoal = card.column === "backlog";
       state.expandedSeqs.clear();
+      // Events-tab state (goal 43): the iteration rail loads in
+      // parallel with the event replay; the selection defaults to the
+      // latest iteration once the rows arrive.
+      state.goalEvents = [];
+      state.goalIterations = [];
+      state.goalIterationSelection = null;
       // Goal-tab state (goal 42): the card feeds body/progress/prompt;
       // tags/links/comments load on first activation of the tab.
       state.goalDetailCard = card;
@@ -1755,6 +1903,7 @@ function createBoardModule(deps) {
       renderGoalDetail();
       const data = await api.cardEvents(cardId, 0);
       renderEvents(data.events || []);
+      loadGoalIterations(cardId);
       setGoalTab("goal");
       attachStreams();
       syncGoalDialog();
@@ -1858,6 +2007,12 @@ function createBoardModule(deps) {
       appendEvent(event);
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
+      // Keep the iteration rail current while the loop runs (goal 43):
+      // an iteration boundary changes the table's rows.
+      if (event.kind === "iteration_start"
+          || event.kind === "iteration_end") {
+        loadGoalIterations(state.selectedGoal);
+      }
     });
     // Pipeline events (goal 16): the feature channel carries the
     // run/step/proposal lifecycle events; the board channel mirrors
@@ -1944,6 +2099,10 @@ function createBoardModule(deps) {
       const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"
         && state.system.running));
+      // The periodic board refresh also keeps the iteration rail
+      // current (goal 43), covering iteration boundaries the SSE
+      // channel may have missed.
+      loadGoalIterations(state.selectedGoal);
     }
   }
 

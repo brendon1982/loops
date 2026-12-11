@@ -336,6 +336,44 @@
   color: var(--text);
 }
 
+/* The Events tab (goal 43): the iteration rail sits above the events
+   thread inside a shared wrapper; the wrapper takes the flex sizing the
+   events thread used to own. */
+.board-events-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The iteration rail: a slim horizontal list of "All" + one entry per
+   iteration (number, status, duration, steps), styled after the runs
+   view's iteration list selection treatment. */
+.board-iter-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.board-iter-entry {
+  background: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.board-iter-entry:hover { background: #262b34; }
+.board-iter-entry.selected {
+  background: #2b3342;
+  color: var(--text);
+  border-color: var(--accent);
+}
+
 /* The events thread mirrors the chat thread: scrollable, oldest at the
    top, newest at the bottom. */
 .board-events {

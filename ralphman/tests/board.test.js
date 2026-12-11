@@ -183,6 +183,8 @@ describe("Board view", () => {
       goalDetailTags: dom.getElementById("goal-detail-tags"),
       goalDetailLinks: dom.getElementById("goal-detail-links"),
       goalDetailComments: dom.getElementById("goal-detail-comments"),
+      goalEventsWrap: dom.getElementById("goal-events-wrap"),
+      goalEventsRail: dom.getElementById("goal-events-rail"),
       goalEvents: dom.getElementById("goal-events"),
       goalHistory: dom.getElementById("goal-history"),
       goalThinking: dom.getElementById("goal-thinking"),
@@ -1105,7 +1107,7 @@ describe("Board view", () => {
     dom.getElementById("goal-tab-history").click();
     await flush();
     expect(dom.getElementById("goal-history").hidden).toBeFalsy();
-    expect(dom.getElementById("goal-events").hidden).toBeTruthy();
+    expect(dom.getElementById("goal-events-wrap").hidden).toBeTruthy();
     const rows = dom.getElementById("goal-history").children;
     expect(rows).toHaveLength(3);
     // Newest at the bottom, chat-style: the create row is on top.
@@ -1389,7 +1391,7 @@ describe("Board view", () => {
     await board.refresh();
     await board.openGoal("g1");
     expect(dom.getElementById("goal-detail").hidden).toBeFalsy();
-    expect(dom.getElementById("goal-events").hidden).toBeTruthy();
+    expect(dom.getElementById("goal-events-wrap").hidden).toBeTruthy();
     expect(dom.getElementById("goal-history").hidden).toBeTruthy();
     expect(dom.getElementById("goal-tab-goal").hasClass("active")).toBe(true);
     expect(dom.getElementById("goal-tab-events").hasClass("active")).toBe(false);
@@ -1614,7 +1616,7 @@ describe("Board view", () => {
     await board.openGoal("g3");
     dom.getElementById("goal-tab-events").click();
     expect(dom.getElementById("goal-detail").hidden).toBeTruthy();
-    expect(dom.getElementById("goal-events").hidden).toBeFalsy();
+    expect(dom.getElementById("goal-events-wrap").hidden).toBeFalsy();
     expect(dom.getElementById("goal-events").children).toHaveLength(2);
     dom.getElementById("goal-tab-history").click();
     await flush();
