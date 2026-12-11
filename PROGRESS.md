@@ -1,28 +1,51 @@
-# Progress
+# Progress — Goal C2: Simplify F3 stripping for all-or-nothing compaction
 
-## Goal C1: Rework `compact` to all-or-nothing — DONE
+## Status: COMPLETE (verified, ready to commit)
 
-- `tools/compact.py`: removed `tool_call_ids`; only parameter is
-  `summary` (required, capped at `MAX_SUMMARY_CHARS`). New description
-  per the goal. Validation: summary present/within cap; the
-  "nothing compactable" check lives in the engine callable (raises
-  `ValueError`, surfaced as an `error:` result). Confirmation reports
-  the count of stripped results from the recorded compaction.
-- `ralphman/chat_engine.py::_make_compact_fn`: now `compact(summary)`.
-  Collects all eligible ids (every stored tool message outside the most
-  recent group; groups = maximal runs sharing one tool_call_id), skips
-  already-compacted ids, refuses with `ValueError` when nothing is
-  compactable, records via `record_compaction`, keeps the
-  `stripped_chars` estimate. Also updated `COMPACT_TOOL_NOTE` wording
-  (no more "tool_call_ids" mention).
-- `tools/core.py`: dispatch branch unchanged in shape (still
-  `compact(chat_id, compact_fn, arguments)`); metadata label simplified
-  to `"compact"` (no ids); docstring updated.
-- Tests: `tools/test_compact.py` rewritten (happy path with all
-  eligible ids, nothing-compactable error, cap, missing summary, spec
-  has no `tool_call_ids`, repeated-id group, already-compacted skip,
-  dispatch + registry isolation). `ralphman/tests/test_chat_engine.py`:
-  compact-call fixtures now pass only `summary`; the unknown-ids test
-  replaced with a nothing-compactable refusal test.
-- Verified: `python run_tests.py` → RESULT: PASS (js: PASS). One
-  flaky `test_coordinator` failure on the first run; passes on rerun.
+## What was done
+
+1. **`build_chat_messages` docstring (ralphman/chat_engine.py):** updated
+   the group rules from F3's subset-stripping framing to C2's
+   all-or-nothing framing. The stripping *code* already implements the
+   C2 semantics correctly (omit stripped tool messages; omit assistant
+   messages whose tool_calls empty out unless they carry content; keep
+   the most recent group intact; edit-down-to-survivors kept only as a
+   defensive path for group consistency). No behavioural code change was
+   needed — the simplification is in the contract/docs and tests.
+
+2. **Mid-turn refresh (run_chat_turn):** verified unchanged — after a
+   successful `compact` tool execution it reloads compactions + history
+   and rebuilds the message list via `build_chat_messages(...,
+   strip_compacted=True)`. The mid-turn test passes with the simplified
+   contract.
+
+3. **UI marker (chat.js / chat_api.py):** unchanged as specified —
+   `_mark_compacted_messages` marks every stripped tool bubble; with
+   all-or-nothing more bubbles get the marker at once, rendering logic
+   is the same.
+
+4. **Tests (ralphman/tests/test_chat_engine.py):**
+   - Turn-level compact tests (`test_meter_recovers_after_compaction`,
+     `test_compact_tool_records_compaction_and_echoes_summary`,
+     `test_mid_turn_compaction_strips_the_next_model_call`) no longer
+     pass `tool_call_ids` in the compact arguments — the C1 tool takes
+     only `summary` now.
+   - New `test_all_or_nothing_compaction_strips_everything_but_recent_group`:
+     one compaction with all eligible ids → all those tool messages and
+     their empty-content assistant messages are omitted; the most recent
+     group survives with its assistant `tool_calls` array intact (no
+     orphan entries).
+   - Existing coverage kept: content-preserving assistant message when
+     all its calls are stripped; accumulated compactions; partial-strip
+     defensive path (relabelled as defensive under C2); stored
+     transcript unchanged (asserted in the mid-turn test).
+
+## Verification
+
+- `python -m unittest ralphman.tests.test_chat_engine` → 55 tests OK.
+- `python run_tests.py` → RESULT: PASS (18/18 test files, js: PASS).
+
+## Notes for the next iteration
+
+- Nothing outstanding. Commit the workspace changes (GOAL.md/PROGRESS.md
+  bookkeeping + the C2 code/test changes) with a concise message.

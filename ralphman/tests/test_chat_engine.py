@@ -933,7 +933,6 @@ class ChatEngineTest(unittest.TestCase):
                 {"id": "callc1", "type": "function",
                  "function": {"name": "compact",
                               "arguments": json.dumps({
-                                  "tool_call_ids": ["call1"],
                                   "summary": "the file was missing",
                               })}},
             ], "usage": big},
@@ -1001,7 +1000,6 @@ class ChatEngineTest(unittest.TestCase):
                 "type": "function",
                 "function": {"name": "compact",
                              "arguments": json.dumps({
-                                 "tool_call_ids": ["call1", "call2"],
                                  "summary": "both files were missing",
                              })},
             }]},
@@ -1096,7 +1094,6 @@ class ChatEngineTest(unittest.TestCase):
                 "id": "callc1", "type": "function",
                 "function": {"name": "compact",
                              "arguments": json.dumps({
-                                 "tool_call_ids": ["call1"],
                                  "summary": "the file was missing",
                              })}}]},
             {"content": "compacted"},
@@ -1251,9 +1248,11 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
         self.assertEqual(built, self._baseline())
 
     def test_partially_stripped_array_edits_down_to_survivors(self):
-        # Rule 3: two calls in one assistant message, one result
-        # compacted. The array is edited down to the survivor and the
-        # message stays (its content is preserved).
+        # Defensive path (goal C2): all-or-nothing compaction never
+        # records a partial group, but if a recorded compaction covers
+        # only some of an assistant message's calls, the array is
+        # edited down to the survivor and the message stays (its
+        # content is preserved) - group consistency is never broken.
         history = [
             {"role": "user", "content": "two things"},
             {"role": "assistant", "content": "checking",
@@ -1309,7 +1308,9 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
         self.assertEqual(assistants[1]["content"], "done")
 
     def test_two_accumulated_compactions_both_apply(self):
-        # Rule 5: compactions accumulate; each recorded compaction
+        # Compactions accumulate (goal C2: in practice one all-or-nothing
+        # compaction covers everything eligible, but the builder still
+        # applies every recorded compaction); each recorded compaction
         # applies to the API view.
         history = [
             {"role": "user", "content": "three things"},
@@ -1342,6 +1343,61 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
             [{"role": "system", "content": built[0]["content"]},
              {"role": "user", "content": "three things"},
              {"role": "assistant", "content": "done"}])
+
+    def test_all_or_nothing_compaction_strips_everything_but_recent_group(self):
+        # Goal C2: one compaction recording every eligible id strips
+        # all those tool messages and their (empty-content) assistant
+        # messages; the most recent group survives with its assistant
+        # message intact - no orphan entries anywhere.
+        history = [
+            {"role": "user", "content": "three things"},
+            {"role": "assistant", "content": "",
+             "tool_calls": [{"id": "call_1", "type": "function",
+                             "function": {"name": "run",
+                                          "arguments": "{}"}}]},
+            {"role": "tool", "content": "result one",
+             "tool_call_id": "call_1"},
+            {"role": "assistant", "content": "",
+             "tool_calls": [{"id": "call_2", "type": "function",
+                             "function": {"name": "run",
+                                          "arguments": "{}"}}]},
+            {"role": "tool", "content": "result two",
+             "tool_call_id": "call_2"},
+            {"role": "assistant", "content": "",
+             "tool_calls": [{"id": "call_3", "type": "function",
+                             "function": {"name": "run",
+                                          "arguments": "{}"}}]},
+            {"role": "tool", "content": "result three",
+             "tool_call_id": "call_3"},
+            {"role": "assistant", "content": "done"},
+        ]
+        # The compact tool records every eligible id at once (goal C1):
+        # everything except the most recent group (call_3).
+        compactions = [{"id": 1,
+                        "tool_call_ids": ["call_1", "call_2"],
+                        "summary": "ran two things",
+                        "created": 1.0}]
+        built = chat_engine.build_chat_messages(
+            history, compactions=compactions, strip_compacted=True)
+        # Both compacted tool results and both emptied assistant
+        # messages are gone; the most recent group survives intact.
+        self.assertEqual(
+            built,
+            [{"role": "system", "content": built[0]["content"]},
+             {"role": "user", "content": "three things"},
+             {"role": "assistant", "content": "",
+              "tool_calls": [{"id": "call_3", "type": "function",
+                              "function": {"name": "run",
+                                           "arguments": "{}"}}]},
+             {"role": "tool", "content": "result three",
+              "tool_call_id": "call_3"},
+             {"role": "assistant", "content": "done"}])
+        # The surviving assistant message's tool_calls array is intact:
+        # no orphan entries, no edited-down array.
+        survivor = [m for m in built if m["role"] == "assistant"
+                    and m.get("tool_calls")][0]
+        self.assertEqual(survivor["tool_calls"],
+                         history[5]["tool_calls"])
 
     def test_stripped_tool_call_ids_helper(self):
         self.assertEqual(

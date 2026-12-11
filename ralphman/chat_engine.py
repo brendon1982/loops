@@ -115,22 +115,31 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     reuses this function without it, so its trimmed history is unaffected.
 
     ``compactions`` (goal F1) is the optional list of recorded compactions
-    (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turns the
-    identification into behaviour: with ``strip_compacted`` on (the
-    default) tool messages whose ``tool_call_id`` is in the compacted set
-    are dropped from the API view, and the assistant ``tool_calls``
-    arrays are edited to stay group-consistent (the hard constraint:
-    OpenAI-compatible endpoints reject orphan tool messages or orphan
-    ``tool_calls`` entries). The stored transcript is never touched.
+    (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turned the
+    identification into behaviour; goal C2 simplified it for
+    all-or-nothing compaction: with ``strip_compacted`` on (the default)
+    tool messages whose ``tool_call_id`` is in the compacted set are
+    dropped from the API view, and the assistant messages whose
+    ``tool_calls`` arrays become empty as a result are omitted too
+    (unless they carry non-empty content). The stored transcript is
+    never touched.
 
-    Group rules (goal F3):
+    Group rules (goal C2):
 
     1. A stripped tool result's message is omitted from the API list.
     2. An assistant message whose ``tool_calls`` entries all point at
        stripped results loses those entries; when the array empties and
        the message's content is empty, the whole message is omitted.
-    3. When only some entries are stripped, the array is edited down to
-       the survivors and the message stays.
+       With all-or-nothing compaction (goal C1) this is the common
+       case: one compaction covers every eligible group, so the
+       "partially stripped" case does not arise in practice. The
+       array is still edited down defensively when a recorded
+       compaction covers only some of an assistant message's calls,
+       so the API list stays group-consistent (the hard constraint:
+       OpenAI-compatible endpoints reject orphan tool messages or
+       orphan ``tool_calls`` entries).
+    3. The most recent tool-result group (not in any compaction) stays
+       with its assistant message intact.
     4. The compact tool's own result message (carrying the summary) is
        never stripped: its ``tool_call_id`` is never in the compacted
        set (the compact tool refuses to compact its own group), so it

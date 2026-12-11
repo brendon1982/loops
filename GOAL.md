@@ -1,85 +1,78 @@
-# Goal C1: Rework the `compact` tool to all-or-nothing (no id selection)
+# Goal C2: Simplify F3 stripping for all-or-nothing compaction
 
-First goal of the compact-rework series (C1–C2).
+Second goal of the compact-rework series (C1–C2). Depends on C1 (the
+`compact` tool now records all eligible ids at once).
 
-## The problem this solves
+## Why this is a separate goal
 
-The `compact` tool (goal F2) requires the model to pass `tool_call_id`s
-of the tool results to strip. But the model cannot see those ids —
-they are API pairing metadata not surfaced back into the model's
-context. The tool is therefore undrivable by the model as specified.
+C1 changes what gets *recorded* (all eligible ids in one compaction).
+C2 changes what the *stripping logic* does with those records. They
+touch different files (`tools/compact.py` + `chat_engine.py` vs
+`chat_engine.py::build_chat_messages` + the UI marker) and can be
+verified independently.
 
-Position-based selection was considered and rejected (positions in the
-model's view may not align with stored message order once the engine
-injects watch placeholders, nudges, etc.). Content-based matching
-(tool name + arguments) was also rejected as fragile.
+## The simplification
 
-## The new design (settled)
+With all-or-nothing compaction, the group-atomicity surgery in
+`build_chat_messages` (F3) gets simpler:
 
-**All-or-nothing.** The model calls `compact(summary="...")` with no
-id selection. The engine strips **all** tool results except the most
-recent tool-result group (the keep-recent guard from F2 stays). The
-summary is required and replaces everything stripped.
+- **Before (F3):** strip a *subset* of tool results. This required
+  editing assistant `tool_calls` arrays (remove stripped entries, keep
+  survivors), handling the "all entries stripped + empty content →
+  omit whole message" case, and the "partially stripped" case.
+- **After (C2):** strip *all* tool results except the most recent
+  group. The assistant messages that requested the stripped calls can
+  be omitted entirely (their `tool_calls` arrays are now empty of
+  compactable entries). The only surviving tool group is the most
+  recent one, whose assistant message stays intact.
 
-This is deliberately aggressive: tool results are the highest token
-cost in a conversation (each capped at `maxOutput`, dozens per
-session), and compaction only fires when context pressure is high
-(F4's nudge). The model is already near the wall and needs to drop
-things. The keep-recent guard ensures the current turn's in-flight
-results survive.
+The "partially stripped assistant message" case disappears. The
+"all entries stripped" case becomes the common case.
 
 ## What to build
 
-1. **`tools/compact.py`** — rework the tool:
-   - Remove the `tool_call_ids` parameter. The only parameter is
-     `summary` (string, required, capped at `MAX_SUMMARY_CHARS`).
-   - Rewrite the tool description: "Compact the conversation: drop
-     all prior tool results from future context and replace them with
-     your summary. The most recent tool results are kept — you may
-     still need them. Nothing is deleted from storage."
-   - Simplify the validation: the only checks are (a) summary is
-     present and within the cap, and ( (b) there is at least one
-     compactable tool-result group (i.e. something older than the
-     keep-recent guard). If nothing is compactable, return an error
-     result saying so.
-   - The success path: collect all eligible tool-result ids (every
-     stored tool message whose group is not the most recent group),
-     record the compaction via `record_compaction(chat_id, ids,
-     summary)`, and return the confirmation with `stripped_chars`.
+1. **`build_chat_messages` in `ralphman/chat_engine.py`:**
+   - Simplify the stripping logic: for each recorded compaction, omit
+     all tool messages whose `tool_call_id` is in the compaction's id
+     list, and omit the assistant messages whose `tool_calls` arrays
+     become empty as a result (unless they have non-empty content).
+   - The most recent tool-result group (not in any compaction) stays
+     with its assistant message intact.
+   - Multiple compactions still accumulate (each adds more stripped
+     ids), but in practice all-or-nothing means one compaction covers
+     everything eligible.
 
-2. **`_make_compact_fn` in `ralphman/chat_engine.py`** — simplify:
-   - Remove the unknown-id and already-compacted validation (no ids
-     to validate).
-   - Keep the keep-recent guard logic (most recent group survives).
-   - Keep the `stripped_chars` estimate.
-   - The function now takes `(summary)` instead of `(ids, summary)`.
+2. **Mid-turn refresh** (the F3 wiring in `run_chat_turn`): after a
+   successful `compact` tool execution, rebuild the in-memory message
+   list from the store + compactions. This logic stays the same — it
+   already rebuilds after compaction. Verify it still works with the
+   simplified stripping.
 
-3. **`tools/core.py` dispatch** — update the `compact` branch to call
-   `compact(chat_id, compact_fn, arguments)` with the new signature
-   (the arguments dict now only has `summary`).
+3. **UI marker** (`chat.js`): the "compacted" marker on tool bubbles
+   stays as-is. With all-or-nothing, more bubbles get the marker at
+   once, but the rendering logic doesn't change.
 
-4. **Tests** — update `tools/test_compact.py` (or wherever the compact
-   tool tests live):
-   - happy path: summary provided, eligible groups exist, compaction
-     recorded with all eligible ids;
-   - nothing compactable (only the most recent group exists): error
-     result;
-   - summary over the cap: error result;
-   - summary missing: error result;
-   - the tool spec has no `tool_call_ids` parameter.
+4. **Tests:**
+   - builder: one compaction with all eligible ids → all those tool
+     messages and their assistant messages are omitted; the most
+     recent group survives;
+   - builder: the surviving assistant message's `tool_calls` array is
+     intact (no orphan entries);
+   - builder: an assistant message with non-empty content but all
+     tool_calls stripped → the message stays (content preserved);
+   - turn: mid-turn compaction → next model call sees the stripped
+     list;
+   - the stored transcript is unchanged.
 
 ## Constraints
 
-- The tool remains chat-registry-only (`tools/chat_registry.py`).
-- No changes to the store API (`record_compaction` / `list_compactions`)
-  — the signature stays the same, just called with all eligible ids.
-- No changes to F3's stripping logic beyond what naturally follows
-  (it strips whatever ids are recorded; all-or-nothing just means more
-  ids per record).
+- No changes to the store API or the compaction record shape.
+- The API message list must always be group-consistent (no orphan
+  tool messages or orphan tool_calls entries).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- The model can call `compact(summary="...")` and it strips all prior
-  tool results (except the most recent group), recording the
-  compaction. No id selection required.
+- `build_chat_messages` correctly strips all compacted tool results
+  and their assistant messages, keeps the most recent group intact,
+  and produces a group-consistent API message list.
