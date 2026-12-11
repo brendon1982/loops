@@ -165,6 +165,65 @@ class ShellIntentTests(unittest.TestCase):
         sig = shell_intent("some-weird-tool --flag value")
         self.assertTrue(sig.startswith("other:"))
 
+    def test_chain_splits_into_composite_key(self):
+        "`&&`-packed commands classify every segment, not just the head."""
+        self.assertEqual(
+            shell_intent("cat GOAL.md && ls tests"),
+            "read:GOAL.md+read:ls",
+        )
+        self.assertEqual(
+            shell_intent("pytest tests && git status"),
+            "read:repo+test:pytest",
+        )
+
+    def test_chain_order_does_not_matter(self):
+        """Composite keys are sorted, so chain order is irrelevant."""
+        self.assertEqual(
+            shell_intent("ls tests && cat GOAL.md"),
+            shell_intent("cat GOAL.md && ls tests"),
+        )
+        self.assertEqual(
+            shell_intent("git status && pytest tests"),
+            shell_intent("pytest tests && git status"),
+        )
+
+    def test_semicolon_chain_splits(self):
+        self.assertEqual(
+            shell_intent("cat GOAL.md; ls"),
+            "read:GOAL.md+read:ls",
+        )
+        self.assertEqual(
+            shell_intent("cat GOAL.md ; ls"),
+            "read:GOAL.md+read:ls",
+        )
+
+    def test_separator_inside_quotes_does_not_split(self):
+        self.assertEqual(shell_intent("echo \"a && b\" > f.txt"), "append:f.txt")
+
+    def test_leading_cd_segment_stripped(self):
+        "`cd <path> && ...` keys on the real command, not on `cd`."""
+        self.assertEqual(
+            shell_intent("cd C:/systems/loops && cat GOAL.md"),
+            "read:GOAL.md",
+        )
+        self.assertEqual(
+            shell_intent("cd C:/systems/loops && pytest tests && git status"),
+            "read:repo+test:pytest",
+        )
+        self.assertEqual(shell_intent("cd .. && ls"), "read:ls")
+
+    def test_bare_cd_alone_is_not_stripped(self):
+        """A lone `cd` has no remainder; it keeps its own key."""
+        self.assertEqual(shell_intent("cd"), "other:cd")
+        self.assertEqual(shell_intent("cd C:/x"), "other:cd")
+
+    def test_pipe_is_not_split(self):
+        """A pipeline stays one logical operation keyed on its head."""
+        self.assertEqual(
+            shell_intent("cat GOAL.md | grep Ralph"),
+            "read:GOAL.md",
+        )
+
     def test_css_append_runaway_collapses(self):
         """Run 204303: 178 'append one CSS rule' calls share one intent."""
         sigs = {

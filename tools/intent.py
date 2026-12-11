@@ -15,6 +15,12 @@ signature, so the existing warn/block/stuck ladder fires early.
 * `run_command` -> the command is parsed into ``<kind>:<target>`` where
   kind is one of read/write/append/test/commit/other and target is the
   primary file or directory touched (or a normalised command prefix).
+  Chained commands (``&&``, ``||``, ``;`` outside quotes) are split into
+  segments; each segment is classified and the signatures are sorted and
+  joined with ``+`` into a composite key, so chain order does not matter.
+  A leading ``cd <path>`` segment is stripped (the tool already pins the
+  working directory, so it carries no semantic weight). Pipes are not
+  split: a pipeline is one logical operation keyed on its first command.
 * board tools -> per-goal operations collapse to ``goal:<goal_id>``;
   listing operations collapse to ``board:list:<column-or-filter>``.
   The tool names are `goal_list`, `goal_read`, `goal_create`,
@@ -382,18 +388,120 @@ def operation_key(name: str, arguments: dict) -> str | None:
     return f"{name}:{digest[:16]}"
 
 
-def shell_intent(command: str) -> str:
-    """Parse a shell command into ``<kind>:<target>``."""
+# Chain separators outside quotes: `&&`, `||`, `;`. `|` is deliberately
+# excluded: a pipeline is one logical operation, keyed on its first
+# command (the existing behaviour).
+_CHAIN_SPLIT_RE = re.compile(r"&&|\|\||;")
+
+
+def _split_chain(command: str) -> list[str]:
+    """Split a command on ``&&``/``||``/``;`` outside quotes.
+
+    Quote state is tracked manually so separators inside single or double
+    quotes (``echo "a && b"``) never split. Unterminated quotes fall back
+    to treating the rest of the command as unquoted.
+    """
+    segments: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    index = 0
+    length = len(command)
+    while index < length:
+        char = command[index]
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if char in "'\"":
+            quote = char
+            current.append(char)
+            index += 1
+            continue
+        if char == "\\" and index + 1 < length:
+            current.append(char)
+            current.append(command[index + 1])
+            index += 2
+            continue
+        match = _CHAIN_SPLIT_RE.match(command, index)
+        if match:
+            segments.append("".join(current))
+            current = []
+            index = match.end()
+            continue
+        current.append(char)
+        index += 1
+    segments.append("".join(current))
+    return [segment.strip() for segment in segments if segment.strip()]
+
+
+def _starts_with_cd(segment: str) -> bool:
+    """True when the segment's first token is ``cd``."""
     try:
-        tokens = shlex.split(command, posix=False)
+        tokens = shlex.split(segment, posix=False)
     except ValueError:
-        tokens = command.split()
+        tokens = segment.split()
+    return bool(tokens) and tokens[0] == "cd"
+
+
+def _strip_cd(segment: str) -> str:
+    """Return the segment with a leading ``cd [path]`` removed.
+
+    ``run_command`` already pins the working directory, so a ``cd``
+    carries no semantic weight. Returns an empty string when the
+    segment is just the ``cd`` (nothing left to classify). Callers
+    must check :func:`_starts_with_cd` first.
+    """
+    remainder = segment.lstrip()[len("cd"):].strip()
+    return remainder
+
+
+def _segment_intent(segment: str) -> tuple[str, str] | None:
+    """Classify one chain segment into ``(kind, target)``, or None.
+
+    Returns None when the segment has no classifiable target (the
+    caller decides how to fall back).
+    """
+    try:
+        tokens = shlex.split(segment, posix=False)
+    except ValueError:
+        tokens = segment.split()
     kind, target = _classify_shell(tokens)
     if not target:
         target = _redirect_target(tokens)
     if not target:
-        target = _normalise_prefix(command)
-    return f"{kind}:{target}"
+        return None
+    return kind, target
+
+
+def shell_intent(command: str) -> str:
+    """Parse a shell command into ``<kind>:<target>``.
+
+    Chained commands (``&&``, ``||``, ``;`` outside quotes) are split
+    into segments; each is classified and the signatures are sorted and
+    joined with ``+`` so chain order does not affect the key. A leading
+    ``cd <path>`` segment is stripped first. When no segment yields a
+    real target (everything is unparseable), the key falls back to the
+    normalised prefix of the whole command, as before.
+    """
+    command = command.strip()
+    segments = _split_chain(command)
+    if not segments:
+        return f"other:{_normalise_prefix(command)}"
+    # Drop leading `cd <path>` segments: the tool pins cwd anyway.
+    while len(segments) > 1 and _starts_with_cd(segments[0]):
+        segments = segments[1:]
+    classified = [pair for pair in
+                  (result for result in (_segment_intent(s) for s in segments)
+                   if result is not None)]
+    if not classified:
+        # Nothing classifiable: keep the old whole-command prefix key.
+        return f"other:{_normalise_prefix(command)}"
+    signatures = [f"{kind}:{target}" for kind, target in classified]
+    if len(signatures) == 1:
+        return signatures[0]
+    return "+".join(sorted(signatures))
 
 
 def _norm_path(path: str) -> str:
