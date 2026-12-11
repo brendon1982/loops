@@ -98,8 +98,7 @@ function createSettingsModule(deps) {
   ];
 
   function setMessage(text, isError) {
-    el.settingsMessage.textContent = text;
-    el.settingsMessage.classList.toggle("error", Boolean(isError));
+    domSetMessage(el.settingsMessage, text, isError ? "error" : undefined);
   }
 
   function render(settings) {

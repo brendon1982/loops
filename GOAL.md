@@ -1,73 +1,83 @@
-# Goal 72: Extract shared formatting utilities into format.js
+# Goal 73: Extract generic DOM helpers into dom.js
 
-Depends on nothing. Goals 73–76 build on this file's existence but do
-not depend on its exact contents; only goal 74 (dom.js) and goal 75
-(board-helpers) consume these helpers directly.
+Depends on goal 72 (format.js exists; `truncate`/`formatDate` have
+moved out of board-helpers.js).
 
 ## Context
 
-The board client-side code was recently split into
-`ralphman/static/js/` (board.js, board-helpers.js, board-goal-dialog.js,
-board-feature-dialog.js, board-pipeline.js, plus dom.js). The audit
-found several pure formatting helpers duplicated verbatim across
-views. This goal creates the shared home for them.
-
-Plain browser scripts, no modules, no build step: every file is a
-classic script loaded in order (see `tests/load.js` and the foot
-partial in `ralphman/static/partials/`), so top-level function
-declarations are shared globals.
+`ralphman/static/js/dom.js` is the tiny DOM helper layer (h,
+renderList, clear, byId). The board refactor audit found several
+generic DOM patterns that live in view modules but belong in dom.js,
+plus duplicated implementations in chat.js and feeder.js.
 
 ## What to build
 
-1. **New file `ralphman/static/js/format.js`** with these pure
-   functions (no DOM access):
+1. **`setMessage(node, text, severity)`** — generic, node-taking
+   version of the board-helpers.js `setMessage` (~line 29): set
+   textContent, remove "error"/"warning" classes, add the severity
+   class when it is "error" or "warning". Adopt:
+   - `board-helpers.js`: keep a thin board wrapper that resolves
+     `#board-message` via byId() and delegates (board.js and the
+     dialog modules call `setMessage(text, severity)` unchanged);
+   - `chat.js` (~line 566): delete the private copy, call the
+     generic one with `el.chatMessage`;
+   - `goals.js` (~line 113) and `settings.js` (~line 100): delete
+     the boolean-`isError` copies, call the generic one with
+     `isError ? "error" : undefined`.
 
-   - `formatTokens(count)` — compact token count: 1234 → "1.2k",
-     128000 → "128k". Move the verbatim copy from
-     `board-pipeline.js` (~line 116), `chat.js` (~line 346) and
-     `runs.js` (~line 37); delete all three local copies and their
-     "duplicated here because chat.js keeps its copy private"
-     comments.
-   - `formatDurationSeconds(seconds)` — "12s" / "1m 5s" / "2h 5m".
-     Move out of `board.js` (~line 598). Remove it from the
-     `boardHelpers` bag that board.js hands to the pipeline and goal
-     dialog modules, and from their destructuring.
-   - `formatDate(epochSeconds)` — move out of `board-helpers.js`
-     (~line 23). Also used by `chat.js`.
-   - `truncate(text, max)` — move out of `board-helpers.js`
-     (~line 18), keeping its null-safety (`String(text || "")`).
-     Absorb `tool-bubble.js`'s `truncateText` (~line 142): delete
-     `truncateText` and repoint its callers (runs.js, tool-bubble.js)
-     at `truncate`.
-   - `metaLine(...parts)` — new one-liner: joins the non-empty parts
-     with " · " (U+00B7). Adopt in `board-goal-dialog.js`
-     (`iterationEntryText`), `board-pipeline.js` (`stepMetaText`,
-     `updateStepLine`).
+2. **`isAtBottom(node)` / `scrollBottom(node)`** — move from
+   `board-helpers.js` (~lines 38/42) to dom.js, keeping the 40px
+   threshold. Adopt:
+   - `chat.js` (~lines 552/558): delete the private `isAtBottom` /
+     `scrollToBottom` copies (same 40px BOTTOM_THRESHOLD), call the
+     generic ones with `el.chatMessages`;
+   - `feeder.js` (~lines 71–74): replace the inline
+     scrollHeight/scrollTop/clientHeight math in `appendLog` with
+     `isAtBottom(node)` / `scrollBottom(node)`.
 
-2. **Load order**: add `format.js` to `tests/load.js` and to the foot
-   partial (search `ralphman/static/partials/` for the script tags
-   listing dom.js / board-helpers.js). `format.js` must load before
-   every consumer (board-helpers.js, board.js, chat.js, runs.js,
-   tool-bubble.js).
+3. **`textNode(className, text)`** — move from `board-helpers.js`
+   (~line 189) to dom.js unchanged (it is generic: a `<pre>` with
+   class + textContent). All existing callers keep working via the
+   shared global scope.
 
-3. **Tests**: add `ralphman/tests/format.test.js` covering each
-   function (including the boundary cases the old copies handled:
-   null/undefined text in truncate, 0 and <1000 in formatTokens,
-   falsy epoch in formatDate). Update existing tests only if they
-   referenced the deleted local copies.
+4. **`renderEmpty(container, className, text)`** — new: `clear()`
+   the container then append `textNode(className, text)`. Adopt at
+   the nine empty-placeholder sites across the board files (search
+   for `board-history-empty` and the "No tags."/"No goals yet."
+   placeholders in board-goal-dialog.js, board-feature-dialog.js,
+   board-pipeline.js). In `board-pipeline.js`'s `appendPipelineEvent`
+   (~line 353), centralize the "drop the placeholder when real
+   events land" hack so the placeholder class/name is defined in one
+   place.
+
+5. **`makeToggle(trigger, body, opts)`** — new: the hidden-toggle +
+   `aria-expanded` sync pattern, with an optional `onExpand`
+   callback. Adopt:
+   - `board-pipeline.js` `buildPipelineRun` (~line 244) and
+     `buildPipelineStep` (~line 267) — the step's toggle passes an
+     `onExpand` that lazily loads the transcript;
+   - `board-helpers.js` `buildCollapsible` (~line 244) — its expand
+     function also mutates the seq Set; keep that in the callback.
+
+6. **`setHidden(node, bool)`** — thin wrapper over
+   `toggleAttribute("hidden", ...)`. Opportunistic adoption in the
+   board files only where it clearly reads better; do not churn
+   every call site.
 
 ## Constraints
 
-- Pure functions only in format.js — no DOM, no globals beyond the
-  function declarations themselves.
-- Behaviour must be byte-identical to the copies being replaced
-  (same output strings, same edge cases).
+- dom.js stays dependency-free (no imports, no references to board
+  or chat state).
+- Behaviour must be identical at every adopted call site (same
+  classes, same aria attributes, same scroll semantics).
+- Update `tests/load.js` and the foot partial only if a new file is
+  added (dom.js is already loaded first).
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- `format.js` exists and is loaded everywhere the helpers are used;
-  `formatTokens`, `formatDurationSeconds`, `formatDate`, `truncate`
-  and `truncateText` each exist in exactly one place; `metaLine` is
-  adopted at the three call sites; format.test.js passes and the full
-  suite is green.
+- dom.js exports setMessage/isAtBottom/scrollBottom/textNode/
+  renderEmpty/makeToggle/setHidden; chat.js, feeder.js, goals.js,
+  settings.js and the board files each contain exactly one
+  implementation of these patterns; dom.test.js covers the new
+  helpers and the full suite is green.

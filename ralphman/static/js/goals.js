@@ -111,8 +111,7 @@ function createGoalsModule(deps) {
   }
 
   function setMessage(text, isError) {
-    el.editorMessage.textContent = text;
-    el.editorMessage.classList.toggle("error", Boolean(isError));
+    domSetMessage(el.editorMessage, text, isError ? "error" : undefined);
   }
 
   async function open(name) {

@@ -227,9 +227,7 @@ function createGoalDialogModule(deps) {
 
   function renderHistory(rows) {
     if (!rows || rows.length === 0) {
-      clear(el.goalHistory);
-      el.goalHistory.appendChild(textNode("board-history-empty",
-        "No history yet."));
+      renderEmpty(el.goalHistory, "board-history-empty", "No history yet.");
       return;
     }
     renderList(el.goalHistory, rows, (row) => row.id,
@@ -241,9 +239,7 @@ function createGoalDialogModule(deps) {
       const data = await api.cardHistory(cardId);
       renderHistory(data.history || []);
     } catch (err) {
-      el.goalHistory.innerHTML = "";
-      el.goalHistory.appendChild(textNode("board-history-empty",
-        err.message));
+      renderEmpty(el.goalHistory, "board-history-empty", err.message);
     }
   }
 
@@ -253,9 +249,9 @@ function createGoalDialogModule(deps) {
     el.goalTabGoal.classList.toggle("active", state.goalTab === "goal");
     el.goalTabEvents.classList.toggle("active", state.goalTab === "events");
     el.goalTabHistory.classList.toggle("active", state.goalTab === "history");
-    el.goalDetail.toggleAttribute("hidden", state.goalTab !== "goal");
-    el.goalEventsWrap.toggleAttribute("hidden", state.goalTab !== "events");
-    el.goalHistory.toggleAttribute("hidden", state.goalTab !== "history");
+    setHidden(el.goalDetail, state.goalTab !== "goal");
+    setHidden(el.goalEventsWrap, state.goalTab !== "events");
+    setHidden(el.goalHistory, state.goalTab !== "history");
     if (state.goalTab === "history" && shared.getSelectedGoal()) {
       loadHistory(shared.getSelectedGoal());
     }
@@ -288,8 +284,8 @@ function createGoalDialogModule(deps) {
     clear(el.goalDetailBody);
     const body = (card.goal && card.goal.body) || "";
     if (!body.trim()) {
-      el.goalDetailBody.appendChild(textNode("board-goal-empty",
-        "No goal breakdown recorded."));
+      renderEmpty(el.goalDetailBody, "board-goal-empty",
+        "No goal breakdown recorded.");
       return;
     }
     el.goalDetailBody.appendChild(textNode("board-goal-body-text", body));
@@ -543,7 +539,7 @@ function createGoalDialogModule(deps) {
 
   function sync() {
     if (!el.goalDialog) return;
-    el.goalDialog.toggleAttribute("hidden", !shared.getSelectedGoal());
+    setHidden(el.goalDialog, !shared.getSelectedGoal());
     if (!shared.getSelectedGoal()) {
       state.seenSeqs.clear();
       state.expandedSeqs.clear();
@@ -619,7 +615,7 @@ function createGoalDialogModule(deps) {
 
   function renderGoalEditForm(card) {
     const editable = card.column === "backlog";
-    el.goalEditForm.toggleAttribute("hidden", !state.editingGoal || !editable);
+    setHidden(el.goalEditForm, !(state.editingGoal && editable));
     el.goalEditTitle.value = card.title || "";
     el.goalEditDescription.value = card.description || "";
     // The goal textarea holds the raw goal text (title line + body),

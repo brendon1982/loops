@@ -15,23 +15,14 @@
 //     per-seq expansion Set (state.expandedSeqs), mutated in place by
 //     the toggle handler.
 
-// truncate and formatDate live in format.js (loaded before this file).
+// truncate and formatDate live in format.js; setMessage, isAtBottom,
+// scrollBottom, textNode, renderEmpty, makeToggle and setHidden live in
+// dom.js (loaded before this file).
 
+// Thin board wrapper: resolves the #board-message element itself so
+// board.js and the dialog modules keep calling setMessage(text, severity).
 function setMessage(text, severity) {
-  const node = byId("board-message");
-  node.textContent = text || "";
-  node.classList.remove("error", "warning");
-  if (severity === "error" || severity === "warning") {
-    node.classList.add(severity);
-  }
-}
-
-function isAtBottom(node) {
-  return node.scrollHeight - node.scrollTop - node.clientHeight <= 40;
-}
-
-function scrollBottom(node) {
-  node.scrollTop = node.scrollHeight;
+  domSetMessage(byId("board-message"), text, severity);
 }
 
 // Build one event bubble. Returns null for kinds with nothing to show
@@ -177,13 +168,6 @@ function noteText(kind, payload) {
   }
 }
 
-function textNode(className, text) {
-  const node = document.createElement("pre");
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-
 // A collapsed tool-call bubble: one summary line, full payload on
 // expand. Expansion state is tracked per event seq so a full re-render
 // (reconnect refetch) restores what the user had open.
@@ -231,21 +215,17 @@ function buildCollapsible(event, summaryText, detailText, expandedSeqs) {
   const body = document.createElement("pre");
   body.className = "board-event-body board-event-detail";
   body.textContent = detailText;
-  body.hidden = !expanded;
-  const expand = () => {
-    body.hidden = !body.hidden;
-    toggle.setAttribute("aria-expanded", body.hidden ? "false" : "true");
-    if (event.seq !== undefined) {
-      if (body.hidden) expandedSeqs.delete(event.seq);
-      else expandedSeqs.add(event.seq);
-    }
-  };
-  toggle.addEventListener("click", expand);
+  // The expand function also mutates the board's per-seq expansion Set.
+  const expand = makeToggle(toggle, body, {
+    expanded,
+    onExpand: () => {
+      if (event.seq !== undefined) expandedSeqs.add(event.seq);
+    },
+  });
   div.addEventListener("click", (e) => {
     if (e.target === toggle) return;
     expand();
   });
-  toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
   div.appendChild(toggle);
   div.appendChild(body);
   return div;

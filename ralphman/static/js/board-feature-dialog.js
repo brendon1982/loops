@@ -78,21 +78,21 @@ function createFeatureDialogModule(deps) {
     shared.setSelectedFeature(null);
     state.editingFeature = false;
     pipeline.reset();
-    if (el.featureDialog) el.featureDialog.toggleAttribute("hidden", true);
+    if (el.featureDialog) setHidden(el.featureDialog, true);
     // Back to the board channel (the feature channel is gone).
     shared.attachStreams();
   }
 
   function render(feature) {
     if (!el.featureDialog) return;
-    el.featureDialog.toggleAttribute("hidden", false);
+    setHidden(el.featureDialog, false);
     el.featureDialogTitle.textContent = feature.title || "Feature";
     // The Stop button shows while the feature's loop is in flight.
     const system = shared.getSystem();
     const inFlight = feature.status === "running"
       && system.running
       && system.currentFeatureId === feature.id;
-    el.btnFeatureStop.toggleAttribute("hidden", !inFlight);
+    setHidden(el.btnFeatureStop, !inFlight);
     renderDescription(feature);
     renderEditForm(feature);
     renderGoals(feature);
@@ -106,16 +106,16 @@ function createFeatureDialogModule(deps) {
     clear(el.featureDescription);
     const text = (feature.description || "").trim();
     if (!text) {
-      el.featureDescription.toggleAttribute("hidden", true);
+      setHidden(el.featureDescription, true);
       return;
     }
     el.featureDescription.appendChild(
       textNode("board-feature-description-text", text));
-    el.featureDescription.toggleAttribute("hidden", false);
+    setHidden(el.featureDescription, false);
   }
 
   function renderEditForm(feature) {
-    el.featureEditForm.toggleAttribute("hidden", !state.editingFeature);
+    setHidden(el.featureEditForm, !state.editingFeature);
     el.featureEditTitle.value = feature.title || "";
     el.featureEditDescription.value = feature.description || "";
   }
@@ -154,9 +154,8 @@ function createFeatureDialogModule(deps) {
   function renderGoals(feature) {
     const cards = feature.cards || [];
     if (cards.length === 0) {
-      clear(el.featureGoals);
-      el.featureGoals.appendChild(textNode("board-history-empty",
-        "No goals yet. Ask the chat bot to create some."));
+      renderEmpty(el.featureGoals, "board-history-empty",
+        "No goals yet. Ask the chat bot to create some.");
       return;
     }
     renderList(el.featureGoals, cards, (goal) => goal.id,

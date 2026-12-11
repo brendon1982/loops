@@ -59,19 +59,15 @@ function createFeederModule(deps) {
     }
   }
 
-  // Distance (px) from the bottom that still counts as "at the bottom",
-  // mirroring the chat view's stick-to-bottom rule.
-  const BOTTOM_THRESHOLD = 40;
-
   function appendLog(text) {
     const node = el.logOutput;
-    // Stick-to-bottom: only follow new log lines when the user is already
-    // at (or near) the bottom, so scrolling up to read history is not
-    // interrupted by the log tail.
-    const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight
-      <= BOTTOM_THRESHOLD;
+    // Stick-to-bottom (isAtBottom/scrollBottom live in dom.js): only
+    // follow new log lines when the user is already at (or near) the
+    // bottom, so scrolling up to read history is not interrupted by the
+    // log tail.
+    const atBottom = isAtBottom(node);
     node.textContent += text;
-    if (atBottom) node.scrollTop = node.scrollHeight;
+    if (atBottom) scrollBottom(node);
   }
 
   async function clearLog() {

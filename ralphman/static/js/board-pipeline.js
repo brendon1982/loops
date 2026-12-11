@@ -32,6 +32,11 @@ function createPipelineModule(deps) {
   const { api, el, shared, boardHelpers } = deps;
   const { setMessage, buildEventNode, buildHistoryRow } = boardHelpers;
 
+  // The class of the empty-placeholder <pre> the pipeline section puts in
+  // its empty containers ("No pipeline runs yet." / "No events recorded.").
+  // Defined once here so appendPipelineEvent can find and drop it.
+  const PIPELINE_EMPTY_CLASS = "board-history-empty";
+
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
   // Used to label the feature dialog's history rows.
   const COLUMN_LABELS = {
@@ -189,7 +194,9 @@ function createPipelineModule(deps) {
     const pipeline = state.pipeline || {};
     const runs = pipeline.runs || [];
     if (runs.length === 0) {
-      el.featurePipeline.appendChild(textNode("board-history-empty",
+      // Append (not renderEmpty): the attention block above must
+      // survive alongside the placeholder.
+      el.featurePipeline.appendChild(textNode(PIPELINE_EMPTY_CLASS,
         "No pipeline runs yet."));
       return;
     }
@@ -211,9 +218,6 @@ function createPipelineModule(deps) {
       + (run.status || "?") + " \u00b7 " + outcomeSummary(run);
     const body = document.createElement("div");
     body.className = "board-pipeline-run-body";
-    const expanded = state.expandedRuns.has(run.id);
-    body.hidden = !expanded;
-    line.setAttribute("aria-expanded", expanded ? "true" : "false");
     // The steps and proposals are built once and kept in the body;
     // expanding only toggles visibility (the transcript inside each
     // step still loads lazily on first expand).
@@ -223,11 +227,9 @@ function createPipelineModule(deps) {
     for (const proposal of run.proposals || []) {
       body.appendChild(buildProposalRow(feature, proposal));
     }
-    line.addEventListener("click", () => {
-      body.hidden = !body.hidden;
-      line.setAttribute("aria-expanded", body.hidden ? "false" : "true");
-      if (body.hidden) state.expandedRuns.delete(run.id);
-      else state.expandedRuns.add(run.id);
+    makeToggle(line, body, {
+      expanded: state.expandedRuns.has(run.id),
+      onExpand: () => state.expandedRuns.add(run.id),
     });
     div.appendChild(line);
     div.appendChild(body);
@@ -246,12 +248,8 @@ function createPipelineModule(deps) {
     line.textContent = stepMetaText(step);
     const transcript = document.createElement("div");
     transcript.className = "board-pipeline-transcript";
-    transcript.hidden = true;
-    line.setAttribute("aria-expanded", "false");
-    line.addEventListener("click", () => {
-      transcript.hidden = !transcript.hidden;
-      line.setAttribute("aria-expanded", transcript.hidden ? "false" : "true");
-      if (!transcript.hidden) loadStepTranscript(feature.id, run.id, step.id);
+    makeToggle(line, transcript, {
+      onExpand: () => loadStepTranscript(feature.id, run.id, step.id),
     });
     div.appendChild(line);
     div.appendChild(transcript);
@@ -307,11 +305,10 @@ function createPipelineModule(deps) {
         appendPipelineEvent(container, stepState, event);
       }
       if (!container.children.length) {
-        container.appendChild(textNode("board-history-empty",
-          "No events recorded."));
+        renderEmpty(container, PIPELINE_EMPTY_CLASS, "No events recorded.");
       }
     } catch (err) {
-      container.appendChild(textNode("board-history-empty", err.message));
+      renderEmpty(container, PIPELINE_EMPTY_CLASS, err.message);
     }
   }
 
@@ -334,9 +331,9 @@ function createPipelineModule(deps) {
     const div = buildEventNode(event, state.expandedSeqs);
     if (!div) return;
     // Drop the "No events recorded." placeholder when real events land.
-    const placeholder = container.querySelector(".board-history-empty");
+    const placeholder = container.querySelector("." + PIPELINE_EMPTY_CLASS);
     if (placeholder && container.children.length === 1) {
-      container.innerHTML = "";
+      clear(container);
     }
     container.appendChild(div);
   }
@@ -456,9 +453,7 @@ function createPipelineModule(deps) {
       const data = await api.featureHistory(featureId);
       renderFeatureHistory(data.history || []);
     } catch (err) {
-      clear(el.featureHistory);
-      el.featureHistory.appendChild(textNode("board-history-empty",
-        err.message));
+      renderEmpty(el.featureHistory, "board-history-empty", err.message);
     }
   }
 
@@ -466,9 +461,7 @@ function createPipelineModule(deps) {
   // board list.
   function renderFeatureHistory(rows) {
     if (!rows || rows.length === 0) {
-      clear(el.featureHistory);
-      el.featureHistory.appendChild(textNode("board-history-empty",
-        "No history yet."));
+      renderEmpty(el.featureHistory, "board-history-empty", "No history yet.");
       return;
     }
     renderList(el.featureHistory, rows, (row) => row.id,
@@ -483,9 +476,9 @@ function createPipelineModule(deps) {
     el.featureTabGoals.classList.toggle("active", shared.getFeatureTab() === "goals");
     el.featureTabPipeline.classList.toggle("active", shared.getFeatureTab() === "pipeline");
     el.featureTabHistory.classList.toggle("active", shared.getFeatureTab() === "history");
-    el.featureGoals.toggleAttribute("hidden", shared.getFeatureTab() !== "goals");
-    el.featurePipeline.toggleAttribute("hidden", shared.getFeatureTab() !== "pipeline");
-    el.featureHistory.toggleAttribute("hidden", shared.getFeatureTab() !== "history");
+    setHidden(el.featureGoals, shared.getFeatureTab() !== "goals");
+    setHidden(el.featurePipeline, shared.getFeatureTab() !== "pipeline");
+    setHidden(el.featureHistory, shared.getFeatureTab() !== "history");
   }
 
   return {

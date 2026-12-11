@@ -345,9 +345,9 @@ function createChatModule(deps) {
     // bottom past the threshold and unpin a view that was already at the
     // bottom. Scrolling up to read history during a streaming turn must
     // not be interrupted.
-    const stick = isAtBottom();
+    const stick = isAtBottom(el.chatMessages);
     el.chatMessages.appendChild(div);
-    if (stick) scrollToBottom();
+    if (stick) scrollBottom(el.chatMessages);
   }
 
   // -- context meter (goal 49) -------------------------------------------
@@ -688,34 +688,16 @@ function createChatModule(deps) {
     for (const message of messages) {
       appendMessage(message);
     }
-    scrollToBottom();
+    scrollBottom(el.chatMessages);
   }
 
-  // Distance (px) from the bottom that still counts as "at the bottom",
-  // so sub-pixel rounding or a small scrollbar nudge does not unpin the
-  // view while new messages stream in.
-  const BOTTOM_THRESHOLD = 40;
-
-  function isAtBottom() {
-    const node = el.chatMessages;
-    return node.scrollHeight - node.scrollTop - node.clientHeight
-      <= BOTTOM_THRESHOLD;
-  }
-
-  function scrollToBottom() {
-    el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
-  }
-
-  // The message line can carry a severity class ("error", "warning") so
-  // duplicate-ladder lines stand out from plain informational text. The
-  // class is always reset first, so a subsequent setMessage() call can
-  // never leave a stale severity class behind.
+  // isAtBottom/scrollBottom live in dom.js (stick-to-bottom, 40px
+  // threshold). The message line can carry a severity class ("error",
+  // "warning") so duplicate-ladder lines stand out from plain
+  // informational text; domSetMessage always resets the class first, so
+  // a later call can never leave a stale severity class behind.
   function setMessage(text, severity) {
-    el.chatMessage.textContent = text;
-    el.chatMessage.classList.remove("error", "warning");
-    if (severity === "error" || severity === "warning") {
-      el.chatMessage.classList.add(severity);
-    }
+    domSetMessage(el.chatMessage, text, severity);
   }
 
   async function open(id) {

@@ -716,7 +716,7 @@ function createBoardModule(deps) {
   // The thinking indicator: shown while the selected goal's loop is
   // running (wip column with a live scheduler), cleared on terminal kinds.
   function setRunning(running) {
-    el.goalThinking.toggleAttribute("hidden", !running);
+    setHidden(el.goalThinking, !running);
   }
 
   // -- refresh --------------------------------------------------------------------

@@ -93,3 +93,71 @@ function clear(container) {
 function byId(id) {
   return document.getElementById(id);
 }
+
+// domSetMessage(node, text, severity) — set a status line's text and its
+// severity class. Any previous "error"/"warning" class is removed first,
+// so a later call can never leave a stale severity behind; `severity`
+// only adds a class when it is "error" or "warning".
+function domSetMessage(node, text, severity) {
+  node.textContent = text || "";
+  node.classList.remove("error", "warning");
+  if (severity === "error" || severity === "warning") {
+    node.classList.add(severity);
+  }
+}
+
+// Distance (px) from the bottom that still counts as "at the bottom",
+// so sub-pixel rounding or a small scrollbar nudge does not unpin a
+// stick-to-bottom view while new content streams in.
+const SCROLL_BOTTOM_THRESHOLD = 40;
+
+// isAtBottom(node) — true when the scroll container is at (or within
+// SCROLL_BOTTOM_THRESHOLD px of) the bottom.
+function isAtBottom(node) {
+  return node.scrollHeight - node.scrollTop - node.clientHeight
+    <= SCROLL_BOTTOM_THRESHOLD;
+}
+
+// scrollBottom(node) — pin the scroll container to the bottom.
+function scrollBottom(node) {
+  node.scrollTop = node.scrollHeight;
+}
+
+// textNode(className, text) — a <pre> with a class and text content.
+function textNode(className, text) {
+  const node = document.createElement("pre");
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+// renderEmpty(container, className, text) — wipe the container and put a
+// single empty-placeholder <pre> in its place.
+function renderEmpty(container, className, text) {
+  clear(container);
+  container.appendChild(textNode(className, text));
+}
+
+// makeToggle(trigger, body, opts) — wire a button (trigger) to show/hide
+// a body element, keeping aria-expanded in sync. opts (optional):
+//   expanded  boolean, initial state (default false)
+//   onExpand  function, called after the body becomes visible
+// Returns the click handler (also attached to the trigger).
+function makeToggle(trigger, body, opts) {
+  opts = opts || {};
+  const expanded = Boolean(opts.expanded);
+  body.hidden = !expanded;
+  trigger.setAttribute("aria-expanded", expanded ? "true" : "false");
+  const toggle = () => {
+    body.hidden = !body.hidden;
+    trigger.setAttribute("aria-expanded", body.hidden ? "false" : "true");
+    if (!body.hidden && opts.onExpand) opts.onExpand();
+  };
+  trigger.addEventListener("click", toggle);
+  return toggle;
+}
+
+// setHidden(node, bool) — thin wrapper over toggleAttribute("hidden", ...).
+function setHidden(node, bool) {
+  node.toggleAttribute("hidden", Boolean(bool));
+}

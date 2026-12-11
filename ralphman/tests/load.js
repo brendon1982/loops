@@ -89,7 +89,9 @@ function loadClientModules() {
     vm.runInContext(code, context, { filename: file });
   }
   vm.runInContext(
-    "Object.assign(__exports, { api, h, renderList, clear, createConfirmElement, ToolBubbleElement, " +
+    "Object.assign(__exports, { api, h, renderList, clear, byId, " +
+    "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
+    "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "toolCallHint, toolCallSummary, toolCallDetail, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, " +

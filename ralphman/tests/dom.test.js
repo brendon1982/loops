@@ -1,7 +1,8 @@
 "use strict";
 
 // Tests for the tiny DOM helper layer (static/js/dom.js): h(),
-// renderList() and clear().
+// renderList(), clear(), the message/scroll/text helpers, makeToggle()
+// and setHidden().
 
 const { describe, it, expect, buildDom, run } = require("./harness.js");
 const { loadClientModules } = require("./load.js");
@@ -153,6 +154,160 @@ describe("dom.js", () => {
       const list = dom.getElementById("list");
       renderList(list, [], keyFn, itemBuilder);
       expect(list.children).toHaveLength(0);
+    });
+  });
+
+  describe("domSetMessage()", () => {
+    it("sets the text and adds the severity class", () => {
+      setup();
+      const node = h("div");
+      ctx.domSetMessage(node, "boom", "error");
+      expect(node.textContent).toBe("boom");
+      expect(node.hasClass("error")).toBeTruthy();
+    });
+
+    it("adds the warning class for severity 'warning'", () => {
+      setup();
+      const node = h("div");
+      ctx.domSetMessage(node, "careful", "warning");
+      expect(node.hasClass("warning")).toBeTruthy();
+      expect(node.hasClass("error")).toBeFalsy();
+    });
+
+    it("removes a stale severity class when the next call has none", () => {
+      setup();
+      const node = h("div");
+      ctx.domSetMessage(node, "boom", "error");
+      ctx.domSetMessage(node, "fine");
+      expect(node.textContent).toBe("fine");
+      expect(node.hasClass("error")).toBeFalsy();
+    });
+
+    it("replaces an error class with a warning class", () => {
+      setup();
+      const node = h("div");
+      ctx.domSetMessage(node, "boom", "error");
+      ctx.domSetMessage(node, "careful", "warning");
+      expect(node.hasClass("error")).toBeFalsy();
+      expect(node.hasClass("warning")).toBeTruthy();
+    });
+
+    it("ignores unknown severities and empty text", () => {
+      setup();
+      const node = h("div");
+      ctx.domSetMessage(node, "", "fatal");
+      expect(node.textContent).toBe("");
+      expect(node.hasClass("fatal")).toBeFalsy();
+    });
+  });
+
+  describe("isAtBottom() / scrollBottom()", () => {
+    function scrollNode(scrollHeight, clientHeight, scrollTop) {
+      const node = h("div");
+      node.scrollHeight = scrollHeight;
+      node.clientHeight = clientHeight;
+      node.scrollTop = scrollTop;
+      return node;
+    }
+
+    it("is true at the bottom and within the 40px threshold", () => {
+      setup();
+      expect(ctx.isAtBottom(scrollNode(1000, 500, 500))).toBeTruthy();
+      expect(ctx.isAtBottom(scrollNode(1000, 500, 460))).toBeTruthy();
+    });
+
+    it("is false beyond the 40px threshold", () => {
+      setup();
+      expect(ctx.isAtBottom(scrollNode(1000, 500, 459))).toBeFalsy();
+      expect(ctx.isAtBottom(scrollNode(1000, 500, 0))).toBeFalsy();
+    });
+
+    it("scrollBottom pins the container to the bottom", () => {
+      setup();
+      const node = scrollNode(1000, 500, 0);
+      ctx.scrollBottom(node);
+      expect(node.scrollTop).toBe(1000);
+    });
+  });
+
+  describe("textNode() / renderEmpty()", () => {
+    it("textNode builds a <pre> with class and text", () => {
+      setup();
+      const node = ctx.textNode("board-history-empty", "No history yet.");
+      expect(node.tagName).toBe("PRE");
+      expect(node.hasClass("board-history-empty")).toBeTruthy();
+      expect(node.textContent).toBe("No history yet.");
+    });
+
+    it("renderEmpty wipes the container and appends the placeholder", () => {
+      setup();
+      const list = dom.getElementById("list");
+      list.appendChild(h("span", { text: "stale" }));
+      ctx.renderEmpty(list, "board-history-empty", "Nothing here.");
+      expect(list.children).toHaveLength(1);
+      expect(list.children[0].tagName).toBe("PRE");
+      expect(list.children[0].hasClass("board-history-empty")).toBeTruthy();
+      expect(list.textContent).toBe("Nothing here.");
+    });
+  });
+
+  describe("makeToggle()", () => {
+    it("starts collapsed and syncs aria-expanded on click", () => {
+      setup();
+      const trigger = h("button");
+      const body = h("div");
+      ctx.makeToggle(trigger, body);
+      expect(body.hidden).toBe(true);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      trigger.click();
+      expect(body.hidden).toBe(false);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      trigger.click();
+      expect(body.hidden).toBe(true);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("honours the initial expanded state", () => {
+      setup();
+      const trigger = h("button");
+      const body = h("div");
+      ctx.makeToggle(trigger, body, { expanded: true });
+      expect(body.hidden).toBe(false);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("calls onExpand only when the body becomes visible", () => {
+      setup();
+      let expands = 0;
+      const trigger = h("button");
+      const body = h("div");
+      ctx.makeToggle(trigger, body, { onExpand: () => expands++ });
+      trigger.click();
+      expect(expands).toBe(1);
+      trigger.click();
+      expect(expands).toBe(1);
+      trigger.click();
+      expect(expands).toBe(2);
+    });
+  });
+
+  describe("setHidden()", () => {
+    it("shows and hides the node", () => {
+      setup();
+      const node = h("div");
+      ctx.setHidden(node, true);
+      expect(node.hidden).toBe(true);
+      ctx.setHidden(node, false);
+      expect(node.hidden).toBe(false);
+    });
+
+    it("coerces the argument to a boolean", () => {
+      setup();
+      const node = h("div");
+      ctx.setHidden(node, undefined);
+      expect(node.hidden).toBe(false);
+      ctx.setHidden(node, 1);
+      expect(node.hidden).toBe(true);
     });
   });
 
