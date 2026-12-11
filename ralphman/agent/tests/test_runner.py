@@ -314,6 +314,46 @@ class TestErrorPaths(RunnerTestBase):
         tool_result = sink.find("tool_result")
         self.assertIn("error", tool_result["payload"]["result"])
 
+    def test_missing_shell_args_resolve_to_host_shell(self):
+        # Regression (goal 23): the runner must resolve the shell triple
+        # via resolve_shell even when the caller passes no shell
+        # arguments (the coordinator never does). Before the fix the
+        # iteration_start payload carried ``shell: null``, the system
+        # prompt rendered ``Shell: None``, and every run_command tool
+        # call died with ``TypeError: Value after * must be an
+        # iterable, not NoneType``.
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "run_command",
+                          {"command": "echo shell-ok"})]},
+            {"content": "done", "tool_calls": []},
+        ])
+        result = run_agent(
+            GOAL, INSTRUCTIONS, sink, self.settings(),
+            workspace=self.workspace, chat=chat,
+        )
+
+        self.assertEqual(result.status, "complete")
+        # iteration_start carries a real shell label, not null.
+        start_event = sink.find("iteration_start")
+        self.assertIsNotNone(start_event)
+        self.assertIsNotNone(start_event["payload"]["shell"])
+        self.assertNotEqual(start_event["payload"]["shell"], "None")
+        # The system prompt never renders ``Shell: None``.
+        prompt_event = sink.find("system_prompt")
+        self.assertNotIn("Shell: None",
+                         prompt_event["payload"]["content"])
+        # The run_command tool call executed and reported a real exit
+        # code (0 for ``echo shell-ok``) instead of raising.
+        tool_result = sink.find("tool_result")
+        self.assertIsNotNone(tool_result)
+        self.assertEqual(tool_result["payload"]["name"], "run_command")
+        self.assertEqual(tool_result["payload"]["exit_code"], 0)
+        self.assertIn("shell-ok", tool_result["payload"]["result"])
+        errors = [e for e in sink.events if e["kind"] == "error"]
+        self.assertEqual(errors, [])
+
     def test_missing_workspace_raises_value_error(self):
         with self.assertRaises(ValueError):
             run_agent(GOAL, INSTRUCTIONS, MemorySink(), self.settings(),

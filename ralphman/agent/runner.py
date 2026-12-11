@@ -171,6 +171,8 @@ def run_agent(
         cancel_event = threading.Event()
     if registry is None:
         registry = review_registry
+    shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
+                                                   shell_label)
     state = _AgentState(
         sink=sink,
         workspace=workspace,
