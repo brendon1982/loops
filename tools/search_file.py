@@ -4,8 +4,10 @@ Fuses the "grep -n then sed -n" shell chain into one call: locate matches for
 a literal (or regex) pattern and return each match plus surrounding context
 lines, so the model sees whole function bodies instead of bare signature
 lines. Output is bounded by construction: matches are capped at
-`max_matches` and the header reports the true total so the model knows to
-narrow the search.
+`max_matches`, the header reports the true total so the model knows to
+narrow the search, and a total byte budget (`max_bytes`, default
+`DEFAULT_MAX_BYTES`) stops accumulation before the result can blow up the
+context window.
 """
 
 from __future__ import annotations
@@ -25,7 +27,9 @@ TOOL_SPEC = {
             "return each match with surrounding context lines. Literal "
             "substring match by default; set regex=True to treat the pattern "
             "as a regular expression. Results are capped at max_matches and "
-            "the header reports the true total when truncated."
+            "the header reports the true total when truncated. Total output "
+            "is also bounded by a byte budget; when it is exceeded the "
+            "result is truncated and a marker reports the true totals."
         ),
         "parameters": {
             "type": "object",
@@ -72,6 +76,14 @@ TOOL_SPEC = {
 
 DEFAULT_CONTEXT_LINES = 5
 DEFAULT_MAX_MATCHES = 20
+#: Total byte budget for the accumulated result when no budget is supplied
+#: (same convention as `read_file`'s default; the `max_output` setting is
+#: threaded in by `tools/core.py` as the default budget).
+DEFAULT_MAX_BYTES = 8000
+
+#: Bytes reserved from the budget for the truncation marker, so the final
+#: result (sections + marker) never exceeds the budget.
+MARKER_RESERVE = 128
 
 # Directories skipped during recursion: heavy or irrelevant to source search.
 SKIP_DIRS = {".git", "__pycache__", "node_modules"}
@@ -108,6 +120,28 @@ def _merge_windows(indices: list[int], total_lines: int, context: int):
         else:
             windows.append([start, end])
     return windows
+
+
+def _count_matches_in_file(target: Path, pattern: str, regex: bool) -> int:
+    """Count matching lines in one file without building output.
+
+    Used after byte-budget truncation to report the true number of matches
+    still not shown. Skips unreadable and binary files like the search does.
+    """
+    try:
+        data = target.read_bytes()
+    except OSError:
+        return 0
+    if _is_binary(data):
+        return 0
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = data.decode("utf-8", errors="replace")
+    try:
+        return len(_match_lines(text.splitlines(), pattern, regex))
+    except re.error:
+        return 0
 
 
 def _search_one_file(
@@ -167,11 +201,19 @@ def search_file(
     context_lines: int | None = None,
     max_matches: int | None = None,
     regex: bool = False,
+    max_bytes: int | None = None,
+    default_max_bytes: int | None = None,
 ) -> str:
     """Search `path` (file or directory) under `workspace` for `pattern`.
 
     Returns a model-visible result string: a header per file with the match
     count, then the matched regions with context lines.
+
+    The accumulated output is bounded by a total byte budget: `max_bytes`
+    when supplied, otherwise `default_max_bytes` (the `max_output` setting,
+    threaded in by `tools/core.py`), otherwise `DEFAULT_MAX_BYTES`. When the
+    next section would exceed the budget, accumulation stops and a marker
+    reports the true totals so the model can narrow the search.
     """
     if pattern is None or not pattern:
         return "error: pattern must not be empty"
@@ -179,10 +221,16 @@ def search_file(
         context_lines = DEFAULT_CONTEXT_LINES
     if max_matches is None:
         max_matches = DEFAULT_MAX_MATCHES
+    if max_bytes is None:
+        max_bytes = default_max_bytes
+    if max_bytes is None:
+        max_bytes = DEFAULT_MAX_BYTES
     if context_lines < 0:
         return "error: context_lines must be at least 0"
     if max_matches < 1:
         return "error: max_matches must be at least 1"
+    if max_bytes < 1:
+        return "error: max_bytes must be at least 1"
 
     if regex:
         try:
@@ -214,9 +262,15 @@ def search_file(
 
     sections = []
     remaining = max_matches
-    total_found = 0
-    for candidate in candidates:
+    bytes_used = 0
+    byte_truncated = False
+    stop_index = len(candidates)
+    # Reserve room for the truncation marker so the final result (sections
+    # plus marker) never exceeds the byte budget.
+    section_budget = max(0, max_bytes - MARKER_RESERVE)
+    for idx, candidate in enumerate(candidates):
         if remaining <= 0:
+            stop_index = idx
             break
         try:
             display = str(candidate.relative_to(workspace))
@@ -230,11 +284,34 @@ def search_file(
         if isinstance(result, str):
             return result
         header, body, used = result
-        total_found += used
+        section = header + "\n" + body
+        section_bytes = len(section.encode("utf-8")) + (2 if sections else 0)
+        if bytes_used + section_bytes > section_budget:
+            byte_truncated = True
+            stop_index = idx
+            break
         remaining -= used
-        sections.append(header + "\n" + body)
+        bytes_used += section_bytes
+        sections.append(section)
 
+    if not byte_truncated:
+        if not sections:
+            return f"no matches for pattern: {pattern}"
+        return "\n\n".join(sections)
+
+    # Count the true totals of what is not shown so the model knows how
+    # much it is missing and can narrow the search.
+    extra_matches = 0
+    extra_files = 0
+    for candidate in candidates[stop_index:]:
+        count = _count_matches_in_file(candidate, pattern, regex)
+        if count:
+            extra_matches += count
+            extra_files += 1
+    marker = (
+        f"... [output truncated at {max_bytes} bytes; "
+        f"{extra_matches} more matches in {extra_files} files not shown]"
+    )
     if not sections:
-        return f"no matches for pattern: {pattern}"
-
-    return "\n\n".join(sections)
+        return marker
+    return "\n\n".join(sections) + "\n" + marker

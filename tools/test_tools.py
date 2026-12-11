@@ -273,7 +273,7 @@ class RegistryTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def execute(self, name, arguments):
+    def execute(self, name, arguments, max_output=8000):
         return execute_tool(
             name,
             arguments,
@@ -281,7 +281,7 @@ class RegistryTests(unittest.TestCase):
             shell=self.shell,
             shell_kind=self.kind,
             timeout=30,
-            max_output=8000,
+            max_output=max_output,
         )
 
     def test_all_tools_registered(self):
@@ -334,6 +334,28 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(outcome.command, "search_file needle")
         self.assertEqual(outcome.metadata["tool"], "search_file")
         self.assertEqual(outcome.metadata["pattern"], "needle")
+
+    def test_dispatch_search_file_respects_max_output_budget(self):
+        # The `max_output` setting is threaded into search_file as its
+        # byte budget: a tiny setting truncates even a small match set.
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute(
+            "search_file", {"pattern": "needle"}, max_output=100
+        )
+        self.assertIn("output truncated at 100 bytes", outcome.result)
+        self.assertLessEqual(len(outcome.result.encode("utf-8")), 100)
+
+    def test_dispatch_search_file_large_max_output_not_capped(self):
+        # A large `max_output` setting raises the budget with no hidden
+        # ceiling: the full result comes back.
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute(
+            "search_file", {"pattern": "needle"}, max_output=1_000_000
+        )
+        self.assertNotIn("truncated at", outcome.result)
+        self.assertIn("two needle here", outcome.result)
 
     def test_dispatch_write_file(self):
         outcome = self.execute(

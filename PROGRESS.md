@@ -1,62 +1,42 @@
 # Progress
 
-## Goal 49: Context meter in the chat UI — implemented, verified, ready to commit
+## Goal 52: Bound `search_file` output with a byte budget
 
-### What was done (this iteration)
+### Done this iteration
 
-**Server (`ralphman/chat_api.py`)**
-- `get_chat` now carries `contextUsage` (goal 49): the latest known usage
-  for the chat, computed by `_latest_context_usage()` — scans messages
-  newest-first for the last assistant message with a usable `usage` dict
-  (goal 47), pairs its prompt/completion counts with the configured
-  `contextWindow` setting, and computes `percent` with the same rounding
-  as the live event (`chat_engine._emit_context_usage`). The key is
-  absent when no usage is known (new chat, corrupt settings, no window):
-  the UI hides the meter rather than showing zeros.
+- **`tools/search_file.py`**: added a total byte budget.
+  - New `DEFAULT_MAX_BYTES = 8000` module constant and `MARKER_RESERVE = 128`
+    (reserved so sections + truncation marker never exceed the budget).
+  - New parameters: `max_bytes` (explicit override) and `default_max_bytes`
+    (the `max_output` setting, threaded in by core.py). Precedence:
+    `max_bytes` > `default_max_bytes` > `DEFAULT_MAX_BYTES`.
+  - Main loop tracks accumulated section bytes; when the next section would
+    exceed the budget it stops and appends a marker reporting true totals:
+    `... [output truncated at N bytes; M more matches in K files not shown]`.
+    If even the first section exceeds the budget, the result is only the
+    marker. True totals are computed by `_count_matches_in_file()` over the
+    unprocessed candidates.
+  - Tool spec description updated to mention the byte budget. Required
+    parameters unchanged.
+- **`tools/core.py`**: `search_file` dispatch now passes
+  `default_max_bytes=max_output` (mirrors `read_file`; no extra ceiling).
+- **`tools/test_search_file.py`**: 8 new tests (23 total, all pass):
+  budget truncation with true totals, first-section-exceeds-budget case,
+  under-budget result unchanged, explicit `max_bytes` override, module
+  default when no setting supplied, larger `default_max_bytes` raises the
+  budget with no ceiling, explicit arg wins over default, `max_bytes=0`
+  rejected.
+- **`tools/test_tools.py`**: added two dispatch tests — tiny `max_output`
+  truncates search results, large `max_output` is not capped.
 
-**UI (`ralphman/static/`)**
-- `partials/view-chat.html`: a `<span id="chat-context-meter">` in the
-  chat header's panel-header, wrapped with the Delete button in a
-  `.btn-cluster` (existing pattern).
-- `css/chat.css`: `.chat-context-meter` (muted, nowrap) plus `.warn`
-  (amber) and `.danger` (red) severity classes using the existing
-  `--warn` / `--danger` variables.
-- `js/chat.js`:
-  - `wireStream()` subscribes to `context_usage` (selected-chat filter)
-    and updates the meter in place — same discipline as the
-    `chat_updated` rename handling: no full re-render, no scroll jump.
-  - Named threshold constants `CONTEXT_WARN_AT = 0.7` and
-    `CONTEXT_DANGER_AT = 0.85`; neutral below, amber from 70%, red from
-    85%.
-  - `formatTokens()` compacts counts (42000 -> "42k", 128000 -> "128k").
-  - `renderContextMeter(usage)` renders "Context: 42k / 128k (33%)",
-    recomputes percent when absent, and hides the meter entirely when
-    usage is unknown (no zeros, no "0%").
-  - `open()` reconciles the meter from `chat.contextUsage` on open /
-    reconnect refetch; live events override it afterwards.
-  - `syncPanels()` clears the meter when no chat is selected.
+### Current state
 
-**Tests**
-- `ralphman/tests/chat.test.js` (4 new tests, all passing):
-  - meter renders and updates in place from `context_usage` events
-    (compact formatting, other-chat events ignored);
-  - colour thresholds (69% neutral, 70% amber, 85% red, back to neutral);
-  - meter renders from the refetched chat record on open, live events
-    override it;
-  - meter hidden when usage is absent (new chat, chat switch).
-- `ralphman/tests/css.test.js`: btn-cluster count 6 -> 7 (the chat
-  header now contributes one cluster).
-- `ralphman/tests/test_chat_endpoints.py`: new test
-  `test_get_chat_includes_latest_context_usage` — absent for empty /
-  usage-less chats, latest assistant usage wins, paired with the
-  configured window and event-style percent rounding.
+- Fixed the two dispatch-test errors: `RegistryTests.execute()` in
+  `tools/test_tools.py` now accepts a `max_output` keyword argument
+  (default 8000) and forwards it to `execute_tool`.
+- `python -m unittest tools.test_tools` → 60 tests OK.
+- `python run_tests.py` → **12/12 test files passed** (full suite green).
 
-### Verification
-- `python run_tests.py`: total PASS (65 Python modules + JS 12/12 test
-  files, 0 failures).
-- Targeted: `python -m unittest ralphman.tests.test_chat_endpoints` OK
-  (19 tests); `node ralphman/tests/run-all.js` 12/12 files passed.
+### Next step
 
-### Next step for the next iteration
-Commit the workspace (goal fully achieved and verified), then output
-the completion promise.
+- Goal 52 is complete; commit.

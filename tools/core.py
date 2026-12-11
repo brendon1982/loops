@@ -495,6 +495,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 context_lines=arguments.get("context_lines"),
                 max_matches=arguments.get("max_matches"),
                 regex=bool(arguments.get("regex", False)),
+                default_max_bytes=max_output,
             )
             return ToolOutcome(
                 result=result,
