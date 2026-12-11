@@ -551,7 +551,7 @@ class ChatEngineTest(unittest.TestCase):
         self._turn(chat_fn)
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 28)
+        self.assertEqual(len(TOOLS), 29)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("goal_list", names)
         self.assertIn("goal_create", names)

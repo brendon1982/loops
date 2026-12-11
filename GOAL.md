@@ -1,70 +1,63 @@
-# Goal 43: Goal dialog — iteration-aware Events tab
+# Goal 41: Register `search_file` in both tool registries
 
-The goal dialog's Events tab renders one flat stream of every event in
-the goal DB. Each event row already carries its `iteration` number
-(the engine stamps it on everything it emits, and the UI label shows
-"iter N · step M"), and the goal DB's `iterations` table holds a tidy
-per-iteration summary (number, status, started/finished, steps) — but
-nothing reads that table and the stream is not structured by iteration.
+Goal 40 created the `search_file` tool module. This goal makes it
+callable by the Ralph loop and the chat, and updates the system prompts
+so the model actually reaches for it instead of grep/sed chains.
 
-This goal restructures the Events tab around iterations, mirroring the
-Runs view (`runs.js`): an iteration list on the left, the event stream
-on the right filtered to the selected iteration.
+Depends on Goal 40 (`tools/search_file.py` must exist).
 
-Depends on Goal 40 (the iterations endpoint).
+## What to build
 
-## Design
+### 1. Register in both registries
 
-1. **Iteration rail**: a slim list at the top (or left, per available
-   dialog width — prefer top for the existing dialog layout) of the
-   goal's iterations from `GET /api/board/cards/<id>/iterations`,
-   each entry showing: iteration number, status (from the table;
-   `NULL` while running renders as "running"), duration
-   (finished − started), and step count. Do not render tokens (the
-   column is always NULL — the engine never records it).
-2. **Selection**: an "All" entry plus one entry per iteration.
-   Selecting filters the rendered event stream to rows whose
-   `event.iteration` matches. Filtering is client-side over the
-   already-fetched stream — no server-side filtering in this goal.
-3. **Default selection**: the latest iteration (mirroring the Runs
-   view's auto-open behaviour). "All" reproduces today's flat stream.
-4. **Live updates**: SSE `card_event` appends carry `iteration`; apply
-   the same filter when appending so a running loop's selected
-   iteration updates live. Events outside the selection are dropped
-   from the DOM but kept in the in-memory list so switching selection
-   re-renders without a refetch.
-5. **Re-render on selection change**: keep the full event list in
-   module state (it already effectively is, via `renderEvents`);
-   selection change re-renders from the filtered list. Preserve
-   expansion state (`state.expandedSeqs`) across re-renders — it is
-   already seq-keyed, so this works as-is.
-6. Refresh the iteration rail when an `iteration_start`/`iteration_end`
-   event arrives (or on the periodic board refresh) so a running loop's
-   rail stays current.
+`tools/core.py` documents the three registration points every tool must
+hit. Apply them for `search_file`:
 
-## Scope
+1. **`TOOLS` list** — import `TOOL_SPEC` from `tools/search_file.py`
+   and append it to `CORE_TOOL_SPECS` (the list currently holding
+   `RUN_COMMAND_SPEC`, `READ_FILE_SPEC`, `WRITE_FILE_SPEC`,
+   `EDIT_FILE_SPEC`). Both registries build from `CORE_TOOL_SPECS`, so
+   this makes the tool visible to the loop and the chat at once.
+2. **`make_execute_tool()` dispatch** — add an `if name ==
+   "search_file":` branch that calls `search_file(...)` with the
+   arguments (`pattern`, `path`, `context_lines`, `max_matches`,
+   `regex`) and the `workspace`, returning a `ToolOutcome` with
+   `command=f"search_file {pattern}"` and metadata naming the tool and
+   path. Mirror the `read_file` branch's shape.
+3. **`make_tool_metadata()` labelling** — add an `elif` branch
+   producing a human-readable label naming the pattern and path, so
+   console output and stuck notes name what really ran.
 
-1. `ralphman/static/js/board.js`: restructure the Events tab section —
-   iteration rail rendering, selection state, filtered rendering,
-   live-append filtering.
-2. `ralphman/static/js/api.js`: add the iterations endpoint call.
-3. `ralphman/static/partials/view-board.html`: markup for the rail
-   inside `#goal-events` (or a sibling container).
-4. `ralphman/static/css/board.css`: rail styling consistent with the
-   runs view's iteration list where sensible.
+### 2. Update the system prompts
 
-## Explicitly out of scope
+- `ralph/prompts.py` `DEFAULT_PROMPT`: add `search_file` to the tool
+  list and add a nudge. Suggested wording: *"Prefer `search_file` over
+  grep/sed chains for locating code; after 3 searches for the same
+  concept, read the region directly with `read_file`."*
+- The chat system prompt (`ralphman/chat_engine.py`
+  `CHAT_SYSTEM_PROMPT`) mentions the tool set; update it to include
+  `search_file` if it enumerates tools.
 
-- Server-side iteration filtering / paging of the events endpoint.
-- Recording tokens in the iterations table (engine change, separate).
-- The Goal tab (Goal 42) or History tab (Goal 44).
+### 3. Tests
+
+- The registry spec tests (which verify every tool in `TOOLS` is
+  routable and well-formed) must pass with `search_file` added.
+- A dispatch smoke test: calling `execute_tool("search_file", {...})`
+  returns a `ToolOutcome` with the expected result shape.
+- A metadata labelling test: `tool_metadata("search_file", {...})`
+  produces a label naming the pattern/path.
+
+## Constraints
+
+- Do NOT modify `tools/intent.py` or `tools/test_intent.py` — the
+  intent signature is Goal 42.
+- Do NOT change `run_command` or remove any existing tool. `run_command`
+  stays for `node`, `git`, and test runners.
+- Keep the prompt nudge concise; the goal is to steer, not to bloat the
+  prompt.
 
 ## Acceptance criteria
 
-- Opening a goal's Events tab shows the iteration rail with one entry
-  per iteration (status, duration, steps) and defaults to the latest
-  iteration's events.
-- "All" shows the full stream; switching selections re-renders
-  instantly from cached events; tool-call expansion state survives.
-- During a running loop, new events append to the selected iteration
-  (or to "All") without a refetch, and the rail updates.
+- Both registries list and route `search_file`; spec tests pass.
+- A dispatch smoke test and a metadata test pass.
+- The loop and chat system prompts mention `search_file`.

@@ -7,15 +7,18 @@ DEFAULT_PROMPT = """\
 You are Ralph, an autonomous coding agent. You are one iteration of a loop.
 Previous iterations persist only through files in the workspace and through git.
 
-You have four tools:
+You have five tools:
 - `run_command`: run one non-interactive shell command in the workspace.
 - `read_file`: read a file, optionally by line range, with a byte cap.
 - `write_file`: create or append to a file in one call.
 - `edit_file`: apply exact-match find/replace hunks to a file.
+- `search_file`: find a pattern in a file or directory, with context lines.
 
 Prefer `read_file`, `write_file`, and `edit_file` over shell equivalents;
 they are bounded, structured, and safer than heredocs or `str.replace`
-scripts.
+scripts. Prefer `search_file` over grep/sed chains for locating code;
+after 3 searches for the same concept, read the region directly with
+`read_file`.
 
 Work in small, verifiable steps:
 1. Inspect the current state before changing anything.

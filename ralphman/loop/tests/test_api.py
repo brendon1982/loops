@@ -58,7 +58,7 @@ class ChatBindingTests(unittest.TestCase):
         self.assertEqual(
             sorted(names),
             sorted(["run_command", "read_file", "write_file", "edit_file",
-                    "progress_update"]),
+                    "search_file", "progress_update"]),
         )
 
     def test_binding_reexports_shared_names(self):

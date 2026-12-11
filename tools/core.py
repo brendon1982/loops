@@ -96,6 +96,8 @@ from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.progress_update import progress_update
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 from tools.read_file import read_file
+from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
+from tools.search_file import search_file
 from tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -107,8 +109,10 @@ from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 from tools.write_file import write_file
 
-#: The four core tools every registry starts from.
-CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC, EDIT_FILE_SPEC]
+#: The core tools every registry starts from (goal 41 added
+#: ``search_file``).
+CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
+                   EDIT_FILE_SPEC, SEARCH_FILE_SPEC]
 
 #: The v2 loop's extra tool: the progress record lives in the goal
 #: database and is updated through this tool (goal C). Registered in
@@ -481,6 +485,26 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 metadata={"tool": name, "path": path},
             )
 
+        if name == "search_file":
+            pattern = str(arguments.get("pattern", ""))
+            path = str(arguments.get("path") or "")
+            result = search_file(
+                pattern,
+                workspace,
+                path=path or None,
+                context_lines=arguments.get("context_lines"),
+                max_matches=arguments.get("max_matches"),
+                regex=bool(arguments.get("regex", False)),
+            )
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command=f"search_file {pattern}",
+                metadata={"tool": name, "pattern": pattern, "path": path},
+            )
+
         if name == "write_file":
             path = str(arguments.get("path", ""))
             content = str(arguments.get("content", ""))
@@ -717,6 +741,15 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             end = arguments.get("end_line")
             if start is not None or end is not None:
                 label += f" lines {start if start is not None else 1}-{end if end is not None else 'end'}"
+            metadata["label"] = label
+        elif name == "search_file" and name in registered:
+            pattern = str(arguments.get("pattern", ""))
+            path = str(arguments.get("path") or "")
+            metadata["pattern"] = pattern
+            metadata["path"] = path
+            label = f"search_file {pattern}"
+            if path:
+                label += f" in {path}"
             metadata["label"] = label
         elif name == "write_file" and name in registered:
             path = str(arguments.get("path", ""))

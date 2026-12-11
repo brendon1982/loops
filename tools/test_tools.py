@@ -289,6 +289,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
+             "search_file",
              "goal_list", "goal_read", "goal_create", "goal_update",
              "goal_delete", "goal_move", "board_history",
              "goal_events", "board_stats", "board_query",
@@ -323,6 +324,16 @@ class RegistryTests(unittest.TestCase):
             max_output=100,
         )
         self.assertIn("truncated: true (max_bytes=100)", outcome.result)
+
+    def test_dispatch_search_file(self):
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute("search_file", {"pattern": "needle"})
+        self.assertIn("matches: 1 of 1", outcome.result)
+        self.assertIn("two needle here", outcome.result)
+        self.assertEqual(outcome.command, "search_file needle")
+        self.assertEqual(outcome.metadata["tool"], "search_file")
+        self.assertEqual(outcome.metadata["pattern"], "needle")
 
     def test_dispatch_write_file(self):
         outcome = self.execute(
@@ -398,6 +409,13 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta["command"], "ls")
         meta = tool_metadata("read_file", {"path": "x.txt"})
         self.assertEqual(meta["path"], "x.txt")
+        meta = tool_metadata("search_file", {"pattern": "needle",
+                                             "path": "tools"})
+        self.assertEqual(meta["pattern"], "needle")
+        self.assertEqual(meta["path"], "tools")
+        self.assertEqual(meta["label"], "search_file needle in tools")
+        meta = tool_metadata("search_file", {"pattern": "needle"})
+        self.assertEqual(meta["label"], "search_file needle")
 
     def test_board_path_keyword_accepted_and_ignored_by_existing_tools(self):
         """The new ``board_path`` kwarg must not change existing dispatch."""
@@ -487,6 +505,7 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
+             "search_file",
              "goal_list", "goal_read", "goal_create", "goal_update",
              "goal_delete", "goal_move", "board_history",
              "goal_events", "board_stats", "board_query",
@@ -497,18 +516,22 @@ class RegistrySplitTests(unittest.TestCase):
              "pipeline_events", "feature_watch", "chat_rename"],
         )
 
-    def test_loop_registry_exposes_four_core_tools(self):
+    def test_loop_registry_exposes_core_tools(self):
         names = [spec["function"]["name"] for spec in LOOP_TOOLS]
         self.assertEqual(
-            names, ["run_command", "read_file", "write_file", "edit_file"]
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file"]
         )
 
-    def test_review_registry_exposes_exactly_the_four_core_tools(self):
+    def test_review_registry_exposes_exactly_the_core_tools(self):
         """The review registry (goal 13) is core tools only: no board
         tools, no progress_update."""
         names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
         self.assertEqual(
-            names, ["run_command", "read_file", "write_file", "edit_file"]
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file"]
         )
 
     def test_review_registry_does_not_share_the_tools_list_object(self):
