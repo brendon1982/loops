@@ -512,8 +512,8 @@ function createChatModule(deps) {
   function updateListItemTitle(chatId, title) {
     const index = state.chats.findIndex((c) => c.id === chatId);
     if (index === -1) return;
-    const li = el.chatList.children.find(
-      (c) => c.dataset.chatId === String(chatId));
+    const li = el.chatList.querySelector(
+      '[data-chat-id="' + chatId + '"]');
     if (!li) return;
     const titleSpan = li.find((c) => c.hasClass("chat-item-title"));
     if (!titleSpan) return;

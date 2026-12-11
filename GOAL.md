@@ -1,24 +1,37 @@
-# Goal 62: Browser-faithful `children` in the test harness (make the rename bug observable)
+# Goal 63: Fix the browser-breaking `children.find` calls in app code
 
-Depends on nothing (the board.js module split, goals 57-61, is done).
-Goal 63 (the app-side fix) depends on this goal.
+Depends on goal 62 (the browser-faithful harness + the red
+regression tests). Do not start until goal 62's expected-red state is
+confirmed in PROGRESS.md.
 
-## The bug this goal makes observable
+## The bug
 
-The app calls `element.children.find(...)` in 7 places. In a real
-browser `children` is an **HTMLCollection**: it has `length`, numeric
-index access, `item()`, `namedItem()` and iteration — but **no `find`,
-`filter`, `map`, `forEach`, `indexOf` or `slice`**. Every one of those 7
-calls throws `TypeError: ...children.find is not a function` in the
-browser.
+App code calls `element.children.find(...)` in 7 places. In a real
+browser `children` is an HTMLCollection with no `find` method, so
+every call throws `TypeError: ...children.find is not a function`.
+Confirmed in production via Chrome DevTools: the `chat_updated`
+rename event reaches the browser (DevTools EventStream tab), the
+`chat.js` handler throws inside the stream's dispatch try/catch
+(swallowed, logged to console), the list item never updates, and the
+stale title only corrects itself on the next `refresh()`.
+
+Goal 62 made the harness browser-faithful so these failures are now
+observable in the JS test suite (the red tests listed in goal 62's
+PROGRESS.md notes).
+
+## What to fix
 
 The 7 sites (verified against the post-split code — board.js was split
 into board-helpers.js / board-goal-dialog.js / board-pipeline.js /
 board-feature-dialog.js by goals 57-61; six of the seven sites now live
-in `board-pipeline.js`):
+in `board-pipeline.js`, not `board.js`):
 
 1. `ralphman/static/js/chat.js:515` — `updateListItemTitle`:
    `el.chatList.children.find((c) => c.dataset.chatId === ...)`.
+   Fix with `el.chatList.querySelector('[data-chat-id="' + chatId +
+   '"]')` (the keyed render stamps every item with its chat id; the
+   harness's `querySelectorAll` already supports `[data-*="value"]`
+   selectors including the dataset fallback).
 2. `ralphman/static/js/board-pipeline.js:326` — `findStepTranscript`:
    `step.children.find((c) => c.hasClass("board-pipeline-transcript"))`.
 3. `ralphman/static/js/board-pipeline.js:341` — history-placeholder
@@ -33,117 +46,42 @@ in `board-pipeline.js`):
 7. `ralphman/static/js/board-pipeline.js:432` — `updateProposalStatus`:
    `!div.children.find((c) => c.hasClass("board-pipeline-proposal-open"))`.
 
-Observed in production: a `chat_updated` rename event arrives at the
-browser (confirmed via Chrome DevTools), the `chat.js` handler throws
-inside the stream's dispatch try/catch (`events.js` logs
-"event handler failed for chat_updated" to console and swallows it),
-the list item never updates, and the stale title only corrects itself
-on the next `refresh()` (switching chats/views).
+For the class-based lookups (sites 2-7), prefer
+`Array.from(element.children).find(...)` or the element's existing
+`find`/`querySelector` helper — whichever matches the surrounding
+style. Note the harness's `querySelectorAll` supports `.class`
+selectors, so `div.querySelector(".board-pipeline-run-line")` is also
+browser-valid and consistent with the `[data-run-id]` lookups already
+used in the same functions. Do NOT add `find` to the harness
+collection (goal 62 forbids it); the app must use browser-valid APIs
+only.
 
-The JS test harness never catches this because `FakeElement.children`
-is a **plain array** (`ralphman/tests/harness.js:179`), which has
-`.find()`. The harness diverges from the browser, so all tests pass
-while the app is broken in production.
-
-Other `.children` uses in app code are already browser-valid and must
-NOT be touched: `chat.js:311` (`div.children[0]` — numeric index),
-`runs.js:161` (`for...of` — iteration), `board.js:259` and `dom.js`
-(spread `[...children]`), and `.children.length` reads.
-
-## What to build
-
-1. **A browser-faithful `FakeHTMLCollection`** in
-   `ralphman/tests/harness.js`:
-   - Exposes ONLY the real HTMLCollection surface: `length`, numeric
-     index access (`children[0]`), `item(i)`, `namedItem(name)`, and
-     iteration (`for...of`, spread). A `Proxy` over an internal array
-     is the cleanest implementation.
-   - Deliberately does NOT expose `find`, `filter`, `map`, `forEach`,
-     `indexOf`, `slice`, `push`, `splice` — calling them must throw
-     `TypeError` exactly like the browser.
-   - `FakeElement` keeps an internal `_children` array for mutation;
-     the public `children` getter returns the collection view. All
-     internal harness mutation sites (currently ~20: `push`, `splice`,
-     `indexOf`, `children[i] =`, `children = []` in `appendChild`,
-     `removeChild`, `insertBefore`, `innerHTML`, `textContent`,
-     `_upgradeOnInsert`, the custom-element upgrade swap in
-     `buildDom`, `parseFragment` paths, lines ~179-750) must be
-     migrated to the internal array or helper methods.
-   - The harness's own read sites keep working — they may use the
-     internal array or `Array.from`. Verified current sites:
-     `textContent` getter's `children.map` (line ~249), `indexOf`
-     calls in `insertBefore`/`removeChild`/`nextSibling`/`previousSibling`
-     paths (lines ~326, 333, 342, 355, 465), the custom-element upgrade
-     swap (line ~749), and the `querySelectorAll`/`find`/`findAll`
-     walks.
-
-2. **Migrate test-side usages**: 60 array-method calls on `.children`
-   across the test files (verified counts post-split):
-   `settings.test.js` (29), `board-pipeline.test.js` (9),
-   `board-render.test.js` (9), `board-goal-dialog.test.js` (4),
-   `board-feature-dialog.test.js` (3), `chat.test.js` (5),
-   `runs.test.js` (1). Wrap each with `Array.from(...)` (test code may
-   use any API; only app code must be browser-faithful).
-   `toHaveLength` assertions on `.children` keep working unchanged
-   (the collection has `length`).
-
-3. **Regression tests** (these are the observable failure):
-   - `chat.test.js`: "chat_updated renames the list item without
-     throwing in the browser DOM" — the existing
-     "chat_updated renames the list item title in place" test (line
-     ~1343) exercises the site but does not capture console errors;
-     add console.error capture (the real stream swallows handler
-     exceptions and logs them, `events.js` dispatch) and assert zero
-     captured errors AND the list item title updated.
-   - `board-pipeline.test.js`: the existing "pipeline lifecycle events
-     update the rendered rows in place" test (line ~207) already
-     exercises the `board-pipeline.js` `children.find` sites via direct
-     `streamStub.emit` (no try/catch), so it will fail with the raw
-     TypeError once the harness is faithful — verify that, and add the
-     same console.error-capture style assertion for the
-     `findStepTranscript` / history-placeholder sites (lines 326, 341)
-     if not already covered.
-
-## Expected end state — DELIBERATELY RED
-
-This goal ends with a failing JS suite, on purpose: the failures ARE
-the deliverable (the observable bug). Expected failures, and only
-these:
-
-- `chat.test.js`: the new regression test fails (captured TypeError
-  from `updateListItemTitle`), and any existing chat test that
-  exercises `updateListItemTitle` fails the same way.
-- `board-pipeline.test.js`: "pipeline lifecycle events update the
-  rendered rows in place" fails with
-  `TypeError: ...children.find is not a function` (and any other test
-  hitting the 6 `board-pipeline.js` sites).
-
-Everything else must be green: all other JS test files (15 files
-currently pass), and the full Python suite (`python run_tests.py`) is
-untouched by this goal.
-
-Record the exact failing test names and error messages in
-PROGRESS.md so goal 63 can confirm it fixed precisely these.
+Also sweep `ralphman/static/js/**` for any other array-method call on
+`.children` (`filter`, `map`, `forEach`, `indexOf`, `slice`, `some`,
+`every`) — the post-split audit found none beyond the 7 above (the
+remaining `.children` uses are browser-valid: `chat.js:311`
+`children[0]`, `runs.js:161` `for...of`, `board.js:259`/`dom.js`
+spread, `.length` reads), but re-verify before declaring done.
 
 ## Constraints
 
-- Do NOT change any app code (`ralphman/static/js/**`) in this goal —
-  the app fix is goal 63. The red suite is the point.
-- Do not weaken the harness to keep tests green (e.g. no
-  `find`-shim on the collection).
-- Keep the harness's existing style and comment discipline.
+- App code only: no harness changes, no test changes needed (the
+  goal-62 regression tests are the acceptance criteria).
+- Keep the in-place-update discipline (no full re-render, no flicker)
+  in `updateListItemTitle` and the pipeline row updaters.
+- Follow existing code style and comment conventions.
 
 ## Definition of done
 
-- `FakeHTMLCollection` exposes only the real HTMLCollection surface;
-  `children.find(...)` throws TypeError in the harness.
-- All internal harness mutation/read sites migrated; no
-  `this.children.push/splice/indexOf/map` remains.
-- 60 test-side usages migrated to `Array.from(...)`.
-- New regression tests added in `chat.test.js` (and board-pipeline
-  coverage verified/added).
-- `node ralphman/tests/run-all.js`: every failure is a
-  `children.find` TypeError in chat/board-pipeline app code — nothing
-  else.
+- All 7 sites use browser-valid APIs; `grep -n "children\.find\|
+  children\.filter\|children\.map\|children\.forEach\|children\.indexOf\|
+  children\.slice" ralphman/static/js/` returns nothing.
+- `node ralphman/tests/run-all.js`: fully green, including the
+  goal-62 regression tests (the exact tests that were red per
+  PROGRESS.md).
 - `python run_tests.py` fully green.
-- PROGRESS.md lists the expected-red tests for goal 63.
+- Manual sanity check (optional but recommended): reload the UI,
+  create a chat, run one turn, stay on the chat — the inferred title
+  should appear in the list within seconds, without switching chats.
+  Also open a feature dialog with pipeline runs and watch a run
+  update live — the run/step/proposal lines should update in place.

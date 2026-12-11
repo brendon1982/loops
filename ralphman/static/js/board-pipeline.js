@@ -323,8 +323,7 @@ function createPipelineModule(deps) {
     const step = el.featurePipeline.querySelector(
       '[data-step-id="' + stepId + '"]');
     if (!step) return null;
-    return step.children.find((c) => c.hasClass("board-pipeline-transcript"))
-      || null;
+    return step.querySelector(".board-pipeline-transcript") || null;
   }
 
   // Append one pipeline event to a transcript, deduped by seq (the SSE
@@ -338,8 +337,7 @@ function createPipelineModule(deps) {
     const div = buildEventNode(event, state.expandedSeqs);
     if (!div) return;
     // Drop the "No events recorded." placeholder when real events land.
-    const placeholder = container.children.find(
-      (c) => c.hasClass("board-history-empty"));
+    const placeholder = container.querySelector(".board-history-empty");
     if (placeholder && container.children.length === 1) {
       container.innerHTML = "";
     }
@@ -403,7 +401,7 @@ function createPipelineModule(deps) {
     const div = el.featurePipeline.querySelector(
       '[data-run-id="' + payload.runId + '"]');
     if (!div) return;
-    const line = div.children.find((c) => c.hasClass("board-pipeline-run-line"));
+    const line = div.querySelector(".board-pipeline-run-line");
     if (line) {
       line.textContent = "Round " + ((run && run.round) || 0) + " \u2014 "
         + (payload.status || "?") + " \u00b7 " + outcomeSummary(run || {});
@@ -414,8 +412,7 @@ function createPipelineModule(deps) {
     const div = el.featurePipeline.querySelector(
       '[data-step-id="' + payload.stepId + '"]');
     if (!div) return;
-    const line = div.children.find(
-      (c) => c.hasClass("board-pipeline-step-line"));
+    const line = div.querySelector(".board-pipeline-step-line");
     if (!line) return;
     const parts = [payload.name || "step", payload.status || "?"];
     if (payload.error) parts.push("\u2716 " + payload.error);
@@ -426,11 +423,9 @@ function createPipelineModule(deps) {
     const div = el.featurePipeline.querySelector(
       '[data-proposal-id="' + payload.proposalId + '"]');
     if (!div) return;
-    const status = div.children.find(
-      (c) => c.hasClass("board-pipeline-proposal-status"));
+    const status = div.querySelector(".board-pipeline-proposal-status");
     if (status) status.textContent = "materialized";
-    if (!div.children.find(
-        (c) => c.hasClass("board-pipeline-proposal-open"))) {
+    if (!div.querySelector(".board-pipeline-proposal-open")) {
       const open = document.createElement("button");
       open.type = "button";
       open.className = "board-pipeline-proposal-open";
