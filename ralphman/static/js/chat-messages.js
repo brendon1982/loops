@@ -1,0 +1,161 @@
+"use strict";
+
+// Chat message-thread rendering (goal CS4): appendMessage, renderMessages
+// and the bubble/body builders, extracted from chat.js. Factory style
+// (like the other view modules): createChatMessagesModule(deps) returns
+// the module's functions; chat.js constructs it once and passes
+// appendMessage / renderMessages through to the stream module and the
+// open path.
+//
+// Closure dependencies are explicit parameters (board-helpers
+// convention):
+//   el        — the chat module's element map (chatMessages is the
+//               scroll container the messages are appended to).
+//   state     — the chat module's state object, passed by reference.
+//               state.seqTracker is the seen-seq set for dedupe on
+//               replay (dom.js createSeqTracker); state.expandedSeqs is
+//               the per-chat expansion state for collapsible tool
+//               bubbles, keyed by message seq. The fields are NOT
+//               duplicated here — syncPanels/open in chat.js reset and
+//               clear them on the shared object.
+//   callbacks — none needed: isAtBottom/scrollBottom are dom.js globals
+//               (stick-to-bottom, 40px threshold) and are called
+//               directly.
+//
+// buildRoleLine / buildUsageReadout / toolResultSummary live in
+// chat-helpers.js; toolCallSummary / toolCallDetail live in
+// tool-bubble.js; renderMarkdown lives in markdown.js; h, clear,
+// textNode, isAtBottom and scrollBottom live in dom.js (all loaded
+// before this file).
+
+function createChatMessagesModule(deps) {
+  const { el, state } = deps;
+
+  // -- tool-call / tool-result bubbles ------------------------------------
+  // Tool activity stays visible but collapsed by default: each bubble is
+  // a <tool-bubble> custom element (static/js/tool-bubble.js) showing a
+  // one-line summary with a toggle to reveal the full payload. The
+  // shared formatting helpers (toolCallSummary, toolCallDetail) live in
+  // tool-bubble.js; the chat-specific result summary (toolResultSummary)
+  // lives in chat-helpers.js.
+
+  // Build a collapsed bubble: a <tool-bubble> element inside a wrapper
+  // div that carries the view's bubble chrome. roleLabel is optional:
+  // pass null to omit the role label (used for tool-call bubbles nested
+  // inside an assistant wrapper that already carries the role label).
+  function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
+    const div = document.createElement("div");
+    div.className = "chat-message chat-message-" + message.role
+      + " chat-message-collapsible chat-message-collapsible-"
+      + message.role;
+    if (roleLabel) {
+      // Tool messages never carry usage, so the readout is a no-op
+      // here; buildRoleLine keeps the role line consistent anyway.
+      div.appendChild(buildRoleLine(message, roleLabel));
+    }
+    // Append first, then configure via the appendChild return value: the
+    // browser upgrades the element on insertion, and the returned node is
+    // the upgraded one, so the property writes land on the live element.
+    const bubble = div.appendChild(document.createElement("tool-bubble"));
+    bubble.summary = summaryText;
+    bubble.detail = detailText;
+    // Restore the user's expansion state for this message (if any) so a
+    // full re-render (e.g. the reconnect refetch) does not collapse
+    // bubbles the user had opened.
+    if (message.seq !== undefined && state.expandedSeqs.has(message.seq)) {
+      bubble.expanded = true;
+    }
+    // Track the expansion per message seq so a full re-render can
+    // restore it. The element dispatches "toggle" on every change;
+    // messages without a seq cannot be tracked.
+    if (message.seq !== undefined) {
+      bubble.addEventListener("toggle", () => {
+        if (bubble.expanded) state.expandedSeqs.add(message.seq);
+        else state.expandedSeqs.delete(message.seq);
+      });
+    }
+    return div;
+  }
+
+  // Build the message body element. Assistant prose is rendered as
+  // Markdown: renderMarkdown() (markdown.js) parses with marked and
+  // sanitizes with DOMPurify, so assigning its output to innerHTML is
+  // the sanctioned path — raw message.content must never reach
+  // innerHTML directly. User messages stay plain text (the user types
+  // what they mean; no Markdown interpretation). Tool results, tool
+  // calls and the compacted marker keep their plain-text rendering
+  // elsewhere in appendMessage().
+  function buildMessageBody(message) {
+    if (message.role === "assistant") {
+      const div = h("div", { class: "chat-message-body chat-message-markdown" });
+      div.innerHTML = renderMarkdown(message.content || "");
+      return div;
+    }
+    return textNode("chat-message-body", message.content || "");
+  }
+
+  // Append one message to the thread, skipping seqs already rendered.
+  function appendMessage(message) {
+    if (!state.seqTracker.shouldProcess(message)) return;
+    let div;
+    if (message.role === "assistant" && Array.isArray(message.tool_calls)
+        && message.tool_calls.length > 0) {
+      // Assistant message carrying tool calls: the wrapper carries the
+      // role label; prose (if any) renders above one collapsed summary
+      // line per call. The inner bubbles get no role label of their own
+      // so the label is not repeated once per tool call.
+      div = h("div", { class: "chat-message chat-message-assistant" });
+      if (message.content) {
+        div.appendChild(buildMessageBody(message));
+      }
+      for (const call of message.tool_calls) {
+        div.appendChild(buildCollapsibleBubble(
+          message, null, toolCallSummary(call), toolCallDetail(call)));
+      }
+      div.insertBefore(buildRoleLine(message, message.role),
+        div.children[0]);
+    } else if (message.role === "tool") {
+      div = buildCollapsibleBubble(
+        message, "tool result", toolResultSummary(message.content),
+        message.content || "");
+      if (message.compacted) {
+        // Goal F3: this result was stripped from the API view (the
+        // model sees a summary instead). The transcript stays whole;
+        // a one-line marker tells the user why.
+        div.classList.add("chat-message-compacted");
+        const marker = document.createElement("div");
+        marker.className = "chat-message-compacted-marker";
+        marker.textContent = "compacted";
+        div.appendChild(marker);
+      }
+    } else {
+      div = h("div", { class: "chat-message chat-message-" + message.role },
+        buildRoleLine(message, message.role),
+        buildMessageBody(message));
+    }
+    // Stick-to-bottom: decide whether to follow *before* appending. The
+    // new message's own height would otherwise push the distance-from-
+    // bottom past the threshold and unpin a view that was already at the
+    // bottom. Scrolling up to read history during a streaming turn must
+    // not be interrupted.
+    const stick = isAtBottom(el.chatMessages);
+    el.chatMessages.appendChild(div);
+    if (stick) scrollBottom(el.chatMessages);
+  }
+
+  // Render messages oldest-to-newest: the first message ends up at the top
+  // of the scroll area, the newest at the bottom. Resets the seen-seq set
+  // so a full re-render (open, reconnect refetch) starts fresh.
+  // Full re-render (open a chat, reconnect refetch): always lands at the
+  // bottom, regardless of where the scroll position was before.
+  function renderMessages(messages) {
+    clear(el.chatMessages);
+    state.seqTracker.reset();
+    for (const message of messages) {
+      appendMessage(message);
+    }
+    scrollBottom(el.chatMessages);
+  }
+
+  return { appendMessage, renderMessages };
+}
