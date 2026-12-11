@@ -1,28 +1,34 @@
-# Progress — Goal H6: innerHTML sweep
+# Progress — Goal MD-A (markdown.js render utility)
 
-## Status: COMPLETE
+## Status: COMPLETE — full suite green
 
-## Item 1 — container wipes (`innerHTML = ""`)
-Verified via grep: no `innerHTML = ""` wipes remain in `ralphman/static/js/`
-(H1 already converted them all). Only remaining hits were the two
-constructor template sites, a comment in dom.js, and vendor code
-(purify.min.js — untouched).
+All deliverables done and verified:
 
-## Item 2 — constructor template assignments
-Chose option (b): added `setTemplate(shadowRoot, template)` to `dom.js`
-(the single place view code touches innerHTML) and adopted it in both
-constructors:
-- `confirm.js` `ConfirmDialogElement` constructor
-- `tool-bubble.js` `ToolBubbleElement` constructor
-Both sites carry a comment noting the markup is static/trusted and that
-dom.js loads before them (script order in `partials/foot.html`).
+- `ralphman/static/partials/foot.html` — vendor script tags
+  (`js/vendor/marked.umd.js`, `js/vendor/purify.min.js`) with a vendoring
+  comment (marked v18.4.1 MIT, DOMPurify 3.5.1 Apache-2.0/MPL-2.0), then
+  `js/markdown.js`, before all module scripts.
+- `ralphman/static/js/markdown.js` — `renderMarkdown(text)`: null-safe
+  (`null`/`undefined` -> `""`), marked.parse -> DOMPurify.sanitize only,
+  conservative marked options, plain-script style like format.js.
+- `ralphman/tests/dom-shim.js` — shim window is now self-referential
+  (`win.window = win`), which is what DOMPurify's factory needs to resolve
+  its window in a vm context. With that, `DOMPurify.isSupported === true`
+  and sanitize works against the shim (script stripped, onerror stripped,
+  javascript: hrefs dropped).
+- `ralphman/tests/load.js` — loads `vendor/marked.umd.js` and
+  `vendor/purify.min.js` unmodified into a nested vm context whose global
+  is the shim window, copies `marked`/`DOMPurify` into the main context,
+  loads `markdown.js` with the client modules, and exports
+  `renderMarkdown`, `marked`, `DOMPurify` via `__exports`.
+- `ralphman/tests/markdown.test.js` — 13 tests: headings, bold/italic/
+  inline code, fenced code, ul/ol, links render + `javascript:`
+  neutralized, raw `<script>` and `<img onerror=...>` inert,
+  null/undefined/empty -> "", realistic multi-paragraph end-to-end.
+  Auto-registered in `run-all.js` (it globs `*.test.js`).
 
-## Tests
-- `dom.test.js`: added a `setTemplate()` describe block (template lands
-  in the shadow root; previous content replaced).
-- `load.js`: exports `setTemplate` to test contexts.
-- Full suite: `python run_tests.py` → 17/17 test files passed, RESULT: PASS.
+## Verification
 
-## Definition of done
-No `innerHTML` writes remain in `ralphman/static/js/` outside `dom.js`
-(verified by grep, excluding vendor). Suite green.
+- `node tests/run-all.js` -> 18/18 test files passed, RESULT: PASS.
+- `python run_tests.py` -> RESULT: PASS (js: PASS).
+- No vendor files edited; no view code changed (chat.js untouched).

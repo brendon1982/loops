@@ -7,6 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { FakeElement, sharedCustomElements } = require("./harness.js");
+const { createShimWindow } = require("./dom-shim.js");
 
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
 const STATIC_DIR = path.join(__dirname, "..", "static");
@@ -77,8 +78,23 @@ function loadClientModules() {
       if (opts && opts.detail !== undefined) this.detail = opts.detail;
     }
   };
+  // Vendored browser libraries (marked + DOMPurify), loaded before the
+  // client modules — mirroring the <script> order in foot.html. DOMPurify's
+  // UMD factory resolves its window via `typeof window > 'u' ? null : window`,
+  // so it needs a real-ish window global; the dom-shim provides one. The
+  // vendor files are run unmodified in a nested context whose global IS the
+  // shim window, then their globals are copied into the main context.
+  const shimWin = createShimWindow();
+  const vendorCtx = vm.createContext(shimWin);
+  const VENDOR_JS = path.join(STATIC_JS, "vendor");
+  for (const file of ["marked.umd.js", "purify.min.js"]) {
+    const code = fs.readFileSync(path.join(VENDOR_JS, file), "utf-8");
+    vm.runInContext(code, vendorCtx, { filename: file });
+  }
+  context.marked = vm.runInContext("marked", vendorCtx);
+  context.DOMPurify = vm.runInContext("DOMPurify", vendorCtx);
   vm.createContext(context);
-  for (const file of ["api.js", "dom.js", "format.js", "registry.js", "confirm.js",
+  for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
                       "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
@@ -93,6 +109,7 @@ function loadClientModules() {
     "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
+    "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
