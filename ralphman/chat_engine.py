@@ -79,7 +79,7 @@ def stripped_tool_call_ids(compactions) -> set:
 
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
-                        strip_compacted: bool = False) -> list[dict]:
+                        strip_compacted: bool = True) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -91,32 +91,88 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     reuses this function without it, so its trimmed history is unaffected.
 
     ``compactions`` (goal F1) is the optional list of recorded compactions
-    (see :meth:`chats.ChatStore.list_compactions`). When present, the
-    builder knows which tool messages were compacted away; with
-    ``strip_compacted`` off (the default) the output is unchanged - the
-    builder only *identifies* the stripped messages. Goal F3 flips the
-    wiring: it passes the chat's compactions and turns stripping on, so
-    tool messages whose ``tool_call_id`` is in the compacted set are
-    dropped from the API view (the stored transcript stays whole).
+    (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turns the
+    identification into behaviour: with ``strip_compacted`` on (the
+    default) tool messages whose ``tool_call_id`` is in the compacted set
+    are dropped from the API view, and the assistant ``tool_calls``
+    arrays are edited to stay group-consistent (the hard constraint:
+    OpenAI-compatible endpoints reject orphan tool messages or orphan
+    ``tool_calls`` entries). The stored transcript is never touched.
+
+    Group rules (goal F3):
+
+    1. A stripped tool result's message is omitted from the API list.
+    2. An assistant message whose ``tool_calls`` entries all point at
+       stripped results loses those entries; when the array empties and
+       the message's content is empty, the whole message is omitted.
+    3. When only some entries are stripped, the array is edited down to
+       the survivors and the message stays.
+    4. The compact tool's own result message (carrying the summary) is
+       never stripped: its ``tool_call_id`` is never in the compacted
+       set (the compact tool refuses to compact its own group), so it
+       keeps its assistant message intact by construction.
     """
     system = chat_system_prompt(settings)
     if chat_context:
         system = system + "\n\n" + chat_context
     messages = [{"role": "system", "content": system}]
-    compacted = stripped_tool_call_ids(compactions) if compactions else set()
-    for message in history:
+    compacted = (stripped_tool_call_ids(compactions)
+                 if strip_compacted and compactions else set())
+    if not compacted:
+        # No compactions: the plain path, unchanged from before goal F3.
+        for message in history:
+            entry = {"role": message["role"],
+                     "content": message.get("content") or ""}
+            if message.get("tool_calls"):
+                entry["tool_calls"] = message["tool_calls"]
+            if message.get("tool_call_id"):
+                entry["tool_call_id"] = message["tool_call_id"]
+            messages.append(entry)
+        return messages
+
+    def _is_stripped(message) -> bool:
+        """True when this stored tool result was compacted away."""
         tool_call_id = message.get("tool_call_id")
-        if (strip_compacted and compacted
+        return (message.get("role") == "tool"
                 and tool_call_id is not None
-                and str(tool_call_id) in compacted):
-            # Goal F3's stripping path: this tool result was compacted
-            # away. Not reached with the default flag (off).
+                and str(tool_call_id) in compacted)
+
+    def _surviving_calls(message) -> list:
+        """The assistant message's tool_calls minus the stripped ones."""
+        calls = message.get("tool_calls") or []
+        return [call for call in calls
+                if str(call.get("id")) not in compacted]
+
+    for message in history:
+        if _is_stripped(message):
+            # Rule 1: the compacted tool result is omitted entirely.
             continue
-        entry = {"role": message["role"], "content": message.get("content") or ""}
+        if message.get("role") == "assistant" and message.get("tool_calls"):
+            survivors = _surviving_calls(message)
+            if not survivors:
+                # Rule 2: every call's result was stripped. Drop the
+                # whole message when its content is empty; keep it as a
+                # plain message otherwise (content still matters).
+                if not (message.get("content") or "").strip():
+                    continue
+                messages.append({"role": "assistant",
+                                 "content": message.get("content") or ""})
+                continue
+            entry = {"role": "assistant",
+                     "content": message.get("content") or ""}
+            if len(survivors) == len(message["tool_calls"]):
+                entry["tool_calls"] = message["tool_calls"]
+            else:
+                # Rule 3: edit the array down to the survivors.
+                entry["tool_calls"] = survivors
+            messages.append(entry)
+            continue
+        entry = {"role": message["role"],
+                 "content": message.get("content") or ""}
         if message.get("tool_calls"):
             entry["tool_calls"] = message["tool_calls"]
-        if tool_call_id:
-            entry["tool_call_id"] = tool_call_id
+        if message.get("tool_call_id"):
+            entry["tool_call_id"] = message["tool_call_id"]
         messages.append(entry)
     return messages
 
@@ -466,7 +522,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # Goal 5: inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.
     chat_context = resolve_chat_context(store, chat_id)
-    messages = build_chat_messages(history, settings, chat_context=chat_context)
+    # Goal F3: the API view is built from the stored history minus the
+    # compacted tool results. The compaction list is loaded at turn
+    # start and refreshed after every successful compact tool call so a
+    # mid-turn compaction takes effect on the next model call.
+    compactions = _load_compactions(store, chat_id)
+    messages = build_chat_messages(
+        history, settings, chat_context=chat_context,
+        compactions=compactions, strip_compacted=True)
 
     reply = ""
     # The chat does not limit how many tool-call rounds a turn may take:
@@ -611,11 +674,24 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                                 "intent": key,
                                 "count": state.same_count,
                             })
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": call_id,
-                    "content": result,
-                })
+                # Goal F3: a successful compact tool call records a
+                # compaction; refresh the turn's compaction list and
+                # rebuild the API message list from the store so the
+                # next model call sees the stripped conversation with
+                # the summary anchored. The stored transcript is
+                # untouched - only the in-memory API view changes.
+                if name == "compact" and not result.startswith("error:"):
+                    compactions = _load_compactions(store, chat_id)
+                    history = store.list_messages(chat_id)
+                    messages = build_chat_messages(
+                        history, settings, chat_context=chat_context,
+                        compactions=compactions, strip_compacted=True)
+                else:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": result,
+                    })
                 _add("tool", result, tool_call_id=call_id)
             if stop_requested:
                 # The ladder hit the chat stop threshold: end the turn with
@@ -636,6 +712,18 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     _add("assistant", reply, usage=usage)
     emit("turn_completed", {"chatId": chat_id})
     return {"reply": reply}
+
+
+def _load_compactions(store, chat_id: str) -> list:
+    """Return the chat's recorded compactions, or an empty list.
+
+    A vanished chat or an unreadable table must never break a turn:
+    the API view simply falls back to the unstripped history.
+    """
+    try:
+        return store.list_compactions(chat_id)
+    except Exception:  # noqa: BLE001 - no compactions: no stripping
+        return []
 
 
 def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:

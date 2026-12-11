@@ -329,6 +329,16 @@ function createChatModule(deps) {
       div = buildCollapsibleBubble(
         message, "tool result", toolResultSummary(message.content),
         message.content || "");
+      if (message.compacted) {
+        // Goal F3: this result was stripped from the API view (the
+        // model sees a summary instead). The transcript stays whole;
+        // a one-line marker tells the user why.
+        div.classList.add("chat-message-compacted");
+        const marker = document.createElement("div");
+        marker.className = "chat-message-compacted-marker";
+        marker.textContent = "compacted";
+        div.appendChild(marker);
+      }
     } else {
       div = document.createElement("div");
       div.className = "chat-message chat-message-" + message.role;

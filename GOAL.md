@@ -1,81 +1,83 @@
-# Goal F2: The `compact` tool — model-chosen compaction with summary
+# Goal F3: Strip compacted tool results from the API message view
 
-Second goal of the compaction series (F1–F4). Depends on F1 (storage
-for compaction markers).
+Third goal of the compaction series (F1–F4). Depends on F1 (storage)
+and F2 (the tool that records compactions).
 
-The model gets a `compact` tool. It chooses which tool results to drop
-from the conversation by their `tool_call_id`s and supplies a summary
-as a parameter. The summary is embedded in the tool's own result
-message; the chosen tool results are recorded as stripped (F1's
-storage) so the API view can drop them (F3 does the dropping).
+With compactions recorded, the API view of the conversation must
+actually shrink: `build_chat_messages` drops the compacted tool
+results (and any assistant `tool_calls` entries that pointed only at
+stripped results) and keeps the summary anchored in the compact tool's
+result message. The stored transcript is untouched — the UI still
+shows everything.
 
-## The contract (settled design)
+## The hard constraint: group atomicity
 
-Given tool results A, B, C in the conversation, the model calls
-`compact(tool_call_ids=["A", "B"], summary="...")`. After the call:
+OpenAI-compatible endpoints reject conversations where a `tool`
+message lacks a matching `tool_calls` entry in the preceding assistant
+message, or vice versa. Stripping therefore works in **groups**: an
+assistant message's `tool_calls` array and its tool results move
+together.
 
-- the compact tool's result message carries the summary (anchored at
-  the right point in the conversation chronologically);
-- A and B are recorded as compacted; C is untouched;
-- the assistant message carrying the compact call stays intact (the
-  API requires every `tool_calls` entry to have a matching `tool`
-  reply).
+Rules for the builder:
+
+1. A stripped tool result's message is omitted from the API list.
+2. If an assistant message's `tool_calls` array contains entries
+   whose results were all stripped, those entries are removed from
+   the array; if that empties the array and the message's content is
+   empty, the whole assistant message is omitted.
+3. If *some* entries of an array survive, the array is edited down to
+   the survivors (the message itself stays).
+4. The compact tool's own message (carrying the summary) is never
+   stripped and always keeps its assistant message intact.
+5. Multiple compactions accumulate: each recorded compaction applies.
 
 ## What to build
 
-1. **Tool spec** (`tools/`, new module following the `chat_rename`
-   pattern — spec + execute + metadata):
-   - parameters: `tool_call_ids` (array of strings, required),
-     `summary` (string, required);
-   - the tool needs the chat's message history and the compaction
-     store. Follow `chat_rename`'s injection pattern: the chat engine
-     passes `chat_id` and a callable (built per turn from the turn's
-     store) into `execute_tool`; other tools ignore both.
+1. **`build_chat_messages`** (`ralphman/chat_engine.py`): accept the
+   recorded compactions (F1's `list_compactions`) and apply the rules
+   above. F1 added the identification ability; this goal flips the
+   behaviour on and implements the group editing.
 
-2. **Validation — the tool must never half-apply:**
-   - every id must match a stored tool message in this chat; unknown
-     ids → an error result listing the valid ids (the model
-     self-corrects next step), nothing recorded;
-   - the compact call's own id cannot be selected (it does not exist
-     yet — trivially true, but validate anyway);
-   - ids already compacted → error "already compacted", listing what
-     is still available;
-   - **keep-recent guard:** selecting the most recent tool-result
-     group (the current turn's in-flight results) → refuse with
-     feedback explaining the rule, so the model keeps the results it
-     may still need;
-   - `summary` length cap (a few KB): over the cap → error asking for
-     a shorter summary. The summary is the model's own output; an
-     unbounded one defeats the purpose.
+2. **Turn wiring** (`run_chat_turn`): load the chat's compactions at
+   turn start and pass them to the builder. Mid-turn compaction (the
+   model calls `compact` during a tool round) must take effect on the
+   *next* model call in the same turn: after a successful compact tool
+   execution, refresh the turn's compaction list and rebuild (or
+   surgically update) the in-memory `messages` list accordingly. The
+   simplest correct approach: rebuild the API message list from the
+   store + compactions after each compact tool result, replacing the
+   in-memory list.
 
-3. **Success path:** record the compaction via F1's store API
-   (`record_compaction`), and return a small confirmation result:
-   what was compacted (ids/labels), the summary echoed back, and an
-   estimate of tokens saved if cheaply computable (e.g. character
-   counts of the stripped results vs the summary). Keep the result
-   small — it costs tokens too.
+3. **UI rendering** (minimal): the chat view should show stripped
+   tool results as collapsed/"compacted" rather than vanishing — the
+   transcript stays whole for the user. `get_chat` / the message
+   events can carry the compaction info (e.g. a `compacted` flag on
+   the message or a per-chat compaction list); `chat.js` renders a
+   small marker on the bubble. Keep this minimal — a one-line
+   indicator, no new interactions.
 
-4. **Registry wiring:** add the tool to `tools/chat_registry.py`'s
-   TOOLS (chat-only; not the loop or agent registries).
-
-5. **Tests:**
-   - happy path: two ids selected, compaction recorded, confirmation
-     result carries the summary;
-   - each validation failure returns the right error and records
-     nothing;
-   - summary cap enforced;
-   - the tool is in the chat registry's specs and absent from the
-     loop/agent registries.
+4. **Tests:**
+   - builder: single compaction strips the right messages and edits
+     the assistant array correctly (all-stripped, partially-stripped,
+     empty-content cases);
+   - builder: two accumulated compactions both apply;
+   - turn: a fake model that calls `compact` mid-turn sees the
+     stripped list on its next call (assert on the messages the fake
+     `chat_fn` receives);
+   - the stored transcript is unchanged after a turn with
+     compaction;
+   - UI: a compacted tool bubble renders the marker.
 
 ## Constraints
 
-- The tool never deletes or modifies stored messages — it only
-  records compactions (F1's API).
-- Stdlib only, matching the tools package conventions.
+- Never delete or modify stored messages; stripping is API-view only.
+- The API message list must always be group-consistent (no orphan
+  tool messages or orphan tool_calls entries) — this is the invariant
+  the tests must prove hardest.
 - Full test suite must pass (`python run_tests.py`).
 
 ## Definition of done
 
-- The model can call `compact` with valid ids and a summary; the
-  compaction is recorded; every invalid selection is refused with
-  actionable feedback and no side effects.
+- After a compaction, subsequent model calls in the same turn and all
+  later turns see the stripped conversation with the summary anchored;
+  the UI transcript remains complete with compacted markers.

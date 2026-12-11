@@ -53,11 +53,45 @@ def get_chat(chat_id: str) -> dict:
     store = paths.get_chat_store()
     chat = store.get_chat(chat_id)
     chat["messages"] = store.list_messages(chat_id)
+    # Goal F3: mark the tool results that were compacted away from the
+    # API view so the UI can render a small "compacted" indicator on the
+    # bubble. The stored transcript stays whole - this is display-only.
+    _mark_compacted_messages(store, chat_id, chat["messages"])
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
     context_usage = _latest_context_usage(chat["messages"])
     if context_usage is not None:
         chat["contextUsage"] = context_usage
     return chat
+
+
+def _mark_compacted_messages(store, chat_id: str,
+                             messages: list[dict]) -> None:
+    """Set ``compacted=True`` on tool messages whose result was stripped.
+
+    Goal F3: the API view drops compacted tool results, but the UI must
+    still show them - flagged instead of vanished. The flag is derived
+    from the chat's recorded compactions (goal F1's store API); when the
+    lookup fails (unreadable table) no message is flagged rather than
+    breaking the chat view.
+    """
+    try:
+        compactions = store.list_compactions(chat_id)
+    except Exception:  # noqa: BLE001 - no compactions: no flags
+        return
+    compacted_ids = set()
+    for compaction in compactions or []:
+        try:
+            tool_call_ids = compaction.get("tool_call_ids") or []
+        except AttributeError:
+            continue
+        compacted_ids.update(str(t) for t in tool_call_ids)
+    if not compacted_ids:
+        return
+    for message in messages:
+        if (message.get("role") == "tool"
+                and message.get("tool_call_id") is not None
+                and str(message["tool_call_id"]) in compacted_ids):
+            message["compacted"] = True
 
 
 def _latest_context_usage(messages: list[dict]) -> dict | None:

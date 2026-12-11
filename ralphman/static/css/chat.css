@@ -173,6 +173,16 @@
 
 .chat-message-user .chat-message-role { color: var(--accent); }
 
+/* Goal F3: a tool result that was compacted away from the API view.
+   The bubble stays in the transcript; a small marker line tells the
+   user the model now sees a summary instead of this result. */
+.chat-message-compacted-marker {
+  margin-top: 3px;
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
 .chat-message-body {
   margin: 3px 0 0;
   font-family: ui-monospace, Consolas, monospace;

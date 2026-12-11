@@ -220,6 +220,30 @@ class ChatEndpointsTest(unittest.TestCase):
             "percent": 33,
         })
 
+    def test_get_chat_marks_compacted_tool_messages(self):
+        # Goal F3: tool results whose tool_call_id was compacted carry
+        # a ``compacted`` flag so the UI can render a marker; the
+        # stored transcript stays whole and unflagged messages are
+        # untouched.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        paths.chat_store.add_message(chat_id, "user", "do the thing")
+        paths.chat_store.add_message(
+            chat_id, "tool", "result one", tool_call_id="call_1")
+        paths.chat_store.add_message(
+            chat_id, "tool", "result two", tool_call_id="call_2")
+        paths.chat_store.record_compaction(
+            chat_id, ["call_1"], "ran the thing")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        flags = {m["tool_call_id"]: m.get("compacted", False)
+                 for m in body["messages"] if m["role"] == "tool"}
+        self.assertEqual(flags, {"call_1": True, "call_2": False})
+        # The stored messages are unchanged: no flag was persisted.
+        stored = paths.chat_store.list_messages(chat_id)
+        self.assertNotIn("compacted", stored[1])
+
     def test_get_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope")
         self.assertEqual(status, 404)

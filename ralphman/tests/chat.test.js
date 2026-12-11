@@ -904,6 +904,42 @@ describe("Chat view", () => {
     expect(messages[3].textContent).toContain("There is one file.");
   });
 
+  it("renders a compacted marker on a compacted tool result bubble", async () => {
+    // Goal F3: a tool result stripped from the API view (carrying the
+    // ``compacted`` flag from get_chat) stays in the transcript with a
+    // one-line marker; unflagged tool results carry no marker.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "list files" },
+          { seq: 2, role: "tool", tool_call_id: "call_1",
+            content: "total 0", compacted: true },
+          { seq: 3, role: "tool", tool_call_id: "call_2",
+            content: "# Goal" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(3);
+    // The compacted bubble carries the marker class and the label.
+    const compacted = messages[1];
+    expect(compacted.hasClass("chat-message-compacted")).toBeTruthy();
+    const marker = compacted.find(
+      (c) => c.hasClass("chat-message-compacted-marker"));
+    expect(marker).toBeTruthy();
+    expect(marker.textContent).toBe("compacted");
+    // The unflagged tool result carries no marker.
+    const plain = messages[2];
+    expect(plain.hasClass("chat-message-compacted")).toBeFalsy();
+    expect(plain.find(
+      (c) => c.hasClass("chat-message-compacted-marker"))).toBeFalsy();
+  });
+
   it("labels an assistant message with multiple tool calls only once", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
