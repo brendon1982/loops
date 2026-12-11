@@ -150,4 +150,12 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     choices = response.get("choices") or []
     if not choices:
         raise RuntimeError(f"no choices in response: {response}")
-    return choices[0].get("message") or {}
+    message = dict(choices[0].get("message") or {})
+    # Surface the response's ``usage`` object (prompt/completion/total
+    # token counts) alongside the assistant message so callers can see
+    # context consumption. The raw dict is attached verbatim; when the
+    # response omits ``usage`` the key is set to None ("unknown") so
+    # consumers can distinguish it from a real zero. Callers that only
+    # read ``content``/``tool_calls`` are unaffected.
+    message["usage"] = response.get("usage")
+    return message
