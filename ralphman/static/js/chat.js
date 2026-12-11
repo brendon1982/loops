@@ -679,9 +679,9 @@ function createChatModule(deps) {
     const li = el.chatList.querySelector(
       '[data-chat-id="' + chatId + '"]');
     if (!li) return;
-    const titleSpan = li.find((c) => c.hasClass("chat-item-title"));
+    const titleSpan = li.querySelector(".chat-item-title");
     if (!titleSpan) return;
-    const button = li.find((c) => c.hasClass("item-button"));
+    const button = li.querySelector(".item-button");
     if (button) setItemTitle(button, titleSpan, title);
     else titleSpan.textContent = title || "Chat";
   }

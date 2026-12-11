@@ -1393,10 +1393,15 @@ describe("Chat view", () => {
 
   it("chat_updated renames the list item without throwing in the browser DOM", async () => {
     // The real stream swallows handler exceptions and logs them via
-    // console.error (events.js dispatch); the stub mirrors that. In a
-    // real browser `children` is an HTMLCollection with no .find(), so
-    // updateListItemTitle() throws and the rename is silently lost —
-    // this test captures the console.error the stream logs and asserts
+    // console.error (events.js dispatch); the stub mirrors that. The
+    // harness's FakeElement is deliberately more permissive than a real
+    // browser (it carries test helpers like .find()/.hasClass()), so a
+    // handler that calls a method a real Element lacks would pass here
+    // and only break in production. To close that gap, every node in
+    // the chat list is wrapped in a Proxy whose `get` throws for
+    // properties a real Element does not have (find/hasClass/findAll/
+    // text/...), so the handler throws exactly as it would in a browser.
+    // This test captures the console.error the stream logs and asserts
     // the rename still landed in the DOM.
     setup([
       { method: "GET", url: "/api/chats",
@@ -1405,6 +1410,23 @@ describe("Chat view", () => {
         body: { ...CHAT_C1, messages: CHAT_C1.messages.map((m) => ({ ...m })) } },
     ]);
     await chat.refresh();
+    // Methods a real Element does not have: calling them on a node
+    // returned by a query method must throw, like in a browser.
+    const nonElementMethods = new Set([
+      "find", "findAll", "hasClass", "text", "fullText",
+    ]);
+    const strict = (node) => new Proxy(node, {
+      get(target, prop) {
+        if (typeof prop === "string" && nonElementMethods.has(prop)) {
+          throw new TypeError(
+            "browser-breaking call: Element has no '" + prop + "'");
+        }
+        return target[prop];
+      },
+    });
+    const list = dom.getElementById("chat-list");
+    const originals = Array.from(list.children);
+    list._children = originals.map(strict);
     const errors = [];
     const realError = console.error;
     console.error = (...args) => { errors.push(args); };
@@ -1412,6 +1434,7 @@ describe("Chat view", () => {
       streamStub.emit("chat_updated", { chatId: "c1", title: "Renamed" });
     } finally {
       console.error = realError;
+      list._children = originals;
     }
     // The handler must not have thrown: zero swallowed errors...
     expect(errors).toHaveLength(0);
