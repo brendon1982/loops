@@ -228,6 +228,80 @@ describe("Event stream", () => {
     expect(seen[0].title).toBe("Renamed");
   });
 
+  it("registers a listener for every known chat event type", () => {
+    // Regression (goal 56): context_usage was missing from KNOWN_EVENTS,
+    // so no listener was ever attached for it and the chat view's meter
+    // subscriber was never fed — the browser silently dropped the frames.
+    // Every type the server publishes on the chat stream must be wired.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    stream.attach("c1");
+    const source = sources[0];
+    for (const type of ["message", "turn_started", "turn_completed",
+                        "turn_cancelled", "turn_error",
+                        "duplicate_warning", "duplicate_blocked",
+                        "chat_updated", "context_usage"]) {
+      expect(source.listeners[type]).toBeTruthy();
+      expect(source.listeners[type].length > 0).toBeTruthy();
+    }
+  });
+
+  it("dispatches context_usage events on the chat stream", () => {
+    // The engine publishes the token usage of every model call as
+    // context_usage; the frame must reach subscribers through the real
+    // EventSource wiring (goal 56 regression).
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("context_usage", (payload) => seen.push(payload));
+    stream.attach("c1");
+    sources[0].fire("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 300,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].chatId).toBe("c1");
+    expect(seen[0].promptTokens).toBe(42000);
+    expect(seen[0].contextWindow).toBe(128000);
+  });
+
+  it("reconnect payload carries contextUsage from the refetch", async () => {
+    // Goal 56: after a dropped SSE connection the meter must reconcile
+    // from the refetched record, so the reconnect payload carries the
+    // chat's stored contextUsage alongside messages and turnRunning.
+    setup([
+      { method: "GET", url: "/api/chats/c1",
+        body: Object.assign({}, CHAT_C1, {
+          contextUsage: { promptTokens: 42000, contextWindow: 128000,
+                          percent: 33 },
+        }) },
+    ]);
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const reconnects = [];
+    stream.subscribe("reconnect", (payload) => reconnects.push(payload));
+    stream.attach("c1");
+    sources[0].fireOpen();
+    await flush();
+    await flush();
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].contextUsage).toEqual({
+      promptTokens: 42000, contextWindow: 128000, percent: 33,
+    });
+  });
+
+  it("reconnect payload reports null contextUsage when the record has none", async () => {
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const reconnects = [];
+    stream.subscribe("reconnect", (payload) => reconnects.push(payload));
+    stream.attach("c1");
+    sources[0].fireOpen();
+    await flush();
+    await flush();
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].contextUsage).toBeNull();
+  });
+
   it("close() closes the stream", () => {
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });

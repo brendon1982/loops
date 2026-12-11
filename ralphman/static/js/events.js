@@ -15,6 +15,7 @@
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
   "duplicate_warning", "duplicate_blocked", "chat_updated",
+  "context_usage",
 ];
 
 // Event types the server publishes on board-scoped channels: card
@@ -71,6 +72,10 @@ function createEventStream(deps) {
           chatId: chat.id,
           messages: chat.messages,
           turnRunning: Boolean(chat.turnRunning),
+          // The refetched record carries the latest stored context usage
+          // (goal 49), so the UI can reconcile the context meter after a
+          // dropped SSE connection instead of keeping a stale value.
+          contextUsage: chat.contextUsage || null,
         });
       })
       .catch(() => {

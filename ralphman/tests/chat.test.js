@@ -691,6 +691,57 @@ describe("Chat view", () => {
     expect(messages[0].textContent).toContain("hello");
   });
 
+  it("reconciles the context meter on the reconnect event", async () => {
+    // Goal 56: after a dropped SSE connection the meter must reconcile
+    // from the refetched record instead of keeping a stale value.
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // A live event set the meter mid-turn...
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 0,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(contextMeter().textContent)
+      .toBe("Context: 42k / 128k (33%)");
+    // ...the connection dropped and reconnected: the reconnect payload
+    // carries the refetched record's stored usage, and the meter shows it.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      messages: CHAT_C1.messages,
+      contextUsage: { promptTokens: 64000, contextWindow: 128000,
+                      percent: 50 },
+    });
+    await flush();
+    expect(contextMeter().hidden).toBeFalsy();
+    expect(contextMeter().textContent)
+      .toBe("Context: 64k / 128k (50%)");
+  });
+
+  it("hides the context meter on reconnect when the record has no usage", async () => {
+    // A reconnect for a chat whose stored record carries no usage hides
+    // the meter (same discipline as the chat-open path: no ghost values).
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 0,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(contextMeter().hidden).toBeFalsy();
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      messages: CHAT_C1.messages,
+      contextUsage: null,
+    });
+    await flush();
+    expect(contextMeter().hidden).toBeTruthy();
+  });
+
   it("shows a system line for duplicate ladder events", async () => {
     setup();
     await chat.refresh();
@@ -1403,6 +1454,66 @@ describe("Chat view", () => {
     });
     expect(contextMeter().textContent)
       .toBe("Context: 96k / 128k (75%)");
+  });
+
+  it("updates the meter from a context_usage frame through the real event stream", async () => {
+    // Regression (goal 56): the meter tests above emit via streamStub
+    // directly, bypassing events.js — which is why the missing
+    // context_usage listener in KNOWN_EVENTS was never caught. This test
+    // wires the REAL createEventStream (with a fake EventSource) to the
+    // chat module, so a frame delivered to the stream reaches
+    // renderContextMeter through the production wiring.
+    setup();
+    const sources = [];
+    ctx.EventSource = class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.listeners = {};
+        this.closed = false;
+        sources.push(this);
+      }
+      addEventListener(type, handler) {
+        (this.listeners[type] = this.listeners[type] || []).push(handler);
+      }
+      close() { this.closed = true; }
+      fire(type, payload) {
+        const event = { data: JSON.stringify(payload) };
+        for (const fn of (this.listeners[type] || []).slice()) fn(event);
+      }
+    };
+    const stream = ctx.createEventStream({ api: ctx.api });
+    chat = ctx.createChatModule({
+      api: ctx.api, el: {
+        chatList: dom.getElementById("chat-list"),
+        chatEmpty: dom.getElementById("chat-empty"),
+        chatThread: dom.getElementById("chat-thread"),
+        chatTitle: dom.getElementById("chat-title"),
+        chatContextMeter: dom.getElementById("chat-context-meter"),
+        chatMessages: dom.getElementById("chat-messages"),
+        chatInput: dom.getElementById("chat-input"),
+        chatMessage: dom.getElementById("chat-message"),
+        btnSendChat: dom.getElementById("btn-send-chat"),
+        btnDeleteChat: dom.getElementById("btn-delete-chat"),
+        btnStopChat: dom.getElementById("btn-stop-chat"),
+      },
+      confirm: (message, options) => confirmDialog.ask(message, options),
+      stream,
+    });
+    chat.wire();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // The stream attached to the chat and the fake EventSource exists.
+    expect(sources).toHaveLength(1);
+    // A context_usage frame arrives on the SSE stream: the meter updates
+    // in place, no chat switch needed.
+    sources[0].fire("context_usage", {
+      chatId: "c1", promptTokens: 42000, completionTokens: 300,
+      contextWindow: 128000, percent: 33,
+    });
+    expect(contextMeter().hidden).toBeFalsy();
+    expect(contextMeter().textContent)
+      .toBe("Context: 42k / 128k (33%)");
   });
 
   it("colours the context meter by threshold", async () => {

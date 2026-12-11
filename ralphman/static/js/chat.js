@@ -125,6 +125,11 @@ function createChatModule(deps) {
       renderMessages(payload.messages || []);
       setTurnRunning(Boolean(payload.turnRunning));
       if (!payload.turnRunning) setMessage("");
+      // Reconcile the context meter from the refetched record (goal 49):
+      // without this the meter keeps its stale value until the user
+      // switches chats and back. Same discipline as the chat-open path;
+      // live `context_usage` events override it afterwards.
+      renderContextMeter(payload.contextUsage || null);
     });
 
     // Safety net for missed terminal events: the server's event bus drops
