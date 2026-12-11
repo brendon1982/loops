@@ -13,7 +13,22 @@ const NEW_GOAL_TEMPLATE = [
 ].join("\n");
 
 function createGoalsModule(deps) {
-  const { api, el, confirm: confirmFn } = deps;
+  const { api, confirm: confirmFn } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    goalList: byId("goal-list"),
+    editorPanel: byId("editor-panel"),
+    editorTitle: byId("editor-title"),
+    goalName: byId("goal-name"),
+    goalContent: byId("goal-content"),
+    editorMessage: byId("editor-message"),
+    btnNew: byId("btn-new"),
+    btnSave: byId("btn-save"),
+    btnDelete: byId("btn-delete"),
+    btnClose: byId("btn-close"),
+  };
 
   const state = {
     goals: [],
@@ -148,14 +163,22 @@ function createGoalsModule(deps) {
   }
 
   function wire() {
-    document.getElementById("btn-new").addEventListener("click", () => {
+    el.btnNew.addEventListener("click", () => {
       openEditor("New Goal", "", NEW_GOAL_TEMPLATE);
       el.goalName.disabled = false;
     });
-    document.getElementById("btn-save").addEventListener("click", save);
-    document.getElementById("btn-delete").addEventListener("click", remove);
-    document.getElementById("btn-close").addEventListener("click", closeEditor);
+    el.btnSave.addEventListener("click", save);
+    el.btnDelete.addEventListener("click", remove);
+    el.btnClose.addEventListener("click", closeEditor);
   }
 
   return { refresh, render, open, save, remove, closeEditor, wire, state };
 }
+
+// Registration (registry.js): main.js constructs, wires and refreshes this
+// module by iterating the registry; the goals view refreshes every 5s.
+registerView("goals", createGoalsModule, {
+  viewId: "goals-view",
+  refresh: (mod) => mod.refresh(),
+  intervals: [{ ms: 5000, run: (mod) => mod.refresh() }],
+});

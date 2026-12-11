@@ -86,3 +86,10 @@ function renderList(container, items, keyFn, buildItem) {
 function clear(container) {
   for (const child of [...container.children]) container.removeChild(child);
 }
+
+// byId(id) — resolve an element by id. View modules use this to resolve
+// their own elements at construction time instead of receiving them via a
+// shared el map in main.js.
+function byId(id) {
+  return document.getElementById(id);
+}

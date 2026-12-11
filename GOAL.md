@@ -1,70 +1,80 @@
-# Goal: Adopt dom.js in the remaining view modules
+# Goal: View registration convention — shrink main.js and decentralise the el map
 
-The board now renders its lists through `dom.js`'s keyed
-`renderList()`. The other views still hand-roll element construction
-and full `innerHTML = ""` rebuilds: `chat.js` (sidebar list),
-`runs.js` (run list, iteration list), `goals.js` (goal file list),
-`settings.js` (pipeline steps). This goal migrates those list renders
-to `dom.js` so the whole client follows one consistent shape — the
-point being that agents writing new views copy the established pattern
-instead of inventing a seventh style.
+`main.js` is the composition root and has grown into a god-object: an
+`el` map of ~150 `document.getElementById` calls covering every view's
+elements, plus explicit construction, wiring, refresh, and interval
+setup for all six view modules. Adding a view means touching
+`main.js` in four places (el entries, module construction, wire call,
+refresh/interval calls) — six touch points in total across files. For
+agents writing new views, that's a lot of places to miss one.
+
+This goal introduces a registration convention so a new view is one
+new file + one partial + one nav button, and moves each module's
+element-id resolution into the module itself.
 
 ## What to build
 
-1. **`chat.js` — sidebar list (`renderList`, ~line 313).** Migrate to
-   `dom.js`'s `renderList()` keyed by chat id. Keep the existing
-   two-line item layout and the active-chat highlighting.
+1. **A registration mechanism.** Each view module declares itself
+   instead of `main.js` knowing every module by name. Suggested shape
+   (adapt as needed, but keep it this small): each module file calls
+   `registerView(name, factory, meta)` where `meta` carries what
+   `main.js` currently special-cases — e.g. `onShow` behaviour (which
+   views refresh when navigated to) and any periodic-refresh interval.
+   The registry itself can live in `dom.js` or a tiny new
+   `registry.js` — your call, but it must be loaded before the modules
+   in `foot.html`.
 
-2. **`runs.js` — run list (`renderRunList`) and iteration list
-   (`renderIterationList`).** Migrate both to keyed `renderList()`
-   (keyed by run id / iteration number). Keep the selection state
-   behaviour (selecting a run renders its iterations; closing a run
-   re-renders the list).
+2. **Move element-id resolution into each module.** Each module
+   resolves its own elements (at wire time or construction time —
+   pick one and be consistent) instead of receiving them via the
+   shared `el` map. The shared `deps` bag keeps `api`, `stream`, and
+   `confirm`; `el` shrinks to whatever is genuinely shared (probably
+   nothing — check). `main.js` should end up with no per-view element
+   ids at all.
 
-3. **`goals.js` — goal file list (`render`).** Migrate to keyed
-   `renderList()` keyed by file name.
+3. **Shrink `main.js` to:** build shared services (`api`, `stream`,
+   `confirm-dialog`), iterate the registrations (construct, wire,
+   initial refresh, start intervals per `meta`), set up nav, and the
+   `pagehide` handler. The nav `onShow` special-casing (settings/chat/
+   board refresh on navigate) becomes registration metadata, not
+   `main.js` branches.
 
-4. **`settings.js` — pipeline steps (`renderPipeline`).** Migrate to
-   keyed `renderList()` keyed by step id/index. This view has add/remove
-   step buttons, so the keyed reconcile must handle insertion and
-   removal correctly.
+4. **Keep the public behaviour identical.** Same boot sequence, same
+   intervals (goals 5s, feeder status 3s, feeder log 2s, runs 10s when
+   logs view active, board system status 5s when board view active),
+   same deep-link handling, same `pagehide` stream close. The order of
+   module construction may change if registrations dictate it — verify
+   nothing depends on construction order (e.g. a module reading
+   another's state at construction time).
 
-5. **Explicitly out of scope — do not migrate these:**
-   - The chat message thread (`renderMessages` in `chat.js`) and the
-     board/goal event threads: these have seq-dedupe, stick-to-bottom
-     scrolling, and expansion-state restoration where full rebuild on
-     open/reconnect is the correct design.
-   - `buildEventBubble` / non-collapsible event bubbles in `runs.js`.
-   - Any form rendering (settings form fields, edit forms) — these are
-     not lists and `h()` is not required for them; leave the existing
-     `createElement` code unless a specific call site is trivially
-     cleaner with `h()`.
-
-6. **Tests.** Extend the existing per-module test files
-   (`chat.test.js`, `runs.test.js`, `goals.test.js`, `settings.test.js`)
-   with at least one identity-preservation assertion per migrated list
-   (re-render keeps the same node objects for unchanged items) and one
-   add/remove/reorder assertion. **You are explicitly allowed and
-   expected to extend `harness.js`** if the fake DOM lacks a behaviour
-   these tests need; keep harness changes minimal and in its existing
-   style.
+5. **Tests.** `main.test.js` already boots the app against the fake
+   DOM — extend it to assert the new registration path works: all six
+   views construct and wire, nav switching still triggers the right
+   refreshes, and the intervals are registered. Add a test that a
+   *new* dummy view registered at runtime appears in nav and wires
+   correctly (this is the regression test for "adding a view is one
+   file"). **You are explicitly allowed and expected to extend
+   `harness.js`** if the fake DOM lacks a behaviour these tests need;
+   keep harness changes minimal and in its existing style.
 
 ## Constraints
 
-- No behaviour change for users: same lists, same labels, same
-  selection/highlighting behaviour.
-- Mechanical migration only — do not refactor surrounding logic, do
-  not rename functions, do not restructure modules. If a call site
-  fights the `renderList` contract, that is a signal to discuss in the
-  goal's completion comment, not to redesign the contract mid-goal.
-- The JS suite must pass, including the extended tests.
+- No behaviour change for users: identical boot, identical intervals,
+  identical nav behaviour.
+- Keep the registry tiny — a plain array/object and a loop. No
+  lifecycle framework, no dependency injection container, no
+  observability.
+- `nav.js` keeps its current API (`show`, `active`, `isActive`,
+  `wire`, `viewFromHash`); it is not a view module and does not
+  register.
+- The JS suite must pass, including the extended `main.test.js`.
 
 ## Definition of done
 
-- The four lists above render through `dom.js`'s `renderList()`; no
-  `innerHTML = ""` remains in those render paths.
-- Out-of-scope areas (message threads, event bubbles, forms) are
-  untouched.
-- New tests in the four module test files prove identity preservation
-  and correct add/remove/reorder.
+- `main.js` contains no per-view `getElementById` calls and no
+  per-view construction/wire/refresh branches; it iterates
+  registrations.
+- Each view module resolves its own elements.
+- Adding a view requires: one new module file, one partial, one nav
+  button, one registration call — and the dummy-view test proves it.
 - Full test suite passes (`python run_tests.py`).

@@ -6,7 +6,12 @@
 function createNavModule(deps) {
   const { el, onShow } = deps;
 
-  const VIEWS = ["goals", "chat", "board", "feeder", "settings", "logs"];
+  // The known views come from the registration convention (registry.js):
+  // a view registered with a viewId is navigable, so adding a view needs
+  // no change here. Tests may inject an explicit list via deps.views.
+  const VIEWS = deps.views || getViewRegistry()
+    .filter((entry) => entry.meta.viewId)
+    .map((entry) => entry.name);
   let current = null;
 
   function show(view) {

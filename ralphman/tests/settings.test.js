@@ -684,7 +684,7 @@ describe("Settings view", () => {
       board: dom.getElementById("board-view"),
       logs: dom.getElementById("logs-view"),
     };
-    const navButtons = dom.querySelectorAll("button");
+    const navButtons = dom.querySelectorAll("nav.side-nav button");
     const nav = ctx.createNavModule({
       el: { views, navButtons },
       onShow: (view) => { if (view === "settings") mod.refresh(); },

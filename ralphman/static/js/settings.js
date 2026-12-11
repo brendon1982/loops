@@ -6,11 +6,44 @@
 // every loop it starts.
 
 function createSettingsModule(deps) {
-  const { api, el } = deps;
+  const { api } = deps;
   // The settings module creates pipeline-editor rows dynamically; use
   // the injected document when present, falling back to the global one.
   const elDocument = deps.document ||
     (typeof document !== "undefined" ? document : null);
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    settingsForm: byId("settings-form"),
+    settingModel: byId("setting-model"),
+    settingBaseUrl: byId("setting-base-url"),
+    settingMaxIterations: byId("setting-max-iterations"),
+    settingMaxSteps: byId("setting-max-steps"),
+    settingProgressSteps: byId("setting-progress-steps"),
+    settingProgressPromptLimit: byId("setting-progress-prompt-limit"),
+    settingCommandTimeout: byId("setting-command-timeout"),
+    settingMaxOutput: byId("setting-max-output"),
+    settingMaxTokens: byId("setting-max-tokens"),
+    settingPollInterval: byId("setting-poll-interval"),
+    settingKillGraceTimeout: byId("setting-kill-grace-timeout"),
+    settingTaskkillTimeout: byId("setting-taskkill-timeout"),
+    settingMaxWriteSize: byId("setting-max-write-size"),
+    settingMaxEditHunks: byId("setting-max-edit-hunks"),
+    settingBoardQueryLimit: byId("setting-board-query-limit"),
+    settingBoardSearchLimit: byId("setting-board-search-limit"),
+    settingInterval: byId("setting-interval"),
+    settingVerbose: byId("setting-verbose"),
+    settingChatSystemPrompt: byId("setting-chat-system-prompt"),
+    settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
+    settingLoopPrompt: byId("setting-loop-prompt"),
+    settingMaxPipelineRounds: byId("setting-max-pipeline-rounds"),
+    pipelineSteps: byId("pipeline-steps"),
+    btnAddPipelineStep: byId("btn-add-pipeline-step"),
+    settingsMessage: byId("settings-message"),
+    btnSaveSettings: byId("btn-save-settings"),
+    btnResetSettings: byId("btn-reset-settings"),
+  };
 
   const state = {
     settings: null,
@@ -386,3 +419,12 @@ function createSettingsModule(deps) {
 
   return { refresh, render, save, reset, validate, collect, wire, state };
 }
+
+// Registration (registry.js): the settings view loads its data at boot and
+// when navigated to. It is never refreshed while it is shown, so edits in
+// progress are never overridden; to refresh, navigate away and back.
+registerView("settings", createSettingsModule, {
+  viewId: "settings-view",
+  refresh: (mod) => mod.refresh(),
+  onShow: (mod) => mod.refresh(),
+});

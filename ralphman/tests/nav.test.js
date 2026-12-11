@@ -24,7 +24,7 @@ describe("Side navigation", () => {
         board: dom.getElementById("board-view"),
         logs: dom.getElementById("logs-view"),
       },
-      navButtons: dom.querySelectorAll("button"),
+      navButtons: dom.querySelectorAll("nav.side-nav button"),
     };
     nav = ctx.createNavModule({
       el,
@@ -43,7 +43,7 @@ describe("Side navigation", () => {
 
   it("switches to the feeder view when the feeder button is clicked", () => {
     setup();
-    const feederButton = dom.querySelectorAll("button")
+    const feederButton = dom.querySelectorAll("nav.side-nav button")
       .find((b) => b.dataset.view === "feeder");
     expect(feederButton).toBeTruthy();
     feederButton.click();
@@ -54,7 +54,7 @@ describe("Side navigation", () => {
 
   it("switches to the logs view and marks the logs button active", () => {
     setup();
-    const logsButton = dom.querySelectorAll("button")
+    const logsButton = dom.querySelectorAll("nav.side-nav button")
       .find((b) => b.dataset.view === "logs");
     logsButton.click();
     expect(nav.active()).toBe("logs");
@@ -74,7 +74,7 @@ describe("Side navigation", () => {
     expect(shown.length).toBe(1);
     expect(shown[0].view).toBe("settings");
     expect(shown[0].previous).toBe(null);
-    const logsButton = dom.querySelectorAll("button")
+    const logsButton = dom.querySelectorAll("nav.side-nav button")
       .find((b) => b.dataset.view === "logs");
     logsButton.click();
     expect(shown.length).toBe(2);
@@ -109,13 +109,13 @@ describe("Side navigation", () => {
   it("show() marks exactly one nav button with aria-current", () => {
     setup();
     nav.show("chat");
-    const marked = dom.querySelectorAll("button")
+    const marked = dom.querySelectorAll("nav.side-nav button")
       .filter((b) => b.getAttribute("aria-current") === "page");
     expect(marked).toHaveLength(1);
     expect(marked[0].dataset.view).toBe("chat");
     // Moving to another view moves the marker.
     nav.show("logs");
-    const markedAfter = dom.querySelectorAll("button")
+    const markedAfter = dom.querySelectorAll("nav.side-nav button")
       .filter((b) => b.getAttribute("aria-current") === "page");
     expect(markedAfter).toHaveLength(1);
     expect(markedAfter[0].dataset.view).toBe("logs");

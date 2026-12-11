@@ -4,7 +4,23 @@
 // Each run folder contains config.json, iter-NN.system.txt and iter-NN.jsonl.
 
 function createRunsModule(deps) {
-  const { api, el } = deps;
+  const { api } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    runList: byId("run-list"),
+    runDetail: byId("run-detail"),
+    runTitle: byId("run-title"),
+    runConfig: byId("run-config"),
+    iterationList: byId("iteration-list"),
+    iterationDetail: byId("iteration-detail"),
+    iterationTitle: byId("iteration-title"),
+    iterationEvents: byId("iteration-events"),
+    eventFilter: byId("event-filter"),
+    eventFilterCount: byId("event-filter-count"),
+    systemPrompt: byId("system-prompt"),
+  };
 
   const state = {
     runs: [],
@@ -449,8 +465,8 @@ function createRunsModule(deps) {
   }
 
   function wire() {
-    document.getElementById("btn-refresh-runs").addEventListener("click", refresh);
-    document.getElementById("btn-close-run").addEventListener("click", closeRun);
+    byId("btn-refresh-runs").addEventListener("click", refresh);
+    byId("btn-close-run").addEventListener("click", closeRun);
     if (el.eventFilter) {
       el.eventFilter.addEventListener("input", () => setEventFilter(el.eventFilter.value));
       el.eventFilter.addEventListener("keydown", (ev) => {
@@ -464,3 +480,13 @@ function createRunsModule(deps) {
     setEventFilter, eventMatchesFilter,
   };
 }
+
+// Registration (registry.js): the runs list refreshes at boot and every
+// 10s while the logs view is active.
+registerView("logs", createRunsModule, {
+  viewId: "logs-view",
+  refresh: (mod) => mod.refresh(),
+  intervals: [
+    { ms: 10000, run: (mod) => mod.refresh(), whenActive: true },
+  ],
+});

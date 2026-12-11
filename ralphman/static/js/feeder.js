@@ -3,7 +3,14 @@
 // Feeder panel: start/stop control, status badge and live log tail.
 
 function createFeederModule(deps) {
-  const { api, el } = deps;
+  const { api } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    feederStatus: byId("feeder-status"),
+    logOutput: byId("log-output"),
+  };
 
   const state = {
     logOffset: 0,
@@ -78,10 +85,22 @@ function createFeederModule(deps) {
   }
 
   function wire() {
-    document.getElementById("btn-start").addEventListener("click", start);
-    document.getElementById("btn-stop").addEventListener("click", stop);
-    document.getElementById("btn-clear-log").addEventListener("click", clearLog);
+    byId("btn-start").addEventListener("click", start);
+    byId("btn-stop").addEventListener("click", stop);
+    byId("btn-clear-log").addEventListener("click", clearLog);
   }
 
   return { refreshStatus, start, stop, pollLog, appendLog, clearLog, wire, state };
 }
+
+// Registration (registry.js): the feeder status refreshes every 3s and the
+// log tail polls every 2s, both unconditionally (the feeder view is not
+// always the active one).
+registerView("feeder", createFeederModule, {
+  viewId: "feeder-view",
+  refresh: (mod) => { mod.refreshStatus(); mod.pollLog(); },
+  intervals: [
+    { ms: 3000, run: (mod) => mod.refreshStatus() },
+    { ms: 2000, run: (mod) => mod.pollLog() },
+  ],
+});

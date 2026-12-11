@@ -103,6 +103,10 @@ function expect(actual) {
       assert.strictEqual(actual.length, n,
         "expected length " + n + ", got " + actual.length);
     },
+    toMatch(regex) {
+      assert.ok(regex.test(String(actual)),
+        "expected " + JSON.stringify(String(actual)) + " to match " + regex);
+    },
     toThrow(matcher) {
       assert.strictEqual(typeof actual, "function", "toThrow expects a function");
       let threw = false;
@@ -137,7 +141,8 @@ function expect(actual) {
   // `not` inverts the positive matchers (toThrow/toRejectWith stay as-is).
   api.not = {};
   for (const key of ["toBe", "toEqual", "toBeTruthy", "toBeFalsy",
-                     "toBeUndefined", "toBeNull", "toContain", "toHaveLength"]) {
+                     "toBeUndefined", "toBeNull", "toContain", "toHaveLength",
+                     "toMatch"]) {
     api.not[key] = function (expected) {
       try {
         api[key](expected);
@@ -699,17 +704,16 @@ function buildDom(html) {
         (!part.tag || node.tagName === part.tag) &&
         (!part.cls || node.hasClass(part.cls));
       const out = [];
+      // ``depth`` is the index of the next part to match. Each child is
+      // checked against that part, and also against the same part again
+      // so a nested element can restart the match (e.g. "nav nav button").
       const walk = (node, depth) => {
-        if (depth === parts.length - 1) {
-          if (matches(node, parts[depth])) out.push(node);
-        }
         for (const child of node.children) {
-          if (depth === parts.length - 1) {
-            walk(child, 0);
-          } else {
-            if (matches(child, parts[depth])) walk(child, depth + 1);
-            walk(child, depth);
+          if (matches(child, parts[depth])) {
+            if (depth === parts.length - 1) out.push(child);
+            else walk(child, depth + 1);
           }
+          walk(child, depth);
         }
       };
       walk(root, 0);

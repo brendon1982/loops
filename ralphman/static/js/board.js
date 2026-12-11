@@ -19,7 +19,57 @@
 // (the API endpoints remain for the chat tools).
 
 function createBoardModule(deps) {
-  const { api, el, confirm: confirmFn, stream } = deps;
+  const { api, confirm: confirmFn, stream } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    // Columns hold feature cards; detail lives in the feature/goal dialogs.
+    boardColumns: {
+      draft: byId("board-col-draft"),
+      running: byId("board-col-running"),
+      reviewing: byId("board-col-reviewing"),
+      complete: byId("board-col-complete"),
+      attention: byId("board-col-attention"),
+    },
+    boardMessage: byId("board-message"),
+    // Feature dialog.
+    featureDialog: byId("feature-dialog"),
+    featureDialogTitle: byId("feature-dialog-title"),
+    featureEditForm: byId("feature-edit-form"),
+    featureEditTitle: byId("feature-edit-title"),
+    featureEditDescription: byId("feature-edit-description"),
+    featureGoals: byId("feature-goals"),
+    featurePipeline: byId("feature-pipeline"),
+    featureHistory: byId("feature-history"),
+    featureTabGoals: byId("feature-tab-goals"),
+    featureTabPipeline: byId("feature-tab-pipeline"),
+    featureTabHistory: byId("feature-tab-history"),
+    btnFeatureEdit: byId("btn-feature-edit"),
+    btnSaveFeature: byId("btn-feature-save"),
+    btnFeatureStop: byId("btn-feature-stop"),
+    btnFeatureClose: byId("btn-feature-close"),
+    // Goal dialog.
+    goalDialog: byId("goal-dialog"),
+    goalDialogTitle: byId("goal-dialog-title"),
+    goalEditForm: byId("goal-edit-form"),
+    goalEditTitle: byId("goal-edit-title"),
+    goalEditDescription: byId("goal-edit-description"),
+    goalEditGoal: byId("goal-edit-goal"),
+    goalEvents: byId("goal-events"),
+    goalHistory: byId("goal-history"),
+    goalThinking: byId("goal-thinking"),
+    goalTabEvents: byId("goal-tab-events"),
+    goalTabHistory: byId("goal-tab-history"),
+    btnGoalEdit: byId("btn-goal-edit"),
+    btnSaveGoal: byId("btn-goal-save"),
+    btnGoalStop: byId("btn-goal-stop"),
+    btnGoalClose: byId("btn-goal-close"),
+    // The single system-level Start work / Stop work switch.
+    btnSystemStart: byId("btn-system-start"),
+    btnSystemStop: byId("btn-system-stop"),
+    systemStatus: byId("system-status"),
+  };
 
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
   const COLUMNS = ["draft", "running", "reviewing", "complete", "attention"];
@@ -1622,3 +1672,15 @@ function createBoardModule(deps) {
     loadStepTranscript, reloadPipeline,
   };
 }
+
+// Registration (registry.js): the board view refreshes at boot and when
+// navigated to (board + system status); its system status stays fresh on a
+// 5s timer while the board view is shown.
+registerView("board", createBoardModule, {
+  viewId: "board-view",
+  refresh: (mod) => { mod.refresh(); mod.refreshSystem(); },
+  onShow: (mod) => { mod.refresh(); mod.refreshSystem(); },
+  intervals: [
+    { ms: 5000, run: (mod) => mod.refreshSystem(), whenActive: true },
+  ],
+});

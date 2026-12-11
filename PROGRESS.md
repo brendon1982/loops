@@ -1,35 +1,42 @@
 # Progress
 
-## Current state
+## COMPLETE
 
-- Goal complete. All four list migrations are in place and verified:
-  - `chat.js` sidebar list → keyed `renderList()` by chat id.
-  - `runs.js` run list and iteration list → keyed `renderList()` by
-    run id / iteration number; `openRun()` no longer wipes
-    `iterationList.innerHTML` (the keyed reconcile handles stale
-    removal).
-  - `goals.js` goal file list → keyed `renderList()` by file name.
-  - `settings.js` pipeline steps → keyed `renderList()` by step key;
-    add/remove/reorder reconcile correctly.
-- No `innerHTML = ""` remains in the migrated render paths; the only
-  remaining occurrences are the explicitly out-of-scope message/event
-  threads in chat.js and runs.js.
-- Tests: all four module test files extended with identity-preservation
-  and add/remove/reorder assertions (chat 24, runs 27, goals 17,
-  settings 45 — all passing).
-- Final verification: `python run_tests.py` → 12/12 test files passed.
+The registration convention is implemented and the full test suite passes
+(`python run_tests.py` from the workspace root: 45 passed, 0 failed,
+12/12 test files).
 
-## Done this iteration
+## What was done
 
-- Ran the final full-suite verification: total PASS (12/12 JS test
-  files, including the four extended module test files).
-- Confirmed harness.js needed no further changes (its fixes were
-  committed in earlier iterations).
-- Committed the goal work (four view migrations, four extended test
-  files, GOAL/PROGRESS updates, removal of the completed goal file)
-  and, separately, the unrelated untracked future-goal drafts in
-  goals/.
+- `static/js/registry.js` (new): tiny `registerView(name, factory, meta)` +
+  `getViewRegistry()`; loaded in `foot.html` before the modules and in
+  `tests/load.js`.
+- All six view modules (goals, chat, board, feeder, runs, settings) resolve
+  their own elements via `byId()` (helper in `dom.js`) at construction time
+  and call `registerView` with `viewId`, `refresh`, `onShow`, and `intervals`
+  metadata.
+- `main.js` is 72 lines: shared services (api/stream/confirm), iterate
+  registry (construct, wire, nav, initial refresh, intervals), nav setup,
+  pagehide. No per-view `getElementById` (the single remaining call is a
+  generic loop over registry entries) and no per-view branches.
+- `nav.js` derives its VIEWS list from the registry (with `deps.views`
+  override for tests); API unchanged.
+- `tests/harness.js`: fixed the `querySelectorAll` walk (`walk(root, 0)`,
+  removed the broken depth guard) — this cleared the confirm/nav/settings
+  failures.
+- `tests/main.test.js` rewritten per GOAL.md: boot test, no per-view
+  getElementById in main.js, all six views registered with viewId/refresh,
+  interval registration (ms + whenActive), nav switching triggers the right
+  onShow refreshes, and a dummy-view regression test proving a new view
+  registered at runtime appears in nav and wires correctly.
+- `tests/settings.test.js`: fixed the views map key (`runs` → `logs`, the
+  registered view name) — this was the last failing test.
 
-## Next step
+## Definition of done — verified
 
-- None — goal achieved and committed.
+- main.js contains no per-view getElementById calls and no per-view
+  construction/wire/refresh branches; it iterates registrations. ✓
+- Each view module resolves its own elements. ✓
+- Adding a view requires one module file, one partial, one nav button, one
+  registration call — proven by the dummy-view test. ✓
+- Full test suite passes (`python run_tests.py`). ✓

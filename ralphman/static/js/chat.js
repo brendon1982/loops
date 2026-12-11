@@ -10,7 +10,23 @@
 const domRenderList = renderList;
 
 function createChatModule(deps) {
-  const { api, el, confirm: confirmFn, stream } = deps;
+  const { api, confirm: confirmFn, stream } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    chatList: byId("chat-list"),
+    chatEmpty: byId("chat-empty"),
+    chatThread: byId("chat-thread"),
+    chatTitle: byId("chat-title"),
+    chatMessages: byId("chat-messages"),
+    chatInput: byId("chat-input"),
+    chatMessage: byId("chat-message"),
+    btnNewChat: byId("btn-new-chat"),
+    btnSendChat: byId("btn-send-chat"),
+    btnDeleteChat: byId("btn-delete-chat"),
+    btnStopChat: byId("btn-stop-chat"),
+  };
 
   const state = {
     chats: [],
@@ -518,11 +534,11 @@ function createChatModule(deps) {
   }
 
   function wire() {
-    document.getElementById("btn-new-chat").addEventListener("click", create);
-    document.getElementById("btn-delete-chat").addEventListener("click", () => {
+    el.btnNewChat.addEventListener("click", create);
+    el.btnDeleteChat.addEventListener("click", () => {
       if (state.selected) remove(state.selected);
     });
-    document.getElementById("btn-send-chat").addEventListener("click", send);
+    el.btnSendChat.addEventListener("click", send);
     if (el.btnStopChat) {
       el.btnStopChat.addEventListener("click", stop);
     }
@@ -538,3 +554,12 @@ function createChatModule(deps) {
   return { refresh, renderList, renderMessages, open, create, remove, send,
            stop, wire, reconcile, state };
 }
+
+// Registration (registry.js): the chat view refreshes when navigated to
+// (and once at boot); it is never refreshed on a timer.
+registerView("chat", createChatModule, {
+  viewId: "chat-view",
+  refresh: (mod) => mod.refresh(),
+  onShow: (mod) => mod.refresh(),
+});
+

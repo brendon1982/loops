@@ -1,9 +1,10 @@
 "use strict";
 
 // Boots the real main.js entry point against the real index.html and a fake
-// fetch, so the wiring between main.js's `el` map and the modules it creates
-// is exercised end-to-end. This catches bugs where main.js forgets to wire a
-// DOM element that a module (e.g. settings.js) expects.
+// fetch, so the registration convention (registry.js) is exercised
+// end-to-end: every view module registers itself, main.js iterates the
+// registrations to construct, wire, refresh and start intervals, and nav
+// switching triggers the onShow refreshes declared in the metadata.
 
 const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
 
@@ -34,6 +35,19 @@ const SETTINGS = {
   verbose: true,
 };
 
+// The registration metadata every view module declares (registry.js).
+// main.js must turn exactly these into intervals.
+const EXPECTED_INTERVALS = [
+  { view: "goals", ms: 5000, whenActive: false },
+  { view: "board", ms: 5000, whenActive: true },
+  { view: "feeder", ms: 3000, whenActive: false },
+  { view: "feeder", ms: 2000, whenActive: false },
+  { view: "logs", ms: 10000, whenActive: true },
+  // The chat module's own safety-net reconcile timer (chat.js), which
+  // predates the registration convention and is not registration metadata.
+  { view: "chat", ms: 12000, whenActive: false },
+];
+
 describe("main.js wiring", () => {
   let dom, fetchMock;
 
@@ -42,11 +56,13 @@ describe("main.js wiring", () => {
     const ctx = loadClientModules();
     ctx.document = dom;
     ctx.EventSource = FakeEventSource;
+    // Record interval registrations instead of scheduling real timers.
+    const intervals = [];
+    ctx.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
     fetchMock = installFetch([
       { method: "GET", url: "/api/goals", body: { goals: [] } },
       { method: "GET", url: "/api/chats", body: { chats: [] } },
-      { method: "GET", url: "/api/board",
-        body: { columns: { backlog: [], todo: [], wip: [], done: [], failed: [] } } },
+      { method: "GET", url: "/api/board/features", body: { features: [] } },
       { method: "GET", url: "/api/scheduler/status",
         body: { running: false, currentCardId: null } },
       { method: "GET", url: "/api/feeder/status", body: { running: false } },
@@ -57,6 +73,7 @@ describe("main.js wiring", () => {
     ]);
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
     vm.runInContext(mainCode, ctx, { filename: "main.js" });
+    return { ctx, intervals };
   }
 
   afterEach(() => { if (fetchMock) fetchMock.restore(); });
@@ -81,37 +98,164 @@ describe("main.js wiring", () => {
     expect(dom.getElementById("settings-message").textContent).toBe("");
   });
 
-  it("every element id referenced by main.js exists in index.html", () => {
+  it("main.js contains no per-view getElementById calls", () => {
+    // The registration convention: every view module resolves its own
+    // elements, so main.js must not reference any per-view element ids.
+    // (The only legitimate lookup is the generic registry-driven one that
+    // resolves each registration's viewId for nav.)
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
-    const idRe = /getElementById\("([^"]+)"\)/g;
-    let m;
-    const missing = [];
-    while ((m = idRe.exec(mainCode)) !== null) {
-      if (!dom.getElementById(m[1])) missing.push(m[1]);
-    }
-    expect(missing).toEqual([]);
+    const lookups = mainCode.match(/getElementById\([^)]*\)/g) || [];
+    expect(lookups).toEqual(["getElementById(entry.meta.viewId)"]);
   });
 
-  it("every el.* field used by settings.js and board.js is wired by main.js", () => {
-    // Static cross-check: the settings and board modules read el.<name>
-    // fields; each must appear in main.js's el map, otherwise the screen
-    // throws at runtime.
+  it("all six views register themselves with viewId and refresh", () => {
+    const { ctx } = boot();
+    const registry = ctx.getViewRegistry();
+    // Array.from (not registry.map) so the array is built in this realm:
+    // registry.map would use the vm context's Array.prototype.map and
+    // return a cross-realm array that deepStrictEqual rejects.
+    const names = Array.from(registry, (e) => e.name).sort();
+    expect(names).toEqual(["board", "chat", "feeder", "goals", "logs", "settings"]);
+    for (const entry of registry) {
+      expect(typeof entry.factory).toBe("function");
+      expect(typeof entry.meta.viewId).toBe("string");
+      expect(typeof entry.meta.refresh).toBe("function");
+    }
+    const byName = Object.fromEntries(registry.map((e) => [e.name, e]));
+    expect(byName.goals.meta.viewId).toBe("goals-view");
+    expect(byName.chat.meta.viewId).toBe("chat-view");
+    expect(byName.board.meta.viewId).toBe("board-view");
+    expect(byName.feeder.meta.viewId).toBe("feeder-view");
+    expect(byName.logs.meta.viewId).toBe("logs-view");
+    expect(byName.settings.meta.viewId).toBe("settings-view");
+  });
+
+  it("registers the periodic intervals declared by the metadata", () => {
+    const { intervals } = boot();
+    // The exact set of intervals the app must start: goals 5s, feeder
+    // status 3s, feeder log 2s, board system status 5s (active only),
+    // runs 10s (active only), plus the chat module's own 12s reconcile
+    // safety net (chat.js, not registration metadata).
+    expect(intervals.map((i) => i.ms).sort((a, b) => a - b))
+      .toEqual([2000, 3000, 5000, 5000, 10000, 12000]);
+    // The whenActive intervals must not run while their view is hidden.
+    // Boot shows the goals view, so the board (5s) and runs (10s) timers
+    // are the whenActive ones; fire them and assert no extra fetch.
+    const before = fetchMock.calls.length;
+    for (const { fn, ms } of intervals) {
+      if (ms === 5000 || ms === 10000) fn();
+    }
+    // (The 12s chat reconcile timer is a no-op without a selected chat.)
+    // Give any in-flight requests a chance to land.
+    return flush().then(() => flush()).then(() => {
+      // Only the goals 5s timer fired a request (goals refresh); the
+      // whenActive timers were skipped because their views are hidden.
+      const extra = fetchMock.calls.slice(before);
+      const urls = extra.map((c) => c.url);
+      expect(urls).not.toContain("/api/board/features");
+      expect(urls).not.toContain("/api/scheduler/status");
+      expect(urls).not.toContain("/api/runs");
+    });
+  });
+
+  it("nav switching triggers the onShow refreshes from the metadata", async () => {
+    boot();
+    await flush();
+    await flush();
+    await flush();
+    const count = (url) => fetchMock.calls.filter((c) => c.url === url).length;
+    const buttons = dom.querySelectorAll("nav.side-nav button");
+    const click = (view) => buttons.find((b) => b.dataset.view === view).click();
+
+    // Boot refreshed settings and chats once each (initial refresh).
+    const settingsAtBoot = count("/api/settings");
+    const chatsAtBoot = count("/api/chats");
+    const featuresAtBoot = count("/api/board/features");
+    const goalsAtBoot = count("/api/goals");
+
+    // Navigating to settings/chat/board refreshes them (onShow metadata).
+    click("settings");
+    await flush(); await flush();
+    expect(count("/api/settings")).toBe(settingsAtBoot + 1);
+
+    click("chat");
+    await flush(); await flush();
+    expect(count("/api/chats")).toBe(chatsAtBoot + 1);
+
+    click("board");
+    await flush(); await flush();
+    expect(count("/api/board/features")).toBe(featuresAtBoot + 1);
+
+    // Navigating to goals/feeder/logs does not refresh them (no onShow).
+    const goalsBefore = count("/api/goals");
+    const runsBefore = count("/api/runs");
+    click("goals");
+    await flush(); await flush();
+    expect(count("/api/goals")).toBe(goalsBefore);
+    click("logs");
+    await flush(); await flush();
+    expect(count("/api/runs")).toBe(runsBefore);
+  });
+
+  it("a new view registered at runtime appears in nav and wires correctly", async () => {
+    // The regression test for "adding a view is one file": a view that
+    // only calls registerView (plus a partial and a nav button in the
+    // page) must be constructed, wired, refreshed and navigable without
+    // any change to main.js.
+    // The partials are already inlined by assembleIndexHtml, so inject
+    // into the assembled markup: a dummy view section and a nav button.
+    const html = INDEX_HTML
+      .replace('<section id="logs-view"',
+        '<section id="dummy-view" class="view" hidden></section>\n' +
+        '      <section id="logs-view"')
+      .replace('<button data-view="logs">Logs</button>',
+        '<button data-view="dummy">Dummy</button>\n' +
+        '      <button data-view="logs">Logs</button>');
+    dom = buildDom(html);
+    const ctx = loadClientModules();
+    ctx.document = dom;
+    ctx.EventSource = FakeEventSource;
+    ctx.setInterval = () => 0;
+    fetchMock = installFetch([
+      { method: "GET", url: "/api/goals", body: { goals: [] } },
+      { method: "GET", url: "/api/chats", body: { chats: [] } },
+      { method: "GET", url: "/api/board/features", body: { features: [] } },
+      { method: "GET", url: "/api/scheduler/status",
+        body: { running: false, currentCardId: null } },
+      { method: "GET", url: "/api/feeder/status", body: { running: false } },
+      { method: "GET", url: /^\/api\/feeder\/log/, body: { offset: 0, text: "" } },
+      { method: "GET", url: "/api/runs", body: { runs: [] } },
+      { method: "GET", url: "/api/settings",
+        body: { settings: SETTINGS, defaults: SETTINGS } },
+    ]);
+    // Register the dummy view before main.js boots, exactly as a new
+    // module file would.
+    vm.runInContext(`
+      registerView("dummy", function (deps) {
+        const el = { panel: byId("dummy-view") };
+        let wired = false;
+        return {
+          wire() { wired = true; },
+          refresh() { el.panel.textContent = "dummy refreshed"; },
+          isWired() { return wired; },
+        };
+      }, { viewId: "dummy-view", refresh: (mod) => mod.refresh() });
+    `, ctx, { filename: "dummy-view.js" });
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
-    const used = new Set();
-    // Only `el.<name>` at the start of a statement is a deps-el access;
-    // local variables named `el` (e.g. `el.type` in event builders) are
-    // skipped by the leading-anchor requirement.
-    const fieldRe = /^\s*el\.([A-Za-z][A-Za-z0-9_]*)/gm;
-    let m;
-    for (const file of ["settings.js", "board.js"]) {
-      const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
-      while ((m = fieldRe.exec(code)) !== null) used.add(m[1]);
-    }
-    const unwired = [];
-    for (const name of used) {
-      if (!new RegExp("\\b" + name + "\\s*:").test(mainCode)) unwired.push(name);
-    }
-    expect(unwired).toEqual([]);
+    vm.runInContext(mainCode, ctx, { filename: "main.js" });
+    await flush();
+    await flush();
+
+    // The dummy view was constructed, wired and initially refreshed.
+    expect(dom.getElementById("dummy-view").textContent).toBe("dummy refreshed");
+    // It appears in the nav (the button came from the page) and clicking
+    // it switches to the dummy view.
+    const dummyButton = dom.querySelectorAll("nav.side-nav button")
+      .find((b) => b.dataset.view === "dummy");
+    expect(dummyButton).toBeTruthy();
+    dummyButton.click();
+    expect(dom.getElementById("dummy-view").hidden).toBeFalsy();
+    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
   });
 });
 
