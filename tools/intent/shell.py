@@ -1,49 +1,7 @@
-"""Intent signatures for semantic duplicate detection.
-
-The loop breaker keys on an *intent signature* instead of exact command
-text: the primary file(s) touched plus the operation kind. Two calls with
-different text but the same intent (e.g. "append one CSS rule" repeated
-178 times, or re-reading slices of the same file) collapse to the same
-signature, so the existing warn/block/stuck ladder fires early.
-
-`intent_signature()` works for every tool type:
-
-* `read_file`  -> ``read:<path>``
-* `write_file` -> ``write:<path>`` (mode is ignored; appending to the same
-  file repeatedly is the same intent)
-* `edit_file`  -> ``edit:<path>``
-* `search_file` -> ``search:<path>:<pattern>`` where `<path>` is the
-  searched path (or ``*`` when omitted, meaning workspace-wide) and
-  `<pattern>` is the search pattern verbatim. Different patterns are
-  genuinely different searches and must not collapse; the same pattern
-  on the same path is the duplicate the ladder should catch.
-* `run_command` -> the command is parsed into ``<kind>:<target>`` where
-  kind is one of read/write/append/test/commit/other and target is the
-  primary file or directory touched (or a normalised command prefix).
-  Chained commands (``&&``, ``||``, ``;`` outside quotes) are split into
-  segments; each segment is classified and the signatures are sorted and
-  joined with ``+`` into a composite key, so chain order does not matter.
-  A leading ``cd <path>`` segment is stripped (the tool already pins the
-  working directory, so it carries no semantic weight). Pipes are not
-  split: a pipeline is one logical operation keyed on its first command.
-* board tools -> per-goal operations collapse to ``goal:<goal_id>``;
-  listing operations collapse to ``board:list:<column-or-filter>``.
-  The tool names are `goal_list`, `goal_read`, `goal_create`,
-  `goal_update`, `goal_delete`, `goal_move`, `board_history`,
-  `goal_events`, `board_query`, `board_stats`, `board_search`,
-  `goal_tag`, `goal_link`, `goal_comment`, `goal_watch`.
-* feature tools -> per-feature operations collapse to
-  ``feature:<feature_id>``; listing operations collapse to
-  ``feature:list:<status-or-filter>``. The tool names are
-  `feature_create`, `feature_list`, `feature_read`, `feature_update`,
-  `feature_delete`, `feature_pipeline`, `pipeline_events`,
-  `feature_watch`.
-"""
+"""Shell command parsing and classification for intent signatures."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import shlex
 
@@ -250,154 +208,6 @@ def _first_path(tokens: list[str]) -> str:
     return ""
 
 
-# Goal tools whose intent signature is per-goal (`goal:<goal_id>`),
-# plus the board-wide per-goal tool `board_history`. Everything else in
-# the board tool set is a listing operation
-# (`board:list:<column-or-filter>`). Kept in sync with
-# `tools/core/registry_names.py::GOAL_CARD_TOOLS`.
-GOAL_CARD_TOOLS = frozenset({
-    "goal_read",
-    "goal_update",
-    "goal_delete",
-    "goal_move",
-    "board_history",
-    "goal_tag",
-    "goal_link",
-    "goal_comment",
-    "goal_watch",
-})
-
-
-# Feature tools whose intent signature is per-feature
-# (`feature:<feature_id>`); the rest are listing operations
-# (`feature:list:<status-or-filter>`). Kept in sync with
-# `tools/core/registry_names.py::FEATURE_CARD_TOOLS`.
-FEATURE_CARD_TOOLS = frozenset({
-    "feature_read",
-    "feature_update",
-    "feature_delete",
-    "feature_pipeline",
-    "feature_watch",
-})
-
-
-def feature_intent(name: str, arguments: dict) -> str:
-    """Intent signature for one feature tool call.
-
-    Per-feature operations (read/update/delete/pipeline) collapse to
-    ``feature:<feature_id>``: repeated calls against the same feature
-    are the same intent regardless of the other arguments. Listing
-    operations (list/create) collapse to
-    ``feature:list:<status-or-filter>`` where the filter is the first of
-    ``status`` or ``title`` present, or ``all`` when none is given.
-    """
-    if name in FEATURE_CARD_TOOLS:
-        feature_id = str(arguments.get("feature_id", "")).strip()
-        return f"feature:{feature_id or 'unknown'}"
-    if name == "pipeline_events":
-        # The transcript is scoped to one run/step, not a feature id.
-        run_id = str(arguments.get("run_id", "")).strip()
-        step_id = str(arguments.get("step_id", "")).strip()
-        return f"pipeline_events:{run_id or 'unknown'}:{step_id or 'unknown'}"
-    for key in ("status", "title"):
-        value = str(arguments.get(key, "")).strip()
-        if value:
-            return f"feature:list:{value}"
-    return "feature:list:all"
-
-
-def board_intent(name: str, arguments: dict) -> str:
-    """Intent signature for one board tool call.
-
-    Per-goal operations (read/update/delete/move/history/tag/link/
-    comment/watch) collapse to ``goal:<goal_id>``: repeated calls
-    against the same goal are the same intent regardless of the other
-    arguments. Listing operations (list/create/query/stats/search/events)
-    collapse to ``board:list:<column-or-filter>`` where the filter is the
-    first of ``column``, ``tag``, ``query``, or ``search`` present, or
-    ``all`` when none is given.
-    """
-    if name in GOAL_CARD_TOOLS:
-        goal_id = str(arguments.get("goal_id", "")).strip()
-        return f"goal:{goal_id or 'unknown'}"
-    for key in ("search", "query", "tag", "column"):
-        value = str(arguments.get(key, "")).strip()
-        if value:
-            return f"board:list:{value}"
-    return "board:list:all"
-
-
-def intent_signature(name: str, arguments: dict) -> str:
-    """Build the intent signature for one tool call.
-
-    Falls back to the tool name plus a normalised command prefix when the
-    command cannot be parsed, so the signature is always defined.
-    """
-    if name == "read_file":
-        return f"read:{_norm_path(str(arguments.get('path', '')))}"
-    if name == "write_file":
-        return f"write:{_norm_path(str(arguments.get('path', '')))}"
-    if name == "edit_file":
-        return f"edit:{_norm_path(str(arguments.get('path', '')))}"
-    if name == "search_file":
-        path = str(arguments.get("path", "")).strip()
-        pattern = str(arguments.get("pattern", ""))
-        return f"search:{_norm_path(path) or '*'}:{pattern}"
-    if name == "run_command":
-        command = str(arguments.get("command", "")).strip()
-        return shell_intent(command)
-    if name.startswith("board_") or name.startswith("goal_"):
-        return board_intent(name, arguments)
-    if name.startswith("feature_") or name == "pipeline_events":
-        return feature_intent(name, arguments)
-    return f"other:{name}"
-
-
-def canonical_json(arguments: dict) -> str:
-    """Deterministic JSON text for an argument dict.
-
-    Keys are sorted and separators are compact, so two calls with the same
-    arguments in different key order produce identical text.
-    """
-    return json.dumps(
-        arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-
-
-#: Tools exempt from the duplicate ladder: ``operation_key`` returns
-#: ``None`` and the caller skips duplicate bookkeeping. ``progress_update``
-#: is exempt because the progress record is expected to be updated once
-#: per iteration with similar (sometimes identical) content — a repeated
-#: identical update is the loop working as designed, not a duplicate
-#: loop (see ``tools/progress_update.py``'s docstring).
-_LADDER_EXEMPT_TOOLS = frozenset({"progress_update"})
-
-
-def operation_key(name: str, arguments: dict) -> str | None:
-    """Duplicate-detection key for one tool call.
-
-    `run_command` uses the semantic intent signature, so commands that
-    differ in text but touch the same target collapse to one intent. The
-    board tools do the same (per-card and listing signatures), so
-    repeated calls against the same card or column collapse to one
-    intent. The structured file tools use an exact hash of the canonical
-    arguments, so distinct operations (different line ranges, content, or
-    edit hunks) get distinct keys even when the path matches.
-
-    Tools in :data:`_LADDER_EXEMPT_TOOLS` return ``None``: they are
-    exempt from the duplicate ladder entirely.
-    """
-    if name in _LADDER_EXEMPT_TOOLS:
-        return None
-    if name == "run_command" or name == "search_file" \
-            or name.startswith("board_") \
-            or name.startswith("goal_") \
-            or name.startswith("feature_") or name == "pipeline_events":
-        return intent_signature(name, arguments)
-    digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
-    return f"{name}:{digest[:16]}"
-
-
 # Chain separators outside quotes: `&&`, `||`, `;`. `|` is deliberately
 # excluded: a pipeline is one logical operation, keyed on its first
 # command (the existing behaviour).
@@ -485,6 +295,13 @@ def _segment_intent(segment: str) -> tuple[str, str] | None:
     return kind, target
 
 
+def _normalise_prefix(command: str) -> str:
+    """First few words of the command, for unparseable commands."""
+    words = command.split()
+    prefix = " ".join(words[:3])
+    return prefix or command
+
+
 def shell_intent(command: str) -> str:
     """Parse a shell command into ``<kind>:<target>``.
 
@@ -512,14 +329,3 @@ def shell_intent(command: str) -> str:
     if len(signatures) == 1:
         return signatures[0]
     return "+".join(sorted(signatures))
-
-
-def _norm_path(path: str) -> str:
-    return path.strip().replace("\\", "/")
-
-
-def _normalise_prefix(command: str) -> str:
-    """First few words of the command, for unparseable commands."""
-    words = command.split()
-    prefix = " ".join(words[:3])
-    return prefix or command

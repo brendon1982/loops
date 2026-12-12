@@ -36,7 +36,7 @@ and never registered for the loops.
 from __future__ import annotations
 
 from tools import sqlite_conn
-from tools.board_insight import _fmt_payload
+from tools.board_insight.events import _fmt_payload
 from tools.feature_tools import _fmt_time, _positive_int
 
 #: Default and maximum number of pipeline runs feature_pipeline returns.

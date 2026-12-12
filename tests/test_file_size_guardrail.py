@@ -41,8 +41,6 @@ EXCLUDED_DIRS = {
 ALLOWLIST = {
     "ralphman/events_log.py",
     "ralphman/migrations/board_migrations.py",
-    "tools/board_insight.py",
-    "tools/intent.py",
 }
 
 
