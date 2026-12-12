@@ -271,6 +271,41 @@ class TestRounds(ProgressStoreTestBase):
         head = text.split(truncation_marker(0))[0]
         self.assertTrue(head.startswith("## Round 1"))
 
+    def test_delete_round_removes_only_that_round(self):
+        """The record is a ledger, not an audit log — the
+        coordinator may delete old round rows to bound the record."""
+        store = self.store()
+        store.append("round one section")
+        store.append("round two section", round=2)
+        store.append("round three section", round=3)
+        store.delete_round(2)
+        self.assertEqual(store.read(round=1), "round one section\n")
+        self.assertEqual(store.read(round=3), "round three section\n")
+        self.assertEqual(store.read(round=2), "")
+        view = store.read()
+        self.assertNotIn("round two section", view)
+        self.assertIn("## Round 1", view)
+        self.assertIn("## Round 3", view)
+
+    def test_delete_missing_round_is_noop(self):
+        store = self.store()
+        store.append("only round")
+        store.delete_round(7)  # no row: no-op, no error
+        self.assertEqual(store.read(), "only round\n")
+
+    def test_list_rounds_returns_rounds_with_lengths(self):
+        store = self.store()
+        store.append("alpha")
+        store.append("beta", round=2)
+        store.append("gamma", round=3)
+        self.assertEqual(store.list_rounds(),
+                         [(1, len("alpha\n")), (2, len("beta\n")),
+                          (3, len("gamma\n"))])
+
+    def test_list_rounds_empty_store(self):
+        store = self.store()
+        self.assertEqual(store.list_rounds(), [])
+
     def test_append_note_goes_to_default_round(self):
         store = self.store()
         store.append("two", round=2)

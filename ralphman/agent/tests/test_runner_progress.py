@@ -90,7 +90,7 @@ class TestProgressRecord(RunnerTestBase):
                       prompt2["payload"]["content"])
 
     def test_round_scoped_wiring_reads_and_writes_only_its_round(self):
-        # Goal 16: with ``progress_round`` set, the run's wiring is
+        # With ``progress_round`` set, the run's wiring is
         # round-scoped — the prompt-capped read and the
         # ``progress_update`` write both target that round's row only.
         # The tool itself stays store-agnostic; the round dimension

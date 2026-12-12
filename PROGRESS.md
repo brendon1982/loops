@@ -1,62 +1,61 @@
-# PROGRESS — Goal 16: coordinator round wiring
+# Goal 17 — Progress record: round-aware consolidation + condensation
 
-## Done
+## Decisions (iteration 1)
 
-- **Round header** (`ralphman/coordinator/pipeline.py` `_execute_round`):
-  `progress_store.append("## Round %d" % round_number, round=round_number)`
-  — the header lands in the round's own row; the store's concatenated
-  view strips the duplicate header (goal 15's `_strip_round_header`),
-  so the `round=None` view stays byte-identical.
-- **Round threading**: `_execute_round` → `_run_step(..., round_number)`
-  → `_invoke_agent(..., progress_round=...)` → agent runner.
-  Consolidation deliberately passes no round (concatenated view, goal 17).
-- **Runner** (`ralphman/agent/runner.py`): new `progress_round` kwarg on
-  `run_agent` + `_AgentState`; the per-iteration prompt read is now
-  `read_for_prompt(limit=..., round=state.progress_round)`.
-- **Steps wiring** (`ralphman/agent/steps.py`): `progress_read` /
-  `progress_write` callables are now round-scoped lambdas when
-  `progress_round` is set (`read(round=...)` / `replace(text, round=...)`);
-  `None` keeps the no-round behaviour. `tools/progress_update.py`
-  untouched (store-agnostic, as the goal requires).
-- **`_default_agent_runner`** (`ralphman/coordinator/defaults.py`) and
-  `FakeAgentRunner` (`ralphman/tests/coordinator_helpers.py`) accept and
-  record `progress_round`.
-- **Tests**:
-  - `test_coordinator_progress_record.py::test_record_persists_across_two_rounds`
-    extended: round-2 responder writes via `round=call["progress_round"]`;
-    asserts two round rows (round 1's row untouched by round 2), the
-    concatenated view still shows both rounds in order under headers,
-    review steps carry `progress_round=1`, consolidation carries `None`.
-  - `test_runner_progress.py`: new
-    `test_round_scoped_wiring_reads_and_writes_only_its_round` — with
-    `progress_round=2`, the `progress_update` write lands in round 2's
-    row only and the prompt carries only round 2's text.
+- **Consolidation view**: consolidation keeps the concatenated view
+  (`round=None`) — after condensation that view *is* the round-aware
+  view: a short `## History` summary of the condensed older rounds
+  plus the latest round verbatim. No change to `_consolidation_goal_text`
+  or the consolidation call was needed; the bound comes from
+  condensation, not from a different read.
+- **Condensation**: mechanical (coordinator-enforced, no agent call),
+  per the goal's preference. Runs in `_execute_round` after the review
+  steps finish and before consolidation.
+- **Threshold**: module constant `CONDENSE_THRESHOLD = 10000`
+  (PROMPT_LIMIT / 2) in `ralphman/coordinator/pipeline.py`.
+- **Round deletion**: allowed. New store API: `delete_round(n)`
+  (deletes the row; missing row is a no-op) and `list_rounds()`
+  (ascending `[(round, length)]` for cheap threshold checks).
+  `_mutate` gained a `delete` flag. Documented in the store docstrings.
 
-## Verified
+## Changes
 
-- `python -m unittest tests.test_coordinator_progress_record
-  agent.tests.test_runner_progress agent.tests.test_runner_progress_phase`
-  → 8 tests OK.
+- `ralphman/loop/progress_store.py`: `list_rounds`, `delete_round`,
+  `_mutate(delete=...)`; docstrings updated.
+- `ralphman/coordinator/pipeline.py`: `CONDENSE_THRESHOLD` constant;
+  `_condense_progress(progress_store, round_number)` — when the
+  concatenated record exceeds the threshold, older rounds are replaced
+  by a one-line `## History` summary (written into the oldest old
+  round's row) and the remaining old rows deleted; latest round
+  verbatim; degrades silently on error. Wired into `_execute_round`
+  before consolidation.
+- Tests:
+  - `ralphman/loop/tests/test_progress_store.py`: `delete_round`
+    (single + missing round), `list_rounds` (populated + empty).
+  - `ralphman/tests/test_coordinator_progress_record.py`:
+    `CondensationTest` — oversized record condensed (latest round
+    verbatim, `## History` names the deleted rounds, rows deleted,
+    consolidation call carries no round and the same record path);
+    boundary test — a record under the threshold is untouched.
+- Guardrail cleanup: removed pre-existing `goal 16`/`goal 17`
+  references from comments/docstrings in `agent/runner.py`,
+  `agent/steps.py`, `agent/tests/test_runner_progress.py` (the
+  repo-wide comment-reference guardrail was failing on HEAD).
 
-## Full suite
+## Verification
 
-- `python -m unittest discover -s tests -p "test_*.py"` (from
-  `ralphman/`): 967 tests, 1 failure —
-  `test_sse.SSEHandlerTest.test_chat_connection_receives_no_board_events`
-  (`subscriber_count("board")` 1 != 0). Verified **pre-existing**:
-  the identical failure reproduces on the clean tree (Goal 15 commit,
-  changes stashed), and the module passes in isolation
-  (`discover -p "test_s*.py"` → 185 OK). It is a cross-test event-bus
-  subscriber leak, unrelated to goal 16 (no coordinator/progress code
-  involved). Not fixed here — out of scope.
-- All goal-16-relevant tests pass.
+- `python -m unittest ralphman.loop.tests.test_progress_store` — OK (31).
+- `python -m unittest ralphman.tests.test_coordinator_progress_record` — OK (3).
+- `python run_tests.py` — VERDICT: PASS (161 modules, 2044 tests, 0 failures).
 
-## Status: COMPLETE (committed)
+## Status
 
-- Committed as `816ade5` (Goal 16: coordinator round wiring).
-- Goal fully achieved and verified; no further work needed for goal 16.
-- Note for future iterations: `test_sse.SSEHandlerTest.
-  test_chat_connection_receives_no_board_events` is a pre-existing
-  flaky cross-test event-bus subscriber leak (reproduces on the clean
-  tree); ignore it when judging full-suite results, or fix it as a
-  separate goal.
+COMPLETE — implementation, tests, and full suite green.
+
+## Next step
+
+Commit all workspace changes with a concise message (e.g. "Goal 17:
+round-aware consolidation + coordinator-enforced condensation"), then
+output the completion marker. Note: the workspace also carries the
+feeder's GOAL.md swap and the deleted `goals/17-*.md` card — include
+them in the commit as the goal-completion bookkeeping.

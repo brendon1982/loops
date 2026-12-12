@@ -233,6 +233,36 @@ class ProgressStore:
         """
         self._mutate(lambda _current: text, round=round)
 
+    def list_rounds(self) -> list:
+        """The rounds that have a row, ascending ``[(round, length)]``.
+
+        ``length`` is the stored text's character count (0 for an
+        empty row) — the coordinator's condensation uses it
+        to bound the stored record without materializing every
+        round's full text.
+        """
+        conn = sqlite_conn.connect(self.db_path, mode="reader")
+        try:
+            rows = conn.execute(
+                "SELECT round, text FROM progress "
+                "WHERE id = ? ORDER BY round", (ROW_ID,)
+            ).fetchall()
+        finally:
+            conn.close()
+        return [(int(r), len(str(t or ""))) for r, t in rows]
+
+    def delete_round(self, round_number: int) -> None:
+        """Delete one round's row outright.
+
+        The progress record is a working ledger, not an audit log —
+        the pipeline runs table (``pipeline_runs`` / ``pipeline_steps``)
+        is the audit trail — so the coordinator's condensation
+        condensation may delete old round rows to bound the stored
+        record. Deleting a round that has no row is a no-op.
+        """
+        self._mutate(lambda _current: None, round=round_number,
+                     delete=True)
+
     def append_note(self, section: str) -> None:
         """Append an engine diagnostic note (stuck/blocked).
 
@@ -242,7 +272,8 @@ class ProgressStore:
         """
         self.append(section)
 
-    def _mutate(self, transform, round: int | None = None) -> None:
+    def _mutate(self, transform, round: int | None = None,
+                delete: bool = False) -> None:
         """Round-scoped read-modify-write in one ``BEGIN IMMEDIATE``.
 
         The connection is opened per write (WAL + synchronous=NORMAL,
@@ -250,7 +281,10 @@ class ProgressStore:
         commit, matching the event sink's discipline. ``transform``
         receives the target round's current text and returns the new
         text; ``round`` (optional) selects the target row, ``None``
-        meaning the default round (:data:`DEFAULT_ROUND`).
+        meaning the default round (:data:`DEFAULT_ROUND`). ``delete``
+        flag removes the target row instead of writing it — the
+        transform's return value is ignored and a missing row is a
+        no-op (see :func:`ProgressStore.delete_round`).
         """
         target_round = DEFAULT_ROUND if round is None else round
         # A generous busy timeout: under contention the writers serialise
@@ -277,6 +311,15 @@ class ProgressStore:
                     (ROW_ID, target_round),
                 ).fetchone()
                 current = str(row[0]) if row and row[0] is not None else ""
+                if delete:
+                    if row is not None:
+                        conn.execute(
+                            "DELETE FROM progress "
+                            "WHERE id = ? AND round = ?",
+                            (ROW_ID, target_round),
+                        )
+                    conn.execute("COMMIT")
+                    break
                 new_text = transform(current)
                 if row is None:
                     conn.execute(

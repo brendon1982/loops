@@ -113,7 +113,7 @@ class _AgentState:
     #: The per-feature progress record store (pipeline runs only).
     #: ``None`` keeps the minimal prompt with no progress section.
     progress_store: ProgressStore | None = None
-    #: The round the run's progress wiring is scoped to (goal 16):
+    #: The round the run's progress wiring is scoped to:
     #: ``None`` keeps the no-round (concatenated-view) behaviour.
     progress_round: int | None = None
 
@@ -210,9 +210,9 @@ def run_agent(
     ``progress_update`` tool executes against the store. ``None``
     (standalone runs, tests) keeps the minimal prompt with no progress
     section. ``progress_round`` (optional, from the coordinator) scopes
-    the run's progress wiring to one round's row (goal 16): the
-    prompt-capped read and the ``progress_update`` tool's write both
-    target that round only. ``None`` keeps the no-round
+    the run's progress wiring to one round's row: the prompt-capped
+    read and the ``progress_update`` tool's write both target that
+    round only. ``None`` keeps the no-round
     (concatenated-view) behaviour.
 
     ``progress_steps`` (optional, from the step config) reserves the

@@ -38,6 +38,14 @@ from .defaults import (
 )
 from .publishing import publish_event_row, publish_pipeline
 
+#: The condensation threshold: when the concatenated
+#: progress record exceeds this many characters, the coordinator
+#: condenses it before consolidation runs — the latest round survives
+#: verbatim, older rounds are replaced by a short ``## History``
+#: summary. Half the store's default prompt cap: a hard bound on
+#: stored growth, not a tuned policy.
+CONDENSE_THRESHOLD = 10000
+
 #: The consolidation agent's system prompt (the review registry plus
 #: ``propose_goal``; the agent never sees the board).
 _CONSOLIDATION_PROMPT = (
@@ -111,10 +119,11 @@ class PipelineMixin:
             "featureId": feature_id, "runId": run_id,
             "round": round_number, "status": "running"})
         # The per-feature progress record: one store per feature, one
-        # ``## Round N`` section appended per round (append + the
-        # store's head+tail prompt truncation manage growth — the
-        # record is deliberately durable across rounds so the
-        # consolidation agent sees the reviewers' full history).
+        # ``## Round N`` section appended per round. Growth is bounded
+        # by coordinator-enforced condensation: once the
+        # concatenated record exceeds ``CONDENSE_THRESHOLD``, older
+        # rounds are condensed to a ``## History`` summary before
+        # consolidation runs; the latest round survives verbatim.
         progress_store = self._open_progress_store(feature_id)
         try:
             outcome = self._execute_round(feature_id, run_id, pipeline,
@@ -172,7 +181,7 @@ class PipelineMixin:
             return "cap"
 
         # -- the round header in the progress record -----------------------
-        # Round-scoped (goal 16): the header lands in this round's own
+        # Round-scoped: the header lands in this round's own
         # row, not the shared blob. The store's concatenated view
         # (``round=None``) strips the duplicate header, so the view
         # stays byte-identical to the pre-round-dimension blob.
@@ -200,6 +209,15 @@ class PipelineMixin:
                                                outcome=outcome)
                 self._flag_failed_run(feature_id, run_status, outcome)
                 return run_status
+
+        # -- condensation: bound the stored record -------------------------
+        # Mechanical, coordinator-enforced: when the concatenated
+        # record exceeds the threshold, older rounds are replaced by a
+        # short ``## History`` summary (their full text is deleted —
+        # the record is a working ledger; the pipeline runs table is
+        # the audit log). The latest round survives verbatim, so
+        # consolidation always sees the current round in full.
+        self._condense_progress(progress_store, round_number)
 
         # -- consolidation: the review registry plus propose_goal -----------
         consolidation_status = self._run_consolidation(
@@ -236,7 +254,7 @@ class PipelineMixin:
         """Run one review step; returns the agent result status.
 
         ``round_number`` (optional) scopes the step's progress-record
-        wiring to the round's row (goal 16): the runner reads and
+        wiring to the round's row: the runner reads and
         writes only that round's text. ``None`` keeps the no-round
         (concatenated-view) behaviour.
         """
@@ -319,6 +337,43 @@ class PipelineMixin:
             "error": result.error or None})
         return result.status
 
+    def _condense_progress(self, progress_store, round_number: int) -> None:
+        """Bound the stored progress record (mechanical condensation).
+
+        When the concatenated view of the record exceeds
+        :data:`CONDENSE_THRESHOLD` characters, every round older than
+        ``round_number`` is replaced by a one-line ``## History``
+        summary and its full row deleted; the latest round's row is
+        left verbatim. A record under the threshold is untouched (the
+        boundary test pins this). A store that cannot be condensed
+        degrades silently — the run proceeds (same rule as
+        :func:`_open_progress_store`).
+        """
+        if progress_store is None:
+            return
+        try:
+            if len(progress_store.read()) <= CONDENSE_THRESHOLD:
+                return
+            rounds = [r for r, _length in progress_store.list_rounds()
+                      if r < round_number]
+            if not rounds:
+                return
+            summary = (
+                "## History\n\n"
+                "Rounds %s were condensed by the coordinator to keep "
+                "the progress record bounded; their full text was "
+                "deleted (the pipeline runs table is the audit log)."
+                % ", ".join(str(r) for r in rounds)
+            )
+            progress_store.replace(summary, round=rounds[0])
+            for old_round in rounds[1:]:
+                progress_store.delete_round(old_round)
+        except Exception:  # noqa: BLE001 - condensation must never
+            # fail the pipeline: the run proceeds with the uncondensed
+            # record (the store's prompt truncation still bounds what
+            # the agents see).
+            pass
+
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
                       settings: dict, model, max_iterations, max_steps,
                       progress_steps, registry, proposal_context,
@@ -347,12 +402,14 @@ class PipelineMixin:
         The record lives in its own database file
         (``<data_dir>/review-progress/<feature_id>.db``) — NOT
         board.db — so the registries stay board-free. Round semantics
-        (decided): the record is durable across rounds; each round
-        appends a ``## Round N`` section and ``read_for_prompt``'s
-        head+tail truncation (with ``## `` section snapping) manages
-        growth. A store that cannot be opened degrades to ``None``
-        (the run proceeds without a progress record) rather than
-        failing the pipeline.
+        (decided): each round appends a ``## Round N`` section; the
+        stored record is bounded by coordinator-enforced condensation
+        (:func:`PipelineMixin._condense_progress`) and
+        ``read_for_prompt``'s head+tail truncation (with ``## ``
+        section snapping) bounds what the agents see per prompt. A
+        store that cannot be opened degrades to ``None`` (the run
+        proceeds without a progress record) rather than failing the
+        pipeline.
         """
         try:
             from ralphman.loop.progress_store import ProgressStore

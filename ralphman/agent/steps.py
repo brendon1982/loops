@@ -221,9 +221,9 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                 # ``progress_update`` executes against the store the
                 # same way the v2 loop engine wires it. ``None`` keeps
                 # the tool's "not wired" error path. The callables are
-                # round-scoped when the run carries a ``progress_round``
-                # (goal 16): the step reads and writes only its round's
-                # row; ``None`` keeps the no-round (concatenated-view)
+                # round-scoped when the run carries a ``progress_round``:
+                # the step reads and writes only its round's row;
+                # ``None`` keeps the no-round (concatenated-view)
                 # behaviour. The tool itself stays store-agnostic — the
                 # round dimension lives entirely in this wiring.
                 progress_read=(
