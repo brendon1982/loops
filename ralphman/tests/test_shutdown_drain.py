@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
+import events_log  # noqa: E402
 import paths  # noqa: E402
 import processes  # noqa: E402
 import turns  # noqa: E402
@@ -36,8 +37,14 @@ SETTINGS = {
     "maxOutput": 102400,
 }
 
-_PATH_ATTRS = ("chat_store", "settings_store", "scheduler", "coordinator",
-               "log_exporter")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+
+# ``chat_classifier`` publishes via the dual-import pattern; set the
+# default log on both module objects.
+_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
 
 class ShutdownDrainTest(unittest.TestCase):
@@ -59,8 +66,17 @@ class ShutdownDrainTest(unittest.TestCase):
         # send_chat_message reads the loop settings; point them at the temp
         # data dir so no real settings file is touched.
         paths.settings_store = paths.get_settings_store()
+        # Guard: any durable publish must land in the throwaway board db,
+        # never the real data/board.db (GOAL.md test-isolation rule).
+        self.log = events_log.EventLog(paths.BOARD_DB_FILE)
+        events_log.set_default_log(self.log)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(self.log)
 
     def tearDown(self):
+        events_log.set_default_log(None)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(None)
         # Never leave a worker or a set shutdown flag behind.
         turns.shutdown_event.set()
         turn_manager = turns.manager

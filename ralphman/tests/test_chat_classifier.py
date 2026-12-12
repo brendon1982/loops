@@ -50,11 +50,10 @@ import paths  # noqa: E402
 chat_classifier = chat_consumer.chat_classifier  # noqa: E402
 events_log = chat_consumer.events_log  # noqa: E402
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):

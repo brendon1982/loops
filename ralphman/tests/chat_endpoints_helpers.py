@@ -28,6 +28,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import chat_api  # noqa: E402,F401
+import events_log  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import server  # noqa: E402,F401
 import chat_engine  # noqa: E402,F401
@@ -37,11 +38,18 @@ from chats import ChatStore  # noqa: E402,F401
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
 TEST_POLL_INTERVAL = 0.01
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+
+# ``chat_classifier.maybe_classify_chat`` (reached on turn completion)
+# publishes on the default log via the dual-import pattern: prefer the
+# package-qualified ``ralphman.events_log`` module, fall back to the
+# top-level ``events_log``. The two module objects have separate
+# ``_default_log`` globals, so the test base must set the default on
+# both (same pattern as ``coordinator_helpers.py``).
+_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
 
 def _request(url, method="GET", body=None):
@@ -100,8 +108,18 @@ class ChatEndpointsTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
+        # Point the durable event log at this test's board db so a turn
+        # completion's classifier publish writes durable rows into the
+        # throwaway database instead of the real data/board.db.
+        self.log = events_log.EventLog(paths.BOARD_DB_FILE)
+        events_log.set_default_log(self.log)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(self.log)
 
     def tearDown(self):
+        events_log.set_default_log(None)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(None)
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         # The turn manager is module-global; clear its turn records so
         # each test starts with no turns (per-test isolation, matching

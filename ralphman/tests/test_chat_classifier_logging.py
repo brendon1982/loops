@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+import events_log  # noqa: E402
 import paths  # noqa: E402
 
 import chat_consumer  # noqa: E402
@@ -34,11 +35,15 @@ import chat_consumer  # noqa: E402
 # test.
 chat_classifier = chat_consumer.chat_classifier  # noqa: E402
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+
+# ``chat_classifier`` publishes via the dual-import pattern (prefer the
+# package-qualified ``ralphman.events_log``); the two module objects have
+# separate ``_default_log`` globals, so the guard must set both.
+_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
 
 def _capture_records(fn):
@@ -79,8 +84,17 @@ class ChatClassifierLoggingTest(unittest.TestCase):
                         journal_mode="OFF")
         self._orig_classify_fn = chat_classifier._test_chat_fn
         chat_classifier._test_chat_fn = None
+        # Guard: any durable publish must land in the throwaway board db,
+        # never the real data/board.db (GOAL.md test-isolation rule).
+        self.log = events_log.EventLog(paths.BOARD_DB_FILE)
+        events_log.set_default_log(self.log)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(self.log)
 
     def tearDown(self):
+        events_log.set_default_log(None)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(None)
         chat_classifier._test_chat_fn = self._orig_classify_fn
         for name, value in self._orig.items():
             setattr(paths, name, value)

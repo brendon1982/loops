@@ -28,8 +28,8 @@ from tools.test_db import journal_mode_of  # noqa: E402,F401
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
 TEST_POLL_INTERVAL = 0.01
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``). The per-module tuples used to omit attributes
+# ``configure()`` mutates (``BOARD_DB_FILE``, ``board_store``,
+# ``coordinator``, ``log_exporter``, the consumers, ``SERVER_LOG``).
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402

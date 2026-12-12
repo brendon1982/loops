@@ -41,12 +41,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
 from tools.test_db import inspect_connect  # noqa: E402
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store", "BOARD_DB_FILE", "board_store",
-               "scheduler")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 
 #: A syntactically valid but nonexistent card id (32 hex chars).
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"

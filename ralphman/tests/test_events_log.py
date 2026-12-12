@@ -44,6 +44,10 @@ from ralphman.migrations import board_migrations  # noqa: E402,F401
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
 
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+
 
 def _tables(conn):
     return sorted(r[0] for r in conn.execute(
@@ -347,14 +351,6 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         rows = events_log.read_events("consumer-a")
         self.assertNotIn(events_log.PIPELINE_FINISHED_TOPIC,
                          [r["channel"] for r in rows])
-
-
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store", "BOARD_DB_FILE", "board_store",
-               "scheduler")
 
 
 if __name__ == "__main__":

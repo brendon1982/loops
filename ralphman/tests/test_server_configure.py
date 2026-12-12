@@ -28,6 +28,21 @@ from server_helpers import (  # noqa: F401
     server,
     journal_mode_of,
 )
+import scheduler_service  # noqa: E402
+
+
+class _Noop:
+    """Stand-in for a scheduler-service component: every call is a no-op.
+
+    ``server.main()`` recovers/starts the scheduler, coordinator,
+    exporter and every consumer through ``scheduler_service`` getters.
+    Tests that run ``main()`` against sandbox paths swap these getters
+    for no-ops so no real component (and no production database) is
+    touched.
+    """
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
 
 
 class ConfigureTest(unittest.TestCase):
@@ -41,12 +56,21 @@ class ConfigureTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_defaults_point_at_server_parent_directory(self):
+        # Sandbox the "defaults": APP_DIR is monkeypatched to a temp dir
+        # so the bare configure() resolves the default paths (and builds
+        # its stores) inside the sandbox instead of the real
+        # ralphman/data/. The assertions are unchanged.
+        sandbox_app = os.path.join(self.tmpdir, "app")
+        os.makedirs(sandbox_app, exist_ok=True)
+        paths.APP_DIR = sandbox_app
         paths.configure()
-        self.assertEqual(paths.ROOT_DIR, os.path.dirname(paths.APP_DIR))
+        self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
         self.assertEqual(paths.GOALS_DIR,
                          os.path.join(paths.ROOT_DIR, "goals"))
         self.assertEqual(paths.RUNS_DIR,
                          os.path.join(paths.ROOT_DIR, ".ralph"))
+        # The real data directory must never be touched.
+        self.assertTrue(paths.DATA_DIR.startswith(self.tmpdir))
 
     def test_root_sets_workspace_relative_paths(self):
         paths.configure(root=self.tmpdir,
@@ -97,15 +121,21 @@ class ConfigureTest(unittest.TestCase):
         self.assertEqual(set(alpha) & set(beta), set())
 
     def test_configure_restores_defaults_without_arguments(self):
+        # Sandbox the "defaults" via APP_DIR (see
+        # test_defaults_point_at_server_parent_directory).
+        sandbox_app = os.path.join(self.tmpdir, "app")
+        os.makedirs(sandbox_app, exist_ok=True)
+        paths.APP_DIR = sandbox_app
         paths.configure(root=self.tmpdir, instance="beta",
                          data_dir=os.path.join(self.tmpdir, "data"))
         paths.configure()
-        self.assertEqual(paths.ROOT_DIR, os.path.dirname(paths.APP_DIR))
-        self.assertEqual(paths.DATA_DIR, os.path.join(paths.APP_DIR, "data"))
+        self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
+        self.assertEqual(paths.DATA_DIR, os.path.join(sandbox_app, "data"))
         self.assertEqual(paths.FEEDER_LOG,
                          os.path.join(paths.DATA_DIR, "feeder.log"))
         self.assertEqual(paths.settings_store.path,
                          os.path.join(paths.DATA_DIR, "settings.json"))
+        self.assertTrue(paths.DATA_DIR.startswith(self.tmpdir))
 
     def test_data_dir_relocates_runtime_files(self):
         data_dir = os.path.join(self.tmpdir, "data")
@@ -229,17 +259,51 @@ class MainArgsTest(unittest.TestCase):
         self.assertTrue(paths.LOOP_PID_FILE.endswith("loop-beta.pid"))
 
     def test_no_flags_keeps_defaults(self):
-        # With no --data-dir, paths.SERVER_LOG resolves to the
-        # real ralphman/data/server.log. Neutralize setup_logging for
-        # this test only so the default-path assertions run without
-        # attaching the production log file handler; the assertions
-        # themselves are unchanged.
-        with unittest.mock.patch.object(logging_setup,
-                                        "setup_logging", lambda: None):
+        # main([]) runs a bare paths.configure(), which would resolve
+        # the defaults (and build the stores) against the real
+        # ralphman/data/. Sandbox every production touchpoint:
+        # * APP_DIR -> temp dir, so the "defaults" resolve inside the
+        #   sandbox (setup_logging then writes server.log there too);
+        # * the scheduler_service getters -> no-ops, so no real
+        #   scheduler/coordinator/consumer is recovered or started;
+        # * the pid readers -> None, so shutdown_all() in main()'s
+        #   finally block cannot taskkill a live production pid.
+        sandbox_app = os.path.join(self.tmpdir, "app")
+        os.makedirs(sandbox_app, exist_ok=True)
+        noop = _Noop()
+        with unittest.mock.patch.object(paths, "APP_DIR", sandbox_app), \
+                unittest.mock.patch.object(
+                    processes, "_read_pid", lambda: None), \
+                unittest.mock.patch.object(
+                    processes, "_read_loop_pid", lambda: None), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_scheduler", lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_coordinator", lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_log_exporter", lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_pipeline_consumer",
+                    lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_watch_dispatcher",
+                    lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_chat_consumer", lambda: noop), \
+                unittest.mock.patch.object(
+                    scheduler_service, "start_watchdog", lambda: None), \
+                unittest.mock.patch.object(
+                    scheduler_service, "run_watchdog_pass",
+                    lambda: None), \
+                unittest.mock.patch.object(
+                    scheduler_service, "run_stuck_chat_sweep",
+                    lambda: None):
             self._run_main([])
-        self.assertEqual(paths.ROOT_DIR, os.path.dirname(paths.APP_DIR))
+        self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
         self.assertIsNone(paths.INSTANCE)
-        self.assertEqual(paths.DATA_DIR, os.path.join(paths.APP_DIR, "data"))
+        self.assertEqual(paths.DATA_DIR, os.path.join(sandbox_app, "data"))
+        # The real data directory must never be touched.
+        self.assertTrue(paths.DATA_DIR.startswith(self.tmpdir))
 
 
 class FeederStartArgsTest(unittest.TestCase):

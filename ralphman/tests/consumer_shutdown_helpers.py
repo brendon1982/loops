@@ -80,9 +80,9 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import Coordinator  # noqa: E402
 from pipeline_consumer import PipelineConsumer  # noqa: E402
 
-_PATH_ATTRS = ("chat_store", "settings_store", "scheduler", "coordinator",
-               "log_exporter", "pipeline_consumer", "watch_dispatcher",
-               "chat_consumer")
+# Canonical snapshot list: every mutable ``paths`` attribute (see
+# ``paths_snapshot.py``).
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):
