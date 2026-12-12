@@ -27,14 +27,15 @@ from tools.goal_tools import GOAL_CORE_TOOL_SPECS
 from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
-from tools.core import CORE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
+from tools.core import CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
 #: The tools the chat offers to the model. Append new chat-only tool
 #: specs here (board tools included) when they land.
-TOOLS = (list(CORE_TOOL_SPECS) + list(GOAL_CORE_TOOL_SPECS)
+TOOLS = (list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS)
+         + list(GOAL_CORE_TOOL_SPECS)
          + list(BOARD_INSIGHT_TOOL_SPECS) + list(BOARD_QUERY_TOOL_SPECS)
          + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
          + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)

@@ -61,12 +61,12 @@ class RegistryMembershipTests(unittest.TestCase):
         for tool in CODE_TOOL_NAMES:
             self.assertIn(tool, names)
 
-    def test_chat_registry_has_no_code_tools(self):
+    def test_chat_registry_has_code_tools(self):
         from tools.chat_registry import TOOLS
 
         names = registered_names(TOOLS)
         for tool in CODE_TOOL_NAMES:
-            self.assertNotIn(tool, names)
+            self.assertIn(tool, names)
 
     def test_registry_names_exports_code_tools(self):
         from tools.core.registry_names import CODE_TOOLS, CODE_TOOL_SPECS

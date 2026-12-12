@@ -44,6 +44,8 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "write_file", "edit_file",
              "search_file",
+             "code_outline", "code_symbol_at", "code_find_def",
+             "code_find_node", "code_edit_node", "code_wrap_node",
              "goal_list", "goal_read", "goal_create", "goal_update",
              "goal_delete", "goal_move", "board_history",
              "goal_events", "board_stats", "board_query",
