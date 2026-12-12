@@ -28,9 +28,8 @@ the loops.
 
 from __future__ import annotations
 
-import time
-
 from tools.board_support import get_board_store  # noqa: F401  (convention)
+from tools.feature_tools import _fmt_time  # noqa: F401  (re-export)
 
 #: The author recorded when no author is given.
 DEFAULT_AUTHOR = "assistant"
@@ -80,16 +79,6 @@ GOAL_COMMENT_TOOL_SPECS = [TOOL_SPEC_COMMENT]
 
 
 # -- helpers -------------------------------------------------------------------
-
-def _fmt_time(value) -> str:
-    """Format a unix timestamp as UTC ISO text (empty when absent)."""
-    if value is None:
-        return ""
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
-    except (ValueError, OSError):
-        return str(value)
-
 
 def _fmt_comment_list(goal_id: str, comments: list[dict]) -> str:
     """The goal's comment list as a result string (oldest first)."""

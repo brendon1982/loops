@@ -1,59 +1,56 @@
-# Goal 64: Consolidate code-tools name resolution into tools/code/defs.py
+# Goal 65: Consolidate _fmt_time into a single home
 
-`dup_lint.py` flagged `_definition_name()` and `_qualified_name()` as
-byte-identical across four files:
+`dup_lint.py` flagged `_fmt_time()` as byte-identical across three
+files:
 
-- `tools/code/defs.py` (`definition_name`, `qualified_name`)
-- `tools/code/ts_adapter.py` (`_definition_name`, `_qualified_name`)
-- `tools/code_outline.py` (`_definition_name`, `_qualified_name`)
-- `tools/code_symbol_at.py` (`_definition_name`, `_qualified_name`)
+- `tools/feature_tools.py`
+- `tools/goal_comment.py`
+- `tools/goal_support.py`
 
-`defs.py` is the natural shared home (it already exports the public
-`definition_name` / `qualified_name`). The other three carry private
-copies that were never migrated. This goal makes them all consume
-`defs.py`.
+The consolidation pattern is already established in this area:
+`tools/feature_pipeline_tools.py` and `tools/feature_watch.py` import
+`_fmt_time` from `tools.feature_tools`. This goal brings the other two
+copies into that pattern.
 
 ## Budget
 
-Maximum 10 iterations, 50 steps per iteration. The change is small and
-mechanical; do not spend iterations on anything beyond the steps below.
+Maximum 10 iterations, 50 steps per iteration. This is a two-file
+change; do not spend iterations beyond the steps below.
 
 ## What to do
 
-### 1. Verify the copies are truly identical
+### 1. Verify the copies are identical
 
-Diff the four pairs. They should match modulo the leading underscore
-and docstring wording. If any pair differs in behavior, stop and report
-instead of merging — a behavior difference means the copies diverged
-for a reason.
+Diff the three definitions. They should be byte-identical (same
+docstring, same `time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(...))`
+body, same `(ValueError, OSError)` fallback). If any differs, stop and
+report.
 
-### 2. Update the three consumers
+### 2. Pick the home and migrate
 
-In `ts_adapter.py`, `code_outline.py`, and `code_symbol_at.py`:
+`tools/feature_tools.py` is the established home (two modules already
+import from it). In `goal_comment.py` and `goal_support.py`:
 
-- Delete the local `_definition_name` / `_qualified_name` definitions.
-- Import from `tools.code.defs` instead. Prefer importing the public
-  names (`definition_name`, `qualified_name`) and updating call sites;
-  if a module's tests or other code reference the underscore names,
-  keep thin aliases (`_definition_name = definition_name`) rather than
-  changing call sites broadly.
-- Watch for import cycles: `ts_adapter.py` is imported by `defs.py`
-  (for `node_text`). If importing `defs` from `ts_adapter` creates a
-  cycle, move `node_text` (or the name-resolution helpers) to break
-  it — the smallest move that keeps every existing import path working.
+- Delete the local `_fmt_time` definition.
+- Import it: `from tools.feature_tools import _fmt_time`.
+- Check for import cycles first: if `feature_tools` imports anything
+  from `goal_comment` or `goal_support` (directly or transitively),
+  the import must go the other way — move `_fmt_time` to a small
+  shared module (e.g. `tools/time_format.py`) and have all five
+  consumers import from there instead. Choose whichever direction
+  keeps the dependency graph acyclic with the smallest change.
 
 ### 3. Verify
 
-- Run the code-tools tests first (narrowest): the `tests/test_code_tools_*`
-  modules and `tools/test_tools.py`.
+- Run the tools tests first (narrowest): `tools/test_tools.py` and any
+  test modules covering goal_comment / goal_support / feature_tools.
 - Run the full Python suite: `python run_tests.py --python-only`.
-- Run `python dup_lint.py` and confirm the four-member groups for
-  `qualified_name` / `definition_name` are gone.
+- Run `python dup_lint.py` and confirm the three-member `_fmt_time`
+  group is gone.
 
 ## Constraints
 
-- Pure refactor: no behavior changes, no API changes. Every existing
-  import path (`from tools.code_outline import ...` etc.) must keep
-  working.
+- Pure refactor: no behavior changes, no API changes. Existing imports
+  of `_fmt_time` from any of the three modules must keep working
+  (re-export if needed).
 - Test count unchanged; all tests must pass.
-- Do not touch `tools/code/defs.py`'s public signatures.

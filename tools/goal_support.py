@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import time
 
 from tools import sqlite_conn
+from tools.feature_tools import _fmt_time  # noqa: F401  (re-export)
 from tools.goal_specs import GOAL_ROW_ID
 
 
@@ -57,16 +57,6 @@ def write_goal_text(goal_db: str, title: str, body: str) -> None:
 
 
 # -- formatting helpers --------------------------------------------------------
-
-def _fmt_time(value) -> str:
-    """Format a unix timestamp as UTC ISO text (empty when absent)."""
-    if value is None:
-        return ""
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
-    except (ValueError, OSError):
-        return str(value)
-
 
 def _fmt_goal_line(goal: dict) -> str:
     """One goal as a compact single line for goal_list output."""
