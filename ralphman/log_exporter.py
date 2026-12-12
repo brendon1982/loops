@@ -63,7 +63,10 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
-    from threaded_service import ThreadedService
+    # Import through the SAME package name the primary path uses, so
+    # the base class (and the liveness registry it feeds) is one module
+    # object even when both import styles meet in one process.
+    from ralphman.threaded_service import ThreadedService
 
 logger = logging.getLogger("ralphman.log-exporter")
 

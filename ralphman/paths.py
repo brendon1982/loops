@@ -98,6 +98,12 @@ watch_dispatcher = None
 # instance first.
 chat_consumer = None
 
+# The consumer liveness watchdog: the dedicated thread that revives
+# any registered consumer whose thread died. Built by
+# scheduler_service.start_watchdog(); configure() stops any running
+# instance first.
+consumer_watchdog = None
+
 
 def get_chat_store() -> ChatStore:
     """Return the module-level ChatStore, constructing it on first use.

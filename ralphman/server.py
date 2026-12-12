@@ -366,6 +366,13 @@ def main():
     # Start the chat consumer: the consumer thread that runs
     # chat classification off the durable queue with bounded retries.
     scheduler_service.get_chat_consumer().start()
+    # Consumer liveness watchdog: a dedicated thread that revives any
+    # registered consumer whose thread died (the safety net for
+    # everything the ack-hardened pass policy cannot cover). One pass
+    # runs immediately so a consumer that died during a previous
+    # shutdown race is revived now, not after the first interval.
+    scheduler_service.start_watchdog()
+    scheduler_service.run_watchdog_pass()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()

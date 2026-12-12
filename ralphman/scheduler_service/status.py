@@ -9,6 +9,20 @@ from __future__ import annotations
 
 import paths
 
+try:
+    from ralphman import consumer_watchdog
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # Import through the package name so the diagnostics surface reads
+    # the SAME registry the watchdog writes (a bare import would fork
+    # it into a second module object).
+    import os as _os
+    import sys as _sys
+    _pkg_root = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    if _pkg_root not in _sys.path:
+        _sys.path.insert(0, _pkg_root)
+    from ralphman import consumer_watchdog
+
 from .services import get_scheduler
 
 
@@ -19,7 +33,10 @@ def scheduler_status() -> dict:
     links are not all satisfied, each with its unmet dependencies (so
     the UI and tools can see why the scheduler is idle), and the
     feature coordinator's state: ``coordinator`` with its
-    ``running`` flag and the feature whose pipeline run is in flight.
+    ``running`` flag and the feature whose pipeline run is in flight,
+    and the consumer liveness watchdog's verdict: ``watchdog`` with its
+    restart counters (so "consumer stalled" is visible without reading
+    logs).
     """
     sched = get_scheduler()
     return {
@@ -27,6 +44,7 @@ def scheduler_status() -> dict:
         "currentCardId": sched.current_card_id,
         "blockedCards": _blocked_cards_payload(sched.store),
         "coordinator": coordinator_status_payload(),
+        "watchdog": consumer_watchdog.watchdog_status(),
     }
 
 

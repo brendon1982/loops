@@ -18,7 +18,10 @@ This module captures only what is truly shared:
   when the thread survives the grace period, clear the thread
   under the lock;
 * ``_run()`` — the poll loop: ``while not stop_event.is_set():`` try
-  :meth:`_work_once` / except pass / ``stop_event.wait(interval)``.
+  :meth:`_work_once` / except pass / ``stop_event.wait(interval)``;
+* the liveness registry — ``start()`` registers the service with
+  :mod:`~ralphman.consumer_watchdog` and ``stop()`` deregisters it, so
+  a thread that dies for any reason is revived by the watchdog.
 
 The legitimate per-service differences are hooks, not copies:
 
@@ -44,6 +47,33 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+
+# The watchdog module is imported lazily (inside ``start()``/``stop()``)
+# rather than at module load: ``consumer_watchdog`` imports this module
+# for its base class, so a top-level import here would be circular.
+# The lazy import always goes through the SAME package name the
+# consumers use, so the registry is one module object even when both
+# import styles meet in one process (a bare ``import consumer_watchdog``
+# would create a second, separate registry).
+
+
+def _watchdog_module():
+    """The watchdog module, imported through the canonical package name."""
+    import os as _os
+    import sys as _sys
+    try:
+        from ralphman import consumer_watchdog as _cw
+        return _cw
+    except ImportError:
+        # Running with ralphman/ itself on sys.path (server): add the
+        # package root (the parent of this file's directory) and import
+        # through the package anyway.
+        _pkg_root = _os.path.dirname(_os.path.dirname(
+            _os.path.abspath(__file__)))
+        if _pkg_root not in _sys.path:
+            _sys.path.insert(0, _pkg_root)
+        from ralphman import consumer_watchdog as _cw
+        return _cw
 
 
 class ThreadedService:
@@ -83,6 +113,12 @@ class ThreadedService:
             self._thread = threading.Thread(
                 target=self._run, name=self._thread_name, daemon=True)
             self._thread.start()
+            # Liveness registry: the watchdog revives this service if
+            # its thread ever dies (the watchdog itself is excluded —
+            # it never watches itself).
+            watchdog = _watchdog_module()
+            if self._thread_name != watchdog.WATCHDOG_THREAD_NAME:
+                watchdog.register_service(self)
 
     def stop(self, timeout: float | None = None) -> None:
         """Stop the service thread. Safe to call when not running.
@@ -104,6 +140,10 @@ class ThreadedService:
                       file=sys.stderr, flush=True)
         with self._lock:
             self._thread = None
+        # Deregister: a deliberately stopped service is never revived
+        # by the watchdog (the stop event stays set as the intent
+        # marker; the registry removal is the belt to that braces).
+        _watchdog_module().deregister_service(self)
         self._on_stopped()
 
     # -- hooks ----------------------------------------------------------------

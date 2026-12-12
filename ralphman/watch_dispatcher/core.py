@@ -101,7 +101,10 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
         _os.path.abspath(__file__)))
     import sys as _sys
     _sys.path.insert(0, _os_sys_path)
-    from threaded_service import ThreadedService
+    # Import through the SAME package name the primary path uses, so
+    # the base class (and the liveness registry it feeds) is one module
+    # object even when both import styles meet in one process.
+    from ralphman.threaded_service import ThreadedService
 
 logger = logging.getLogger("ralphman.watch-dispatcher")
 

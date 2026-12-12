@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Consumer liveness watchdog: dead consumer threads are revived.
+
+A consumer thread that dies for any reason (an OS-level failure, a
+future bug outside the ack-hardened pass policy) would otherwise stall
+forever: ``ThreadedService.start()`` refuses to start a second thread
+while the first is alive, and nothing ever checks liveness after the
+thread exits. The durable queue accumulates rows, the cursor freezes,
+and user-visible features stop with no error surfaced anywhere except
+one critical log line at death time.
+
+Design (decided per the goal)
+-----------------------------
+
+* **Registry** — every started :class:`~ralphman.threaded_service
+  .ThreadedService` registers itself (in ``start()``) and deregisters
+  (in ``stop()``) in a process-wide registry keyed by its thread name.
+  The registry is guarded by one lock, so concurrent start/stop is
+  safe. The watchdog itself is excluded (it must never watch itself).
+* **Watchdog pass** — a dedicated :class:`ThreadedService` (its own
+  daemon thread, not a scheduler tick: the scheduler deliberately does
+  not share the base machinery) walks the registry every
+  :data:`WATCHDOG_INTERVAL` seconds. For any registered service whose
+  thread is not alive and whose stop event is NOT set, it logs a
+  critical record naming the subsystem and restarts the thread via
+  ``start()`` — same instance, fresh thread; the cursor state lives in
+  the durable log, so no row is skipped or double-processed beyond the
+  at-least-once contract.
+* **Never restart a deliberate stop** — the stop event is the intent
+  marker: a service stopped through ``stop()`` has the event set and is
+  left alone (and deregistered anyway).
+* **No restart storm** — at most one restart per subsystem per
+  interval; a service that keeps dying gets escalating logging (the
+  restart count per subsystem is reported in the log line).
+* **Startup hygiene** — ``run_watchdog_pass()`` is called once at
+  server start (after the consumers are wired) so a consumer that died
+  during a previous shutdown race is revived immediately instead of
+  after the first interval.
+* **Observability** — ``watchdog_status()`` exposes the verdict: the
+  per-subsystem restart counters and the last restart time, surfaced
+  through ``scheduler_status()`` as ``watchdog``.
+
+Run with the server; tests: ``python -m unittest
+ralphman.tests.test_consumer_watchdog -v``.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+try:
+    from ralphman.threaded_service import ThreadedService
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # Import through the SAME package name the consumers use, so the
+    # base class is one module object even when both import styles
+    # meet in one process. The package root is the parent of this
+    # file's directory; add it to sys.path if it is not there yet.
+    import os as _os
+    import sys as _sys
+    _pkg_root = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    if _pkg_root not in _sys.path:
+        _sys.path.insert(0, _pkg_root)
+    from ralphman.threaded_service import ThreadedService
+
+#: How long the watchdog thread sleeps between registry passes
+#: (seconds). Matches the coordinator's housekeeping cadence.
+WATCHDOG_INTERVAL = 2.0
+
+#: The watchdog's own thread name (excluded from the registry).
+WATCHDOG_THREAD_NAME = "ralphman-consumer-watchdog"
+
+#: The logger the watchdog reports through.
+logger = logging.getLogger("ralphman.consumer-watchdog")
+
+# The registry: thread name -> service. Guarded by ``_registry_lock``
+# so concurrent start/stop (server boot, system_start/stop, the
+# watchdog's own restarts) can never race the dict.
+_registry: dict[str, ThreadedService] = {}
+_registry_lock = threading.Lock()
+
+# Per-subsystem restart bookkeeping: name -> (restart_count,
+# last_restart_monotonic). Guarded by ``_stats_lock``.
+_restart_stats: dict[str, tuple[int, float]] = {}
+_stats_lock = threading.Lock()
+
+
+def register_service(service: ThreadedService) -> None:
+    """Add a started service to the watchdog registry (idempotent)."""
+    with _registry_lock:
+        _registry[service._thread_name] = service  # noqa: SLF001
+
+
+def deregister_service(service: ThreadedService) -> None:
+    """Remove a stopped service from the registry (idempotent)."""
+    with _registry_lock:
+        _registry.pop(service._thread_name, None)  # noqa: SLF001
+
+
+def registered_services() -> list[ThreadedService]:
+    """A snapshot of the registered services (registry order)."""
+    with _registry_lock:
+        return list(_registry.values())
+
+
+def reset_watchdog_state() -> None:
+    """Clear the registry and the restart counters.
+
+    Test-only seam: keeps one test class's services from leaking into
+    the next class's registry (the production process never calls this).
+    """
+    with _registry_lock:
+        _registry.clear()
+    with _stats_lock:
+        _restart_stats.clear()
+
+
+def watchdog_status() -> dict:
+    """The watchdog's verdict for the diagnostics surface.
+
+    ``restarts``: total restarts performed; ``bySubsystem``: the
+    per-subsystem restart counts; ``lastRestartAt``: the epoch time of
+    the most recent restart (None when never restarted).
+    """
+    with _stats_lock:
+        by_subsystem = {name: count for name, (count, _)
+                        in _restart_stats.items()}
+        last = max((ts for (_, ts) in _restart_stats.values()),
+                   default=None)
+    return {
+        "restarts": sum(by_subsystem.values()),
+        "bySubsystem": by_subsystem,
+        "lastRestartAt": last,
+    }
+
+
+def run_watchdog_pass() -> list[str]:
+    """One watchdog pass: restart every dead-but-wanted consumer.
+
+    Returns the list of restarted subsystem names. A service is
+    restarted only when its thread is not alive AND its stop event is
+    not set (a deliberate stop is never restarted). Restarts are
+    rate-limited to one per subsystem per interval; a service that
+    keeps dying gets escalating logging instead of a restart storm.
+    """
+    restarted = []
+    for service in registered_services():
+        name = service._thread_name  # noqa: SLF001
+        if service.is_running:
+            continue
+        if service._stop_event.is_set():  # noqa: SLF001
+            continue  # deliberately stopped: never restart
+        if not _allow_restart(name):
+            continue  # rate-limited: at most one restart per interval
+        logger.critical(
+            "%s: consumer thread is dead but the service was not "
+            "stopped — restarting it (restart #%d for this subsystem)",
+            name, _restart_count(name))
+        try:
+            service.start()
+        except Exception:  # noqa: BLE001 - the watchdog must survive
+            logger.critical("%s: watchdog restart failed", name,
+                            exc_info=True)
+            continue
+        restarted.append(name)
+    return restarted
+
+
+def _allow_restart(name: str) -> bool:
+    """Rate-limit gate: True when a restart for ``name`` is allowed.
+
+    At most one restart per subsystem per :data:`WATCHDOG_INTERVAL`;
+    the per-subsystem restart counter is bumped when allowed.
+    """
+    now = time.monotonic()
+    with _stats_lock:
+        count, last = _restart_stats.get(name, (0, 0.0))
+        if last and now - last < WATCHDOG_INTERVAL:
+            return False
+        _restart_stats[name] = (count + 1, now)
+        return True
+
+
+def _restart_count(name: str) -> int:
+    """The current restart count for ``name`` (for the log line)."""
+    with _stats_lock:
+        count, _ = _restart_stats.get(name, (0, 0.0))
+        return count
+
+
+class ConsumerWatchdog(ThreadedService):
+    """The periodic liveness check: a :class:`ThreadedService` of its own.
+
+    Its work pass is :func:`run_watchdog_pass`; it is excluded from the
+    registry (the watchdog never watches itself). The process-wide
+    singleton lives in ``paths.consumer_watchdog`` (built by
+    ``scheduler_service.start_watchdog``) so ``configure()`` and the
+    shutdown drain can stop it.
+    """
+
+    def __init__(self, poll_interval: float = WATCHDOG_INTERVAL):
+        super().__init__(name=WATCHDOG_THREAD_NAME,
+                         poll_interval=poll_interval,
+                         abandon_log="consumer watchdog")
+
+    def _work_once(self) -> None:
+        run_watchdog_pass()

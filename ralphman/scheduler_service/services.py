@@ -17,6 +17,7 @@ from .loop_runner import _run_card_loop
 
 try:
     from ralphman import chat_consumer as chat_consumer_module
+    from ralphman import consumer_watchdog
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
     from ralphman import pipeline_consumer as pipeline_consumer_module
@@ -24,6 +25,16 @@ try:
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import chat_consumer as chat_consumer_module
+    # The watchdog registry lives in ``ralphman.consumer_watchdog``;
+    # import it through the package name so the server path and the
+    # test path share ONE registry (a bare import would fork it).
+    import os as _os
+    import sys as _sys
+    _pkg_root = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    if _pkg_root not in _sys.path:
+        _sys.path.insert(0, _pkg_root)
+    from ralphman import consumer_watchdog
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
     import pipeline_consumer as pipeline_consumer_module
@@ -179,6 +190,33 @@ def _stop_current_loop() -> bool:
     if scheduler is None:
         return False
     return scheduler.stop_current()
+
+
+def start_watchdog() -> consumer_watchdog.ConsumerWatchdog:
+    """Start the consumer liveness watchdog thread (idempotent).
+
+    The watchdog is a :class:`~ralphman.threaded_service.ThreadedService`
+    of its own: every :data:`~ralphman.consumer_watchdog.WATCHDOG_INTERVAL`
+    seconds it walks the registry of started services and restarts any
+    whose thread died without a deliberate stop. Called once at server
+    start (``server.main``); the pass itself is exposed as
+    :func:`run_watchdog_pass` for the startup hygiene pass. The
+    instance is the module-level singleton (``paths.consumer_watchdog``)
+    so ``configure()`` and the shutdown drain can stop it.
+    """
+    if paths.consumer_watchdog is None:
+        paths.consumer_watchdog = consumer_watchdog.ConsumerWatchdog()
+    paths.consumer_watchdog.start()
+    return paths.consumer_watchdog
+
+
+def run_watchdog_pass() -> list:
+    """One immediate watchdog pass (startup hygiene).
+
+    Revives any registered consumer whose thread died during a previous
+    shutdown race, instead of waiting for the watchdog's first interval.
+    """
+    return consumer_watchdog.run_watchdog_pass()
 
 
 def get_log_exporter() -> log_exporter_module.LogExporter:

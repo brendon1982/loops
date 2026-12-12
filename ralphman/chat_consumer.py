@@ -62,7 +62,10 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import chat_classifier
     import events_log
     from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
-    from threaded_service import ThreadedService
+    # Import through the SAME package name the primary path uses, so
+    # the base class (and the liveness registry it feeds) is one module
+    # object even when both import styles meet in one process.
+    from ralphman.threaded_service import ThreadedService
     from events_log.contract import ContractError, decode_chat_classify
 
 #: The durable-queue consumer name for this thread.

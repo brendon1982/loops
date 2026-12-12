@@ -266,6 +266,13 @@ def _shutdown_all_once() -> None:
     import scheduler_service
     import sse
 
+    # Stop the liveness watchdog FIRST: it must not revive a consumer
+    # while the drain below is deliberately stopping it. The watchdog
+    # is a module-level singleton (``paths.consumer_watchdog``); the
+    # stop is safe when it was never started.
+    if paths.consumer_watchdog is not None:
+        paths.consumer_watchdog.stop()
+
     if paths.scheduler is not None:
         paths.scheduler.stop()
     # Consumer drain: every background consumer is stopped with

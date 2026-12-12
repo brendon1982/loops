@@ -223,15 +223,22 @@ class ThreadedServiceCrashTest(unittest.TestCase):
         self.assertIn("poisoned pass", joined)
         self.assertFalse(service.is_running)
 
-    def test_base_exception_kills_thread_with_critical_record(self):
+    def test_base_exception_is_logged_critical_and_loop_survives(self):
+        # Policy (the ack-hardening pass policy): a BaseException
+        # escape from a work pass is logged at critical level and the
+        # loop KEEPS GOING — the thread only dies on stop. Anything
+        # that does kill the thread is the watchdog's safety net
+        # (test_consumer_watchdog.py).
         service = _BoomService(KeyboardInterrupt("hard crash"))
         with self.assertLogs("ralphman.boom-service", level="CRITICAL") as cap:
             service.start()
-            self.assertTrue(_wait_until(lambda: not service.is_running),
-                            "the thread should have died")
+            self.assertTrue(_wait_until(lambda: service.passes >= 2),
+                            "the loop should survive a BaseException pass")
+            service.stop(timeout=2.0)
         joined = "\n".join(cap.output)
-        self.assertIn("boom service thread died", joined)
+        self.assertIn("boom service", joined)
         self.assertIn("KeyboardInterrupt", joined)
+        self.assertFalse(service.is_running)
 
 
 class ConsumerCrashTest(BoardTemplateMixin, unittest.TestCase):
