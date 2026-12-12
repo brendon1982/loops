@@ -49,7 +49,6 @@ ALLOWLIST = {
     "ralphman/settings.py",
     "ralphman/tests/test_board_migrations.py",
     "ralphman/tests/test_chat_endpoints.py",
-    "ralphman/tests/test_chats.py",
     "ralphman/tests/test_consumer_shutdown.py",
     "ralphman/tests/test_migrations.py",
     "ralphman/tests/test_server.py",

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Message tests for the chat storage abstraction (ralphman/chats/messages.py):
+add/list round-trips, ordering, tool calls, usage, and clear.
+
+Split out of the former ``test_chats.py`` (goal: split by area).
+Shared fixtures live in ``chats_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_chats_messages -v
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from chats_helpers import (  # noqa: E402
+    ChatNotFoundError,
+    ChatStore,
+    ChatTemplateMixin,
+    chat_db_path,
+)
+
+
+class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
+    # setUp/tearDown come from the shared template harness
+    # (db_template.py): one pre-migrated catalogue per class, one copy
+    # per test. ``self.catalogue`` is the copied catalogue path and
+    # ``self.store`` the opened store (closed on teardown).
+
+    def test_new_chat_has_no_messages(self):
+        chat = self.store.create_chat()
+        self.assertEqual(self.store.list_messages(chat["id"]), [])
+
+    def test_add_message_returns_stored_message(self):
+        chat = self.store.create_chat()
+        message = self.store.add_message(chat["id"], "user", "hello")
+        self.assertEqual(message["role"], "user")
+        self.assertEqual(message["content"], "hello")
+        self.assertEqual(message["seq"], 1)
+
+    def test_messages_are_ordered_oldest_first(self):
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "user", "one")
+        self.store.add_message(chat["id"], "assistant", "two")
+        self.store.add_message(chat["id"], "user", "three")
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual([m["content"] for m in messages],
+                         ["one", "two", "three"])
+        self.assertEqual([m["seq"] for m in messages], [1, 2, 3])
+
+    def test_messages_survive_a_new_store_instance(self):
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "user", "persisted")
+        # Same test-only journal-mode seam as the setUp store: the
+        # cached catalogue connection of ``self.store`` is still open,
+        # and switching it to WAL under that open connection fails with
+        # "database is locked" (the seam exists precisely for this).
+        reopened = ChatStore(self.catalogue,
+                             journal_mode=self.template_journal_mode)
+        messages = reopened.list_messages(chat["id"])
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["content"], "persisted")
+
+    def test_tool_calls_round_trip(self):
+        chat = self.store.create_chat()
+        calls = [{"id": "c1", "type": "function",
+                  "function": {"name": "run_command",
+                               "arguments": "{\"command\": \"ls\"}"}}]
+        self.store.add_message(chat["id"], "assistant", "", tool_calls=calls)
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual(messages[0]["tool_calls"], calls)
+
+    def test_tool_message_round_trip(self):
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "tool", "output", tool_call_id="c1")
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual(messages[0]["tool_call_id"], "c1")
+
+    def test_usage_round_trips_through_add_and_list(self):
+        """Goal 47: a usage dict written via add_message comes back as a dict."""
+        chat = self.store.create_chat()
+        usage = {"prompt_tokens": 100, "completion_tokens": 20,
+                 "total_tokens": 120}
+        self.store.add_message(chat["id"], "assistant", "hi", usage=usage)
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual(messages[0]["usage"], usage)
+        # The stored message returned by add_message carries it too.
+        stored = self.store.add_message(chat["id"], "assistant", "again",
+                                        usage=usage)
+        self.assertEqual(stored["usage"], usage)
+
+    def test_message_without_usage_has_no_usage_key(self):
+        """Goal 47: no usage written means no usage key (not an empty dict)."""
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "assistant", "hi")
+        messages = self.store.list_messages(chat["id"])
+        self.assertNotIn("usage", messages[0])
+
+    def test_invalid_role_raises(self):
+        chat = self.store.create_chat()
+        with self.assertRaises(ValueError):
+            self.store.add_message(chat["id"], "wizard", "poof")
+
+    def test_add_message_to_unknown_chat_raises(self):
+        with self.assertRaises(ChatNotFoundError):
+            self.store.add_message("nope", "user", "hi")
+
+    def test_clear_messages_keeps_chat(self):
+        chat = self.store.create_chat("Keep")
+        self.store.add_message(chat["id"], "user", "hi")
+        self.store.clear_messages(chat["id"])
+        self.assertEqual(self.store.list_messages(chat["id"]), [])
+        self.assertEqual(self.store.get_chat(chat["id"])["title"], "Keep")
+
+    def test_message_database_is_sqlite(self):
+        chat = self.store.create_chat()
+        path = chat_db_path(chat["id"], self.store.directory)
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(16), b"SQLite format 3\x00")
+
+
+if __name__ == "__main__":
+    unittest.main()
