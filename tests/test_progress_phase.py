@@ -18,7 +18,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ralph
-from tools.test_tools_helpers import detect_test_shell
+from tools.tools_helpers import detect_test_shell
 from tests.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 

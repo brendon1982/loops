@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.chat_registry import TOOLS, execute_tool, tool_metadata
-from tools.test_tools_helpers import detect_test_shell
+from tools.tools_helpers import detect_test_shell
 
 
 class RegistryTests(unittest.TestCase):

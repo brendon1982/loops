@@ -12,7 +12,7 @@ from tools.loop_registry import TOOLS as LOOP_TOOLS
 from tools.loop_registry import execute_tool as loop_execute_tool
 from tools.review_registry import TOOLS as REVIEW_TOOLS
 from tools.review_registry import execute_tool as review_execute_tool
-from tools.test_tools_helpers import detect_test_shell
+from tools.tools_helpers import detect_test_shell
 
 
 class RegistrySplitTests(unittest.TestCase):

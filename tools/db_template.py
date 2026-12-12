@@ -104,7 +104,7 @@ class ShellDetectionMixin:
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        from tools.test_tools_helpers import detect_test_shell
+        from tools.tools_helpers import detect_test_shell
         cls.shell, cls.kind = detect_test_shell()
 
 

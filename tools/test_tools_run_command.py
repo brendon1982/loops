@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.run_command import run_command, shell_argv
-from tools.test_tools_helpers import detect_test_shell
+from tools.tools_helpers import detect_test_shell
 
 
 class RunCommandTests(unittest.TestCase):
