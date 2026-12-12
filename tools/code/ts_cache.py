@@ -12,7 +12,10 @@ the tree structure, never for caching ranges across calls.
 import threading
 from pathlib import Path
 
-from tools.code.ts_adapter import parse_file
+from tools.code.ts_adapter import (
+    MissingLanguagePackageError,
+    parse_file,
+)
 
 #: path -> (mtime_ns, size, tree)
 _CACHE = {}
@@ -24,14 +27,20 @@ def _stat_key(path):
     return st.st_mtime_ns, st.st_size
 
 
-def get_tree(path):
+def get_tree(path, spec=None):
     """Return the parsed tree for ``path``, reusing the cache when valid.
 
     The cache entry is invalidated automatically when the file's mtime
-    or size changes.
+    or size changes. ``spec`` (the ``LanguagePlugin`` for the file)
+    is optional; when given, the tree is parsed with that plugin's
+    language instead of the global registry lookup.
 
     Returns:
         tree_sitter.Tree
+
+    Raises:
+        MissingLanguagePackageError: if the plugin's ``tree_sitter_*``
+            package is not installed (lazy import, goal 61).
     """
     path = Path(path)
     key = _stat_key(path)
@@ -39,7 +48,10 @@ def get_tree(path):
         entry = _CACHE.get(path)
         if entry is not None and entry[:2] == key:
             return entry[2]
-    tree = parse_file(path)
+    if spec is not None:
+        tree = parse_file(path, spec)
+    else:
+        tree = parse_file(path)
     with _LOCK:
         _CACHE[path] = (key[0], key[1], tree)
     return tree

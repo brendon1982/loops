@@ -1,153 +1,131 @@
-# Goal 60: Refactor tools to consume language plugins directly
+# Goal 61: Workspace-aware language plugin loading
 
-Goal 59 extracted the `LanguagePlugin` protocol and moved language
-knowledge into plugin modules, with `ts_languages.py` and
-`ts_queries.py` kept as thin compatibility layers. This goal refactors
-the six code tools to consume plugins directly, removing the
-compatibility layers and the hardcoded `spec.extension == ".js"`
-checks.
+With the language plugin architecture in place (goals 59–60), this
+goal makes plugin loading workspace-aware so that different workspaces
+can have different language sets, and plugins are loaded lazily.
+
+## Context
+
+The agent runner (`ralphman/agent/runner.py`) already has a
+`workspace: Path` concept. The code tools receive `workspace` as a
+parameter and resolve paths relative to it. When workspaces become
+first-class (multiple codebases, each with their own language needs),
+the language registry should be scoped to the workspace rather than
+being a global singleton.
 
 ## What to do
 
-### 1. Update `tools/code/ts_languages.py`
+### 1. Add workspace-scoped plugin registry
 
-Remove the compatibility layer. Replace it with re-exports from the
-plugin registry:
+Create a `WorkspaceLanguageRegistry` class (or extend the existing
+registry) that:
 
-```python
-from tools.code.languages import (
-    PLUGINS,
-    plugin_for_path,
-    plugin_for_extension,
-    supported_extensions,
-)
-from tools.code.languages.base import LanguagePlugin
-
-# Keep UnsupportedLanguageError for backward compat
-class UnsupportedLanguageError(Exception):
-    ...
-
-def language_for_path(path) -> LanguagePlugin:
-    """Return the plugin for a file path. Raises if unregistered."""
-    plugin = plugin_for_path(path)
-    if plugin is None:
-        raise UnsupportedLanguageError(...)
-    return plugin
-
-def spec_for_path(path):
-    """Return the plugin for a file path, or None."""
-    return plugin_for_path(path)
-
-def supported_extensions_text() -> str:
-    return ", ".join(sorted(supported_extensions()))
-```
-
-The `LanguageSpec` dataclass is removed — `LanguagePlugin` replaces
-it. All tools that import `LanguageSpec` must be updated to import
-`LanguagePlugin` instead.
-
-### 2. Update `tools/code/ts_queries.py`
-
-Remove the compatibility layer. Replace with:
+- Takes a workspace path (or a list of allowed extensions)
+- Returns plugins for files within that workspace
+- Supports a default set of plugins (Python + JS) that can be
+  overridden per workspace
 
 ```python
-from tools.code.languages import PLUGINS
-
-KINDS = ("long_function", "bare_except", "class_inheriting", "todo_comment")
-TODO_MARKERS = ("TODO", "FIXME")
-
-def query_for(kind: str, extension: str):
-    """Return the query string for (kind, extension), or None."""
-    plugin = PLUGINS.get(extension)
-    if plugin is None:
-        return None
-    return plugin.queries().get(kind)
-
-def valid_kinds_text() -> str:
-    return ", ".join(KINDS)
+class WorkspaceLanguageRegistry:
+    def __init__(self, workspace: Path, extensions: list[str] | None = None):
+        self.workspace = workspace
+        self.extensions = extensions or list(PLUGINS.keys())
+    
+    def plugin_for_path(self, path) -> LanguagePlugin | None:
+        """Return the plugin for a path, respecting workspace config."""
+        ...
+    
+    def supported_extensions(self) -> list[str]:
+        """Return the extensions available in this workspace."""
+        ...
 ```
 
-The `QUERIES` dict is removed — queries live in the plugins now.
+### 2. Add workspace configuration for languages
 
-### 3. Update `tools/code_wrap_node.py`
+Add a way for a workspace to declare which languages it supports.
+Options (pick one or combine):
 
-This is the biggest change. Remove all `spec.extension == ".js"`
-checks and the separate `_wrap_try_except_js` / `_wrap_decorator`
-functions. Replace with plugin method calls:
+- **Config file**: a `.ralph/languages.json` or similar in the
+  workspace root listing allowed extensions.
+- **Settings**: a new setting like `workspaceLanguages` that lists
+  allowed extensions per workspace.
+- **Convention**: detect languages by scanning the workspace for
+  file extensions (e.g. if there are `.rs` files, enable Rust).
 
-- Instead of `if spec.extension == ".js": new_source = _wrap_try_except_js(...)`
-  → `new_source = plugin.wrap_try_except(source, node, param)`
-- Instead of `if spec.extension == ".js": return error("decorators not supported")`
-  → `if not plugin.supports_decorator(): return error(...)`
-- Instead of `if target.suffix.lower() == ".py": ast.parse(...)`
-  → `errors = plugin.validate_transform(new_source)`
+Recommendation: start with the settings approach (a new setting
+`codeToolsWorkspaceLanguages` that defaults to all registered
+plugins). This is the simplest and most predictable. A workspace
+can override it in its settings.
 
-The tool gets the plugin from `language_for_path(target)` (which now
-returns a `LanguagePlugin`). Remove the `_wrap_try_except`,
-`_wrap_try_except_js`, and `_wrap_decorator` private functions —
-their logic now lives in the plugins.
+### 3. Thread the workspace registry through tool dispatch
 
-### 4. Update `tools/code_find_node.py`
+The tool dispatch (`tools/core/code_dispatch.py`) already receives
+`workspace: Path`. Update it to:
 
-- Replace `query_for(kind, spec.extension)` with
-  `plugin.queries().get(kind)` (or keep `query_for` if the
-  compatibility function is still useful — your call).
-- The `_iter_source_files` function should use
-  `supported_extensions()` from the plugin registry instead of
-  `LANGUAGES.keys()`.
-- Remove any direct imports of `LANGUAGES` — use the plugin registry.
+- Create (or receive) a `WorkspaceLanguageRegistry` for the workspace
+- Pass the registry (or the relevant plugin) to each tool call
+- Tools use the registry instead of the global `PLUGINS` dict
 
-### 5. Update `tools/code_find_def.py`
+This means the tool functions need a way to get the right plugin.
+Options:
 
-- Same pattern as find_node: use `supported_extensions()` from the
-  plugin registry instead of `LANGUAGES.keys()`.
-- Remove any direct imports of `LANGUAGES`.
+- **Pass the registry as a parameter**: each tool function takes a
+  `registry` parameter. The dispatch creates it from the workspace.
+- **Pass the plugin directly**: the dispatch resolves the plugin for
+  the target file and passes it to the tool. Simpler but less
+  flexible for workspace-wide searches.
 
-### 6. Update `tools/code_outline.py` and `tools/code_symbol_at.py`
+Recommendation: pass the registry. Workspace-wide searches
+(`code_find_def`, `code_find_node`) need to iterate multiple
+extensions, so they need the full registry, not just one plugin.
 
-- These already use `spec.definition_types` and `spec.kind_labels`
-  which are now plugin attributes. The attribute names are the same,
-  so minimal changes needed — just update imports from `LanguageSpec`
-  to `LanguagePlugin` if they import it directly.
-- Update docstrings that say "currently `.py` only" to say
-  "Python and JavaScript" (or better: "the registered languages").
+### 4. Lazy plugin loading
 
-### 7. Update `tools/code_edit_node.py`
+Currently, all language packages are imported at startup (via the
+plugin modules). For workspaces with many languages, this is wasteful.
+Make plugin loading lazy:
 
-- Same pattern: update imports, remove any `LanguageSpec` references.
-- The `_node_types_for(spec)` function should work with
-  `LanguagePlugin` since it reads `spec.definition_types` and
-  `spec.kind_labels` which are now plugin attributes.
+- The `LanguagePlugin.package` attribute tells the loader what to
+  import.
+- The actual `tree_sitter_*` package is imported only when the plugin
+  is first used (when `ts_adapter.py` needs to create a parser).
+- If the package is not installed, the tool returns a clear error:
+  "Language support for .rs requires tree-sitter-rust. Install it
+  with: pip install tree-sitter-rust"
 
-### 8. Update `tools/code/defs.py`
+This is already partially handled by `ts_adapter.py`'s
+`_language_for_spec` which does `importlib.import_module(spec.package)`.
+Verify this works lazily (the import happens on first use, not at
+plugin registration time).
 
-- This module has shared helpers (`definition_name`, `qualified_name`,
-  `iter_definitions`) that take `definition_types` as a parameter.
-  These are language-agnostic and should work unchanged. Verify.
+### 5. Update error messages
 
-### 9. Update `tools/code/ts_adapter.py`
+When a tool encounters a file with an unregistered extension in a
+workspace, the error message should:
 
-- The adapter's `_language_for_spec(spec)` function imports the
-  language package by `spec.package`. Since `LanguagePlugin` has the
-  same `package` attribute, this should work unchanged. Verify.
-- The `_parser_for_path(path)` function calls `language_for_path(path)`
-  which now returns a `LanguagePlugin`. Verify the adapter still works.
+- List the extensions available in THIS workspace (not all globally
+  registered extensions)
+- Suggest how to enable the missing language (e.g. "Add .rs to
+  codeToolsWorkspaceLanguages in settings, or install
+  tree-sitter-rust")
 
-### 10. Tests
+### 6. Tests
 
-- All existing tests must pass unchanged (this is a refactor).
-- Add a test that verifies the tools work end-to-end with plugins
-  (e.g. `code_outline` on a `.js` file returns the expected entries).
-- Add a test that verifies `code_wrap_node` dispatches to the correct
-  plugin method (Python gets `try/except`, JS gets `try/catch`).
-- Add a test that verifies `code_find_node` gets queries from plugins.
+- Test that `WorkspaceLanguageRegistry` respects a restricted
+  extension list.
+- Test that a tool called with a workspace that doesn't support the
+  file's language returns a clear error.
+- Test that workspace-wide searches only iterate extensions available
+  in the workspace.
+- Test that lazy loading works (plugin package is not imported until
+  first use).
+- Test that the default workspace registry includes Python and JS.
 
 ## Constraints
 
-- This is a pure refactor: no behavior changes. All existing tests
-  must pass unchanged.
-- The model-facing API does not change (same tool names, same
-  parameters, same output formats).
+- This goal depends on goals 59 and 60 being complete.
+- Do not change the model-facing API (same tool names, same
+  parameters).
 - Do not add entries to the file-size allowlist.
 - No new Python file may exceed 500 lines (AGENTS.md).
 - Run the full test suite before completing.

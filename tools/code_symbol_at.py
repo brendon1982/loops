@@ -41,9 +41,10 @@ from tools.code import (
     node_text,
     parse_errors,
 )
+from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
-    supported_extensions_text,
+    unsupported_language_message,
 )
 
 TOOL_NAME = "code_symbol_at"
@@ -156,6 +157,7 @@ def code_symbol_at(
     path: str,
     line: int,
     workspace: Path,
+    registry=None,
 ) -> str:
     """Report the definitions enclosing ``line`` in ``path``.
 
@@ -178,18 +180,25 @@ def code_symbol_at(
     if not target.is_file():
         return f"error: no such file: {path}"
 
-    try:
-        spec = language_for_path(target)
-    except UnsupportedLanguageError:
-        supported = supported_extensions_text()
-        ext = target.suffix.lower()
-        return (
-            f"error: Unsupported file type '{ext}'. code_symbol_at "
-            f"supports: {supported}. Use read_file for other file types."
-        )
+    ext = target.suffix.lower()
+    if registry is not None:
+        spec = registry.plugin_for_path(target)
+        if spec is None:
+            return unsupported_language_message(
+                TOOL_NAME, ext, registry,
+                hint="Use read_file for other file types.")
+    else:
+        try:
+            spec = language_for_path(target)
+        except UnsupportedLanguageError:
+            return unsupported_language_message(
+                TOOL_NAME, ext,
+                hint="Use read_file for other file types.")
 
     try:
-        tree = get_tree(target)
+        tree = get_tree(target, spec)
+    except MissingLanguagePackageError as exc:
+        return f"error: {exc}"
     except OSError as exc:
         return f"error: could not read {path}: {exc}"
 

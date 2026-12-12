@@ -97,6 +97,7 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         code_tools_dry_run_default=bool(data["codeToolsDryRunDefault"]),
         code_edit_node_max_replacements=int(
             data["codeEditNodeMaxReplacements"]),
+        code_workspace_languages=data.get("codeToolsWorkspaceLanguages"),
         progress_limit=int(data["progressPromptLimit"]),
         prompt_files=list(data["promptFiles"]),
         prompt_file_limit=int(data["promptFileLimit"]),

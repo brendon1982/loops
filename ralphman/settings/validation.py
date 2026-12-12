@@ -171,6 +171,21 @@ def validate_settings(data) -> dict:
         clean_dirs.append(item.strip())
     result["searchSkipDirs"] = clean_dirs
 
+    ws_langs = data.get("codeToolsWorkspaceLanguages",
+                        result["codeToolsWorkspaceLanguages"])
+    if ws_langs is not None:
+        if not isinstance(ws_langs, list):
+            raise ValueError("Workspace languages must be a list of "
+                             "file extensions or null.")
+        clean_langs = []
+        for item in ws_langs:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("Workspace languages must be non-empty "
+                                 "strings.")
+            clean_langs.append(item.strip())
+        ws_langs = clean_langs
+    result["codeToolsWorkspaceLanguages"] = ws_langs
+
     prompt_files = data.get("promptFiles", result["promptFiles"])
     if not isinstance(prompt_files, list):
         raise ValueError("Prompt files must be a list of workspace-relative paths.")

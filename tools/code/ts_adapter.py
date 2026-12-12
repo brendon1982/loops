@@ -34,11 +34,38 @@ from tools.code.ts_languages import language_for_path
 _LANGUAGES = {}
 
 
+class MissingLanguagePackageError(Exception):
+    """Raised when a plugin's ``tree_sitter_*`` package is not installed.
+
+    Language packages are imported lazily (goal 61): the import happens
+    the first time a parser for the language is created, not at plugin
+    registration time. When the import fails, this error carries the
+    actionable "pip install" message instead of a raw ImportError.
+    """
+
+    def __init__(self, extension: str, package: str):
+        self.extension = extension
+        self.package = package
+        super().__init__(
+            f"Language support for {extension} requires {package}. "
+            f"Install it with: pip install {package}"
+        )
+
+
 def _language_for_spec(spec):
-    """Return (and memoize) the ``Language`` for a ``LanguagePlugin``."""
+    """Return (and memoize) the ``Language`` for a ``LanguagePlugin``.
+
+    The plugin's ``package`` is imported lazily here (first use, not at
+    registration time); a missing package raises
+    ``MissingLanguagePackageError`` with an actionable message.
+    """
     lang = _LANGUAGES.get(spec.package)
     if lang is None:
-        module = importlib.import_module(spec.package)
+        try:
+            module = importlib.import_module(spec.package)
+        except ImportError as exc:
+            raise MissingLanguagePackageError(
+                getattr(spec, "extension", ""), spec.package) from exc
         lang = Language(getattr(module, spec.language_fn)())
         _LANGUAGES[spec.package] = lang
     return lang
@@ -51,15 +78,21 @@ def _parser_for_path(path):
     return parser
 
 
-def parse_file(path):
+def parse_file(path, spec=None):
     """Read ``path`` as UTF-8 bytes and parse it.
+
+    ``spec`` (the ``LanguagePlugin`` for the file) is optional; when
+    given, the tree is parsed with that plugin's language instead of
+    the global registry lookup (workspace-scoped parsing, goal 61).
 
     Returns:
         tree_sitter.Tree
     """
     path = Path(path)
     source = path.read_bytes()
-    return parse_source(source, language_for_path(path))
+    if spec is None:
+        spec = language_for_path(path)
+    return parse_source(source, spec)
 
 
 def parse_source(source, language):

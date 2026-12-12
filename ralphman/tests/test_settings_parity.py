@@ -147,6 +147,9 @@ class ChannelParityTest(unittest.TestCase):
         # ``ralphman/settings.py`` (DEFAULTS + validation) and the engine
         # ``Settings`` fields.
         "prompt_files", "prompt_file_limit", "project_guidance_hint",
+        # ``codeToolsWorkspaceLanguages`` (goal 61) is a v2-only knob:
+        # per-workspace language plugin scoping, no v1 CLI counterpart.
+        "code_workspace_languages",
     }
 
     def test_expected_map_covers_all_settings_fields(self):

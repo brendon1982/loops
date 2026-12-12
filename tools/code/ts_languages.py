@@ -13,6 +13,7 @@ from pathlib import Path
 
 from tools.code.languages import (
     PLUGINS,
+    WorkspaceLanguageRegistry,
     plugin_for_extension,
     plugin_for_path,
     supported_extensions,
@@ -29,6 +30,8 @@ __all__ = [
     "spec_for_path",
     "supported_extensions",
     "supported_extensions_text",
+    "unsupported_language_message",
+    "workspace_registry_for",
 ]
 
 
@@ -70,3 +73,50 @@ def supported_extensions_text() -> str:
     reflects the registry (never a hardcoded extension).
     """
     return ", ".join(sorted(supported_extensions()))
+
+
+def workspace_registry_for(workspace, extensions=None) -> WorkspaceLanguageRegistry:
+    """Build the :class:`WorkspaceLanguageRegistry` for ``workspace``.
+
+    ``extensions`` is the ``codeToolsWorkspaceLanguages`` setting value;
+    ``None`` means every registered plugin is available.
+    """
+    return WorkspaceLanguageRegistry(workspace, extensions)
+
+
+def unsupported_language_message(tool_name: str, ext: str,
+                                 registry=None, hint: str = "") -> str:
+    """Return the workspace-aware "unsupported file type" error message.
+
+    ``registry`` (a :class:`WorkspaceLanguageRegistry`) scopes the
+    listed extensions to the workspace the tool ran in; ``None`` falls
+    back to the global registry. ``hint`` is the tool-specific next
+    step (e.g. "Use read_file for other file types.").
+    """
+    ext = ext if ext.startswith(".") else "." + ext
+    if registry is not None:
+        supported = registry.supported_extensions_text()
+        if registry.is_registered(ext):
+            # Registered globally but not enabled in this workspace.
+            enable = (
+                f"Add {ext} to codeToolsWorkspaceLanguages in settings, "
+                f"or install the language's tree-sitter package."
+            )
+        else:
+            # Not registered at all: the workspace list cannot help.
+            enable = (
+                f"No language plugin is registered for {ext}. Register "
+                f"one in tools/code/languages, or install the language's "
+                f"tree-sitter package."
+            )
+    else:
+        supported = supported_extensions_text()
+        enable = (
+            f"No language plugin is registered for {ext}. Register one "
+            f"in tools/code/languages, or install the language's "
+            f"tree-sitter package."
+        )
+    return (
+        f"error: Unsupported file type '{ext}'. {tool_name} supports: "
+        f"{supported}. {enable} {hint}"
+    ).strip()

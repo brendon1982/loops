@@ -118,6 +118,10 @@ DEFAULTS = {
     "codeFindNodeMaxResults": 20,
     "codeToolsDryRunDefault": False,
     "codeEditNodeMaxReplacements": 50,
+    # Workspace-scoped language plugins (goal 61): list of file extensions
+    # (e.g. [".py", ".js"]) the ``code_*`` tools may use in this workspace.
+    # ``None`` (default) means every registered plugin is available.
+    "codeToolsWorkspaceLanguages": None,
     # Character cap for the progress record in the loop's system prompt
     # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
     # cuts the record to this limit; the v1 loop reads PROGRESS.md and

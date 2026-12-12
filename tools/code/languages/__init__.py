@@ -15,6 +15,10 @@ from pathlib import Path
 from tools.code.languages.base import LanguagePlugin
 from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
 from tools.code.languages.python import PLUGIN as PYTHON
+from tools.code.languages.workspace import (
+    WorkspaceLanguageRegistry,
+    default_extensions,
+)
 
 #: Registry keyed by lowercase file extension.
 PLUGINS: dict = {
@@ -42,6 +46,8 @@ __all__ = [
     "PLUGINS",
     "PYTHON",
     "LanguagePlugin",
+    "WorkspaceLanguageRegistry",
+    "default_extensions",
     "plugin_for_extension",
     "plugin_for_path",
     "supported_extensions",

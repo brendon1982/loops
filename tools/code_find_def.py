@@ -34,6 +34,7 @@ from pathlib import Path
 from tools.code import get_tree, node_range, parse_errors
 from tools.code.defs import definition_name, iter_definitions, qualified_name
 from tools.code.languages import supported_extensions
+from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import spec_for_path
 
 TOOL_NAME = "code_find_def"
@@ -93,16 +94,20 @@ EXCLUDED_DIRS = {
 }
 
 
-def _iter_source_files(root: Path):
+def _iter_source_files(root: Path, registry=None):
     """Yield every registered-language file under ``root``.
 
-    Walks once per registered extension in the plugin registry
-    (``supported_extensions()``, currently ``.py`` and ``.js``),
-    skipping excluded dirs. Files whose extension is not registered
+    Walks once per extension the workspace allows: ``registry``
+    (a ``WorkspaceLanguageRegistry``, goal 61) when given, otherwise
+    every extension in the global plugin registry
+    (``supported_extensions()``, currently ``.py`` and ``.js``).
+    Excluded dirs are skipped; files whose extension is not available
     are never yielded.
     """
     seen = set()
-    for ext in supported_extensions():
+    extensions = (registry.supported_extensions() if registry is not None
+                  else supported_extensions())
+    for ext in extensions:
         for path in root.rglob(f"*{ext}"):
             if path in seen:
                 continue
@@ -112,16 +117,18 @@ def _iter_source_files(root: Path):
             yield path
 
 
-def _search_file(path: Path, name: str, definition_types):
+def _search_file(path: Path, name: str, definition_types, spec=None):
     """Return ``(matches, skipped)`` for one file.
 
     ``matches`` is a list of ``(qualified_name, start, end)`` tuples;
     ``skipped`` is True when the file has syntax errors (it is then
-    skipped silently but counted by the caller).
+    skipped silently but counted by the caller). ``spec`` (the
+    ``LanguagePlugin`` for the file) is passed to the tree cache so
+    workspace-scoped parsing is used (goal 61).
     """
     try:
-        tree = get_tree(path)
-    except (OSError, UnicodeDecodeError):
+        tree = get_tree(path, spec)
+    except (MissingLanguagePackageError, OSError, UnicodeDecodeError):
         return [], True
     if parse_errors(tree):
         return [], True
@@ -142,6 +149,7 @@ def code_find_def(
     max_bytes: int | None = None,
     default_max_results: int = DEFAULT_MAX_RESULTS,
     default_max_bytes: int = DEFAULT_MAX_BYTES,
+    registry=None,
 ) -> str:
     """Search for definitions named ``name`` and return a result string.
 
@@ -186,17 +194,22 @@ def code_find_def(
     skipped = 0
     for root in roots:
         if root.is_file():
-            files = [(root, spec_for_path(root))]
+            spec = (registry.plugin_for_path(root) if registry is not None
+                    else spec_for_path(root))
+            files = [(root, spec)]
         else:
             files = [
-                (file_path, spec_for_path(file_path))
-                for file_path in _iter_source_files(root)
+                (file_path,
+                 registry.plugin_for_path(file_path)
+                 if registry is not None else spec_for_path(file_path))
+                for file_path in _iter_source_files(root, registry)
             ]
         for file_path, spec in files:
             if spec is None:
                 continue
             matches, was_skipped = _search_file(file_path, name,
-                                                spec.definition_types)
+                                                spec.definition_types,
+                                                spec)
             if was_skipped:
                 skipped += 1
                 continue

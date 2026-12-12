@@ -39,9 +39,10 @@ from tools.code import (
     node_text,
     parse_errors,
 )
+from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
-    supported_extensions_text,
+    unsupported_language_message,
 )
 
 TOOL_NAME = "code_outline"
@@ -173,6 +174,7 @@ def code_outline(
     max_file_size: int | None = None,
     default_max_entries: int = DEFAULT_MAX_ENTRIES,
     default_max_file_size: int = DEFAULT_MAX_FILE_SIZE,
+    registry=None,
 ) -> str:
     """Outline ``path`` under ``workspace`` and return a result string.
 
@@ -201,15 +203,20 @@ def code_outline(
     if not target.is_file():
         return f"error: no such file: {path}"
 
-    try:
-        spec = language_for_path(target)
-    except UnsupportedLanguageError:
-        supported = supported_extensions_text()
-        ext = target.suffix.lower()
-        return (
-            f"error: Unsupported file type '{ext}'. code_outline "
-            f"supports: {supported}. Use read_file for other file types."
-        )
+    ext = target.suffix.lower()
+    if registry is not None:
+        spec = registry.plugin_for_path(target)
+        if spec is None:
+            return unsupported_language_message(
+                TOOL_NAME, ext, registry,
+                hint="Use read_file for other file types.")
+    else:
+        try:
+            spec = language_for_path(target)
+        except UnsupportedLanguageError:
+            return unsupported_language_message(
+                TOOL_NAME, ext,
+                hint="Use read_file for other file types.")
 
     try:
         size = target.stat().st_size
@@ -223,7 +230,9 @@ def code_outline(
         )
 
     try:
-        tree = get_tree(target)
+        tree = get_tree(target, spec)
+    except MissingLanguagePackageError as exc:
+        return f"error: {exc}"
     except OSError as exc:
         return f"error: could not read {path}: {exc}"
 

@@ -44,9 +44,10 @@ from tools.code import (
     parse_source,
 )
 from tools.code.defs import definition_name, iter_definitions, qualified_name
+from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
-    supported_extensions_text,
+    unsupported_language_message,
 )
 from tools.code_edit_node import _NODE_TYPES, _resolve, splice_range
 
@@ -142,6 +143,7 @@ def code_wrap_node(
     decorator: str | None = None,
     dry_run: bool | None = None,
     default_dry_run: bool = False,
+    registry=None,
 ) -> str:
     """Apply ``transform`` to the node ``qualified_name`` in ``path``.
 
@@ -180,15 +182,20 @@ def code_wrap_node(
     if not target.is_file():
         return f"error: no such file: {path}"
 
-    try:
-        spec = language_for_path(target)
-    except UnsupportedLanguageError:
-        supported = supported_extensions_text()
-        ext = target.suffix.lower()
-        return (
-            f"error: Unsupported file type '{ext}'. code_wrap_node "
-            f"supports: {supported}. Use edit_file for other file types."
-        )
+    ext = target.suffix.lower()
+    if registry is not None:
+        spec = registry.plugin_for_path(target)
+        if spec is None:
+            return unsupported_language_message(
+                TOOL_NAME, ext, registry,
+                hint="Use edit_file for other file types.")
+    else:
+        try:
+            spec = language_for_path(target)
+        except UnsupportedLanguageError:
+            return unsupported_language_message(
+                TOOL_NAME, ext,
+                hint="Use edit_file for other file types.")
 
     if transform == "try_except":
         if except_clause is None:
@@ -221,6 +228,8 @@ def code_wrap_node(
 
     try:
         node, tree = _resolve(source, spec, node_type, qualified_name)
+    except MissingLanguagePackageError as exc:
+        return f"error: {exc}"
     except HandleResolutionError as exc:
         return f"error: {exc}"
 

@@ -297,6 +297,8 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                             state.settings.code_edit_node_max_replacements),
                         code_dry_run_default=(
                             state.settings.code_tools_dry_run_default),
+                        code_workspace_languages=(
+                            state.settings.code_workspace_languages),
                         board_path=state.settings.board_path,
                         progress_read=(
                             state.progress_store.read

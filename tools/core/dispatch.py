@@ -83,6 +83,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         code_edit_node_max_replacement_lines: int | None = None,
         code_dry_run_default: bool | None = None,
         code_tools_enabled: bool = True,
+        code_workspace_languages: list | None = None,
         query_limit: int = None,
         search_limit: int = None,
         board_path: str | None = None,
@@ -243,6 +244,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 code_edit_node_max_replacement_lines),
             code_dry_run_default=code_dry_run_default,
             code_tools_enabled=code_tools_enabled,
+            code_workspace_languages=code_workspace_languages,
         )
         if code_outcome is not None:
             return code_outcome

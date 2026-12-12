@@ -114,6 +114,8 @@ def _build_loop_settings(settings: dict):
             settings.get("codeToolsDryRunDefault", False)),
         code_edit_node_max_replacements=int(
             settings.get("codeEditNodeMaxReplacements", 50)),
+        code_workspace_languages=settings.get(
+            "codeToolsWorkspaceLanguages"),
         progress_limit=int(settings.get("progressPromptLimit", 20000)),
         prompt_files=list(settings.get("promptFiles", ["AGENTS.md"])),
         prompt_file_limit=int(settings.get("promptFileLimit", 8000)),

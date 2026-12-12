@@ -119,6 +119,10 @@ class Settings:
     #: Cap on lines in ``new_text`` for ``code_edit_node``
     #: (``codeEditNodeMaxReplacements``).
     code_edit_node_max_replacements: int = 50
+    #: Extensions the ``code_*`` tools may parse in this workspace
+    #: (``codeToolsWorkspaceLanguages``, goal 61). ``None`` means every
+    #: registered language plugin is available.
+    code_workspace_languages: list | None = None
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
     #: head+tail-cuts the record to this limit.

@@ -22,6 +22,7 @@ from tools.code_outline import DEFAULT_MAX_ENTRIES as CODE_OUTLINE_DEFAULT_MAX_E
 from tools.code_outline import DEFAULT_MAX_FILE_SIZE as CODE_OUTLINE_DEFAULT_MAX_FILE_SIZE
 from tools.code_outline import code_outline
 from tools.code_symbol_at import code_symbol_at
+from tools.code.ts_languages import workspace_registry_for
 from tools.code_wrap_node import code_wrap_node
 from tools.core.outcome import ToolOutcome
 
@@ -39,6 +40,7 @@ def _code_dispatch(
     code_edit_node_max_replacement_lines: int | None = None,
     code_dry_run_default: bool | None = None,
     code_tools_enabled: bool = True,
+    code_workspace_languages: list | None = None,
 ) -> ToolOutcome | None:
     """Dispatch one ``code_*`` tool call; ``None`` for other names.
 
@@ -61,6 +63,10 @@ def _code_dispatch(
             metadata={"tool": name, "disabled": True},
         )
 
+    # Workspace-scoped language registry (goal 61): ``None`` languages
+    # means every registered plugin is available in this workspace.
+    registry = workspace_registry_for(workspace, code_workspace_languages)
+
     if name == "code_outline":
         path = str(arguments.get("path", ""))
         result = code_outline(
@@ -76,6 +82,7 @@ def _code_dispatch(
                 code_outline_max_file_size
                 if code_outline_max_file_size is not None
                 else CODE_OUTLINE_DEFAULT_MAX_FILE_SIZE),
+            registry=registry,
         )
         return ToolOutcome(
             result=result,
@@ -89,7 +96,7 @@ def _code_dispatch(
     if name == "code_symbol_at":
         path = str(arguments.get("path", ""))
         line = arguments.get("line")
-        result = code_symbol_at(path, line, workspace)
+        result = code_symbol_at(path, line, workspace, registry=registry)
         return ToolOutcome(
             result=result,
             exit_code=None,
@@ -116,6 +123,7 @@ def _code_dispatch(
                 code_find_def_max_bytes
                 if code_find_def_max_bytes is not None
                 else CODE_FIND_DEF_DEFAULT_MAX_BYTES),
+            registry=registry,
         )
         return ToolOutcome(
             result=result,
@@ -140,6 +148,7 @@ def _code_dispatch(
                 code_find_node_max_results
                 if code_find_node_max_results is not None
                 else CODE_FIND_NODE_DEFAULT_MAX_RESULTS),
+            registry=registry,
         )
         return ToolOutcome(
             result=result,
@@ -170,6 +179,7 @@ def _code_dispatch(
                 code_edit_node_max_replacement_lines
                 if code_edit_node_max_replacement_lines is not None
                 else DEFAULT_MAX_REPLACEMENT_LINES),
+            registry=registry,
         )
         return ToolOutcome(
             result=result,
@@ -199,6 +209,7 @@ def _code_dispatch(
                 code_dry_run_default
                 if code_dry_run_default is not None
                 else False),
+            registry=registry,
         )
         return ToolOutcome(
             result=result,
