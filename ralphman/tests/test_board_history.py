@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Card history tests for the Kanban board storage abstraction
+(ralphman/board package).
+
+Split out of the former ``test_board.py`` (goal: split by feature).
+
+Run with:  python -m unittest ralphman.tests.test_board_history -v
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+# Import the migrations package the same way board.py does, so both refer
+# to the same module object (and the same schema registry). Importing the
+# package also imports board_migrations, registering its schemas.
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import migrations
+
+import board_migrations  # noqa: E402,F401  (registers the schemas)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
+
+
+class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
+    # The shared harness (db_template.BoardTemplateMixin) builds one
+    # pre-migrated template per class and copies it per test; setUp
+    # provides self.tmpdir / self.board_path / self.store.
+
+    def test_create_card_writes_history_row(self):
+        card = self.store.create_card("A")
+        history = self.store.card_history(card["id"])
+        self.assertEqual(len(history), 1)
+        row = history[0]
+        self.assertEqual(row["card_id"], card["id"])
+        self.assertIsNone(row["from_column"])
+        self.assertEqual(row["to_column"], "backlog")
+        self.assertEqual(row["reason"], "create")
+        self.assertIsNone(row["exit_status"])
+        self.assertIsNone(row["error"])
+        self.assertGreater(row["created"], 0)
+
+    def test_move_writes_history_with_from_to_and_reason(self):
+        card = self.store.create_card("A")
+        self.store.move_card(card["id"], "todo", reason="user")
+        self.store.move_card(card["id"], "wip", reason="scheduler",
+                             exit_status="running")
+        self.store.move_card(card["id"], "failed", reason="stop",
+                             exit_status="failed", error="user stopped")
+        history = self.store.card_history(card["id"])
+        self.assertEqual(len(history), 4)
+        create, to_todo, to_wip, to_failed = history
+        self.assertEqual((create["from_column"], create["to_column"]),
+                         (None, "backlog"))
+        self.assertEqual((to_todo["from_column"], to_todo["to_column"]),
+                         ("backlog", "todo"))
+        self.assertEqual(to_todo["reason"], "user")
+        self.assertEqual((to_wip["from_column"], to_wip["to_column"]),
+                         ("todo", "wip"))
+        self.assertEqual(to_wip["reason"], "scheduler")
+        self.assertEqual(to_wip["exit_status"], "running")
+        self.assertEqual((to_failed["from_column"], to_failed["to_column"]),
+                         ("wip", "failed"))
+        self.assertEqual(to_failed["reason"], "stop")
+        self.assertEqual(to_failed["exit_status"], "failed")
+        self.assertEqual(to_failed["error"], "user stopped")
+
+    def test_card_history_is_oldest_first(self):
+        card = self.store.create_card("A")
+        self.store.move_card(card["id"], "todo")
+        self.store.move_card(card["id"], "done")
+        history = self.store.card_history(card["id"])
+        ids = [row["id"] for row in history]
+        self.assertEqual(ids, sorted(ids))
+
+    def test_history_survives_card_deletion(self):
+        card = self.store.create_card("A")
+        self.store.move_card(card["id"], "todo")
+        self.store.delete_card(card["id"])
+        history = self.store.card_history(card["id"])
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["reason"], "create")
+        self.assertEqual(history[1]["to_column"], "todo")
+
+    def test_board_history_is_newest_first(self):
+        a = self.store.create_card("A")
+        b = self.store.create_card("B")
+        self.store.move_card(a["id"], "todo")
+        self.store.move_card(b["id"], "todo")
+        history = self.store.board_history()
+        ids = [row["id"] for row in history]
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        # Newest first: b's move is the most recent row.
+        self.assertEqual(history[0]["card_id"], b["id"])
+
+    def test_board_history_paging(self):
+        a = self.store.create_card("A")
+        self.store.move_card(a["id"], "todo")
+        self.store.move_card(a["id"], "done")
+        # Three rows total: create, ->todo, ->done.
+        page1 = self.store.board_history(limit=2, offset=0)
+        page2 = self.store.board_history(limit=2, offset=2)
+        self.assertEqual(len(page1), 2)
+        self.assertEqual(len(page2), 1)
+        self.assertEqual(page1[0]["id"], 3)  # newest
+        self.assertEqual(page1[1]["id"], 2)
+        self.assertEqual(page2[0]["id"], 1)  # oldest
+        # No overlap between pages.
+        self.assertEqual({r["id"] for r in page1} & {r["id"] for r in page2},
+                         set())
+
+    def test_board_history_rejects_negative_paging(self):
+        with self.assertRaises(ValueError):
+            self.store.board_history(limit=-1)
+        with self.assertRaises(ValueError):
+            self.store.board_history(offset=-1)
+
+    def test_card_history_of_unknown_card_is_empty(self):
+        self.assertEqual(self.store.card_history("nope"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

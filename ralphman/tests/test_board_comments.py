@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Comment tests for the Kanban board storage abstraction
+(ralphman/board package).
+
+Split out of the former ``test_board.py`` (goal: split by feature).
+
+Run with:  python -m unittest ralphman.tests.test_board_comments -v
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
+
+from tools.test_db import inspect_connect  # noqa: E402
+
+# Import the migrations package the same way board.py does, so both refer
+# to the same module object (and the same schema registry). Importing the
+# package also imports board_migrations, registering its schemas.
+try:
+    from ralphman import migrations
+except ImportError:  # running with ralphman/ itself on sys.path
+    import migrations
+
+import board_migrations  # noqa: E402,F401  (registers the schemas)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import BoardTemplateMixin  # noqa: E402
+from board import CardNotFoundError  # noqa: E402
+
+
+class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
+    # The shared harness (db_template.BoardTemplateMixin) builds one
+    # pre-migrated template per class and copies it per test; setUp
+    # provides self.tmpdir / self.board_path / self.store.
+
+    def test_add_comment_records_the_annotation(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "user", "decided X")
+        self.assertEqual(comment["card_id"], card["id"])
+        self.assertEqual(comment["author"], "user")
+        self.assertEqual(comment["text"], "decided X")
+        self.assertIsInstance(comment["created"], float)
+        self.assertGreater(comment["id"], 0)
+
+    def test_add_comment_empty_author_defaults_to_assistant(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "", "note")
+        self.assertEqual(comment["author"], "assistant")
+
+    def test_add_comment_empty_text_raises(self):
+        card = self.store.create_card("Alpha")
+        with self.assertRaises(ValueError):
+            self.store.add_comment(card["id"], "user", "   ")
+
+    def test_add_comment_unknown_card_raises(self):
+        with self.assertRaises(CardNotFoundError):
+            self.store.add_comment("nope", "user", "note")
+
+    def test_comments_for_card_is_oldest_first(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "first")
+        self.store.add_comment(card["id"], "assistant", "second")
+        self.store.add_comment(card["id"], "user", "third")
+        comments = self.store.comments_for_card(card["id"])
+        self.assertEqual([c["text"] for c in comments],
+                         ["first", "second", "third"])
+        self.assertEqual([c["id"] for c in comments],
+                         sorted(c["id"] for c in comments))
+
+    def test_comments_for_card_is_empty_for_uncommented_card(self):
+        card = self.store.create_card("Alpha")
+        self.assertEqual(self.store.comments_for_card(card["id"]), [])
+
+    def test_comments_are_scoped_to_their_card(self):
+        a = self.store.create_card("Alpha")
+        b = self.store.create_card("Beta")
+        self.store.add_comment(a["id"], "user", "on alpha")
+        self.store.add_comment(b["id"], "user", "on beta")
+        self.assertEqual(
+            [c["text"] for c in self.store.comments_for_card(a["id"])],
+            ["on alpha"])
+
+    def test_delete_card_removes_its_comment_rows(self):
+        card = self.store.create_card("Alpha")
+        self.store.add_comment(card["id"], "user", "note")
+        self.store.delete_card(card["id"])
+        conn = inspect_connect(self.board_path)
+        try:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM card_comments").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

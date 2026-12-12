@@ -1,49 +1,41 @@
 # Progress
 
-## Goal: split ralphman/board.py into a board package — DONE
+## Goal: Split ralphman/tests/test_board.py by feature — DONE
 
-- `ralphman/board.py` (1,535 lines, single `BoardStore` class) replaced by
-  the `ralphman/board/` package. `BoardStore` is composed from mixins, one
-  module per responsibility group:
-  - `_common.py` (109) — constants, field tuples, `goal_db_path`,
-    `_normalise_tag_names`, `_read_goal_row`, `CardNotFoundError`,
-    `FeatureNotFoundError`
-  - `db.py` (179) — `_board` connection factory, migrations, position
-    scheme, history append helpers, `_remove_file`
-  - `cards.py` (267) — card CRUD, move/reorder, listing, loop-config seed
-  - `features.py` (413) — feature CRUD, scoping, rollup, pipeline storage
-  - `tags.py` (88), `links.py` (176), `comments.py` (50),
-    `history.py` (33), `search.py` (230) — FTS5 index maintenance
-  - `__init__.py` (175) — package docstring, re-exports, `BoardStore`
-    (mixin composition + `__init__` only)
-- No module exceeds 500 lines (largest: features.py at 413; target ~400
-  met except features.py, which is a single cohesive group).
-- `ralphman/board.py` is now a thin compatibility shim: in server mode
-  (`ralphman/` on sys.path, `import board`) it loads the sibling package
-  and replaces `sys.modules["board"]` with it, so the existing
-  plain-name/qualified dual-import dance in `paths.py`, `board_api.py`,
-  `coordinator.py`, and `scheduler.py` keeps resolving to one module
-  object (exception classes stay identical). No consumer files needed
-  changes.
-- Verification: `python run_tests.py --python-only` — 70 modules,
-  1,524 tests, 0 failures (run twice, including after removing the stale
-  `board.cpython-315.pyc`). Board-specific suites
-  (test_board, test_board_api, test_board_migrations, test_board_sse,
-  test_features_api, test_module_split, test_db_template) all pass.
-- Note: pre-existing uncommitted changes in `tools/*.py`, `GOAL.md`, and
-  `PROGRESS.md` predate this goal and were left untouched.
+The `ralphman/board/` package split (goal 01) had already landed, so the
+tests were split by the same responsibility groups.
 
-## Re-verification (this iteration)
+### What was done
 
-- `python run_tests.py ralphman` — 36 modules, 866 tests, 0 failures
-  (VERDICT: PASS). One earlier run showed a single failure in
-  `test_chat_endpoints`, but that module passes in isolation and the full
-  suite passed on rerun — a flaky/order-dependent test unrelated to the
-  board refactor (chat endpoints do not touch `ralphman/board/`).
+- Inventoried `ralphman/tests/test_board.py` (1,514 lines, 157 tests in
+  5 classes: `BoardStoreTest`, `LoopConfigSeedTest`, `BlockedCardsTest`,
+  `FeatureStoreTest`, `JournalModeSeamTest`).
+- The repo's convention is flat `test_*.py` modules in `ralphman/tests/`
+  (discovered by `run_tests_parallel.py` via `os.listdir`), so the tests
+  were split into sibling modules rather than a subdirectory. Shared
+  fixtures already live in `db_template.py` (`BoardTemplateMixin`) — no
+  new conftest/helper module was needed.
+- New modules (test names unchanged, pure move):
+  - `test_board_cards.py` — card CRUD, per-goal databases, movement,
+    reordering, listing, blocked cards (36 tests, 331 lines)
+  - `test_board_history.py` — card/board history (8 tests, 130 lines)
+  - `test_board_search.py` — FTS index: card/goal/comment rows,
+    rebuild/bootstrap (17 tests, 224 lines)
+  - `test_board_tags.py` — tags (13 tests, 153 lines)
+  - `test_board_links.py` — links + cycle detection (23 tests, 243 lines)
+  - `test_board_comments.py` — comments (8 tests, 101 lines)
+  - `test_board_seed.py` — loop_config prompt seeding (5 tests, 136 lines)
+  - `test_board_features.py` — feature CRUD/scoping/rollup/deletion
+    (31 tests, 273 lines)
+  - `test_board_feature_search.py` — feature FTS + pipeline indexing
+    (14 tests, 204 lines)
+  - `test_board_journal_mode.py` — journal_mode seam (2 tests, 72 lines)
+- Deleted the original `test_board.py`.
 
-## Next step
+### Verification
 
-None — the goal is fully achieved and verified; the refactor is committed
-(c1fd7c4). If the loop continues, the only optional follow-up would be
-splitting `features.py` (413 lines) further, which is not required by the
-goal's constraints.
+- Per-module counts sum to 157 (36+8+17+13+23+8+5+31+14+2), matching the
+  original `Ran 157 tests ... OK`.
+- `python run_tests_parallel.py`: PASS — 79 modules, 1524 tests, 0
+  failures.
+- No new test file exceeds 500 lines (largest: 331).
