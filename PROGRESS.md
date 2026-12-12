@@ -54,14 +54,15 @@ module object their production code can bind (scheduler_helpers,
 board_api_helpers, consumer_shutdown_helpers, test_board_sse, chat
 helpers, watchdog, db_template). No changes needed there.
 
-### Remaining
+### Status: COMPLETE
 
-- Commit the goal changes (coordinator_helpers.py,
-  test_coordinator_publishing.py, PROGRESS.md) — the workspace also
-  carries unrelated goal-file churn (GOAL.md, goals/ moves) from the
-  loop bookkeeping; include or exclude per repo convention (previous
-  goals' files were committed together, so committing everything is
-  acceptable).
+- Committed as `610129b` — "Fix coordinator test event-log leak: set
+  default log on top-level events_log module" (includes the goal-file
+  bookkeeping churn, consistent with prior goals' commits).
+- Post-commit re-check: comment-reference guardrail OK,
+  test_coordinator_publishing 4/4 OK.
+- No remaining work for this goal. Next goal (if any): the
+  guardrail-strip work in `goals/14-strip-data-dir-guardrail.md`.
 
 ## Iteration 1 — investigation complete, no code changes yet
 
