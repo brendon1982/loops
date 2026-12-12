@@ -26,9 +26,9 @@ blind extract: the copies have legitimate per-service differences
 ## Budget
 
 Maximum 10 iterations, 50 steps per iteration. Suggested pacing:
-iterations 1-2 read and design, 3-4 build the base class and tests,
-5-8 migrate services one at a time, 9-10 verify and clean up. Do not
-migrate more than one service per iteration.
+iterations 1-2 read and design, 3 write the gap-closing tests (step 2),
+4 build the base class, 5-8 migrate services one at a time, 9-10 verify
+and clean up. Do not migrate more than one service per iteration.
 
 ## What to do
 
@@ -47,7 +47,30 @@ copies. Known ones (verify, don't assume):
 - `scheduler.py` may differ more than the others — check whether it
   even fits the pattern before forcing it in.
 
-### 2. Design the base class
+### 2. Close the two test gaps BEFORE migrating
+
+The shutdown-test family (`test_consumer_shutdown_paths.py`,
+`test_consumer_shutdown_dispatcher.py`, `test_consumer_shutdown_pipeline.py`,
+`test_log_exporter.py`, `test_watch_dispatcher.py`, `test_shutdown_drain.py`)
+covers the shared machinery well, but two branches are untested and the
+refactor could break them silently:
+
+1. **The abandonment branch.** `chat_consumer.stop()` logs "thread still
+   running after the bounded drain... abandoning it" when the thread
+   survives the join. No test asserts this branch fires. Add a unit
+   test with a service whose `_work_once` blocks past the timeout,
+   asserting `stop()` returns bounded and the abandonment is logged
+   (capture stderr or the log call).
+2. **Lifecycle unit tests.** No direct per-service test asserts
+   "start twice is a no-op" or the `is_running` False/True/False
+   sequence. Add one small lifecycle test per service being migrated
+   (or one parameterized test covering all of them).
+
+Write these tests first, watch them pass against the current code,
+then migrate. They become the regression guards for the base class.
+Do not weaken or replace any existing shutdown assertion.
+
+### 3. Design the base class
 
 Create a small base (e.g. `ralphman/threaded_service.py`) capturing
 only what is truly shared:
@@ -65,7 +88,7 @@ Keep it under ~120 lines. If `scheduler.py` does not fit cleanly,
 leave it out of this goal and say so in the commit message — a partial
 migration is fine, a forced one is not.
 
-### 3. Migrate services one at a time
+### 4. Migrate services one at a time
 
 For each service (chat_consumer, pipeline_consumer, log_exporter,
 watch_dispatcher):
@@ -76,7 +99,7 @@ watch_dispatcher):
 - Keep every public method signature identical — callers and tests
   must not change.
 
-### 4. Verify
+### 5. Verify
 
 - Full Python suite: `python run_tests.py --python-only`.
 - `python dup_lint.py`: the `start()` / `stop()` / `_run()` /
@@ -91,7 +114,7 @@ watch_dispatcher):
   thread names, and poll intervals must all behave exactly as before.
 - Public API unchanged: every existing method signature and import
   path keeps working.
-- Test count unchanged; all tests must pass. Do not weaken the
-  shutdown-drain assertions.
+- Test count may only grow (the step-2 gap-closing tests); never
+  shrink. Do not weaken the shutdown-drain assertions.
 - If a service resists the base class after two attempts, leave it
   un-migrated and report why rather than contorting the design.
