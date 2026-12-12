@@ -10,14 +10,20 @@ delivered at-least-once and surviving restarts.
 Storage
 -------
 
-Two tables in the board database (``data/board.db``, migration 12 of
-the ``board`` schema):
+Three tables in the board database (``data/board.db``, migrations 12
+and 14 of the ``board`` schema):
 
 * ``events_log`` — the append-only log: autoincrement ``seq`` (primary
-  key, the global ordering), ``channel`` (the topic name), ``payload``
-  (JSON text), ``created`` (REAL, indexed for age-based pruning).
+  key, the global ordering), ``channel`` (the topic name), ``type``
+  (the event type — goal 85 message parity; ``NULL`` on rows written
+  before migration 14, whose readers fall back to ``payload["type"]``),
+  ``payload`` (JSON text), ``created`` (REAL, indexed for age-based
+  pruning).
 * ``event_cursors`` — one row per consumer name with a ``last_seq``
   high-water mark.
+* ``dead_letter`` (goal 85) — the rows a consumer failed to handle past
+  the retry bound, parked here (keyed by ``(consumer, seq)``) so the
+  consumer's cursor can advance past them.
 
 Key decisions (documented per the goal)
 ---------------------------------------
@@ -97,7 +103,8 @@ API change — everything below is re-exported here):
 
 * :mod:`events_log.constants` — retention/topic/channel constants.
 * :mod:`events_log.store` — the :class:`EventLog` class (producers,
-  consumers, retention) and the shared ``_suppress`` helper.
+  consumers, dead letter, retention) and the shared ``_suppress``
+  helper.
 * :mod:`events_log.default` — the process-wide default log and the
   module-level :func:`publish` / :func:`read_events` / :func:`ack`
   helpers.

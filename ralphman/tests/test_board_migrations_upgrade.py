@@ -31,16 +31,17 @@ class BoardSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
                 ["card_comments", "card_history", "card_links",
-                 "card_search", "card_tags", "cards", "event_cursors",
-                 "events_log", "features", "goal_proposals", "loop_config",
-                 "pipeline_events", "pipeline_runs", "pipeline_steps",
-                 "tags", "watch_subscriptions"])
+                 "card_search", "card_tags", "cards", "dead_letter",
+                 "event_cursors", "events_log", "features",
+                 "goal_proposals", "loop_config", "pipeline_events",
+                 "pipeline_runs", "pipeline_steps", "tags",
+                 "watch_subscriptions"])
             self.assertEqual(_columns(conn, "loop_config"),
                              ["id", "prompt", "updated"])
             self.assertEqual(_columns(conn, "features"), [
@@ -78,10 +79,15 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             self.assertEqual(_columns(conn, "goal_proposals"), [
                 "id", "feature_id", "run_id", "title", "body",
                 "rationale", "status", "created", "materialized_card_id"])
+            # Goal 85: the durable event row carries the event type in
+            # its own column, and the dead-letter table exists.
             self.assertEqual(_columns(conn, "events_log"), [
-                "seq", "channel", "payload", "created"])
+                "seq", "channel", "payload", "created", "type"])
             self.assertEqual(_columns(conn, "event_cursors"), [
                 "consumer", "last_seq", "updated"])
+            self.assertEqual(_columns(conn, "dead_letter"), [
+                "id", "consumer", "seq", "channel", "type", "payload",
+                "attempts", "error", "created"])
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at"])
@@ -91,6 +97,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
                           "idx_goal_proposals_feature_id",
                           "idx_goal_proposals_run_id",
                           "idx_events_log_created",
+                          "idx_dead_letter_consumer",
                           "idx_watch_subscriptions_target",
                           "idx_watch_subscriptions_chat_id"):
                 self.assertIn(index, _indexes(conn))
@@ -110,7 +117,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -128,7 +135,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -155,7 +162,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -185,7 +192,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the link migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("card_links", _tables(conn))
             self.assertEqual(_columns(conn, "card_links"), [
                 "id", "from_id", "to_id", "kind", "created"])
@@ -225,7 +232,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the comment migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("card_comments", _tables(conn))
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created"])
@@ -255,7 +262,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the loop_config migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("loop_config", _tables(conn))
             self.assertEqual(_columns(conn, "loop_config"),
                              ["id", "prompt", "updated"])
@@ -290,7 +297,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the feature migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("features", _tables(conn))
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",

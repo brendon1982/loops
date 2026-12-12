@@ -1,4 +1,4 @@
-# Goal 81 — Board render hardening + client-side error logging
+# Goal 89 — Board render hardening + client-side error logging
 
 ## Context
 

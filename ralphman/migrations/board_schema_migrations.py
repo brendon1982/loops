@@ -15,8 +15,9 @@ the :mod:`migrations` registry:
   from the global ``loopPrompt`` setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals`` — goal 13), and the durable event queue tables
-  (``events_log``, ``event_cursors`` — goal 27), and the
-  ``watch_subscriptions`` table (goal 28);
+  (``events_log``, ``event_cursors`` — goal 27), the
+  ``watch_subscriptions`` table (goal 28), and the ``events_log.type``
+  column plus the ``dead_letter`` table (goal 85);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -94,6 +95,16 @@ Design notes
   internal topics (``board``, ``feature-<id>``, ``pipeline.finished``,
   ``goal.transition``, ``feature.transition``) are durable — see
   :mod:`ralphman.events` for the taxonomy.
+* The durable event queue carries the event type in its own column
+  (goal 85): ``events_log.type`` names the specific event (the same
+  value the in-memory bus carries), so durable-row consumers never
+  have to guess the payload shape. Pre-migration rows keep ``NULL``;
+  readers fall back to ``payload["type"]`` (goal 82's producer-side
+  stamping) for those. ``dead_letter`` (goal 85) holds the rows a
+  consumer failed to handle past the retry bound: one row per
+  ``(consumer, seq)`` with the original channel/type/payload, the
+  failure count, and the last error — the poison-row escape hatch that
+  lets the consumer cursor advance past a row it can never handle.
 * ``watch_subscriptions`` holds the register-and-return watch
   subscriptions (goal 28): one row per watch registration, keyed by
   ``(chat_id, target_kind, target_id, condition)``. ``target_kind`` /
@@ -262,6 +273,37 @@ def _create_pipeline_tables(conn):
                             "goal_proposals", "run_id")
 
 
+@migrations.migration(14, "add events_log.type and create dead_letter")
+def _add_event_type_and_dead_letter(conn):
+    # Goal 85, message parity: the durable row carries the event type
+    # in its own column (the in-memory bus already does), so consumers
+    # never have to guess the payload shape. Additive and nullable:
+    # existing rows keep ``NULL`` and readers fall back to
+    # ``payload["type"]`` (goal 82's producer-side stamping).
+    migrations.add_column(conn, "events_log", "type", "TEXT")
+    # Goal 85, ack contract: a row a consumer failed to handle past the
+    # retry bound lands here (with the failure count and the last
+    # error) and the consumer's cursor advances past it. One row per
+    # ``(consumer, seq)``: the dead letter is keyed by the source row,
+    # not by a new sequence.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dead_letter (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               consumer TEXT NOT NULL,
+               seq INTEGER NOT NULL,
+               channel TEXT NOT NULL,
+               type TEXT,
+               payload TEXT NOT NULL,
+               attempts INTEGER NOT NULL DEFAULT 0,
+               error TEXT,
+               created REAL NOT NULL,
+               UNIQUE (consumer, seq)
+           )"""
+    )
+    migrations.create_index(conn, "idx_dead_letter_consumer",
+                            "dead_letter", "consumer")
+
+
 @migrations.migration(13, "create watch_subscriptions table")
 def _create_watch_subscriptions_table(conn):
     # The watch subscriptions table (goal 28). A watch tool
@@ -316,6 +358,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_pipeline_tables,
     _create_event_queue_tables,
     _create_watch_subscriptions_table,
+    _add_event_type_and_dead_letter,
 ])
 
 migrations.register(BOARD_SCHEMA)

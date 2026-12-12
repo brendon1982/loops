@@ -28,6 +28,12 @@ Design (settled per the goal)
   with a note). A consumer crash mid-run is recoverable via goal 33's
   replay; this module only stops depending on the scheduler thread
   staying free.
+* **Ack contract (goal 85)** — the handler returns an outcome
+  (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
+  ``failed`` does not — the row is re-read on the next pass and
+  dead-lettered past the retry bound. A missing ``featureId`` is
+  ``ignored`` (a malformed job is never this consumer's work); a run
+  that raises is ``failed`` (the loop retries it).
 * **At-least-once** — the cursor advances only after the run finished
   (or was skipped), so a crash before the ack re-reads the event; a
   re-read event for a feature that is no longer ``reviewing`` is a
@@ -41,11 +47,13 @@ import os
 
 try:
     from ralphman import events_log
+    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import events_log
+    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from threaded_service import ThreadedService
 
 #: The durable-queue consumer name for this thread.
@@ -91,41 +99,43 @@ class PipelineConsumer(ThreadedService):
     def consume_once(self) -> int:
         """Read the durable queue and run every reviewable event.
 
-        Returns the number of events processed. The cursor advances
-        only after each event's run finished (at-least-once: a crash
-        mid-run re-reads the event; a re-read for a feature that is no
-        longer ``reviewing`` is a harmless no-op).
+        Returns the number of events acked. The cursor advances per row
+        under the goal-85 ack contract (:mod:`consumer_loop`): a failed
+        run is retried on the next pass and dead-lettered past the
+        retry bound (a re-read for a feature that is no longer
+        ``reviewing`` is a harmless no-op).
         """
         log = self._log()
         rows = log.read_events(CONSUMER_NAME,
                                channel=events_log.FEATURE_REVIEWABLE_TOPIC)
         if not rows:
             return 0
-        for row in rows:
-            self._handle_event(row)
-            log.ack(CONSUMER_NAME, row["seq"])
-        return len(rows)
+        return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
 
-    def _handle_event(self, row: dict) -> None:
-        """Run the pipeline for one ``feature.reviewable`` event.
+    def _handle_event(self, row: dict) -> str:
+        """Run the pipeline for one event; return the goal-85 outcome.
 
-        A run that raises is logged away and the event is still acked
-        (the cursor must advance: a poisoned event must not wedge the
-        consumer). Goal 24 failure semantics live in the coordinator's
-        run itself; a crash mid-run is goal 33's replay problem.
+        ``ignored``: the row carries no ``featureId`` (a malformed job
+        is never this consumer's work). ``handled``: the run finished
+        (or was a no-op — the coordinator's status check). ``failed``:
+        the run raised — the loop retries the row. Goal 24 failure
+        semantics live in the coordinator's run itself; a crash
+        mid-run is goal 33's replay problem.
         """
         payload = row.get("payload") or {}
         feature_id = payload.get("featureId") or payload.get("id")
         if not feature_id:
-            return
+            return IGNORED
         try:
             self._run_pipeline(feature_id)
-        except Exception as exc:  # noqa: BLE001 - the thread must stay alive
-            # Goal 76: keep the per-item swallow (a poisoned event must
-            # not wedge the consumer) but log with the subsystem name
-            # and full traceback instead of a bare stderr line.
+        except Exception:  # noqa: BLE001 - the thread must stay alive
+            # Goal 76/77: keep the per-item swallow (a poisoned event
+            # must not wedge the consumer) but log with the subsystem
+            # name and full traceback; the loop retries the row.
             logger.error("pipeline consumer: run for feature %s raised",
                          feature_id, exc_info=True)
+            return FAILED
+        return HANDLED
 
     def _run_pipeline(self, feature_id: str) -> None:
         """The pipeline run seam (defaults to the coordinator)."""

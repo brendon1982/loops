@@ -26,11 +26,19 @@ Design (settled per the goal)
   :data:`MAX_ATTEMPTS` times within one job (the model may be briefly
   down). After the last failure the claim is released
   (``chat_classifier.release_claim``) so a later turn's cheap guard
-  passes and re-enqueues the job; the event is acked either way (a
+  passes and re-enqueues the job; the job is acked either way (a
   poisoned job must not wedge the consumer).
 * **Failure isolation** — the turn already completed before the job was
   enqueued; nothing in this module can touch it. A job that raises is
-  logged to stderr and acked.
+  logged with the subsystem name and traceback.
+* **Ack contract (goal 85)** — the handler returns an outcome
+  (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
+  ``failed`` does not — the row is re-read on the next pass and
+  dead-lettered past the retry bound. A missing ``chatId`` is
+  ``ignored`` (a malformed job is never this consumer's work); a
+  classification that exhausts its attempts is ``handled`` (the claim
+  was released and a later turn re-enqueues — re-reading the same row
+  would be a no-op).
 * **At-least-once** — the cursor advances only after the job finished
   (or was skipped), so a crash before the ack re-reads the event; a
   re-read for an already-classified chat is a harmless no-op (the claim
@@ -45,12 +53,14 @@ import os
 try:
     from ralphman import chat_classifier
     from ralphman import events_log
+    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import chat_classifier
     import events_log
+    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from threaded_service import ThreadedService
 
 #: The durable-queue consumer name for this thread.
@@ -104,40 +114,42 @@ class ChatConsumer(ThreadedService):
     def consume_once(self) -> int:
         """Read the durable queue and process every classification job.
 
-        Returns the number of events processed. The cursor advances
-        only after each event's job finished (at-least-once: a crash
-        mid-job re-reads the event; a re-read for an already-classified
-        chat is a harmless no-op — the claim guard).
+        Returns the number of events acked. The cursor advances per row
+        under the goal-85 ack contract (:mod:`consumer_loop`): a failed
+        job is retried on the next pass and dead-lettered past the
+        retry bound (a re-read for an already-classified chat is a
+        harmless no-op — the claim guard).
         """
         log = self._log()
         rows = log.read_events(CONSUMER_NAME,
                                channel=events_log.CHAT_CLASSIFY_TOPIC)
         if not rows:
             return 0
-        for row in rows:
-            self._handle_event(row)
-            log.ack(CONSUMER_NAME, row["seq"])
-        return len(rows)
+        return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
 
-    def _handle_event(self, row: dict) -> None:
-        """Classify one ``chat.classify`` event.
+    def _handle_event(self, row: dict) -> str:
+        """Classify one ``chat.classify`` event; return the goal-85 outcome.
 
-        A job that raises is logged away and the event is still acked
-        (the cursor must advance: a poisoned event must not wedge the
-        consumer). The claim guard makes replays harmless.
+        ``ignored``: the row carries no ``chatId`` (a malformed job is
+        never this consumer's work). ``handled``: the job ran (or was
+        skipped by the claim guard, or exhausted its attempts and
+        released the claim — a later turn re-enqueues). ``failed``: the
+        classification raised — the loop retries the row.
         """
         payload = row.get("payload") or {}
         chat_id = payload.get("chatId") or payload.get("id")
         if not chat_id:
-            return
+            return IGNORED
         try:
             self._classify(chat_id)
-        except Exception as exc:  # noqa: BLE001 - the thread must stay alive
-            # Goal 76: keep the per-item swallow (a poisoned job must
+        except Exception:  # noqa: BLE001 - the thread must stay alive
+            # Goal 76/77: keep the per-item swallow (a poisoned job must
             # not wedge the consumer) but log with the subsystem name
-            # and full traceback instead of a bare stderr line.
+            # and full traceback; the loop retries the row.
             logger.error("chat consumer: classify for chat %s raised",
                          chat_id, exc_info=True)
+            return FAILED
+        return HANDLED
 
     def _classify(self, chat_id: str) -> None:
         """Claim, then classify with bounded retries; release on give-up.

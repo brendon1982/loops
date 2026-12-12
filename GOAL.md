@@ -1,66 +1,113 @@
-# Goal 84 — Chat classifier: log failures instead of printing to stderr
+# Goal 85 — Durable queue: message parity + an explicit ack contract
 
 ## Context
 
-The one-shot chat-title classifier (`ralphman/chat_classifier.py`)
-reports its failures with `print(..., file=sys.stderr)`. The server does
-not capture stderr, so the errors vanish. `server.log` shows the
-consumer's generic retry lines ("classification attempt 1/3 failed for
-chat ...") with no cause — we can see *that* chat naming fails but never
-*why* (model error, empty response, API failure).
+`events_log.publish(channel, event_type, payload)` (`ralphman/events_log/store.py`)
+feeds **two** delivery paths with different message structures:
 
-This is the same class of problem goal 77 (failure-logging discipline)
-was meant to eliminate. Goal 77 converted `maybe_classify_chat`'s
-vanished-chat swallow but missed the three remaining print sites in
-`classify_chat` and `release_claim`.
+```
+publish(channel, event_type, payload)
+    ├─► in-memory bus (events.py):   carries type + payload
+    │       └─► sse.py (live view) — type is first-class, works
+    └─► durable row (sqlite events_log): stores (channel, payload) ONLY
+            └─► durable-queue consumers — the event type is never persisted
+```
 
-The module already has `logger = logging.getLogger("ralphman.chat-classifier")`
-and the server's root logger writes to the rotating file
-(`ralphman/data/server.log`, goal 74), with WARNING+ mirrored to stderr.
+The durable-row consumers (`watch_dispatcher/core.py`, `chat_consumer.py`,
+`pipeline_consumer.py`) therefore cannot see the event type unless a
+producer happens to stamp it into the payload. Goal 82 (landed, commit
+`2812708`) added producer-side stamping for board-channel events;
+`publish_transition` already stamps `type` into its payload. But the
+durable row itself still has no type — every consumer must guess the
+payload shape, and the next producer that forgets to stamp silently
+breaks its consumers again.
+
+Second weakness: all three consumer loops ack unconditionally:
+
+```python
+for row in rows:
+    self._evaluate_event(row)          # may "succeed" by doing nothing
+    log.ack(CONSUMER_NAME, row["seq"]) # always runs
+```
+
+At-least-once covers **crashes only** (a raising handler skips the ack
+and the batch is re-read). A handler that returns without raising but
+does nothing with the row — e.g. an unrecognized payload shape — is
+acked and the message is lost silently. The watch dispatcher survives
+this only because its evaluation is state-derived and the coordinator
+sweep re-derives the answer every ~2s. Any future consumer that treats
+the message as *the work* would lose data on the first shape mismatch.
 
 ## What to do
 
-Convert the three print sites in `ralphman/chat_classifier.py`; control
-flow and return values stay exactly as they are (goal 77: logging never
-changes control flow):
+### 1. Message parity: persist the event type with the row
 
-1. **Empty title from the model** (in `classify_chat`):
-   `logger.warning("chat classifier %s: model returned an empty title",
-   chat_id)` — the consumer retries, so this is not error-level.
-2. **Classification exception** (the `except Exception` in
-   `classify_chat`):
-   `logger.error("chat classifier %s failed", chat_id, exc_info=True)` —
-   this is the site that was hiding the real cause; the full traceback
-   must reach the log.
-3. **Could not release claim** (in `release_claim`):
-   `logger.debug("chat classifier %s: could not release claim",
-   chat_id, exc_info=True)` — deliberate best-effort fallback, debug
-   level per the goal 77 discipline.
+- Add a `type` column to `events_log` via the existing migration
+  pattern (`ralphman/migrations/board_core_migrations.py`: bump
+  `user_version`, add the migration function, register it). Existing
+  rows get `NULL`.
+- `EventLog.publish` writes `event_type` into the new column.
+- `EventLog.read_events` returns a `type` key with each row: the
+  column value, falling back to `payload.get("type")` for pre-
+  migration rows and for producers that stamp the payload (goal 82 /
+  `publish_transition`).
+- Update the three consumers to read the type from the row instead of
+  guessing the payload shape. The watch dispatcher's board-channel
+  branch (`_evaluate_event`) is the primary beneficiary; goal 82's
+  producer-side stamping stays as-is (belt and braces — the column is
+  the durable source of truth).
 
-Remove the now-unused `import sys` if no other use remains (check first —
-there is a `sys.path` comment but verify no live `sys.` usage).
+### 2. Explicit ack contract: ack only on handled
 
-## Tests
+- The three handlers (`watch_dispatcher/core.py::_evaluate_event`,
+  `chat_consumer.py::_handle_event`, `pipeline_consumer.py::_handle_event`)
+  return an outcome: `handled`, `ignored` (recognized but not
+  applicable to this consumer), or `failed` (an error).
+- The consumer loop acks on `handled` and `ignored`; on `failed` it
+  does **not** ack — the row is retried on the next pass.
+- Bound the retries: a row that fails N times (suggest 5) is moved to
+  a dead-letter store (a `dead_letter` table or channel) and acked
+  past, with a warning log naming consumer, seq, and channel (goal 77
+  discipline). This also eliminates the poison-batch infinite loop the
+  NameError era demonstrated.
+- Keep the existing per-pass error logging in `ThreadedService`.
 
-- Extend `ralphman/tests/test_chat_classifier.py` with handler-capture
-  tests (the goal 77 pattern, e.g.
-  `test_vanished_chat_logs_debug_and_returns_false`):
-  - a failing `chat_fn` produces an ERROR record with the chat id and
-    traceback, and `classify_chat` still returns False;
-  - an empty-title reply produces a WARNING record and returns False;
-  - a failing claim release produces a DEBUG record.
+### 3. Tests
+
+- Parity: a published event's type is readable from the durable row
+  without inspecting the payload; pre-migration rows (`type` NULL)
+  fall back gracefully (no crash).
+- Ack contract: a handler returning `failed` does not advance the
+  cursor and the row is re-read; a row failing past the retry bound
+  lands in the dead-letter store and the cursor advances; `ignored`
+  rows are acked.
+- Migration: an existing database migrates cleanly (old rows intact,
+  `type` NULL, consumers still work).
 - No existing test may be deleted or weakened.
 
 ## Constraints
 
-- Pure logging change: same return values, same retry behavior, same
-  claim semantics.
-- Do not convert any deliberate best-effort swallow into a re-raise.
-- Keep the file under the 500-line limit (AGENTS.md).
+- The migration must be additive and safe on a live database (the
+  server may be running); follow the `board_core_migrations.py`
+  pattern exactly.
+- Do not change the in-memory bus message shape — SSE clients depend
+  on it.
+- Keep touched files under the 500-line limit (AGENTS.md). Current
+  sizes: `events_log/store.py` 357, `watch_dispatcher/core.py` 250,
+  `chat_consumer.py` 186, `pipeline_consumer.py` 137 — extract
+  cohesive helpers (e.g. a shared consumer-loop module) if the ack
+  contract pushes any file over.
+- Follow the failure-logging discipline (goal 77): every new swallow
+  logs; dead-lettering logs a warning with the identifying ids.
+- Goals 82 and 83 are landed/in-flight and must not be re-done or
+  reverted; this goal builds on them.
 
 ## Done when
 
-- No `print(..., file=sys.stderr)` remains in `chat_classifier.py`.
-- A failed classification is diagnosable from `server.log` with the chat
-  id and full traceback.
-- New tests pass; full suite green; commit with a concise message.
+- The durable row carries the event type; no consumer has to guess
+  the payload shape.
+- The consumer contract acks only on handled/ignored; failed rows are
+  retried with a bound and then dead-lettered with a log record.
+- Migration, parity, and ack-contract tests pass; full suite green.
+- Commit with a concise message naming both halves (parity + ack
+  contract).

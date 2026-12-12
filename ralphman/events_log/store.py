@@ -100,9 +100,9 @@ class EventLog:
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 cur = conn.execute(
-                    "INSERT INTO events_log (channel, payload, created) "
-                    "VALUES (?, ?, ?)",
-                    (channel, row, now))
+                    "INSERT INTO events_log (channel, type, payload, "
+                    "created) VALUES (?, ?, ?, ?)",
+                    (channel, event_type, row, now))
                 seq = int(cur.lastrowid)
                 conn.execute("COMMIT")
             except BaseException:
@@ -142,8 +142,11 @@ class EventLog:
         pruned window is clamped forward to the oldest surviving row
         (the documented reset policy: never stuck on deleted rows).
 
-        Returns a list of ``{"seq", "channel", "payload", "created"}``
-        dicts (``payload`` decoded from JSON), oldest first.
+        Returns a list of ``{"seq", "channel", "type", "payload",
+        "created"}`` dicts (``payload`` decoded from JSON), oldest
+        first. ``type`` is the durable event-type column (goal 85);
+        pre-migration rows (``NULL``) and producers that only stamp the
+        payload fall back to ``payload["type"]``.
         """
         conn = sqlite_conn.connect(self.db_path, mode="reader",
                                    journal_mode=self.journal_mode)
@@ -151,7 +154,8 @@ class EventLog:
             if after_seq is None:
                 after_seq = self._get_cursor(conn, consumer)
             after_seq = self._clamp_cursor(conn, consumer, after_seq)
-            sql = "SELECT seq, channel, payload, created FROM events_log "
+            sql = "SELECT seq, channel, type, payload, created " \
+                "FROM events_log "
             params: list = []
             if channel is not None:
                 sql += "WHERE channel = ? AND seq > ? "
@@ -164,9 +168,19 @@ class EventLog:
                 sql += " LIMIT ?"
                 params.append(int(limit))
             rows = conn.execute(sql, params).fetchall()
-            return [{"seq": r["seq"], "channel": r["channel"],
-                     "payload": json.loads(r["payload"]),
-                     "created": r["created"]} for r in rows]
+            events = []
+            for r in rows:
+                payload = json.loads(r["payload"])
+                events.append({
+                    "seq": r["seq"], "channel": r["channel"],
+                    # Goal 85 parity: the column is the durable source
+                    # of truth; fall back to the payload stamp (goal 82
+                    # producers, ``publish_transition``) for rows
+                    # written before the column existed.
+                    "type": r["type"] or payload.get("type"),
+                    "payload": payload,
+                    "created": r["created"]})
+            return events
         finally:
             conn.close()
 
@@ -200,6 +214,63 @@ class EventLog:
                                    journal_mode=self.journal_mode)
         try:
             return self._get_cursor(conn, consumer)
+        finally:
+            conn.close()
+
+    # -- dead letter (goal 85) ------------------------------------------------
+
+    def dead_letter(self, consumer: str, row: dict, attempts: int,
+                   error: str) -> None:
+        """Record one unhandleable row in the ``dead_letter`` table.
+
+        Called by a consumer that failed to handle a row past the retry
+        bound (goal 85): the row is parked here (keyed by
+        ``(consumer, seq)`` — a re-park updates the counters) so the
+        consumer's cursor can advance past it. The original
+        channel/type/payload travel with the row for diagnosis.
+        """
+        conn = sqlite_conn.connect(self.db_path,
+                                   journal_mode=self.journal_mode)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "INSERT INTO dead_letter (consumer, seq, channel, type, "
+                "payload, attempts, error, created) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(consumer, seq) DO UPDATE SET "
+                "attempts = excluded.attempts, "
+                "error = excluded.error, created = excluded.created",
+                (consumer, int(row["seq"]), row.get("channel"),
+                 row.get("type"),
+                 json.dumps(row.get("payload") or {}, default=str),
+                 int(attempts), str(error)[:2000], time.time()))
+            conn.execute("COMMIT")
+        except BaseException:
+            with _suppress():
+                conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+
+    def dead_letters(self, consumer: str = None) -> list[dict]:
+        """The parked dead-letter rows, oldest first (diagnostics/tests)."""
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
+        try:
+            sql = ("SELECT id, consumer, seq, channel, type, payload, "
+                   "attempts, error, created FROM dead_letter ")
+            params: list = []
+            if consumer is not None:
+                sql += "WHERE consumer = ? "
+                params = [consumer]
+            sql += "ORDER BY id"
+            rows = conn.execute(sql, params).fetchall()
+            return [{"id": r["id"], "consumer": r["consumer"],
+                     "seq": r["seq"], "channel": r["channel"],
+                     "type": r["type"],
+                     "payload": json.loads(r["payload"]),
+                     "attempts": r["attempts"], "error": r["error"],
+                     "created": r["created"]} for r in rows]
         finally:
             conn.close()
 

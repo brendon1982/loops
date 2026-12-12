@@ -1,4 +1,4 @@
-# Goal 80: Clean the golden-file reference from the live V2 prompt row
+# Goal 88: Clean the golden-file reference from the live V2 prompt row
 
 Goal 79 cleans the code-side prompt defaults. This goal cleans the
 **live** prompt the V2 scheduler actually uses: the `loop_config` row

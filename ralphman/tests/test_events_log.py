@@ -67,14 +67,18 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("event_cursors", _tables(conn))
             cols = [r[1] for r in conn.execute(
                 "PRAGMA table_info(events_log)")]
-            self.assertEqual(cols, ["seq", "channel", "payload", "created"])
+            # Goal 85: the durable row carries the event type.
+            self.assertEqual(cols, ["seq", "channel", "payload",
+                                    "created", "type"])
             cols = [r[1] for r in conn.execute(
                 "PRAGMA table_info(event_cursors)")]
             self.assertEqual(cols, ["consumer", "last_seq", "updated"])
+            self.assertIn("dead_letter", _tables(conn))
             indexes = sorted(r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='index' "
                 "AND name NOT LIKE 'sqlite_%'"))
             self.assertIn("idx_events_log_created", indexes)
+            self.assertIn("idx_dead_letter_consumer", indexes)
         finally:
             conn.close()
 
@@ -130,7 +134,9 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["seq"], 1)
         self.assertEqual(rows[0]["channel"], "board")
-        self.assertEqual(rows[0]["payload"], {"cardId": "c1"})
+        # Goal 85 parity: the durable row carries the event type in its
+        # own column — no payload inspection needed.
+        self.assertEqual(rows[0]["type"], "card_moved")
         self.assertIsInstance(rows[0]["created"], float)
         # The bus fan-out happened too, in the bus's wrapped shape.
         event = q.get_nowait()
@@ -145,6 +151,8 @@ class EventLogTests(unittest.TestCase):
                                     {"goalId": "g1"}, bus=bus)
         rows = self.log.read_events("consumer-a")
         self.assertEqual(rows[0]["channel"], "goal.transition")
+        # Goal 85: the type column carries it; the payload stamp stays.
+        self.assertEqual(rows[0]["type"], "goal.transition")
         self.assertEqual(rows[0]["payload"]["type"], "goal.transition")
         self.assertEqual(rows[0]["payload"]["goalId"], "g1")
         event = q.get_nowait()

@@ -75,6 +75,8 @@ consumer keeps working unchanged.
 
 from __future__ import annotations
 
+import logging
+
 from ._common import (
     _CARD_EVENTS,
     _FEATURE_EVENTS,
@@ -88,6 +90,11 @@ from .delivery import DeliveryMixin
 from .evaluation import EvaluationMixin
 
 try:
+    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+
+try:
     from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import os as _os
@@ -96,6 +103,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, _os_sys_path)
     from threaded_service import ThreadedService
+
+logger = logging.getLogger("ralphman.watch-dispatcher")
 
 
 class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
@@ -194,56 +203,70 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
     def consume_once(self) -> int:
         """Read the durable queue and evaluate every relevant event.
 
-        Returns the number of events processed. The cursor advances
-        only after the whole batch is evaluated (at-least-once: a
-        crash mid-batch re-reads the events; firing is idempotent).
+        Returns the number of events acked. The cursor advances per row
+        under the goal-85 ack contract (:mod:`consumer_loop`): a row
+        whose evaluation fails is retried on the next pass and
+        dead-lettered past the retry bound (firing stays idempotent).
         """
         log = self._log()
         rows = log.read_events(CONSUMER_NAME)
         if not rows:
             return 0
-        for row in rows:
-            self._evaluate_event(row)
-            log.ack(CONSUMER_NAME, row["seq"])
-        return len(rows)
+        return consume_rows(log, CONSUMER_NAME, rows, self._evaluate_event)
 
-    def _evaluate_event(self, row: dict) -> None:
+    def _evaluate_event(self, row: dict) -> str:
         """Evaluate one durable log row against the pending subscriptions.
 
-        The payload is only a hint about which targets to look at —
-        the authoritative state is always re-read from the DB before
-        firing (the goal's authoritative-state rule).
+        Returns the goal-85 outcome: ``handled`` (a target was
+        evaluated), ``ignored`` (the row is not this dispatcher's
+        business), or ``failed`` (the evaluation raised — the loop
+        retries the row). The payload is only a hint about which targets
+        to look at — the authoritative state is always re-read from the
+        DB before firing (the goal's authoritative-state rule). The
+        event type comes from the durable row's ``type`` (goal 85);
+        the payload stamp is the fallback for pre-migration rows.
         """
         channel = row.get("channel")
         payload = row.get("payload") or {}
-        if channel == events_log.BOARD_CHANNEL:
-            event_type = payload.get("type") or ""
-            if event_type in _CARD_EVENTS:
-                card = payload.get("card") or {}
-                card_id = card.get("id") or payload.get("cardId")
+        try:
+            if channel == events_log.BOARD_CHANNEL:
+                event_type = row.get("type") or payload.get("type") or ""
+                if event_type in _CARD_EVENTS:
+                    card = payload.get("card") or {}
+                    card_id = card.get("id") or payload.get("cardId")
+                    if card_id:
+                        self.evaluate_goal(card_id)
+                        return HANDLED
+                elif event_type in _FEATURE_EVENTS:
+                    feature = payload.get("feature") or {}
+                    feature_id = feature.get("id") or payload.get("featureId")
+                    if feature_id:
+                        self.evaluate_feature(feature_id)
+                        return HANDLED
+                return IGNORED
+            if channel == events_log.GOAL_TRANSITION_TOPIC:
+                card_id = payload.get("cardId") or payload.get("id")
                 if card_id:
                     self.evaluate_goal(card_id)
-            elif event_type in _FEATURE_EVENTS:
-                feature = payload.get("feature") or {}
-                feature_id = feature.get("id") or payload.get("featureId")
+                    return HANDLED
+                return IGNORED
+            if channel == events_log.FEATURE_TRANSITION_TOPIC:
+                feature_id = payload.get("featureId") or payload.get("id")
                 if feature_id:
                     self.evaluate_feature(feature_id)
-            return
-        if channel == events_log.GOAL_TRANSITION_TOPIC:
-            card_id = payload.get("cardId") or payload.get("id")
-            if card_id:
-                self.evaluate_goal(card_id)
-            return
-        if channel == events_log.FEATURE_TRANSITION_TOPIC:
-            feature_id = payload.get("featureId") or payload.get("id")
-            if feature_id:
-                self.evaluate_feature(feature_id)
-            return
-        if channel == events_log.PIPELINE_FINISHED_TOPIC:
-            feature_id = payload.get("featureId") or payload.get("id")
-            if feature_id:
-                self.evaluate_feature(feature_id)
-            return
+                    return HANDLED
+                return IGNORED
+            if channel == events_log.PIPELINE_FINISHED_TOPIC:
+                feature_id = payload.get("featureId") or payload.get("id")
+                if feature_id:
+                    self.evaluate_feature(feature_id)
+                    return HANDLED
+                return IGNORED
+        except Exception:
+            logger.error("watch dispatcher: evaluation of seq %s raised",
+                         row.get("seq"), exc_info=True)
+            return FAILED
+        return IGNORED
 
     def _log(self):
         return self.event_log or events_log.get_default_log()

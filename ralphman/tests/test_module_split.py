@@ -20,6 +20,7 @@ import board_api  # noqa: E402
 import chat_api  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402
+import consumer_loop  # noqa: E402
 import coordinator  # noqa: E402
 import events_log  # noqa: E402
 import goals_api  # noqa: E402
@@ -102,6 +103,12 @@ class ModuleSplitSmokeTest(unittest.TestCase):
         self.assert_names(chat_consumer, [
             "ChatConsumer", "CONSUMER_NAME", "POLL_INTERVAL",
             "MAX_ATTEMPTS",
+        ])
+
+    def test_consumer_loop(self):
+        self.assert_names(consumer_loop, [
+            "HANDLED", "IGNORED", "FAILED", "MAX_FAILURES",
+            "consume_rows",
         ])
 
     def test_sse(self):

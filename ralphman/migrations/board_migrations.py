@@ -10,9 +10,10 @@ module; it was split into three focused sibling modules (no file over
   FTS5 index, ``tags`` / ``card_tags``, ``card_links``,
   ``card_comments``, and ``loop_config``;
 * :mod:`ralphman.migrations.board_schema_migrations` — board migrations
-  9–13: ``features``, ``cards.feature_id``, the review pipeline tables,
-  the durable event queue (``events_log`` / ``event_cursors``), and
-  ``watch_subscriptions``; also defines ``BOARD_SCHEMA``;
+  9–14: ``features``, ``cards.feature_id``, the review pipeline tables,
+  the durable event queue (``events_log`` / ``event_cursors``),
+  ``watch_subscriptions``, and the goal-85 event-queue additions
+  (``events_log.type``, ``dead_letter``); also defines ``BOARD_SCHEMA``;
 * :mod:`ralphman.migrations.goal_migrations` — the ``"goal"`` schema
   (the per-card goal database: ``goal``, ``iterations``, ``events``,
   ``exported``, ``progress``); also defines ``GOAL_SCHEMA``.
@@ -42,7 +43,7 @@ try:
     from . import board_core_migrations, board_schema_migrations, goal_migrations
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     import board_core_migrations  # noqa: F401  (registers board 1-8)
-    import board_schema_migrations  # noqa: F401  (registers board 9-13)
+    import board_schema_migrations  # noqa: F401  (registers board 9-14)
     import goal_migrations  # noqa: F401  (registers the goal schema)
 
 #: The board catalogue database schema (``data/board.db``), defined in

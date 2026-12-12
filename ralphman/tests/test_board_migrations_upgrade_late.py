@@ -48,7 +48,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -124,13 +124,14 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "position, created, updated) "
                 "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
 
-            # Step up with the full schema: the event-queue migration runs.
+            # Step up with the full schema: the event-queue migration
+            # (and the later goal-85 additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
-                "seq", "channel", "payload", "created"])
+                "seq", "channel", "payload", "created", "type"])
             self.assertEqual(_columns(conn, "event_cursors"), [
                 "consumer", "last_seq", "updated"])
             self.assertIn("idx_events_log_created", _indexes(conn))
@@ -177,9 +178,10 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "position, created, updated) "
                 "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
 
-            # Step up with the full schema: the watch migration runs.
+            # Step up with the full schema: the watch migration (and
+            # the later goal-85 additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 13)
+            self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
