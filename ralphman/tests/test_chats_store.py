@@ -369,7 +369,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(schema.current_version(conn), 3)
+                self.assertEqual(schema.current_version(conn), 4)
                 rows = conn.execute(
                     "SELECT id, position FROM chats "
                     "ORDER BY position ASC").fetchall()
@@ -386,6 +386,80 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
             self.assertEqual(new_chat["position"], 4.0)
         finally:
             store.close()
+
+    def test_v3_catalogue_gains_stop_flags_table(self):
+        """A user_version-3 catalogue migrates to 4 with the stop-flag table.
+
+        Migration 4 (goal 19) adds ``chat_stop_flags``; existing rows are
+        untouched and the flag API round-trips on the migrated database.
+        """
+        self.store.close()
+        remove_db_files(self.catalogue)
+        # Build the catalogue exactly as migration 3 left it: no
+        # chat_stop_flags table, user_version = 3.
+        conn = inspect_connect(self.catalogue)
+        try:
+            conn.execute("""CREATE TABLE chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                classified INTEGER NOT NULL DEFAULT 0,
+                position REAL NOT NULL DEFAULT 0
+            )""")
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position) VALUES ('c1', 'First', 1.0, 1.0, 1.0)")
+            conn.execute("PRAGMA user_version = 3")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            schema = get_schema("chats")
+            conn = inspect_connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn), 4)
+                self.assertIsNotNone(_table_ddl(conn, "chat_stop_flags"))
+                # The pre-existing row survived the migration untouched.
+                row = conn.execute(
+                    "SELECT title FROM chats WHERE id='c1'").fetchone()
+                self.assertEqual(row[0], "First")
+            finally:
+                conn.close()
+            # The flag API round-trips on the migrated database.
+            self.assertFalse(store.is_stop_set("c1"))
+            store.set_stop_flag("c1")
+            self.assertTrue(store.is_stop_set("c1"))
+            store.set_stop_flag("c1")  # idempotent
+            self.assertTrue(store.is_stop_set("c1"))
+            store.clear_stop_flag("c1")
+            self.assertFalse(store.is_stop_set("c1"))
+            store.clear_stop_flag("c1")  # idempotent
+            self.assertFalse(store.is_stop_set("c1"))
+        finally:
+            store.close()
+
+    def test_stop_flag_round_trip_and_delete_removes_flag(self):
+        """set/clear/is_stop_set round-trip; delete_chat removes the flag row."""
+        chat = self.store.create_chat("A")
+        self.assertFalse(self.store.is_stop_set(chat["id"]))
+        self.store.set_stop_flag(chat["id"])
+        self.assertTrue(self.store.is_stop_set(chat["id"]))
+        # The flag is durable: a fresh store on the same catalogue sees it.
+        reopened = ChatStore(self.catalogue)
+        try:
+            self.assertTrue(reopened.is_stop_set(chat["id"]))
+        finally:
+            reopened.close()
+        self.store.delete_chat(chat["id"])
+        conn = inspect_connect(self.catalogue)
+        try:
+            rows = conn.execute(
+                "SELECT 1 FROM chat_stop_flags WHERE chat_id=?",
+                (chat["id"],)).fetchall()
+        finally:
+            conn.close()
+        self.assertEqual(rows, [])
 
     def test_old_code_chat_database_is_migrated_without_change(self):
         """A per-chat database from the old bootstrap is stamped on connect.

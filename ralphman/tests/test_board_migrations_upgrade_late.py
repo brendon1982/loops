@@ -48,7 +48,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 14)
+            self.assertEqual(schema.current_version(conn), 15)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -127,7 +127,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 14)
+            self.assertEqual(schema.current_version(conn), 15)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -181,7 +181,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 14)
+            self.assertEqual(schema.current_version(conn), 15)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -215,6 +215,68 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                     "(chat_id, target_kind, target_id, condition, "
                     "status, created) VALUES ('chat-1', 'goal', 'g1', "
                     "'any', 'nope', 1.0)")
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_14_adds_cancelled_status(self):
+        """A database at v14 (pre-cancel-watch) steps up: the
+        ``watch_subscriptions`` table is rebuilt with the extended
+        status vocabulary — existing rows copy untouched, the
+        ``cancelled`` status is accepted, and the old statuses still
+        work while unknown ones are rejected."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-14.
+            partial = migrations.Schema("board", schema.migrations[:14])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 14)
+            # Existing subscription rows in the old vocabulary.
+            conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, created) "
+                "VALUES ('chat-1', 'goal', 'g1', 'any', 1.0)")
+            conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, status, "
+                "created, fired_at) VALUES ('chat-1', 'goal', 'g2', "
+                "'done', 'fired', 2.0, 3.0)")
+
+            # Step up with the full schema: the cancelled-status
+            # migration runs (the table rebuild).
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 15)
+            self.assertEqual(_columns(conn, "watch_subscriptions"), [
+                "id", "chat_id", "target_kind", "target_id", "condition",
+                "status", "created", "fired_at"])
+            self.assertIn("idx_watch_subscriptions_target", _indexes(conn))
+            self.assertIn("idx_watch_subscriptions_chat_id",
+                          _indexes(conn))
+            # The pre-existing rows copied untouched (ids preserved).
+            rows = conn.execute(
+                "SELECT id, chat_id, status, fired_at FROM "
+                "watch_subscriptions ORDER BY id").fetchall()
+            self.assertEqual([tuple(r) for r in rows], [
+                (1, "chat-1", "pending", None),
+                (2, "chat-1", "fired", 3.0)])
+            # The new status is accepted; the old ones still work;
+            # unknown statuses are still rejected.
+            conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, status, "
+                "created) VALUES ('chat-1', 'goal', 'g3', 'any', "
+                "'cancelled', 4.0)")
+            conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, status, "
+                "created) VALUES ('chat-1', 'goal', 'g4', 'any', "
+                "'expired', 5.0)")
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO watch_subscriptions "
+                    "(chat_id, target_kind, target_id, condition, "
+                    "status, created) VALUES ('chat-1', 'goal', 'g5', "
+                    "'any', 'nope', 6.0)")
         finally:
             conn.close()
 

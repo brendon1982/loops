@@ -32,7 +32,8 @@ def handle_chats_get(handler, path: str, parsed) -> None:
 
 
 def handle_chats_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/chats, .../messages, .../stop and .../position."""
+    """Serve POST /api/chats, .../messages, .../stop, .../cancel-watch
+    and .../position."""
     if path == "/api/chats":
         try:
             body = json.loads(handler._read_body() or b"{}")
@@ -65,9 +66,25 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
+        # Goal 19: stop is chat-level — the helper returns True
+        # whenever the chat is in a stoppable state (turn running, a
+        # watch pending, or the stop flag already set), not only while
+        # a turn is running.
         if chat_api.stop_chat_turn(chat_id):
             return handler._send_json({"ok": True, "stopping": True})
-        return handler._send_error_json("No turn is running for this chat.", 409)
+        return handler._send_error_json(
+            "This chat is not in a stoppable state.", 409)
+    if path.startswith("/api/chats/") and path.endswith("/cancel-watch"):
+        chat_id = unquote(
+            path[len("/api/chats/"):-len("/cancel-watch")])
+        try:
+            chat = chat_api.cancel_watch(chat_id)
+            return handler._send_json(chat)
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            # No watch is pending: the wait cannot be cancelled.
+            return handler._send_error_json(str(exc), 409)
     if path.startswith("/api/chats/") and path.endswith("/position"):
         chat_id = unquote(path[len("/api/chats/"):-len("/position")])
         try:

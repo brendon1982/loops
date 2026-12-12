@@ -113,6 +113,41 @@ class EvaluationMixin:
         except Exception:  # noqa: BLE001 - expiry is best-effort
             pass
 
+    def _cancel(self, sub_id: int) -> None:
+        """Mark one pending subscription ``cancelled`` (best-effort)."""
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                conn.execute(
+                    "UPDATE watch_subscriptions SET status = ? "
+                    "WHERE id = ? AND status = ?",
+                    (watch_support.STATUS_CANCELLED, sub_id,
+                     watch_support.STATUS_PENDING))
+        except Exception:  # noqa: BLE001 - cancellation is best-effort
+            pass
+
+    def _chat_exists(self, chat_id: str) -> bool:
+        """Whether the chat still exists (the sweep's orphan predicate).
+
+        Only a *confirmed* :class:`ChatNotFoundError` counts as gone:
+        any other failure (a broken catalogue read) counts as alive so
+        a transient error never cancels a live subscription.
+        """
+        try:
+            from chats import ChatNotFoundError
+        except ImportError:  # running with ralphman/ itself on sys.path
+            import sys as _sys
+            import os as _os
+            _sys.path.insert(0, _os.path.dirname(_os.path.dirname(
+                _os.path.abspath(__file__))))
+            from chats import ChatNotFoundError
+        try:
+            self.chat_store.get_chat(chat_id)
+            return True
+        except ChatNotFoundError:
+            return False
+        except Exception:  # noqa: BLE001 - a broken read is not "gone"
+            return True
+
 
     # -- the sweep backstop ------------------------------------------------------
 
@@ -127,6 +162,23 @@ class EvaluationMixin:
         """
         fired = 0
         for sub in self._pending_subscriptions():
+            # Lazy backstop (goal 19): a pending subscription whose
+            # chat no longer exists is cancelled here — the eager path
+            # (delete_chat) normally cancels first, but orphans created
+            # by paths that bypass it (direct DB writes, a crash between
+            # the two stores) would otherwise sit pending forever and
+            # fire into a deleted chat. Only a *confirmed* missing chat
+            # cancels: a broken read must not cancel a live subscription.
+            if not self._chat_exists(sub["chat_id"]):
+                self._cancel(sub["id"])
+                continue
+            if self.turn_manager.is_stop_set(sub["chat_id"]):
+                # Chat-level stop (goal 19): the user stopped the chat;
+                # its pending subscriptions are not evaluated (a fired
+                # condition would otherwise deliver a resume turn the
+                # user just stopped). They stay pending and are
+                # re-evaluated on a later sweep once the flag is cleared.
+                continue
             if sub["target_kind"] == "goal":
                 fired += self.evaluate_goal(sub["target_id"])
             else:

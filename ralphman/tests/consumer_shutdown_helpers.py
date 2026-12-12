@@ -121,6 +121,12 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
             with self.resume_lock:
                 self.resume_calls.append(chat_id)
 
+        # Goal 19: the module-global turn manager's stop-flag seam is
+        # repointed at this test's chat store — the lazy default would
+        # resolve ``paths.get_chat_store()`` (the production catalogue)
+        # and leak stop flags across tests.
+        self._orig_stop_store = turn_manager_module.manager._stop_store
+        turn_manager_module.manager._stop_store = self.chat_store
         self.dispatcher = WatchDispatcher(
             self.store, self.chat_store, event_log=self.log,
             turn_manager=turn_manager_module.manager,
@@ -145,6 +151,7 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         turn_manager_module.manager.wait_all(timeout=5.0)
         turn_manager_module.manager._turns.clear()
         turn_manager_module.manager._completions.clear()
+        turn_manager_module.manager._stop_store = self._orig_stop_store
         self.chat_store.close()
         for module in (events_log, coord_events_log, pipeline_events_log,
                        dispatcher_events_log, chat_consumer_events_log):

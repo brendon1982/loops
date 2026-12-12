@@ -38,6 +38,11 @@ const api = {
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },
+  // Goal 19: the escape hatch while a watch is pending — cancels the
+  // chat's pending watch subscription(s) and closes the history.
+  cancelWatch(id) {
+    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/cancel-watch", {});
+  },
   reorderChat(id, position) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/position",
       { position });

@@ -517,8 +517,10 @@ describe("Chat view", () => {
     await flush();
     expect(chat.state.watchPending).toBeTruthy();
     expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
-    expect(dom.getElementById("chat-watch-pending").textContent)
-      .toContain("Waiting for a watch");
+    // The Cancel watch button lives inside the <p>, so the indicator's
+    // textContent spans both the prose and the button label — assert on
+    // the button's visibility instead (shape-independent).
+    expect(dom.getElementById("btn-cancel-watch").hidden).toBeFalsy();
     expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
     expect(dom.getElementById("chat-input").disabled).toBeTruthy();
   });
@@ -575,6 +577,113 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
     expect(dom.getElementById("chat-input").disabled).toBeFalsy();
     expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  });
+
+  it("the Cancel watch button posts the cancel and re-renders the record", async () => {
+    const chatC1Pending = {
+      ...CHAT_C1,
+      watchPending: true,
+      messages: CHAT_C1.messages.concat([
+        { seq: 3, role: "assistant", content: "",
+          tool_calls: [{ id: "call_w1", type: "function",
+                         function: { name: "goal_watch",
+                                     arguments: "{}" } }] },
+      ]),
+    };
+    const chatC1Cancelled = {
+      ...chatC1Pending,
+      watchPending: false,
+      stopFlagged: false,
+      messages: chatC1Pending.messages.concat([
+        { seq: 4, role: "tool", tool_call_id: "call_w1",
+          content: "Watch cancelled by the user (goal_watch). The "
+            + "condition will not be evaluated; you may continue." },
+      ]),
+    };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+      { method: "POST", url: /\/api\/chats\/c1\/cancel-watch$/,
+        body: chatC1Cancelled },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-cancel-watch").hidden).toBeFalsy();
+    dom.getElementById("btn-cancel-watch").click();
+    await flush();
+    const cancels = fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/api\/chats\/c1\/cancel-watch$/.test(c.url));
+    expect(cancels).toHaveLength(1);
+    // The returned record re-renders: the waiting indicator and the
+    // composer reset, and the synthetic tool result is visible.
+    expect(chat.state.watchPending).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-cancel-watch").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+    // The tool result renders inside a collapsed <tool-bubble> custom
+    // element (summary + detail attributes), not as plain text — assert
+    // on the bubble's detail instead.
+    const bubbles = dom.querySelectorAll("tool-bubble");
+    const cancelled = bubbles.filter((b) => String(b.detail || "")
+      .indexOf("Watch cancelled by the user") !== -1);
+    expect(cancelled).toHaveLength(1);
+  });
+
+  it("the Stop button is visible while a watch is pending without a running turn", async () => {
+    const chatC1Pending = { ...CHAT_C1, watchPending: true };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.turnRunning).toBeFalsy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+  });
+
+  it("the Stop button is visible when the server reports stopFlagged", async () => {
+    const chatC1Stopped = { ...CHAT_C1, stopFlagged: true };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Stopped },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.stopFlagged).toBeTruthy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+  });
+
+  it("reconciles the stopFlagged flag on the reconnect event", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      watchPending: false,
+      stopFlagged: true,
+      messages: CHAT_C1.messages,
+    });
+    await flush();
+    expect(chat.state.stopFlagged).toBeTruthy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+    // A later reconnect without the flag hides the button again.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      watchPending: false,
+      stopFlagged: false,
+      messages: CHAT_C1.messages,
+    });
+    await flush();
+    expect(chat.state.stopFlagged).toBeFalsy();
+    expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
   });
 
   it("reconciles the watch-pending flag on the reconnect event", async () => {

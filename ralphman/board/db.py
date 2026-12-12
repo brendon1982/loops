@@ -157,6 +157,24 @@ class DbMixin:
              when if when is not None else time.time()),
         )
 
+    def cancel_pending_for_chat(self, chat_id: str) -> int:
+        """Mark every pending watch subscription for ``chat_id`` cancelled.
+
+        The eager cleanup path of chat deletion (goal 19): the chat is
+        about to be deleted, so its pending subscriptions must never
+        fire (an orphaned pending subscription would be re-evaluated on
+        every sweep and dropped at fire time). Returns the number of
+        rows cancelled. Best-effort: a broken write returns 0.
+        """
+        try:
+            from tools import watch_support
+        except ImportError:  # running with ralphman/ itself on sys.path
+            import sys as _sys
+            _sys.path.insert(0, os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            from tools import watch_support
+        return watch_support.cancel_pending_for_chat(self, chat_id)
+
     @staticmethod
     def _remove_file(path: str, attempts: int = 20,
                      delay: float = 0.05) -> None:

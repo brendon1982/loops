@@ -343,6 +343,47 @@ def _create_watch_subscriptions_table(conn):
                             "watch_subscriptions", "chat_id")
 
 
+@migrations.migration(15, "add cancelled status to watch_subscriptions")
+def _add_cancelled_status(conn):
+    # The cancel-watch escape hatch: a pending subscription the user
+    # cancelled (cancel-watch endpoint, chat deletion, or the sweep's
+    # orphan backstop) is marked ``cancelled`` and never fires. The
+    # status CHECK constraint cannot be altered in place, so the table
+    # is rebuilt with the extended vocabulary; existing rows copy
+    # untouched (their statuses are all in the old vocabulary) and the
+    # indexes are recreated under the same names.
+    try:
+        from . import helpers as _helpers
+    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+        import helpers as _helpers
+    _helpers.rebuild_table(
+        conn,
+        "watch_subscriptions",
+        """CREATE TABLE _rebuild_watch_subscriptions (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               chat_id TEXT NOT NULL,
+               target_kind TEXT NOT NULL
+                   CHECK (target_kind IN ('goal', 'feature')),
+               target_id TEXT NOT NULL,
+               condition TEXT NOT NULL,
+               status TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'fired', 'expired',
+                                     'cancelled')),
+               created REAL NOT NULL,
+               fired_at REAL
+           )""",
+        """INSERT INTO _rebuild_watch_subscriptions
+               (id, chat_id, target_kind, target_id, condition, status,
+                created, fired_at)
+           SELECT id, chat_id, target_kind, target_id, condition, status,
+                  created, fired_at FROM watch_subscriptions""")
+    migrations.create_index(conn, "idx_watch_subscriptions_target",
+                            "watch_subscriptions",
+                            ["target_kind", "target_id"])
+    migrations.create_index(conn, "idx_watch_subscriptions_chat_id",
+                            "watch_subscriptions", "chat_id")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _board_core._create_cards_table,
@@ -359,6 +400,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_event_queue_tables,
     _create_watch_subscriptions_table,
     _add_event_type_and_dead_letter,
+    _add_cancelled_status,
 ])
 
 migrations.register(BOARD_SCHEMA)

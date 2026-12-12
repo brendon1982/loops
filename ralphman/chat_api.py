@@ -57,20 +57,37 @@ def get_chat(chat_id: str) -> dict:
     store = paths.get_chat_store()
     chat = store.get_chat(chat_id)
     chat["messages"] = store.list_messages(chat_id)
-    # Watch parking: the waiting flag. ``watchPending`` is True while the
-    # chat's history carries a dangling watch call (the parked turn):
-    # the UI shows the waiting indicator and disables the composer
-    # from the server-provided flag instead of parsing the history.
-    chat["watchPending"] = bool(_dangling_watch_calls(chat["messages"]))
-    # Goal F3: mark the tool results that were compacted away from the
-    # API view so the UI can render a small "compacted" indicator on the
-    # bubble. The stored transcript stays whole - this is display-only.
-    _mark_compacted_messages(store, chat_id, chat["messages"])
-    chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
+    _decorate_chat_state(chat_id, chat)
     context_usage = _latest_context_usage(chat["messages"])
     if context_usage is not None:
         chat["contextUsage"] = context_usage
     return chat
+
+
+def _decorate_chat_state(chat_id: str, chat: dict) -> None:
+    """Attach the live-state fields to a chat record (in place).
+
+    ``watchPending``: True while the chat's history carries a dangling
+    watch call (the parked turn) — the UI shows the waiting indicator
+    and disables the composer from the server-provided flag instead of
+    parsing the history.
+
+    ``turnRunning``: whether a turn is currently running for the chat.
+
+    ``stopFlagged`` (Goal 19): the chat-level stop flag. The UI shows
+    the Stop button while the chat is in a stoppable state (a turn is
+    running, a watch is pending, or the stop flag is set) — the flag is
+    the durable half of that state and survives a restart.
+
+    ``compacted`` flags on tool messages (Goal F3): the API view drops
+    compacted tool results, but the UI must still show them — flagged
+    instead of vanished. The stored transcript stays whole.
+    """
+    store = paths.get_chat_store()
+    chat["watchPending"] = bool(_dangling_watch_calls(chat["messages"]))
+    _mark_compacted_messages(store, chat_id, chat["messages"])
+    chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
+    chat["stopFlagged"] = turn_manager_module.manager.is_stop_set(chat_id)
 
 
 def _mark_compacted_messages(store, chat_id: str,
@@ -212,9 +229,25 @@ def delete_chat(chat_id: str) -> None:
 
     The client is expected to stop the turn first (``POST /stop``) and then
     delete; rejecting here avoids deleting a chat mid-turn.
+
+    Goal 19 (eager subscription cleanup): the chat's pending watch
+    subscriptions are cancelled *before* the chat row is deleted. The
+    chat catalogue and the board DB are separate databases, so the
+    cancel cannot be in one transaction with the delete; the order
+    (cancel first, delete second) means a crash in between leaves
+    subscriptions pointing at a live chat (harmless — they fire
+    normally) rather than a deleted chat with live subscriptions (the
+    orphan leak the sweep's lazy backstop also catches).
     """
     if turn_manager_module.manager.is_running(chat_id):
         raise TurnBusyError("A turn is still running for this chat.")
+    # Validate the chat exists before touching the board DB.
+    paths.get_chat_store().get_chat(chat_id)
+    try:
+        paths.get_board_store().cancel_pending_for_chat(chat_id)
+    except Exception:  # noqa: BLE001 - the sweep backstop catches orphans
+        logger.warning("watch subscription cancel failed for chat %s",
+                       chat_id, exc_info=True)
     paths.get_chat_store().delete_chat(chat_id)
 
 
@@ -232,6 +265,10 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     store.get_chat(chat_id)
+    # Goal 19: a user message is an explicit user action — it clears
+    # the chat-level stop flag (the user has spoken; the loop is theirs
+    # to restart). The message is accepted even while the flag is set.
+    turn_manager_module.manager.clear_stop(chat_id)
     # Watch parking: user messages are blocked while a watch is pending. The
     # chat's history carries a dangling watch call (the parked turn's
     # call with no result yet): a user message wedged between the call
@@ -324,6 +361,60 @@ def send_chat_message(chat_id: str, text: str) -> dict:
 
     turn_manager_module.manager.start_turn(chat_id, run, on_error=on_error)
     return store.get_chat(chat_id)
+
+
+def cancel_watch(chat_id: str) -> dict:
+    """Cancel the chat's pending watch: the escape hatch while waiting.
+
+    Goal 19: with watch parking the user is blocked while a watch is
+    pending — if the watched goal never reaches its condition the chat
+    is locked. This endpoint is the explicit way out:
+
+    * the chat's pending watch subscription rows are marked
+      ``cancelled`` (best-effort — the escape hatch must work even for
+      orphans whose rows were lost);
+    * a synthetic ``tool`` result is appended against the dangling
+      watch call_id saying the watch was cancelled by the user, so the
+      history stays well-formed (the one place a synthetic tool result
+      is legitimate: the call exists, the condition will never be
+      evaluated, the history must close);
+    * the chat-level stop flag is cleared (the user has acted; the
+      loop is theirs to restart).
+
+    Raises :class:`ChatNotFoundError` for an unknown chat and
+    :class:`ValueError` when no watch is pending (the route maps it to
+    409).
+    """
+    store = paths.get_chat_store()
+    store.get_chat(chat_id)  # ChatNotFoundError -> 404
+    messages = store.list_messages(chat_id)
+    dangling = _dangling_watch_calls(messages)
+    if not dangling:
+        raise ValueError("No watch is pending for this chat.")
+    # Cancel the chat's pending subscription rows (best-effort: the
+    # history-closing result below is the authoritative unblock).
+    try:
+        paths.get_board_store().cancel_pending_for_chat(chat_id)
+    except Exception:  # noqa: BLE001 - the result closes the history anyway
+        logger.warning("watch subscription cancel failed for chat %s",
+                       chat_id, exc_info=True)
+    # Close the history: one synthetic result per dangling watch call.
+    for call in dangling:
+        name = (call.get("function") or {}).get("name", "watch")
+        store.add_message(
+            chat_id, "tool",
+            "Watch cancelled by the user (%s). The condition will not "
+            "be evaluated; you may continue." % name,
+            tool_call_id=call.get("id"))
+    # The user has acted: clear the chat-level stop flag.
+    turn_manager_module.manager.clear_stop(chat_id)
+    # Return the decorated record (messages + watchPending/turnRunning/
+    # stopFlagged) so the UI can reconcile the waiting indicator
+    # immediately, exactly like GET /api/chats/<id>.
+    chat = store.get_chat(chat_id)
+    chat["messages"] = store.list_messages(chat_id)
+    _decorate_chat_state(chat_id, chat)
+    return chat
 
 
 def _reject_if_watch_pending(store, chat_id: str) -> None:
@@ -430,8 +521,42 @@ def resume_chat_turn(chat_id: str) -> dict:
 
 
 def stop_chat_turn(chat_id: str) -> bool:
-    """Request cancellation of the running turn. True if one was running."""
-    return turn_manager_module.manager.stop_turn(chat_id)
+    """Stop the chat: cancel the running turn AND set the chat-level flag.
+
+    Goal 19: stop is chat-level, not turn-level. Cancelling the current
+    turn object alone cannot halt a watch-driven chat — the dispatcher
+    creates a brand-new turn for every fired subscription — so the
+    durable per-chat stop flag is set too: the dispatcher checks it
+    before starting any resume turn and suppresses delivery while it
+    is set. The flag is cleared only by an explicit user action (a new
+    message or cancel-watch), never automatically.
+
+    Returns True whenever the chat is in a stoppable state: a turn is
+    running, a watch is pending (the dangling watch call), or the stop
+    flag is already set (a repeat stop is a no-op success, not a 409).
+    """
+    manager = turn_manager_module.manager
+    stopped = manager.stop_turn(chat_id)
+    if stopped:
+        manager.set_stop(chat_id)
+        return True
+    if manager.is_stop_set(chat_id):
+        # A repeat stop is a no-op success, not a 409.
+        return True
+    # The gap between resume turns: no turn is running, but a watch is
+    # pending (the chat's history carries a dangling watch call) — the
+    # chat is stoppable and the flag now suppresses the next resume.
+    # A chat with nothing to stop (no turn, no watch, no flag) is NOT
+    # stoppable: the flag is only set when there is something to
+    # suppress, so a plain Stop on an idle chat stays a 409.
+    try:
+        messages = paths.get_chat_store().list_messages(chat_id)
+    except Exception:  # noqa: BLE001 - an unreadable chat is not stoppable
+        return False
+    if _dangling_watch_calls(messages):
+        manager.set_stop(chat_id)
+        return True
+    return False
 
 
 def _detect_chat_shell():

@@ -81,6 +81,29 @@ CONDITION_ALIASES = {
 STATUS_PENDING = "pending"
 STATUS_FIRED = "fired"
 STATUS_EXPIRED = "expired"
+#: The user cancelled the watch (cancel-watch endpoint, chat deletion,
+#: or the sweep's orphan backstop). A cancelled subscription never fires.
+STATUS_CANCELLED = "cancelled"
+
+
+def cancel_pending_for_chat(store, chat_id: str) -> int:
+    """Mark every pending subscription for ``chat_id`` ``cancelled``.
+
+    Used by the eager cleanup paths (chat deletion, cancel-watch):
+    the chat is gone (or the user cancelled the wait), so the pending
+    subscriptions must never fire. Returns the number of rows
+    cancelled. Best-effort: a broken write returns 0.
+    """
+    try:
+        with store._board() as conn:  # noqa: SLF001 — store-agnostic seam
+            cur = conn.execute(
+                "UPDATE watch_subscriptions SET status = ? "
+                "WHERE chat_id = ? AND status = ?",
+                (STATUS_CANCELLED, chat_id, STATUS_PENDING),
+            )
+            return cur.rowcount
+    except Exception:  # noqa: BLE001 — cancellation is best-effort
+        return 0
 
 
 def validate_condition(target_kind: str, condition) -> str:

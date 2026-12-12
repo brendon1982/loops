@@ -114,10 +114,28 @@ def _create_compactions_table(conn):
     )
 
 
+@migrations.migration(4, "create chat_stop_flags table")
+def _create_chat_stop_flags_table(conn):
+    # Goal 19: the durable per-chat stop flag. One row per chat whose
+    # stop was requested (chat-level stop: the flag suppresses future
+    # watch resume turns, not just the current turn object). The flag
+    # is cleared only by an explicit user action (sending a message or
+    # cancelling the watch), never automatically. Durable by design: an
+    # in-memory flag would be lost on restart and re-open the loop the
+    # user just stopped.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS chat_stop_flags (
+               chat_id TEXT PRIMARY KEY,
+               created REAL NOT NULL
+           )"""
+    )
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
-                                           _add_position_column])
+                                           _add_position_column,
+                                           _create_chat_stop_flags_table])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

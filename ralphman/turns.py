@@ -59,14 +59,62 @@ class Turn:
 class TurnManager:
     """Tracks the running turn per chat (at most one each)."""
 
-    def __init__(self):
+    def __init__(self, stop_store=None):
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}
-        # Completion callbacks: per-chat lists of
-        # ``callback(chat_id, turn)`` callables invoked when the chat's
-        # worker ends (any terminal state). The watch dispatcher uses
-        # them to deliver queued notifications after the in-flight turn.
         self._completions: dict[str, list] = {}
+        # The chat-level stop flag store (goal 19): an injectable seam
+        # exposing ``set_stop_flag`` / ``clear_stop_flag`` /
+        # ``is_stop_set`` (the ChatStore surface). ``None`` resolves
+        # lazily to the process-wide chat store (``paths.get_chat_store()``)
+        # so merely importing this module never constructs the store.
+        # The durable store is the single source of truth (an in-memory
+        # mirror would go stale across processes sharing the DB).
+        self._stop_store = stop_store
+
+    # -- chat-level stop flag (goal 19) ---------------------------------------
+
+    def _resolve_stop_store(self):
+        """The stop-flag store, resolved lazily (see ``__init__``)."""
+        if self._stop_store is None:
+            import paths
+            self._stop_store = paths.get_chat_store()
+        return self._stop_store
+
+    def set_stop(self, chat_id: str) -> None:
+        """Set the chat's durable stop flag (suppresses resume turns).
+
+        Best-effort: a broken store write is logged, never raised —
+        delivery suppression degrades to off rather than crashing the
+        caller (the stop request itself still cancels the running turn).
+        """
+        try:
+            self._resolve_stop_store().set_stop_flag(chat_id)
+        except Exception:  # noqa: BLE001 - the stop must not crash the caller
+            logger.warning("chat stop flag write failed for chat %s",
+                           chat_id, exc_info=True)
+
+    def clear_stop(self, chat_id: str) -> None:
+        """Clear the chat's stop flag (explicit user action only)."""
+        try:
+            self._resolve_stop_store().clear_stop_flag(chat_id)
+        except Exception:  # noqa: BLE001 - the in-memory flag still clears
+            logger.warning("chat stop flag clear failed for chat %s",
+                           chat_id, exc_info=True)
+
+    def is_stop_set(self, chat_id: str) -> bool:
+        """Whether the chat's stop flag is set (durable, restart-safe).
+
+        The durable store is the single source of truth. A broken read
+        does not raise: the answer degrades to False (delivery resumes
+        rather than the dispatcher crashing on every fired subscription).
+        """
+        try:
+            return bool(self._resolve_stop_store().is_stop_set(chat_id))
+        except Exception:  # noqa: BLE001 - a broken read must not raise
+            logger.warning("chat stop flag read failed for chat %s",
+                           chat_id, exc_info=True)
+            return False
 
     def on_complete(self, chat_id: str, callback) -> None:
         """Register ``callback(chat_id, turn)`` for the chat's next turn end.

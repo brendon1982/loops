@@ -37,7 +37,7 @@ function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
-          markCompactedToolCalls } = callbacks;
+          markCompactedToolCalls, setStopFlagged } = callbacks;
 
   // -- event-stream wiring ------------------------------------------------
   // The stream is attached to the selected chat; every `message` event is
@@ -152,6 +152,11 @@ function createChatStreamModule(deps) {
       // was down).
       if (callbacks.setWatchPending) {
         callbacks.setWatchPending(Boolean(payload.watchPending));
+      }
+      // Goal 19: the durable chat-level stop flag reconciles here too
+      // (the Stop button stays visible while the flag is set).
+      if (callbacks.setStopFlagged) {
+        callbacks.setStopFlagged(Boolean(payload.stopFlagged));
       }
       if (!payload.turnRunning) setMessage("");
       // Reconcile the context meter from the refetched record:

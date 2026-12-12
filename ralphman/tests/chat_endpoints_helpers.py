@@ -108,6 +108,11 @@ class ChatEndpointsTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
+        # Goal 19: reset the module-global turn manager's stop-flag seam
+        # so the lazy default resolves THIS test's freshly configured
+        # chat store (a previous test's tearDown may have left the seam
+        # pointing at a store that has since been closed).
+        chat_api.turn_manager_module.manager._stop_store = None
         # Point the durable event log at this test's board db so a turn
         # completion's classifier publish writes durable rows into the
         # throwaway database instead of the real data/board.db.
@@ -129,6 +134,12 @@ class ChatEndpointsTest(unittest.TestCase):
             setattr(server, name, value)
         if paths.chat_store is not None:
             paths.chat_store.close()
+        # Goal 19: clear the module-global turn manager's stop-flag seam
+        # BEFORE the store above is closed - leaving it pointed at a
+        # closed store would break the next test (which resets the seam
+        # to None in setUp, letting the lazy default resolve its own
+        # store). No stop flag leaks across tests either way.
+        chat_api.turn_manager_module.manager._stop_store = None
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _fake_turn(self, reply="fake reply"):

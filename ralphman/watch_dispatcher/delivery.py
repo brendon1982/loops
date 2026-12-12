@@ -44,6 +44,15 @@ class DeliveryMixin:
         except Exception:  # noqa: BLE001 - the chat is gone
             self._log_drop(sub, "chat deleted before delivery")
             return
+        # Chat-level stop (goal 19): while the chat's stop flag is set
+        # the fired subscription is NOT delivered — no resume turn is
+        # started. The subscription stays ``fired`` and the sweep's
+        # delivery replay (:meth:`_deliver_fired`) re-delivers it once
+        # the user clears the flag (a user message or cancel-watch):
+        # no state is lost, the loop simply waits for the user.
+        if self.turn_manager.is_stop_set(sub["chat_id"]):
+            self._log_drop(sub, "chat stopped by user before delivery")
+            return
         # Per-chat serialization: when a turn is in flight the
         # notification waits in the per-chat pending queue and is
         # delivered when the turn completes (``TurnBusyError`` becomes
@@ -255,6 +264,13 @@ class DeliveryMixin:
                 except Exception:  # noqa: BLE001 - the chat is gone
                     self._log_drop(sub, "chat deleted before delivery")
                     continue
+                # Chat-level stop (goal 19): the user stopped the chat
+                # while notifications were queued — drop the queue.
+                # The subscriptions stay ``fired``; the sweep's replay
+                # re-delivers them once the flag is cleared.
+                if self.turn_manager.is_stop_set(chat_id):
+                    self._log_drop(sub, "chat stopped by user before delivery")
+                    continue
                 if not self._can_start(chat_id):
                     # A new turn started between the drain and the
                     # start (or the completing worker has not exited
@@ -414,6 +430,12 @@ class DeliveryMixin:
                 self.chat_store.get_chat(sub["chat_id"])
             except Exception:  # noqa: BLE001 - the chat is gone
                 self._log_drop(sub, "chat deleted before delivery")
+                continue
+            # Chat-level stop (goal 19): a stopped chat's fired
+            # subscriptions wait here until the user clears the flag
+            # (the replay runs on every sweep, so delivery resumes
+            # automatically once the flag is gone).
+            if self.turn_manager.is_stop_set(sub["chat_id"]):
                 continue
             target = (self._card(sub["target_id"]) if sub["target_kind"] == "goal"
                       else self._feature(sub["target_id"]))
