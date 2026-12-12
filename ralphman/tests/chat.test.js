@@ -491,6 +491,124 @@ describe("Chat view", () => {
       .toContain("Thinking...");
   });
 
+  // -- Watch parking: watch-pending waiting state -------------------------------
+  // The server computes watchPending from the persisted history (a
+  // dangling watch call); the UI mirrors it: waiting indicator visible,
+  // composer disabled, send() a no-op. The flag is cleared on chat
+  // switch and reconciled on the reconnect event.
+
+  it("shows the waiting indicator and disables the composer when a chat opens with watchPending", async () => {
+    const chatC1Pending = {
+      ...CHAT_C1,
+      watchPending: true,
+      messages: CHAT_C1.messages.concat([
+        { seq: 3, role: "assistant", content: "",
+          tool_calls: [{ id: "call_w1", type: "function",
+                         function: { name: "goal_watch",
+                                     arguments: "{}" } }] },
+      ]),
+    };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").textContent)
+      .toContain("Waiting for a watch");
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  });
+
+  it("send() is a no-op while a watch is pending", async () => {
+    const chatC1Pending = { ...CHAT_C1, watchPending: true };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "hello again";
+    await chat.send();
+    await flush();
+    const posts = fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/api\/chats\/c1\/messages$/.test(c.url));
+    expect(posts).toHaveLength(0);
+    // The input is not cleared: nothing was sent.
+    expect(dom.getElementById("chat-input").value).toBe("hello again");
+  });
+
+  it("the waiting indicator is hidden and the composer enabled for a normal chat", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.watchPending).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+    expect(dom.getElementById("chat-input").disabled).toBeFalsy();
+  });
+
+  it("clears the watch-pending state when the selection is cleared", async () => {
+    const chatC1Pending = { ...CHAT_C1, watchPending: true };
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+      { method: "GET", url: "/api/chats/c2",
+        body: { ...CHATS[1], messages: [] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    // Switching to a chat without a pending watch clears the flag and
+    // re-enables the composer.
+    await chat.open("c2");
+    await flush();
+    expect(chat.state.watchPending).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  });
+
+  it("reconciles the watch-pending flag on the reconnect event", async () => {
+    setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // The SSE connection dropped while the chat was parked on a watch;
+    // the reconnect refetch carries the server's watchPending flag.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      watchPending: true,
+      messages: CHAT_C1.messages,
+    });
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+    // A later reconnect without the flag clears it again.
+    streamStub.emit("reconnect", {
+      chatId: "c1",
+      turnRunning: false,
+      watchPending: false,
+      messages: CHAT_C1.messages,
+    });
+    await flush();
+    expect(chat.state.watchPending).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+    expect(dom.getElementById("chat-input").disabled).toBeFalsy();
+  });
+
   it("renders messages as stream events arrive, deduped by seq", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },

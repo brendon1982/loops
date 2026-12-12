@@ -39,6 +39,7 @@ from urllib.parse import urlparse
 import board_api
 import chat_api
 import events_api
+import chat_api_routes
 import goals_api
 import index_render
 import logging_setup
@@ -139,7 +140,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
         if path == "/api/chats" or path.startswith("/api/chats/"):
-            return chat_api.handle_chats_get(self, path, parsed)
+            return chat_api_routes.handle_chats_get(self, path, parsed)
         if path == "/api/runs" or path.startswith("/api/runs/"):
             return goals_api.handle_runs_get(self, path, parsed)
         if path == "/" or path == "/index.html":
@@ -228,7 +229,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
                                    200 if ok else 409)
         if parsed.path == "/api/chats" \
                 or parsed.path.startswith("/api/chats/"):
-            return chat_api.handle_chats_post(self, parsed.path, parsed)
+            return chat_api_routes.handle_chats_post(self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
@@ -268,7 +269,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
             goals_api.clear_log()
             return self._send_json({"ok": True})
         if parsed.path.startswith("/api/chats/"):
-            return chat_api.handle_chats_delete(self, parsed.path, parsed)
+            return chat_api_routes.handle_chats_delete(self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)
 
 

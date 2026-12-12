@@ -92,6 +92,10 @@ function createEventStream(deps) {
           // so the UI can reconcile the context meter after a dropped SSE
           // connection instead of keeping a stale value.
           contextUsage: chat.contextUsage || null,
+          // Watch parking: the server's watch-pending flag (dangling watch
+          // call in the persisted history) so the composer reconciles
+          // after a dropped SSE connection.
+          watchPending: Boolean(chat.watchPending),
         });
       })
       .catch(() => {

@@ -24,14 +24,12 @@ Design (settled per the goal)
   events. Firing is idempotent: a subscription already ``fired`` is
   skipped (the fire itself is one conditional UPDATE).
 * **Firing**: mark the subscription ``fired`` (with ``fired_at``),
-  then deliver a notification to the target chat as a message pair
-  appended in one step: an assistant message carrying a copy of the
-  watch tool call with a **fresh call_id** (a message-level artifact
-  only — the subscription table still holds exactly one subscription;
-  no re-registration), followed by the ``tool``-role result for that
-  fresh call_id (bounded content: the final record plus a few history
-  rows). Delivery then requests a resume turn through the resume entry point
-  entry point (:func:`chat_api.resume_chat_turn`).
+  then deliver a notification to the target chat: the real ``tool``-
+  role result (bounded content: the final record plus a few history
+  rows) appended against the **original call_id** of the parked
+  turn's dangling watch call (watch parking — no synthetic assistant copy,
+  no fresh call_id). Delivery then requests a resume turn through the
+  resume entry point (:func:`chat_api.resume_chat_turn`).
 * **Per-chat serialization**: when the chat has a turn in flight the
   notification waits in a per-chat pending queue and is delivered when
   the turn completes (``turns.TurnManager.on_complete``).
@@ -44,14 +42,14 @@ Design (settled per the goal)
   expires the subscription and the notification is dropped silently
   (logged).
 * **Delivery replay**: a subscription marked ``fired`` by a
-  process that died before the notification pair reached the chat
-  store is delivered exactly once by the restarted process
+  process that died before the tool result reached the chat store is
+  delivered exactly once by the restarted process
   (:meth:`WatchDispatcher._deliver_fired`, run at startup and by the
-  housekeeping sweep). The message pair itself is the delivery
-  marker: a chat whose tail is a watch notification is considered
-  delivered; otherwise the pair is (re-)appended and the resume turn
-  requested. The fire stays idempotent — the replay only
-  ever re-delivers, never re-fires.
+  housekeeping sweep). The appended result itself is the delivery
+  marker: a chat whose tail is a tool result answering a watch call
+  is considered delivered; otherwise the result is (re-)appended and
+  the resume turn requested. The fire stays idempotent — the replay
+  only ever re-delivers, never re-fires.
 
 The former single-module ``ralphman/watch_dispatcher.py`` was split into
 focused submodules (no file exceeds ~500 lines):

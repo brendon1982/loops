@@ -20,6 +20,7 @@ function createChatModule(deps) {
     chatMessages: byId("chat-messages"),
     chatInput: byId("chat-input"),
     chatMessage: byId("chat-message"),
+    chatWatchPending: byId("chat-watch-pending"),
     btnNewChat: byId("btn-new-chat"),
     btnSendChat: byId("btn-send-chat"),
     btnDeleteChat: byId("btn-delete-chat"),
@@ -30,6 +31,11 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
+    // Watch parking: the open chat has a dangling watch call (server-provided
+    // watchPending flag on the chat record). While true the composer is
+    // disabled and the waiting indicator shows; the server rejects
+    // sends in this state anyway.
+    watchPending: false,
     // Seqs already rendered, for dedupe on replay (dom.js).
     seqTracker: createSeqTracker(),
     // Per-chat expansion state for collapsible tool bubbles, keyed by
@@ -61,9 +67,31 @@ function createChatModule(deps) {
     if (el.btnStopChat) {
       setHidden(el.btnStopChat, !running);
     }
+    updateComposerEnabled();
+  }
+
+  // Watch parking: the composer is usable only when no turn is running AND
+  // the open chat has no dangling watch call. The server rejects sends
+  // while a watch is pending; the UI mirrors that so the user is not
+  // typing into a rejected box.
+  function updateComposerEnabled() {
     if (el.btnSendChat) {
-      el.btnSendChat.disabled = running;
+      el.btnSendChat.disabled = state.turnRunning || state.watchPending;
     }
+    if (el.chatInput) {
+      el.chatInput.disabled = state.watchPending;
+    }
+    if (el.chatWatchPending) {
+      setHidden(el.chatWatchPending, !state.watchPending);
+    }
+  }
+
+  // Watch parking: set the watch-pending flag from the server's authoritative
+  // chat record (chat.watchPending) and refresh the composer UI. Called
+  // on chat open and on the reconnect reconcile; cleared on chat switch.
+  function setWatchPending(pending) {
+    state.watchPending = Boolean(pending);
+    updateComposerEnabled();
   }
 
   // Lazy windowed rendering: the scroll-up prepend logic
@@ -117,6 +145,9 @@ function createChatModule(deps) {
     state.allMessages = [];
     state.renderedFrom = 0;
     windowModule.detach();
+    // Watch parking: no chat selected means no watch state; clear the flag so
+    // the waiting indicator and the composer reset with the thread.
+    setWatchPending(false);
     // No chat selected: attach the single EventSource to the global
     // "chats" channel so chat_reordered events from other
     // tabs still reach the list. attach(null) would leave the stream
@@ -172,6 +203,7 @@ function createChatModule(deps) {
     callbacks: {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
       renderMessages, renderList, refresh, markCompactedToolCalls,
+      setWatchPending,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
     },
   });
@@ -227,6 +259,9 @@ function createChatModule(deps) {
         // Live `context_usage` events override it afterwards.
         renderContextMeter(el.chatContextMeter, chat.contextUsage || null);
         renderMessages(chat.messages);
+        // Watch parking: the server computes watchPending from the persisted
+        // history (dangling watch call); mirror it into the composer UI.
+        setWatchPending(chat.watchPending);
         setMessage("");
         // Attach the shared event stream to the newly opened chat and reset
         // the turn UI: the server is the source of truth for whether a turn
@@ -268,7 +303,7 @@ function createChatModule(deps) {
   // worker thread and its messages arrive as `message` events on the
   // stream. A thinking indicator shows while the turn runs.
   async function send() {
-    if (!state.selected || state.turnRunning) return;
+    if (!state.selected || state.turnRunning || state.watchPending) return;
     const text = el.chatInput.value.trim();
     if (!text) return;
     setMessage("");

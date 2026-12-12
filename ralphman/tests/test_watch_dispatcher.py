@@ -12,9 +12,7 @@ Run with:  python -m unittest ralphman.tests.test_watch_dispatcher -v
 from __future__ import annotations
 
 import os
-import shutil
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -22,118 +20,25 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
 import events_log  # noqa: E402
 import turns as turn_manager_module  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import BoardTemplateMixin  # noqa: E402
-from board import BoardStore  # noqa: E402
-from chats import ChatStore  # noqa: E402
+from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools import watch_support  # noqa: E402
 
 
-class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
-    # The dispatcher's consumer thread and the turn workers touch the
-    # board database concurrently: keep the production WAL default.
-    template_journal_mode = None
-
-    def setUp(self):
-        super().setUp()
-        # The durable event log points at this test's board db.
-        self.log = events_log.EventLog(self.board_path)
-        events_log.set_default_log(self.log)
-        # A real chat store in the test's temp dir.
-        self.chat_store = ChatStore(
-            os.path.join(self.tmpdir, "chats.db"), journal_mode=None)
-        # The resume entry point is injected as a fake: every
-        # call is recorded; no engine, no network.
-        self.resume_calls = []
-        self.resume_lock = threading.Lock()
-
-        def fake_resume(chat_id):
-            with self.resume_lock:
-                self.resume_calls.append(chat_id)
-
-        self._fake_resume = fake_resume
-        self.dispatcher = WatchDispatcher(
-            self.store, self.chat_store, event_log=self.log,
-            turn_manager=turn_manager_module.manager,
-            resume_fn=fake_resume, poll_interval=0.02)
-
-    def tearDown(self):
-        self.dispatcher.stop()
-        turn_manager_module.manager.cancel_all()
-        turn_manager_module.manager.wait_all(timeout=5.0)
-        turn_manager_module.manager._turns.clear()
-        turn_manager_module.manager._completions.clear()
-        self.chat_store.close()
-        events_log.set_default_log(None)
-        super().tearDown()
-
-    # -- helpers -----------------------------------------------------------
-
-    def make_chat(self) -> str:
-        return self.chat_store.create_chat()["id"]
-
-    def make_card(self, title="Card", column="todo", feature_id=None) -> dict:
-        return self.store.create_card(title, column=column,
-                                      feature_id=feature_id)
-
-    def make_feature(self, title="Feature", status="running") -> dict:
-        return self.store.create_feature(title, status=status)
-
-    def subscribe(self, chat_id, kind, target_id, condition=None):
-        sub_id, error = watch_support.register_subscription(
-            self.store, chat_id, kind, target_id, condition)
-        self.assertIsNone(error)
-        return sub_id
-
-    def subscription(self, sub_id) -> dict:
-        with self.store._board() as conn:  # noqa: SLF001
-            row = conn.execute(
-                "SELECT * FROM watch_subscriptions WHERE id = ?",
-                (sub_id,)).fetchone()
-        return dict(row)
-
-    def wait_for(self, predicate, timeout: float = 5.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
-
-    def wait_for_turn_end(self, chat_id, timeout: float = 5.0) -> bool:
-        return self.wait_for(
-            lambda: not turn_manager_module.manager.is_running(chat_id),
-            timeout)
-
-    def consume(self) -> int:
-        """Run one consumer pass synchronously (the hook path)."""
-        return self.dispatcher.consume_once()
-
-    def start_blocking_turn(self, chat_id, gate: threading.Event):
-        """Start a turn for ``chat_id`` that blocks until ``gate`` is set."""
-        def run(turn):
-            gate.wait(5.0)
-            turn.state = "completed"
-        turn_manager_module.manager.start_turn(chat_id, run)
-        self.assertTrue(self.wait_for(
-            lambda: turn_manager_module.manager.is_running(chat_id)))
+class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
 
     # -- the fire test ---------------------------------------------------------
 
-    def test_goal_done_fires_subscription_with_message_pair(self):
+    def test_goal_done_fires_subscription_with_original_call_result(self):
         chat_id = self.make_chat()
         card = self.make_card()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        # The parked turn: the engine stored the watch call, no result.
+        call_id = self.park_watch_call(chat_id, sub_id, "goal",
+                                       card["id"], "done")
 
         self.store.move_card(card["id"], "done", reason="scheduler")
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
@@ -145,15 +50,15 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(sub["status"], watch_support.STATUS_FIRED)
         self.assertIsNotNone(sub["fired_at"])
 
-        # The chat received the message pair with matching call_ids.
+        # The chat received the real tool result against the ORIGINAL
+        # call_id — no synthetic assistant copy, no fresh call_id.
         messages = self.chat_store.list_messages(chat_id)
         self.assertEqual(len(messages), 2)
         assistant, tool = messages
         self.assertEqual(assistant["role"], "assistant")
         self.assertEqual(tool["role"], "tool")
         self.assertEqual(len(assistant["tool_calls"]), 1)
-        call_id = assistant["tool_calls"][0]["id"]
-        self.assertTrue(call_id)
+        self.assertEqual(assistant["tool_calls"][0]["id"], call_id)
         self.assertEqual(tool["tool_call_id"], call_id)
         self.assertEqual(assistant["tool_calls"][0]["function"]["name"],
                          "goal_watch")
@@ -172,6 +77,8 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         feature = self.make_feature()
         sub_id = self.subscribe(chat_id, "feature", feature["id"],
                                 "complete")
+        call_id = self.park_watch_call(chat_id, sub_id, "feature",
+                                       feature["id"], "complete")
         self.store.update_feature(feature["id"], status="complete")
         events_log.publish_transition(events_log.FEATURE_TRANSITION_TOPIC,
                                       {"featureId": feature["id"]})
@@ -182,6 +89,8 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(len(messages), 2)
         self.assertEqual(messages[0]["tool_calls"][0]["function"]["name"],
                          "feature_watch")
+        # The result answers the original parked call.
+        self.assertEqual(messages[1]["tool_call_id"], call_id)
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
@@ -197,18 +106,23 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         chat_id = self.make_chat()
         card = self.make_card()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        call_id = self.park_watch_call(chat_id, sub_id, "goal",
+                                       card["id"], "done")
         self.store.move_card(card["id"], "done", reason="scheduler")
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
                                       {"cardId": card["id"]})
 
         # The old process fires the subscription (the conditional
-        # UPDATE marks it ``fired``) but dies before the notification
-        # pair reaches the chat store.
+        # UPDATE marks it ``fired``) but dies before the tool result
+        # reaches the chat store.
         self.assertEqual(self.dispatcher._fire(
             self.subscription(sub_id)), True)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_FIRED)
-        self.assertEqual(self.chat_store.list_messages(chat_id), [])
+        # Only the parked call is stored: the result was lost.
+        messages = self.chat_store.list_messages(chat_id)
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0]["role"], "assistant")
 
         # "Restart": a brand-new dispatcher (fresh in-memory state) on
         # the same durable stores. The subscription row survived; the
@@ -220,13 +134,15 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
             resume_fn=self._fake_resume, poll_interval=0.02)
         try:
             # The re-fired subscription is delivered exactly once: the
-            # notification pair lands in the chat, one resume turn is
-            # requested, and a second sweep delivers nothing more.
+            # tool result lands against the original call_id, one
+            # resume turn is requested, and a second sweep delivers
+            # nothing more.
             self.assertEqual(restarted._deliver_fired(), 1)
             messages = self.chat_store.list_messages(chat_id)
             self.assertEqual(len(messages), 2)
             self.assertEqual(messages[0]["role"], "assistant")
             self.assertEqual(messages[1]["role"], "tool")
+            self.assertEqual(messages[1]["tool_call_id"], call_id)
             self.assertTrue(self.wait_for(lambda: self.resume_calls))
             self.assertEqual(self.resume_calls, [chat_id])
             self.assertTrue(self.wait_for_turn_end(chat_id))
@@ -240,6 +156,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         chat_id = self.make_chat()
         card = self.make_card()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
         self.store.move_card(card["id"], "done", reason="scheduler")
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
                                       {"cardId": card["id"]})
@@ -256,7 +173,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.dispatcher.evaluate_goal(card["id"]), 0)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_FIRED)
-        # No second notification pair, no second resume.
+        # No second tool result, no second resume.
         self.assertEqual(len(self.chat_store.list_messages(chat_id)), 2)
         self.assertEqual(len(self.resume_calls), 1)
 
@@ -268,6 +185,12 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         card_b = self.make_card("B")
         sub_a = self.subscribe(chat_id, "goal", card_a["id"], "done")
         sub_b = self.subscribe(chat_id, "goal", card_b["id"], "done")
+        # Both parked turns: each chat history carries its dangling
+        # watch call (the engine parks one turn per watch call).
+        call_a = self.park_watch_call(chat_id, sub_a, "goal",
+                                      card_a["id"], "done")
+        call_b = self.park_watch_call(chat_id, sub_b, "goal",
+                                      card_b["id"], "done")
 
         # A turn is in flight for the chat: the notification must wait.
         gate = threading.Event()
@@ -297,18 +220,22 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.resume_calls, [chat_id, chat_id])
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
-        # Both notification pairs are stored, in fire order.
+        # Watch-parking shape: both parked calls are stored first (the
+        # engine parks them), then the two tool results append in
+        # fire order — each against its own original parked call_id.
+        # The results are the last two messages; assert by
+        # tool_call_id membership, not interleaved positions.
         messages = self.chat_store.list_messages(chat_id)
         self.assertEqual(len(messages), 4)
         self.assertEqual(messages[0]["role"], "assistant")
-        self.assertEqual(messages[1]["role"], "tool")
-        self.assertEqual(messages[2]["role"], "assistant")
+        self.assertEqual(messages[1]["role"], "assistant")
+        self.assertEqual(messages[2]["role"], "tool")
         self.assertEqual(messages[3]["role"], "tool")
-        self.assertEqual(messages[0]["tool_calls"][0]["id"],
-                         messages[1]["tool_call_id"])
-        self.assertEqual(messages[2]["tool_calls"][0]["id"],
-                         messages[3]["tool_call_id"])
-        self.assertIn("A", messages[1]["content"])
+        self.assertEqual(messages[0]["tool_calls"][0]["id"], call_a)
+        self.assertEqual(messages[1]["tool_calls"][0]["id"], call_b)
+        self.assertEqual(messages[2]["tool_call_id"], call_a)
+        self.assertEqual(messages[3]["tool_call_id"], call_b)
+        self.assertIn("A", messages[2]["content"])
         self.assertIn("B", messages[3]["content"])
 
     # -- the coalescing test --------------------------------------------------------
@@ -321,6 +248,10 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         # One subscription per goal (the same chat watches all three).
         sub_ids = [self.subscribe(chat_id, "goal", card["id"], "done")
                    for card in cards]
+        # One parked call per subscription (the engine parks each).
+        call_ids = [self.park_watch_call(chat_id, sub_id, "goal",
+                                         card["id"], "done")
+                    for sub_id, card in zip(sub_ids, cards)]
 
         # All three goals finish together; one event per goal lands.
         for card in cards:
@@ -337,12 +268,18 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertTrue(self.wait_for(
             lambda: len(self.chat_store.list_messages(chat_id)) == 6))
         messages = self.chat_store.list_messages(chat_id)
-        self.assertEqual(len(messages), 6)  # 3 pairs
-        for i in range(0, 6, 2):
-            self.assertEqual(messages[i]["role"], "assistant")
-            self.assertEqual(messages[i + 1]["role"], "tool")
-            self.assertEqual(messages[i]["tool_calls"][0]["id"],
-                             messages[i + 1]["tool_call_id"])
+        self.assertEqual(len(messages), 6)  # 3 parked calls + 3 results
+        # Watch-parking shape: the three parked calls are stored first, the
+        # three results append after them in fire order — assert by
+        # tool_call_id membership, not interleaved positions.
+        self.assertEqual([m["role"] for m in messages],
+                         ["assistant"] * 3 + ["tool"] * 3)
+        self.assertEqual([m["tool_calls"][0]["id"] for m in messages[:3]],
+                         call_ids)
+        # Every result answers its own original parked call, in fire
+        # order.
+        self.assertEqual([m["tool_call_id"] for m in messages[3:]],
+                         call_ids)
         self.assertTrue(self.wait_for(lambda: len(self.resume_calls) == 3))
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
@@ -390,6 +327,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         chat_id = self.make_chat()
         card = self.make_card()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
 
         # A manual DB move: no hook event is published at all.
         with self.store._board() as conn:  # noqa: SLF001
@@ -400,7 +338,9 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.consume(), 0)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_PENDING)
-        # ...but the sweep backstop fires the subscription.
+        # ...but the sweep backstop fires the subscription; the
+        # delivery replay in the same pass sees the result already
+        # appended by the fire path (1 fire, 0 replay deliveries).
         self.assertEqual(self.dispatcher.sweep(), 1)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_FIRED)

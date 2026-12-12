@@ -35,7 +35,7 @@ from .context import (
     TurnCancelled,
     api_key_from_env,
     build_chat_messages,
-    inject_watch_placeholder,
+    is_watch_tool,
     resolve_chat_context,
 )
 from .tools_fn import (
@@ -137,18 +137,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     emit("turn_started", {"chatId": chat_id})
     history = store.list_messages(chat_id)
     if user_text is not None:
-        # When the last assistant message carries a dangling
-        # watch tool call, persist the synthetic placeholder result
-        # *before* the user message is appended — the tool result must
-        # directly follow its call (strict ordering).
-        inject_watch_placeholder(store, chat_id, history)
-        # A resume turn runs from the persisted history
-        # only: the notification pair is already stored, no user text
-        # is appended.
+        # Watch parking: a chat with a dangling watch call is parked — the
+        # user path is blocked upstream (``chat_api.send_chat_message``
+        # rejects while a watch is pending), so no placeholder is ever
+        # needed here. A resume turn runs from the persisted history
+        # only: the dispatcher-appended result is already stored, no
+        # user text is appended.
         _add("user", user_text)
-        # The placeholder was injected against the pre-user history; the
-        # model must also see the user message just appended, so refresh
-        # the list (the placeholder sits directly before it).
         history = store.list_messages(chat_id)
     # Inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.
@@ -233,12 +228,24 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             blocked_commands: list = []
             blocked_targets: list = []
             stop_requested = False
+            # Watch parking: watch parking. When the assistant message
+            # carries watch tool calls, the turn parks after this
+            # message: the watch calls are executed (the subscription
+            # is registered) but their results are NOT appended and no
+            # further model call runs. The turn completes normally;
+            # the waiting state is the dangling watch call in the
+            # persisted history. The dispatcher appends the real tool
+            # result against the original call_id when the watch
+            # fires, then starts the resume turn.
+            parked = False
             for call in tool_calls:
                 if should_cancel():
                     emit("turn_cancelled", {"chatId": chat_id})
                     raise TurnCancelled("Turn cancelled.")
                 call_id = call.get("id")
                 name = call.get("function", {}).get("name", "")
+                if is_watch_tool(name):
+                    parked = True
                 raw_arguments = call.get("function", {}).get("arguments") or "{}"
                 try:
                     arguments = json.loads(raw_arguments)
@@ -366,13 +373,27 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         history, settings, chat_context=chat_context,
                         compactions=compactions, strip_compacted=True,
                         workspace=workspace)
+                elif is_watch_tool(name):
+                    # Watch parking: park — the watch call stays dangling in
+                    # the persisted history; no tool result is appended
+                    # (neither to the API view nor to the store). The
+                    # real result arrives from the dispatcher against
+                    # this same call_id when the watch fires.
+                    pass
                 else:
                     messages.append({
                         "role": "tool",
                         "tool_call_id": call_id,
                         "content": result,
                     })
-                _add("tool", result, tool_call_id=call_id)
+                # The compact result is a normal tool result and is
+                # persisted like any other; the API view rebuild above
+                # reads the store before the result lands, so the
+                # compact result reaches the model on the next turn's
+                # build (the compact call's own result is never
+                # stripped).
+                if not is_watch_tool(name):
+                    _add("tool", result, tool_call_id=call_id)
                 # Goal F4: refresh the turn's history after every tool
                 # result is persisted so the next iteration's nudge check
                 # sees the freshly stored tool result (the turn-start
@@ -387,6 +408,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 _add("assistant", reply)
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": reply}
+            if parked:
+                # Watch parking: the turn parked on a watch call — end it
+                # without another model call. The waiting state is
+                # detectable from the history shape (the dangling watch
+                # call); the dispatcher resumes the chat when the watch
+                # fires.
+                emit("turn_completed", {"chatId": chat_id})
+                return {"reply": "", "parked": True}
             if blocked_commands:
                 reflection = chat_reflection_message(
                     blocked_commands[0],

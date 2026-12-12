@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import board_api  # noqa: E402
 import chat_api  # noqa: E402
+import chat_api_routes  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402
 import consumer_loop  # noqa: E402
@@ -122,6 +123,11 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "list_chats", "create_chat", "get_chat", "delete_chat",
             "send_chat_message", "stop_chat_turn", "get_settings",
             "chat_engine", "turn_manager_module", "event_bus_module",
+        ])
+
+    def test_chat_api_routes(self):
+        self.assert_names(chat_api_routes, [
+            "handle_chats_get", "handle_chats_post", "handle_chats_delete",
         ])
 
     def test_goals_api(self):

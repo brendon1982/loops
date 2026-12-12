@@ -13,13 +13,16 @@ instead of a rejection). Also holds the delivery replay
 
 from __future__ import annotations
 
-import json
 import sys
 import threading
 import time
-import uuid
 
 from ._common import HISTORY_ROWS, turn_manager_module, watch_support
+
+try:
+    from ralphman.chat_engine.context import _dangling_watch_calls
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from chat_engine.context import _dangling_watch_calls
 
 
 class DeliveryMixin:
@@ -30,12 +33,11 @@ class DeliveryMixin:
     def _deliver(self, sub: dict, target: dict) -> None:
         """Deliver one fired subscription's notification to its chat.
 
-        The notification is a message pair appended in one step (an
-        assistant message carrying a copy of the watch tool call with
-        a fresh call_id, then the ``tool``-role result for that
-        call_id), followed by a resume turn request. When the chat has
-        a turn in flight the pair is queued and delivered when the
-        turn completes (``TurnBusyError`` becomes a queue).
+        The notification is the real ``tool``-role result appended
+        against the parked turn's original watch call_id, followed by
+        a resume turn request. When the chat has a turn in flight the
+        result is queued and delivered when the turn completes
+        (``TurnBusyError`` becomes a queue).
         """
         try:
             self.chat_store.get_chat(sub["chat_id"])
@@ -45,8 +47,8 @@ class DeliveryMixin:
         # Per-chat serialization: when a turn is in flight the
         # notification waits in the per-chat pending queue and is
         # delivered when the turn completes (``TurnBusyError`` becomes
-        # a queue instead of a rejection). The message pair is appended
-        # at delivery time, so the pair and its resume turn stay in
+        # a queue instead of a rejection). The tool result is appended
+        # at delivery time, so the result and its resume turn stay in
         # order even when several notifications queue up.
         if self.turn_manager.is_running(sub["chat_id"]):
             self._enqueue(sub["chat_id"], sub, target)
@@ -88,21 +90,21 @@ class DeliveryMixin:
         return thread is not None and thread.is_alive()
 
     def _start_delivery(self, sub: dict, target: dict) -> None:
-        """Append the notification pair and start the resume turn.
+        """Append the real tool result and start the resume turn.
 
-        The pair is appended first: the resume turn runs from the
-        persisted history, so the pair must be stored before the engine
-        reads it. A :class:`TurnBusyError` from the start (a turn
-        slipped in between the check and the start) degrades to a
-        queue: the pair is removed again so it is re-appended at the
-        queued delivery (the pair must never be stored twice).
+        The result is appended first: the resume turn runs from the
+        persisted history, so the result must be stored before the
+        engine reads it. A :class:`TurnBusyError` from the start (a
+        turn slipped in between the check and the start) degrades to a
+        queue: the result is removed again so it is re-appended at the
+        queued delivery (the result must never be stored twice).
         """
         self._append_notification(sub, target)
         if not self._can_start(sub["chat_id"]):
             # A turn slipped in between the check and the start (or a
-            # drain is in progress): degrade to a queue. The pair is
+            # drain is in progress): degrade to a queue. The result is
             # removed again so it is re-appended at the queued
-            # delivery (the pair must never be stored twice).
+            # delivery (the result must never be stored twice).
             self._remove_notification(sub)
             self._enqueue(sub["chat_id"], sub, target)
             return
@@ -120,32 +122,28 @@ class DeliveryMixin:
             return
 
     def _remove_notification(self, sub: dict) -> None:
-        """Remove the notification pair appended by a failed delivery.
+        """Remove the tool result appended by a failed delivery.
 
-        The pair is the chat's last two messages (the assistant message
-        carrying the fresh call_id and its ``tool`` result); removing
-        them keeps the stored history consistent when the delivery
-        degrades to a queue (the pair is re-appended at delivery).
+        The result is the chat's last message (a ``tool`` result whose
+        ``tool_call_id`` matches a watch call in the preceding
+        assistant message); removing it keeps the stored history
+        consistent when the delivery degrades to a queue (the result
+        is re-appended at delivery).
         """
         try:
             messages = self.chat_store.list_messages(sub["chat_id"])
         except Exception:  # noqa: BLE001 - best-effort cleanup
             return
-        if len(messages) < 2:
+        if not messages:
             return
-        last, second_last = messages[-1], messages[-2]
-        call_id = None
-        if (last.get("role") == "tool"
-                and second_last.get("role") == "assistant"
-                and second_last.get("tool_calls")):
-            call_id = last.get("tool_call_id")
-            if call_id != second_last["tool_calls"][0].get("id"):
-                return
+        last = messages[-1]
+        if last.get("role") != "tool":
+            return
         try:
             with self.chat_store._catalogue() as conn:  # noqa: SLF001
                 conn.execute(
-                    "DELETE FROM messages WHERE chat_id = ? AND seq IN (?, ?)",
-                    (sub["chat_id"], second_last["seq"], last["seq"]))
+                    "DELETE FROM messages WHERE chat_id = ? AND seq = ?",
+                    (sub["chat_id"], last["seq"]))
         except Exception:  # noqa: BLE001 - best-effort cleanup
             pass
 
@@ -154,7 +152,7 @@ class DeliveryMixin:
 
         The turn itself is the resume entry point
         (:func:`chat_api.resume_chat_turn`): the engine runs from the
-        persisted history (the notification pair is already stored),
+        persisted history (the appended tool result is already stored),
         no user text is involved.
         """
         def run(turn):
@@ -314,43 +312,41 @@ class DeliveryMixin:
                          name="ralphman-watch-drain-%s" % chat_id,
                          daemon=True).start()
 
-    # -- the notification message pair ------------------------------------------
+    # -- the notification tool result -------------------------------------------
 
     def _append_notification(self, sub: dict, target: dict) -> None:
-        """Append the notification message pair to the chat, in one step.
+        """Append the real tool result against the original watch call.
 
-        The assistant message carries a copy of the watch tool call
-        with a **fresh call_id** (a message-level artifact only — the
-        subscription table still holds exactly one subscription; no
-        re-registration), followed by the ``tool``-role result for
-        that fresh call_id.
+        Watch parking: the parked turn left the watch call dangling in the
+        chat's history (the assistant message carrying the call, no
+        result). Delivery finds that dangling call and appends the
+        ``tool``-role result against its **original call_id** — no
+        synthetic assistant copy, no fresh call_id. When no dangling
+        call matches (the history shape is unexpected — e.g. the call
+        was already answered), the result is appended as a standalone
+        tool message so the notification is never silently lost.
         """
-        call_id = "watch_" + uuid.uuid4().hex[:16]
-        arguments = self._tool_arguments(sub)
-        tool_calls = [{
-            "id": call_id,
-            "type": "function",
-            "function": {
-                "name": self._tool_name(sub),
-                "arguments": json.dumps(arguments),
-            },
-        }]
         result = self._format_result(sub, target)
-        self.chat_store.add_message(sub["chat_id"], "assistant", "",
-                                    tool_calls=tool_calls)
+        call_id = self._find_dangling_call_id(sub["chat_id"])
         self.chat_store.add_message(sub["chat_id"], "tool", result,
                                     tool_call_id=call_id)
 
-    def _tool_name(self, sub: dict) -> str:
-        return "goal_watch" if sub["target_kind"] == "goal" else "feature_watch"
+    def _find_dangling_call_id(self, chat_id: str) -> str | None:
+        """The original call_id of the chat's dangling watch call.
 
-    def _tool_arguments(self, sub: dict) -> dict:
-        """The watch tool call arguments (the copy's ``function.arguments``)."""
-        if sub["target_kind"] == "goal":
-            return {"goal_id": sub["target_id"],
-                    "until": sub["condition"]}
-        return {"feature_id": sub["target_id"],
-                "until": sub["condition"]}
+        The parked turn's watch call is the delivery target: the
+        result must be appended against the same call_id the model
+        issued. Returns ``None`` when no dangling watch call is found
+        (the caller appends a standalone result).
+        """
+        try:
+            messages = self.chat_store.list_messages(chat_id)
+        except Exception:  # noqa: BLE001 - degrade to a standalone result
+            return None
+        dangling = _dangling_watch_calls(messages)
+        if not dangling:
+            return None
+        return dangling[0].get("id")
 
     def _format_result(self, sub: dict, target: dict) -> str:
         """The bounded notification result (final record + history rows).
@@ -399,16 +395,16 @@ class DeliveryMixin:
         return rows[-HISTORY_ROWS:]
 
     def _deliver_fired(self) -> int:
-        """Deliver every ``fired`` subscription whose pair is missing.
+        """Deliver every ``fired`` subscription whose result is missing.
 
         The replay path: a subscription marked ``fired`` by a
-        process that died before the notification pair reached the chat
+        process that died before the tool result reached the chat
         store is delivered exactly once by the restarted process. The
-        delivery marker is the message pair itself (the last two
-        messages of the chat carrying the watch tool call): a chat
-        whose last pair is a watch notification is considered
-        delivered; otherwise the pair is (re-)appended and the resume
-        turn requested. Returns the number of deliveries performed.
+        delivery marker is the appended result itself (the chat's last
+        message is a tool result answering a watch call): a chat whose
+        tail already carries the result is considered delivered;
+        otherwise the result is (re-)appended and the resume turn
+        requested. Returns the number of deliveries performed.
         """
         delivered = 0
         for sub in self._fired_subscriptions():
@@ -441,13 +437,14 @@ class DeliveryMixin:
             return []
 
     def _delivered(self, sub: dict) -> bool:
-        """True when the subscription's notification pair is in the chat.
+        """True when the subscription's tool result is in the chat.
 
-        The pair is the delivery marker: the chat's last two messages
-        are the assistant message carrying a watch tool call and its
-        ``tool`` result. A chat whose tail is not a watch pair has not
-        received this notification (the pair was lost with the process
-        that fired the subscription).
+        Watch-parking shape: the chat's last message is a ``tool`` result
+        whose ``tool_call_id`` matches a watch tool call in the
+        preceding assistant message (the parked turn's original call).
+        A chat whose tail is not such a result has not received this
+        notification (the result was lost with the process that fired
+        the subscription).
         """
         try:
             messages = self.chat_store.list_messages(sub["chat_id"])
@@ -460,8 +457,14 @@ class DeliveryMixin:
                 and second_last.get("role") == "assistant"
                 and second_last.get("tool_calls")):
             call_id = last.get("tool_call_id")
-            if call_id and call_id == second_last["tool_calls"][0].get("id"):
-                return True
+            if not call_id:
+                return False
+            for call in second_last["tool_calls"]:
+                if str(call.get("id")) != str(call_id):
+                    continue
+                name = (call.get("function") or {}).get("name", "")
+                if name in ("goal_watch", "feature_watch"):
+                    return True
         return False
 
     def _log_drop(self, sub: dict, reason: str) -> None:

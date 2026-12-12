@@ -146,6 +146,13 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       renderMessages(payload.messages || []);
       setTurnRunning(Boolean(payload.turnRunning));
+      // Watch parking: the reconnect payload carries the refetched chat
+      // record, so the watch-pending flag is reconciled here too (the
+      // server may have parked the chat on a watch while the connection
+      // was down).
+      if (callbacks.setWatchPending) {
+        callbacks.setWatchPending(Boolean(payload.watchPending));
+      }
       if (!payload.turnRunning) setMessage("");
       // Reconcile the context meter from the refetched record:
       // without this the meter keeps its stale value until the user

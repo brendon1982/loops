@@ -14,6 +14,7 @@ from urllib.parse import unquote
 
 import chat_classifier
 import chat_engine
+from chat_engine.context import _dangling_watch_calls
 import chats
 from chats import ChatNotFoundError
 import events as event_bus_module
@@ -56,6 +57,11 @@ def get_chat(chat_id: str) -> dict:
     store = paths.get_chat_store()
     chat = store.get_chat(chat_id)
     chat["messages"] = store.list_messages(chat_id)
+    # Watch parking: the waiting flag. ``watchPending`` is True while the
+    # chat's history carries a dangling watch call (the parked turn):
+    # the UI shows the waiting indicator and disables the composer
+    # from the server-provided flag instead of parsing the history.
+    chat["watchPending"] = bool(_dangling_watch_calls(chat["messages"]))
     # Goal F3: mark the tool results that were compacted away from the
     # API view so the UI can render a small "compacted" indicator on the
     # bubble. The stored transcript stays whole - this is display-only.
@@ -226,6 +232,13 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     store.get_chat(chat_id)
+    # Watch parking: user messages are blocked while a watch is pending. The
+    # chat's history carries a dangling watch call (the parked turn's
+    # call with no result yet): a user message wedged between the call
+    # and its result would break the history's well-formedness. The
+    # escape hatch is cancel-watch (cancel-watch); the error names the
+    # pending watch so the user knows what they are waiting for.
+    _reject_if_watch_pending(store, chat_id)
     settings = get_settings()
     shell, shell_kind, _shell_label = _detect_chat_shell()
 
@@ -313,6 +326,39 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     return store.get_chat(chat_id)
 
 
+def _reject_if_watch_pending(store, chat_id: str) -> None:
+    """Raise :class:`ValueError` while the chat has a dangling watch call.
+
+    The parked-turn guard (watch parking): the last assistant message
+    carries a watch tool call whose result has not arrived yet (the
+    dispatcher appends it when the watch fires). The error names the
+    pending watch (tool name, target id, condition) so the user knows
+    what the chat is waiting for.
+    """
+    try:
+        messages = store.list_messages(chat_id)
+    except Exception:  # noqa: BLE001 - an unreadable chat is not the guard
+        return
+    dangling = _dangling_watch_calls(messages)
+    if not dangling:
+        return
+    call = dangling[0]
+    name = (call.get("function") or {}).get("name", "watch")
+    try:
+        arguments = json.loads(
+            (call.get("function") or {}).get("arguments") or "{}")
+    except (TypeError, ValueError):
+        arguments = {}
+    target = (arguments.get("goal_id") or arguments.get("feature_id")
+              or "?")
+    condition = arguments.get("until") or "?"
+    raise ValueError(
+        "This chat is waiting for a watch to complete (%s: %s '%s', "
+        "condition '%s'). You cannot send messages until the watch "
+        "fires or is cancelled." % (name, "goal" if "goal_id" in arguments
+                                    else "feature", target, condition))
+
+
 def resume_chat_turn(chat_id: str) -> dict:
     """Run a resume turn for ``chat_id`` from the persisted history.
 
@@ -398,91 +444,3 @@ def get_settings() -> dict:
     """Return the current loop settings (defaults merged in)."""
     return paths.get_settings_store().load()
 
-
-# --------------------------------------------------------------------------
-# HTTP route bodies (moved verbatim out of server.py)
-# --------------------------------------------------------------------------
-
-def handle_chats_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/chats and /api/chats/<id>."""
-    if path == "/api/chats":
-        return handler._send_json({"chats": list_chats()})
-    if path.startswith("/api/chats/"):
-        chat_id = unquote(path[len("/api/chats/"):])
-        try:
-            return handler._send_json(get_chat(chat_id))
-        except ChatNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-
-
-def handle_chats_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/chats, .../messages, .../stop and .../position."""
-    if path == "/api/chats":
-        try:
-            body = json.loads(handler._read_body() or b"{}")
-            title = body.get("title", "")
-            if not isinstance(title, str):
-                raise ValueError("Title must be a string.")
-            return handler._send_json(create_chat(title), 201)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-    if path.startswith("/api/chats/") and path.endswith("/messages"):
-        chat_id = unquote(path[len("/api/chats/"):-len("/messages")])
-        try:
-            body = json.loads(handler._read_body() or b"{}")
-            text = body.get("text", "")
-            if not isinstance(text, str):
-                raise ValueError("Message must be a string.")
-            chat = send_chat_message(chat_id, text)
-            return handler._send_json(chat, 202)
-        except ChatNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except TurnBusyError as exc:
-            return handler._send_error_json(str(exc), 409)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-    if path.startswith("/api/chats/") and path.endswith("/stop"):
-        chat_id = unquote(path[len("/api/chats/"):-len("/stop")])
-        try:
-            paths.get_chat_store().get_chat(chat_id)
-        except ChatNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-    if path.startswith("/api/chats/") and path.endswith("/position"):
-        chat_id = unquote(path[len("/api/chats/"):-len("/position")])
-        try:
-            body = json.loads(handler._read_body() or b"{}")
-            chat = reorder_chat(chat_id, body.get("position"))
-            return handler._send_json(chat)
-        except ChatNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-    if path.startswith("/api/chats/") and path.endswith("/stop"):
-        chat_id = unquote(path[len("/api/chats/"):-len("/stop")])
-        try:
-            paths.get_chat_store().get_chat(chat_id)
-        except ChatNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-        if stop_chat_turn(chat_id):
-            return handler._send_json({"ok": True, "stopping": True})
-        return handler._send_error_json("No turn is running for this chat.", 409)
-
-
-def handle_chats_delete(handler, path: str, parsed) -> None:
-    """Serve DELETE /api/chats/<id>."""
-    chat_id = unquote(path[len("/api/chats/"):])
-    try:
-        delete_chat(chat_id)
-        return handler._send_json({"ok": True})
-    except ChatNotFoundError as exc:
-        return handler._send_error_json(str(exc), 404)
-    except TurnBusyError as exc:
-        return handler._send_error_json(str(exc), 409)
-    except OSError as exc:
-        return handler._send_error_json(str(exc), 500)

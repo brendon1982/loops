@@ -8,11 +8,12 @@ Two behaviours are covered:
   pair (assistant message with the copied watch call + its tool
   result), with no new user text. The model sees the tool result and
   the turn completes normally.
-* **Placeholder injection** (``chat_engine`` user path): when a turn
-  starts and the *last* assistant message has a dangling tool call, a
-  synthetic ``tool`` result is persisted immediately after that
-  assistant message — before the user message — with the settled
-  wording (subscription id, target, condition, do-not-re-register).
+* **Watch parking** (watch parking): a watch tool call parks the turn —
+  the assistant message carrying the call is persisted with NO tool
+  result, no second model call runs, and the turn completes with
+  ``parked=True``. While the call dangles, ``chat_api.send_chat_message``
+  rejects the user message; once the dispatcher-appended result lands
+  the user path succeeds again. The placeholder machinery is deleted.
 
 The model is faked via the ``chat_fn`` injection point; the board
 store is a real ``BoardStore`` (template-backed) so the pending
@@ -23,6 +24,7 @@ Run with:  python -m unittest ralphman.tests.test_chat_resume -v
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -202,8 +204,8 @@ class ApiResumeTest(unittest.TestCase):
                          ["assistant", "tool", "assistant"])
 
 
-class PlaceholderInjectionTest(BoardTemplateMixin, unittest.TestCase):
-    """The user path: dangling watch call + user message -> placeholder."""
+class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
+    """Watch parking: the engine parks on a watch call; the user path blocks."""
 
     def setUp(self):
         super().setUp()
@@ -211,9 +213,21 @@ class PlaceholderInjectionTest(BoardTemplateMixin, unittest.TestCase):
         paths.configure(root=self.tmpdir,
                         data_dir=os.path.join(self.tmpdir, "data"),
                         journal_mode="OFF")
-        # The engine's placeholder lookup resolves the board store
-        # through ``paths``: point it at this test's template-backed
-        # board store (the documented replacement seam).
+        # The engine's watch tool resolves the board store through
+        # ``paths``: point it at this test's template-backed board
+        # store (the documented replacement seam).
+        paths.board_store = self.store
+        # The engine's tool dispatch resolves the board store from
+        # ``<workspace>/ralphman/data/board.db`` (the same convention
+        # as ``test_chat_engine_tools.py``): build the board store
+        # there so the real ``goal_watch`` registration lands in the
+        # database the test asserts against.
+        from board import BoardStore
+        board_dir = os.path.join(self.tmpdir, "ralphman", "data")
+        os.makedirs(board_dir, exist_ok=True)
+        self.engine_workspace = self.tmpdir
+        self.store = BoardStore(
+            os.path.join(board_dir, "board.db"), journal_mode="OFF")
         paths.board_store = self.store
         self._orig_turn = chat_api.chat_engine.run_chat_turn
         self._orig_classify_fn = chat_classifier._test_chat_fn
@@ -243,13 +257,15 @@ class PlaceholderInjectionTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIsNone(error)
         return sub_id
 
-    def append_dangling_watch_call(self, chat_id, call_id="watch_dangle"):
+    def append_dangling_watch_call(self, chat_id, call_id="watch_dangle",
+                                   goal_id="g"):
         """Persist an assistant message with an unmatched watch call."""
         tool_calls = [{
             "id": call_id,
             "type": "function",
             "function": {"name": "goal_watch",
-                         "arguments": '{"goal_id": "g", "until": "done"}'},
+                         "arguments": json.dumps(
+                             {"goal_id": goal_id, "until": "done"})},
         }]
         self.chat_store.add_message(chat_id, "assistant", "",
                                     tool_calls=tool_calls)
@@ -261,7 +277,7 @@ class PlaceholderInjectionTest(BoardTemplateMixin, unittest.TestCase):
             chat_id=chat_id,
             user_text=text,
             settings=SETTINGS,
-            workspace=self.tmpdir,
+            workspace=self.engine_workspace,
             shell=["sh", "-c"] if os.name != "nt" else ["cmd", "/c"],
             shell_kind="posix" if os.name != "nt" else "cmd",
             command_timeout=30,
@@ -271,85 +287,98 @@ class PlaceholderInjectionTest(BoardTemplateMixin, unittest.TestCase):
 
     # -- tests -------------------------------------------------------------
 
-    def test_placeholder_is_inserted_before_the_user_message(self):
-        chat_id = self.chat_store.create_chat("Watch")["id"]
-        card = self.make_card()
-        self.subscribe(chat_id, "goal", card["id"], "done")
-        call_id = self.append_dangling_watch_call(chat_id)
-
-        chat_fn, calls = fake_chat_fn([{"content": "Sure thing."}])
-        result = self._engine_turn(chat_fn, chat_id)
-        self.assertEqual(result["reply"], "Sure thing.")
-
-        # Strict ordering: the placeholder tool result directly follows
-        # the assistant message carrying the call, before the user text.
-        stored = self.chat_store.list_messages(chat_id)
-        roles = [m["role"] for m in stored]
-        self.assertEqual(roles[:4],
-                         ["assistant", "tool", "user", "assistant"])
-        self.assertEqual(stored[1]["tool_call_id"], call_id)
-        # The model saw the same ordering: the placeholder result
-        # directly follows the assistant message carrying the call.
-        sent = calls["messages"]
-        self.assertEqual([m["role"] for m in sent[:3]],
-                         ["system", "assistant", "tool"])
-        self.assertEqual(sent[2]["tool_call_id"], call_id)
-        self.assertIn("Do not register this watch again.",
-                      sent[2]["content"])
-
-    def test_placeholder_wording(self):
+    def test_watch_call_parks_the_turn(self):
+        # The engine parks on the watch call: the assistant message
+        # carrying the call is persisted, NO tool result is appended,
+        # no second model call runs, and the turn completes with
+        # ``parked=True``. The subscription registers for real.
         chat_id = self.chat_store.create_chat("Watch")["id"]
         card = self.make_card(title="Ship the widget")
-        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
-        self.append_dangling_watch_call(chat_id)
+        call_id = "watch_park01"
+        tool_calls = [{
+            "id": call_id,
+            "type": "function",
+            "function": {"name": "goal_watch",
+                         "arguments": json.dumps(
+                             {"goal_id": card["id"], "until": "done"})},
+        }]
 
-        chat_fn, _ = fake_chat_fn([{"content": "ok"}])
-        self._engine_turn(chat_fn, chat_id)
+        chat_fn, calls = fake_chat_fn([{"content": "watching",
+                                        "tool_calls": tool_calls}])
+        result = self._engine_turn(chat_fn, chat_id, text="watch this")
 
-        stored = self.chat_store.list_messages(chat_id)
-        placeholder = stored[1]["content"]
-        # Subscription id, target kind, title, condition, and the
-        # do-not-re-register instruction.
-        self.assertIn("subscription #%s" % sub_id, placeholder)
-        self.assertIn('goal "Ship the widget"', placeholder)
-        self.assertIn("waiting for done", placeholder)
-        self.assertIn("Do not register this watch again.", placeholder)
-
-    def test_no_dangling_tool_calls_in_hydrated_history(self):
-        chat_id = self.chat_store.create_chat("Watch")["id"]
-        card = self.make_card()
-        self.subscribe(chat_id, "goal", card["id"], "done")
-        self.append_dangling_watch_call(chat_id)
-
-        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
-        self._engine_turn(chat_fn, chat_id)
-
-        # Every tool_calls entry in the hydrated history has a matching
-        # tool result immediately after the assistant message.
-        messages = calls["messages"]
-        for index, message in enumerate(messages):
-            for call in message.get("tool_calls") or []:
-                self.assertTrue(index + 1 < len(messages),
-                                "tool call has no result after it")
-                following = messages[index + 1]
-                self.assertEqual(following["role"], "tool")
-                self.assertEqual(following["tool_call_id"], call["id"])
-
-    def test_no_placeholder_without_pending_subscription(self):
-        # A dangling call with no pending subscription is left alone:
-        # the user message follows the assistant message directly.
-        chat_id = self.chat_store.create_chat("Watch")["id"]
-        self.append_dangling_watch_call(chat_id)
-
-        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
-        self._engine_turn(chat_fn, chat_id)
-
+        self.assertEqual(result["parked"], True)
+        self.assertEqual(result["reply"], "")
+        # Exactly one model call: the turn ended without a second one.
+        self.assertEqual(calls["count"], 1)
+        # The assistant message with the call is stored; no tool result.
         stored = self.chat_store.list_messages(chat_id)
         self.assertEqual([m["role"] for m in stored],
-                         ["assistant", "user", "assistant"])
+                         ["user", "assistant"])
+        self.assertEqual(stored[1]["tool_calls"][0]["id"], call_id)
+        # The subscription registered against the real board store.
+        with self.store._board() as conn:  # noqa: SLF001
+            rows = conn.execute(
+                "SELECT * FROM watch_subscriptions WHERE chat_id = ?",
+                (chat_id,)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(dict(rows[0])["target_id"], card["id"])
 
-    def test_matched_pair_is_not_replaced(self):
-        # A history ending in a *matched* pair gets no placeholder.
+    def test_send_message_rejected_while_watch_pending(self):
+        # A dangling watch call blocks the user path: the error names
+        # the pending watch (tool, target, condition).
+        chat_id = self.chat_store.create_chat("Watch")["id"]
+        card = self.make_card(title="Ship the widget")
+        self.append_dangling_watch_call(chat_id, goal_id=card["id"])
+
+        with self.assertRaises(ValueError) as ctx:
+            chat_api.send_chat_message(chat_id, "hello")
+        message = str(ctx.exception)
+        self.assertIn("goal_watch", message)
+        self.assertIn(card["id"], message)
+        self.assertIn("done", message)
+        # No turn was started for the chat.
+        self.assertFalse(
+            turn_manager_module.manager.is_running(chat_id))
+
+    def test_send_message_succeeds_after_result_lands(self):
+        # Once the dispatcher-appended result answers the dangling
+        # call, the user path is unblocked again.
+        chat_id = self.chat_store.create_chat("Watch")["id"]
+        call_id = self.append_dangling_watch_call(chat_id)
+        with self.assertRaises(ValueError):
+            chat_api.send_chat_message(chat_id, "hello")
+
+        self.chat_store.add_message(chat_id, "tool", "Watch fired.",
+                                    tool_call_id=call_id)
+
+        seen = {}
+
+        def fake_turn(*, store, chat_id, user_text, **kwargs):
+            seen["user_text"] = user_text
+            store.add_message(chat_id, "assistant", "noted")
+            return {"reply": "noted"}
+
+        chat_api.chat_engine.run_chat_turn = fake_turn
+        chat_api.send_chat_message(chat_id, "hello")
+        self.assertTrue(wait_until(
+            lambda: not turn_manager_module.manager.is_running(chat_id)))
+        self.assertEqual(seen["user_text"], "hello")
+
+    def test_get_chat_reports_watch_pending_flag(self):
+        # The server-provided UI flag: ``watchPending`` is True while a
+        # watch call dangles, False once the result lands.
+        chat_id = self.chat_store.create_chat("Watch")["id"]
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+        call_id = self.append_dangling_watch_call(chat_id)
+        self.assertTrue(chat_api.get_chat(chat_id)["watchPending"])
+        self.chat_store.add_message(chat_id, "tool", "Watch fired.",
+                                    tool_call_id=call_id)
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+
+    def test_matched_pair_is_not_parked(self):
+        # A history whose watch call is already answered is not parked:
+        # the user path is unblocked and no placeholder is injected.
         chat_id = self.chat_store.create_chat("Watch")["id"]
         card = self.make_card()
         self.subscribe(chat_id, "goal", card["id"], "done")

@@ -306,6 +306,15 @@
 .chat-message-line.error { color: var(--danger); }
 .chat-message-line.warning { color: var(--warn); }
 
+/* Watch parking: the watch-pending waiting indicator. Shown while the open
+   chat has a dangling watch call (server-provided watchPending flag);
+   the composer is disabled at the same time. */
+.chat-watch-pending {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--warn);
+}
+
 /* Context meter in the chat header: a compact "Context: 42k /
    128k (33%)" readout. Hidden while usage is unknown (the hidden
    attribute, not a class — see the panels' hidden-attribute rule). The

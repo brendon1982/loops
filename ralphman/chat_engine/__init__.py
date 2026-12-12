@@ -30,11 +30,9 @@ from .context import (
     api_key_from_env,
     build_chat_messages,
     chat_system_prompt,
-    inject_watch_placeholder,
     resolve_chat_context,
     build_guidance_section,
     stripped_tool_call_ids,
-    watch_placeholder_text,
 )
 from .tools_fn import (
     _compact_nudge_text,
@@ -62,9 +60,7 @@ __all__ = [
     "api_key_from_env",
     "stripped_tool_call_ids",
     "build_chat_messages",
-    "inject_watch_placeholder",
     "resolve_chat_context",
-    "watch_placeholder_text",
     "run_chat_turn",
     "_make_chat_rename_fn",
     "_make_compact_fn",
