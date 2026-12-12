@@ -18,6 +18,10 @@ dependencies are:
 * `tree-sitter` — the Tree-sitter parsing library used by the
   `code_*` tools (`code_outline`, `code_find_def`, and friends).
 * `tree-sitter-python` — the Python grammar for those tools.
+* `tree-sitter-javascript` — the JavaScript grammar for those tools.
+* `tree-sitter-go` — the Go grammar for the Go language plugin.
+* `tree-sitter-bash` — the Bash grammar for shell intent parsing.
+* `tree-sitter-powershell` — the PowerShell grammar for shell intent parsing.
 
 The launch scripts (`ralph.cmd` / `ralph.sh`) check that `tree_sitter`
 can be imported and exit with a helpful message if it cannot.
