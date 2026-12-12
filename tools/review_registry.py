@@ -1,11 +1,11 @@
 """The review tool registry: the tool set offered to review agents.
 
-``ralphman/agent/runner.py`` (the bounded single-shot agent runner,
-goal 13) binds this registry into its runs: the review steps inspect
+``ralphman/agent/runner.py`` (the bounded single-shot agent runner)
+binds this registry into its runs: the review steps inspect
 and verify the change with the four core tools (run_command, read_file,
 write_file, edit_file) and nothing else — no board tools, no
 ``progress_update``. The ``propose_goal`` tool for consolidation lands
-with the coordinator (goal 14) and is deliberately NOT here: this
+with the coordinator and is deliberately NOT here: this
 registry stays pure.
 
 The dispatch logic and tool implementations stay shared with the other

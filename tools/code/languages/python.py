@@ -1,6 +1,6 @@
 """Python language plugin: all Python-specific knowledge for the code
 tools lives here (moved out of ``ts_languages.py``, ``ts_queries.py``,
-and ``code_wrap_node.py`` by goal 59).
+and ``code_wrap_node.py``).
 
 Behavior is unchanged: the transform and validation logic is a
 mechanical move of the Python branches of ``code_wrap_node``'s

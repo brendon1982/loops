@@ -49,7 +49,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     ``board_tools`` (chat registry only) makes the board tool names
     routable even before their specs are appended to ``TOOLS`` (the specs
     land with the tools themselves); the loop registry passes ``False``
-    so board names are always unknown there. Feature tools (goal 11)
+    so board names are always unknown there. Feature tools
     follow the same chat-only contract.
     """
     registered = {spec["function"]["name"] for spec in tools}
@@ -108,13 +108,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
 
         ``search_skip_dirs`` / ``search_context_lines`` /
         ``search_max_matches`` / ``search_line_max_chars`` (optional) are
-        the ``search_file`` settings (goal 54): the skip-dir list for
+        the ``search_file`` settings: the skip-dir list for
         directory recursion, the default context-lines / max-matches
         (the model's per-call arguments still win), and the per-line
         truncation threshold. ``None`` keeps the values the tool module
         hard-codes, so direct callers and tests are unaffected.
 
-        The ``code_*`` keyword arguments (goal 41) carry the code-tool
+        The ``code_*`` keyword arguments carry the code-tool
         settings (``codeOutlineMaxEntries``, ``codeFindDefMaxResults``,
         ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
         into the ``code_*`` tool branches; each defaults to ``None``,
@@ -141,7 +141,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         ``propose_goal`` tool (consolidation registry only) uses to
         resolve its ``(feature_id, run_id)`` binding: a zero-argument
         callable returning a ``(feature_id, run_id)`` tuple, wired by
-        the coordinator (goal 14). When ``None`` the tool reports an
+        the coordinator. When ``None`` the tool reports an
         error instead of writing.
 
         ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
@@ -149,7 +149,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         ``chat_id`` is the chat the current turn is running in and
         ``chat_rename_fn`` is the wired callable ``rename(title) ->
         dict`` (built from the engine's store plus the shared rename
-        helper, goal 1). When either is ``None`` the tool reports an
+        helper). When either is ``None`` the tool reports an
         error instead of renaming.
 
         ``compact_fn`` (optional) is the wired callable ``compact(summary)
@@ -278,7 +278,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             )
 
         if name == "propose_goal":
-            # The consolidation agent's only write path (goal 14). The
+            # The consolidation agent's only write path. The
             # coordinator binds the (feature_id, run_id) context through
             # ``proposal_context``; the agent's model never supplies it.
             if proposal_context is None:

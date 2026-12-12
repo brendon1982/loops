@@ -5,7 +5,7 @@ grammars (via the shared ``tools.code.ts_adapter`` parsing foundation) and
 walks the resulting CST to extract the semantic segments that
 ``tools.intent.shell.shell_intent`` keys on.
 
-Design (goal 73):
+Design:
 
 * ``shell_kind == "posix"`` -> bash grammar.
 * ``shell_kind == "powershell"`` -> PowerShell grammar.

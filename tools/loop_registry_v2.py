@@ -25,7 +25,7 @@ from tools.core import (
 )
 
 #: The tools the v2 loop offers to the model: the core tools, the
-#: Tree-sitter code tools (goal 41), and ``progress_update``.
+#: Tree-sitter code tools, and ``progress_update``.
 TOOLS = list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
     PROGRESS_UPDATE_TOOL_SPEC]
 

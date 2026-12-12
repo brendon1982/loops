@@ -14,7 +14,7 @@ Design notes:
 
 * ``node_type`` is one of ``function`` or ``method`` (v1 wraps
   definitions, not classes).
-* Handle resolution mirrors ``code_edit_node`` (goal 38): fresh read,
+* Handle resolution mirrors ``code_edit_node``: fresh read,
   ambiguity rejection, actionable not-found errors listing available
   handles.
 * Validation before writing: the transformed source must parse cleanly

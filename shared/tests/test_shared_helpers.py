@@ -1,9 +1,9 @@
 """Spot-checks for the shared helper modules.
 
 The shared copies were seeded from the v2 loop's former vendored
-modules;
-goal 02 deleted those vendored copies, so the cross-package parity
-comparison is gone. What remains is a behavioural spot-check of the
+modules; those vendored copies have since been deleted, so the
+cross-package parity comparison is gone. What remains is a behavioural
+spot-check of the
 shared modules themselves (ladder decisions, normalisation, prompt
 text, constants).
 """
@@ -100,7 +100,7 @@ class PromptsTests(unittest.TestCase):
         self.assertIn("You are Ralph", shared_prompts.DEFAULT_PROMPT)
 
     def test_default_prompt_carries_the_progress_discipline(self):
-        # Goal 18: the standing rules must tell the loop to keep the
+        # The standing rules must tell the loop to keep the
         # record under the prompt limit and to run the recovery
         # procedure when the truncation marker appears.
         prompt = shared_prompts.DEFAULT_PROMPT
@@ -118,7 +118,7 @@ class PromptsTests(unittest.TestCase):
                               shared_prompts.progress_message(steps))
 
     def test_progress_message_carries_the_condense_instruction(self):
-        # Goal 18: the end-of-iteration phase must instruct the loop to
+        # The end-of-iteration phase must instruct the loop to
         # condense earlier sections instead of only appending.
         message = shared_prompts.progress_message(5)
         self.assertIn("condense earlier", message)

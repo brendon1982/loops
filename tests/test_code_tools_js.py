@@ -1,4 +1,4 @@
-"""Tests for JavaScript support in the code tools (goal 54).
+"""Tests for JavaScript support in the code tools.
 
 Covers: the ``.js`` registry entry, ``code_outline`` / ``code_symbol_at``
 on the ``sample.js`` fixture, ``code_find_def`` and ``code_find_node``

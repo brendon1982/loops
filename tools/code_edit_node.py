@@ -206,7 +206,7 @@ def _resolve(source: bytes, spec, node_type: str, qual: str):
 def offset_of_row(lines, row: int, col: int) -> int:
     """Return the byte offset of ``(row, col)`` in ``lines`` (0-based row).
 
-    Shared with ``code_wrap_node`` (goal 39); additive helper.
+    Shared with ``code_wrap_node``; additive helper.
     """
     return sum(len(line) for line in lines[:row]) + col
 
@@ -217,7 +217,7 @@ def splice_range(source: bytes, start_row: int, start_col: int,
 
     Positions are 0-based ``(row, col)`` points. The trailing newline of
     the replaced region is preserved so the splice never glues the next
-    line onto the replacement. Shared with ``code_wrap_node`` (goal 39);
+    line onto the replacement. Shared with ``code_wrap_node``;
     additive helper.
     """
     lines = source.splitlines(keepends=True)

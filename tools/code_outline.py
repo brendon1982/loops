@@ -16,7 +16,7 @@ mtime/size-aware cache (``get_tree``), and syntax errors are reported via
 ``parse_errors`` while the outline of whatever parsed successfully is
 still returned, prefixed with a warning.
 
-Settings (goal 42) are honored via keyword arguments with module-level
+Settings are honored via keyword arguments with module-level
 defaults:
 
 * ``max_entries`` -- cap on definitions returned

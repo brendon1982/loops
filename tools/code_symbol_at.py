@@ -21,7 +21,7 @@ The parse tree comes from the mtime/size-aware cache (``get_tree``);
 the enclosing chain is found with ``descendant_for_point_range`` on the
 root node, then walking up parents.
 
-Error behavior mirrors ``code_outline`` (goal 34): unsupported
+Error behavior mirrors ``code_outline``: unsupported
 extension, missing file, and syntax errors all produce actionable
 messages. Out-of-range lines point at ``code_outline`` for the file's
 structure.

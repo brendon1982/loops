@@ -1,7 +1,7 @@
 """Unit tests for the feature-watching board tool (tools/feature_watch.py).
 
-Covers the register-and-return contract (goal 31, built on goal 28's
-shared contract): registration returns immediately with the
+Covers the register-and-return contract (built on the shared
+contract): registration returns immediately with the
 subscription id, a ``pending`` row exists with target_kind ``feature``
 and the right condition, the tool performs no polling (no sleep/wait),
 the condition vocabulary (complete / attention / left_running, with
@@ -175,7 +175,7 @@ class FeatureWatchConditionTests(FeatureWatchTestCase):
         self.assertFalse(self._condition_of("complete", "running"))
 
     def test_attention_condition_matches_attention_status(self):
-        # A failed pipeline lands the feature in 'attention' (goal 24):
+        # A failed pipeline lands the feature in 'attention':
         # watching 'attention' is how a chat learns its review failed.
         self.assertTrue(self._condition_of("attention", "attention"))
         self.assertFalse(self._condition_of("attention", "complete"))
@@ -223,7 +223,7 @@ class FeatureWatchErrorTests(FeatureWatchTestCase):
 
 class FeatureWatchExpiryTests(FeatureWatchTestCase):
     def test_deleting_the_feature_expires_pending_subscriptions(self):
-        # Lazy evaluation (goal 28 decision): deletion needs no hook —
+        # Lazy evaluation: deletion needs no hook —
         # the fire-time helper marks the pending subscription expired.
         feature = self.store.create_feature("Alpha")
         feature_watch(self.store, feature_id=feature["id"],
@@ -257,7 +257,7 @@ class FeatureWatchExpiryTests(FeatureWatchTestCase):
 
 
 class FeatureWatchResultFormatTests(FeatureWatchTestCase):
-    """The bounded fired-result formatting (consumed by goal 29)."""
+    """The bounded fired-result formatting (consumed by the dispatcher)."""
 
     def test_result_carries_record_history_and_pipeline_summary(self):
         feature = self.store.create_feature(

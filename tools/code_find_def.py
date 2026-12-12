@@ -98,7 +98,7 @@ def _iter_source_files(root: Path, registry=None):
     """Yield every registered-language file under ``root``.
 
     Walks once per extension the workspace allows: ``registry``
-    (a ``WorkspaceLanguageRegistry``, goal 61) when given, otherwise
+    (a ``WorkspaceLanguageRegistry``) when given, otherwise
     every extension in the global plugin registry
     (``supported_extensions()``, currently ``.py``, ``.js``, and ``.go``).
     Excluded dirs are skipped; files whose extension is not available
@@ -124,7 +124,7 @@ def _search_file(path: Path, name: str, definition_types, spec=None):
     ``skipped`` is True when the file has syntax errors (it is then
     skipped silently but counted by the caller). ``spec`` (the
     ``LanguagePlugin`` for the file) is passed to the tree cache so
-    workspace-scoped parsing is used (goal 61).
+    workspace-scoped parsing is used.
     """
     try:
         tree = get_tree(path, spec)

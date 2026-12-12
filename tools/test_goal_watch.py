@@ -1,11 +1,11 @@
 """Unit tests for the goal-watching board tool (tools/goal_watch.py).
 
-Covers the register-and-return contract (goal 28): registration
+Covers the register-and-return contract: registration
 returns immediately with the subscription id, a ``pending`` row exists
 with the right chat/target/condition, the tool performs no polling (no
 sleep/wait), argument validation, unknown-goal errors, lazy expiry of
 pending subscriptions when the watched goal is deleted, the shared
-contract's reusability for the feature kind (goal 31's tool), dispatch
+contract's reusability for the feature kind, dispatch
 through the chat registry, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
 
@@ -125,7 +125,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         self.assertNotIn("timeout_s", params["properties"])
 
     def test_multiple_registrations_allowed(self):
-        # Dedup happens at fire time (goal 29), not registration:
+        # Dedup happens at fire time, not registration:
         # duplicate registrations are allowed.
         goal = self.store.create_card("Alpha")
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
@@ -176,7 +176,7 @@ class GoalWatchErrorTests(WatchToolTestCase):
 
 class GoalWatchExpiryTests(WatchToolTestCase):
     def test_deleting_the_goal_expires_pending_subscriptions(self):
-        # Lazy evaluation (goal 28 decision): deletion needs no hook —
+        # Lazy evaluation: deletion needs no hook —
         # the fire-time helper marks the pending subscription expired.
         goal = self.store.create_card("Alpha")
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
@@ -208,7 +208,7 @@ class GoalWatchExpiryTests(WatchToolTestCase):
 
 class SharedContractTests(WatchToolTestCase):
     """The shared registration helper is reusable by a second tool
-    (the feature kind, goal 31) without changes."""
+    (the feature kind) without changes."""
 
     def test_register_subscription_works_for_feature_kind(self):
         feature = self.store.create_feature("Feature A")

@@ -1,4 +1,4 @@
-"""Tests for Tree-sitter shell intent parsing (goal 73).
+"""Tests for Tree-sitter shell intent parsing.
 
 Covers the posix/powershell Tree-sitter path in ``tools.intent.shell``
 and the ``shell_kind`` threading through ``command_key``. The cmd.exe

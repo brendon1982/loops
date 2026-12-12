@@ -1,10 +1,10 @@
 """The five feature tools: create, list, read, update, delete.
 
-Features are the feature-level work entities (goal 10): each feature
+Features are the feature-level work entities: each feature
 groups goals (``cards.feature_id``) and moves through the feature
 statuses ``draft`` / ``running`` / ``reviewing`` / ``complete`` /
 ``attention``. The chat bot is the only creator of features and goals
-(manual UI creation is removed in goal 15).
+(manual UI creation is removed).
 
 Each tool is a pure function taking a ``BoardStore`` (obtained via
 :func:`tools.board_support.get_board_store`) plus its arguments, and

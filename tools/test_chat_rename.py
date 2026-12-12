@@ -1,7 +1,7 @@
-"""Unit tests for the `chat_rename` tool (goal 3).
+"""Unit tests for the `chat_rename` tool.
 
 The tool lets the model rename the chat the current turn is running in.
-It goes through goal 1's shared rename path (store rename +
+It goes through the shared rename path (store rename +
 ``chat_updated`` SSE event) and is registered in the chat registry
 only — the loop registries must never see it.
 
@@ -87,7 +87,7 @@ class ToolFunctionTests(unittest.TestCase):
 class ChatRegistryDispatchTests(unittest.TestCase):
     def setUp(self):
         # Wire the shared rename helper (ralphman/chat_api.py) to a
-        # temporary store so the wired test exercises goal 1's helper
+        # temporary store so the wired test exercises the shared helper
         # (store rename + chat_updated event) end to end.
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}

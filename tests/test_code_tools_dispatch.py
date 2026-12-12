@@ -1,5 +1,5 @@
 """Registry membership and dispatch smoke tests for the six `code_*`
-tools (goal 41).
+tools.
 
 Covers:
 - the six tools are registered in both loop registries and absent from

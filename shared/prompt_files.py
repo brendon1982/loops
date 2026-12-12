@@ -3,7 +3,7 @@
 Reads "prompt files" (workspace-relative paths such as ``AGENTS.md``)
 from a workspace and returns them as injectable ``(header, content)``
 sections. Wiring into the loop's system prompt and the chat engine is
-goal 12; this module only provides the backend helper.
+handled elsewhere; this module only provides the backend helper.
 
 The truncation pattern mirrors ``read_text()`` in
 ``ralphman/loop/context.py``: read one character past the cap, and when

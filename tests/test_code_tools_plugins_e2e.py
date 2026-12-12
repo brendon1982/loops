@@ -1,6 +1,6 @@
 """End-to-end tests that the code tools consume language plugins.
 
-Covers (goal 60): ``code_outline`` on a ``.js`` file returns the
+Covers: ``code_outline`` on a ``.js`` file returns the
 expected entries via the JavaScript plugin; ``code_wrap_node``
 dispatches to the correct plugin method (Python gets ``try/except``,
 JS gets ``try/catch``); and ``code_find_node`` gets its queries from

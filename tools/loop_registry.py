@@ -26,7 +26,7 @@ from tools.core import (
 )
 
 #: The tools the Ralph loops offer to the model: the core tools plus
-#: the Tree-sitter code tools (goal 41).
+#: the Tree-sitter code tools.
 TOOLS = list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS)
 
 execute_tool = make_execute_tool(TOOLS)

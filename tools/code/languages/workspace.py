@@ -1,4 +1,4 @@
-"""Workspace-scoped language registry (goal 61).
+"""Workspace-scoped language registry.
 
 A :class:`WorkspaceLanguageRegistry` scopes the global plugin registry
 (``tools.code.languages.PLUGINS``) to one workspace: it exposes only

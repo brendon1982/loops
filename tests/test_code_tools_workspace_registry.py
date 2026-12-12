@@ -1,4 +1,4 @@
-"""Workspace-aware language plugin loading tests (goal 61).
+"""Workspace-aware language plugin loading tests.
 
 Covers:
 - ``WorkspaceLanguageRegistry`` respects a restricted extension list

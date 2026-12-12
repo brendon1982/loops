@@ -5,7 +5,7 @@ The tool is a pure function taking a ``BoardStore`` (obtained via
 returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
-``feature_watch`` follows the register-and-return contract (goal 28)
+``feature_watch`` follows the register-and-return contract
 through the shared contract in :mod:`tools.watch_support` and returns
 immediately —
 
@@ -16,9 +16,9 @@ immediately —
   ``draft``/``reviewing`` — so one watch catches both success and
   failure).
 
-The result arrives later as an injected tool result: goal 29's
-dispatcher evaluates pending subscriptions when the feature transitions
-and goal 30 delivers it to the chat. There is no polling loop, no
+The result arrives later as an injected tool result: the dispatcher
+evaluates pending subscriptions when the feature transitions and
+delivers it to the chat. There is no polling loop, no
 blocking, and no timeout parameter — the wait is unbounded by design
 and durability replaces it (the subscription survives restarts).
 
@@ -30,7 +30,7 @@ Result formatting on fire
 -------------------------
 
 :func:`format_feature_result` renders the fired notification's bounded
-result (consumed by goal 29's dispatcher): the feature record
+result (consumed by the dispatcher): the feature record
 (status, needs_attention, description) plus recent feature history
 rows and the feature's pipeline-run summary — bounded, mirroring the
 ``goal_watch`` output shape.
@@ -148,7 +148,7 @@ def feature_watch(store, feature_id: str, until: str = None,
     return format_registration("feature", feature_id, condition, sub_id)
 
 
-# -- result formatting on fire (consumed by goal 29) ------------------------------
+# -- result formatting on fire (consumed by the dispatcher) -----------------------
 
 def format_feature_result(store, feature_id: str,
                           history_limit: int = None,

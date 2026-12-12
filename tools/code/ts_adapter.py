@@ -37,7 +37,7 @@ _LANGUAGES = {}
 class MissingLanguagePackageError(Exception):
     """Raised when a plugin's ``tree_sitter_*`` package is not installed.
 
-    Language packages are imported lazily (goal 61): the import happens
+    Language packages are imported lazily: the import happens
     the first time a parser for the language is created, not at plugin
     registration time. When the import fails, this error carries the
     actionable "pip install" message instead of a raw ImportError.
@@ -83,7 +83,7 @@ def parse_file(path, spec=None):
 
     ``spec`` (the ``LanguagePlugin`` for the file) is optional; when
     given, the tree is parsed with that plugin's language instead of
-    the global registry lookup (workspace-scoped parsing, goal 61).
+    the global registry lookup (workspace-scoped parsing).
 
     Returns:
         tree_sitter.Tree

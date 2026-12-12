@@ -8,7 +8,7 @@ dual-import patterns and mixin bases that mypy cannot resolve without
 errors in unrelated files). So the scope is deliberately narrow:
 
 * ``ralphman/events_log/contract.py`` — the single source of truth for the
-  durable queue's message shape (goal 91), and
+  durable queue's message shape, and
 * every producer/consumer module that imports it (the files that must
   agree with the contract).
 

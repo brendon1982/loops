@@ -1,6 +1,6 @@
 """The ``propose_goal`` tool: the consolidation agent's only write path.
 
-The consolidation agent (goal 14) runs with the review registry plus
+The consolidation agent runs with the review registry plus
 this one tool (see ``tools/consolidation_registry.py``). It never sees
 the board: the feature and run it proposes for are bound by the
 coordinator through the ``feature_id`` / ``run_id`` arguments the

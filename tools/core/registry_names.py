@@ -25,12 +25,12 @@ from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
 from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
 from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 
-#: The core tools every registry starts from (goal 41 added
+#: The core tools every registry starts from (including
 #: ``search_file``).
 CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
                    EDIT_FILE_SPEC, SEARCH_FILE_SPEC]
 
-#: The Tree-sitter code tools (goal 41). Registered in the loop
+#: The Tree-sitter code tools. Registered in the loop
 #: registries (``tools/loop_registry.py``, ``tools/loop_registry_v2.py``)
 #: only — the agent building code needs them; the chat, review, and
 #: consolidation registries must never see them. ``ralph/`` (v1) imports
@@ -50,7 +50,7 @@ CODE_TOOLS = frozenset(spec["function"]["name"] for spec in CODE_TOOL_SPECS)
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
 #: The chat's extra tool: renames the chat the current turn is running
-#: in (goal 3). Registered in ``tools/chat_registry.py`` only — the loop
+#: in. Registered in ``tools/chat_registry.py`` only — the loop
 #: registries must never see it.
 CHAT_RENAME_TOOL_SPEC = CHAT_RENAME_SPEC
 
@@ -93,7 +93,7 @@ GOAL_CARD_TOOLS = frozenset({
     "goal_watch",
 })
 
-#: The feature tool names (goal 11). Registered in the chat registry
+#: The feature tool names. Registered in the chat registry
 #: only, like the board tools; dispatch and labelling live in
 #: ``tools/core/dispatch.py`` and ``tools/core/metadata.py``.
 FEATURE_TOOLS = frozenset({

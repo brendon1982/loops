@@ -1,6 +1,6 @@
 """The consolidation tool registry: review tools plus ``propose_goal``.
 
-The consolidation agent (goal 14) is the last stage of a review
+The consolidation agent is the last stage of a review
 pipeline run: it reads the round's findings and decides which follow-up
 goals the feature needs. It gets the review registry's tool set (the
 four core tools — no board tools, no ``progress_update``) plus exactly

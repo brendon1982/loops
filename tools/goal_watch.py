@@ -5,7 +5,7 @@ The tool is a pure function taking a ``BoardStore`` (obtained via
 returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
-``goal_watch`` follows the register-and-return contract (goal 28): it
+``goal_watch`` follows the register-and-return contract: it
 writes one ``watch_subscriptions`` row through the shared contract in
 :mod:`tools.watch_support` and returns immediately —
 
@@ -14,10 +14,10 @@ writes one ``watch_subscriptions`` row through the shared contract in
   ``any`` means the goal leaves ``wip``, i.e. reaches ``done`` or
   ``failed``).
 
-The result arrives later as an injected tool result: goal 29's
-dispatcher evaluates pending subscriptions when the goal transitions
+The result arrives later as an injected tool result: the dispatcher
+evaluates pending subscriptions when the goal transitions
 (coalescing duplicates so one transition produces one notification per
-subscription) and goal 30 delivers it to the chat. There is no polling
+subscription) and delivers it to the chat. There is no polling
 loop, no blocking, and no timeout parameter — the wait is unbounded by
 design and durability replaces it (the subscription survives restarts).
 
@@ -102,7 +102,7 @@ def goal_watch(store, goal_id: str, until: str = None,
     """Register a watch on one goal; return the registration result.
 
     Thin tool on top of the shared contract in
-    :mod:`tools.watch_support` (goal 31's ``feature_watch`` builds on
+    :mod:`tools.watch_support` (``feature_watch`` builds on
     the same contract). Returns immediately — no polling, no blocking,
     no timeout.
     """

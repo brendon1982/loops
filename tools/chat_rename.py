@@ -3,7 +3,7 @@
 The user can ask the chat to rename itself ("call this 'SQLite WAL
 investigation'"); this tool is the model's write path to the chat's
 title. It renames the chat the current turn is running in through the
-shared rename helper (``ralphman/chat_api.py::rename_chat``, goal 1),
+shared rename helper (``ralphman/chat_api.py::rename_chat``),
 which renames the chat in the store AND publishes ``chat_updated`` on
 the chat's own SSE channel, so the UI reconciles without an HTTP route.
 

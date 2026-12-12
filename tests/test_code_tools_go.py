@@ -1,4 +1,4 @@
-"""Tests for Go support in the code tools (goal 62).
+"""Tests for Go support in the code tools.
 
 Covers: the ``.go`` registry entry, ``code_outline`` / ``code_symbol_at``
 on the ``go_sample.go`` fixture, ``code_find_def`` and ``code_find_node``

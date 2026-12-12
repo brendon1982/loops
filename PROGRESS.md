@@ -1,32 +1,28 @@
-# Goal 94 — COMPLETE
+# Goal 95 — Progress
 
-## Final state
+## Done
 
-- Zero goal-number references remain in `ralphman/tests/` and
-  `ralphman/static/` (both the strict `goal[ _-]?[0-9]{1,3}\b` grep and
-  the looser `goal[- _]?[0-9]` pass return zero matches).
-- The two events.js comment hunks flagged in earlier iterations were
-  already correct in the working tree (verified by reading the file).
-- Full suite green via `run_tests_parallel.py`: 153 modules, 1967
-  tests, 0 failures. (One flaky `test_board_sse` failure on a single
-  run; passed on re-run — no code behavior was changed, only comments.)
-- Test count unchanged; no test name, assertion, or skip altered.
-- Line counts: chat.test.js rewrapped back to 2706 lines (unchanged
-  from HEAD). Other touched files that exceed 500 lines (board.js,
-  board-goal-dialog.js, runs.js, board-pipeline.js,
-  board-goal-dialog.test.js, chat.test.js) were already over the limit
-  at HEAD; no file grew.
+- Found all goal-number references with both grep passes
+  (`goal[ _-]?[0-9]{1,3}\b` and the looser `goal[- _]?[0-9]`):
+  87 matches across 47 files in `tools/`, `shared/`, root `tests/`,
+  and `ralph/`.
+- Rewrote every reference (pure provenance parentheticals deleted;
+  informational mentions rephrased to describe behavior without the
+  number, e.g. "goal 29's dispatcher" -> "the dispatcher",
+  "goal 28 decision" -> "Lazy evaluation").
+- Cosmetic temp filename: `tools/test_sqlite_conn.py`'s `"goal-1.db"`
+  renamed to `"board.db"` (temp path only, not asserted).
+- No test names, assertions, or skip statuses were altered.
 
-## Renames noted for the commit message
+## Verification
 
-- test_chat_resume fixture ids "goal-1"/"goal-9" -> "g1"/"g9" (temp
-  DB names only).
-- test_coordinator_scheduling card titles "goal 1"/"goal 2" ->
-  "first card"/"second card" (test data only, not asserted).
-- test_logging_isolation logger names "ralphman.test.goal90.*" ->
-  "ralphman.test.isolation.*".
-- test_logging_setup logger "test.goal74*" -> "test.logging_setup*",
-  message "hello from goal 74" -> "hello from logging setup" (asserts
-  kept equivalent).
+- `grep -rniE "goal[ _-]?[0-9]" --include="*.py" tools/ shared/ tests/ ralph/`
+  returns zero matches.
+- Full suite green: `python run_tests_parallel.py` -> PASS,
+  1967 tests, 0 failures (153 modules).
+- Touched files are comment/docstring-only edits; all well under the
+  500-line limit.
 
-Committed.
+## Next
+
+- Commit and finish.

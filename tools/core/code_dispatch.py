@@ -1,4 +1,4 @@
-"""The ``code_*`` tool dispatch branches (goal 41).
+"""The ``code_*`` tool dispatch branches.
 
 Each branch follows the ``search_file`` pattern: read the model's
 arguments, substitute the tool module's default constant when the
@@ -63,7 +63,7 @@ def _code_dispatch(
             metadata={"tool": name, "disabled": True},
         )
 
-    # Workspace-scoped language registry (goal 61): ``None`` languages
+    # Workspace-scoped language registry: ``None`` languages
     # means every registered plugin is available in this workspace.
     registry = workspace_registry_for(workspace, code_workspace_languages)
 

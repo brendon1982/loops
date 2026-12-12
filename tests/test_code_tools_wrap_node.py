@@ -4,7 +4,7 @@ Covers: try_except wrapping (default and custom except clauses),
 decorator insertion on methods and standalone functions, nested
 indentation preservation, rejection of invalid targets (classes,
 already-decorated nodes, one-line defs), unresolved/ambiguous handle
-errors matching goal 38's patterns, dry-run mode, and the guarantee
+errors matching the established patterns, dry-run mode, and the guarantee
 that the resulting file parses cleanly in every success case.
 """
 
@@ -146,7 +146,7 @@ class DecoratorTestCase(WrapNodeTestCase):
 
 
 class ValidationTestCase(WrapNodeTestCase):
-    """Target validation and handle resolution (goal 38 patterns)."""
+    """Target validation and handle resolution (established patterns)."""
 
     def test_class_node_type_rejected(self):
         result = self.wrap("class", "Widget", "decorator",

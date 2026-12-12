@@ -1,6 +1,6 @@
 """Go language plugin: all Go-specific knowledge for the code tools.
 
-This is the third language plugin (goal 62), added to prove the
+This is the third language plugin, added to prove the
 plugin architecture: Go's grammar differs from Python and JavaScript
 in the ways that matter here -- Go has no exceptions (error handling
 is ``if err != nil`` / ``defer recover()``), no decorators, and

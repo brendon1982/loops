@@ -1,6 +1,6 @@
 """JavaScript language plugin: all JS-specific knowledge for the code
 tools lives here (moved out of ``ts_languages.py``, ``ts_queries.py``,
-and ``code_wrap_node.py`` by goal 59).
+and ``code_wrap_node.py``).
 
 Behavior is unchanged: the transform logic is a mechanical move of
 ``code_wrap_node``'s ``_wrap_try_except_js`` function. JS validation

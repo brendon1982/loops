@@ -182,7 +182,7 @@ class GoalDatabaseTest(unittest.TestCase):
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.goal_path = os.path.join(self.temp.name, "goal-1.db")
+        self.goal_path = os.path.join(self.temp.name, "board.db")
         conn = migrations.connect(self.goal_path)
         try:
             migrations.get_schema("goal").migrate(conn)

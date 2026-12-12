@@ -6,7 +6,7 @@ The board-tool suites (``tools/test_goal_*.py``,
 full ``BoardStore`` per
 test — migrations, FTS bootstrap, and seed — inside a fresh
 ``TemporaryDirectory``. This module extracts the pre-migrated-template
-pattern (goal 05): one template database per test class, one copy per
+pattern: one template database per test class, one copy per
 test, opened through ``tools.board_support.get_board_store``.
 
 Import discipline: this module must not hard-depend on ``ralphman`` at

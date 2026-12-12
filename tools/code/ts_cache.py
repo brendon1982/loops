@@ -40,7 +40,7 @@ def get_tree(path, spec=None):
 
     Raises:
         MissingLanguagePackageError: if the plugin's ``tree_sitter_*``
-            package is not installed (lazy import, goal 61).
+            package is not installed (lazy import).
     """
     path = Path(path)
     key = _stat_key(path)

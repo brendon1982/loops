@@ -1,7 +1,7 @@
 """The shared watch contract: register-and-return subscriptions.
 
-Both watch tools — ``goal_watch`` (goal 28, this module's first
-consumer) and ``feature_watch`` (goal 31) — are thin tools on top of
+Both watch tools — ``goal_watch`` (this module's first consumer)
+and ``feature_watch`` — are thin tools on top of
 the contract defined here:
 
 * **Register and return immediately.** A watch tool writes one
@@ -10,12 +10,12 @@ the contract defined here:
   is met"``. There is no polling loop, no blocking, and no timeout
   parameter: the wait is unbounded by design and durability replaces
   it (the subscription survives restarts).
-* **The result arrives later.** Goal 29's dispatcher evaluates pending
+* **The result arrives later.** The dispatcher evaluates pending
   subscriptions when a target transitions and coalesces duplicates
-  (one transition produces one notification per subscription); goal
-  30 delivers the notification to the chat as an injected tool result.
+  (one transition produces one notification per subscription) and
+  delivers the notification to the chat as an injected tool result.
 * **Lazy expiry.** When the watched goal or feature is deleted, its
-  pending subscriptions never fire: the dispatcher (goal 29) evaluates
+  pending subscriptions never fire: the dispatcher evaluates
   expiry lazily at fire time via :func:`expire_pending_for` — a
   pending subscription whose target no longer exists is marked
   ``expired``. No deletion hooks are needed.
@@ -70,7 +70,7 @@ DEFAULT_CONDITIONS = {
 }
 
 #: Condition aliases per target kind: ``any`` is the user-facing alias
-#: for a feature's default ``left_running`` (goal 31); a goal's ``any``
+#: for a feature's default ``left_running``; a goal's ``any``
 #: is a vocabulary entry of its own and is not aliased.
 CONDITION_ALIASES = {
     "goal": {},
@@ -113,7 +113,7 @@ def register_subscription(store, chat_id: str, target_kind: str,
     deleted/unknown target is an error, not a subscription that can
     never fire), and inserts one ``pending`` row. Duplicate
     registrations (same chat + target + condition) are allowed at
-    registration time; the dispatcher (goal 29) coalesces them at fire
+    registration time; the dispatcher coalesces them at fire
     time so one transition produces one notification per subscription.
     """
     chat_id = str(chat_id or "").strip()
@@ -170,7 +170,7 @@ def target_exists(store, target_kind: str, target_id: str) -> bool:
 def expire_pending_for(store, target_kind: str, target_id: str) -> int:
     """Mark a deleted target's pending subscriptions ``expired``.
 
-    Lazy evaluation (goal 28 decision): the dispatcher (goal 29) calls
+    Lazy evaluation: the dispatcher calls
     this at fire time — a pending subscription whose target no longer
     exists is expired and never fires. Returns the number of rows
     expired.

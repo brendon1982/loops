@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end verification for goal 06: a real loop run exported to .ralph.
+"""End-to-end verification: a real loop run exported to .ralph.
 
 Runs the v2 loop engine against a fake chat client (no network), with a
 ``SqliteEventSink`` pointed at a card's goal database — exactly the

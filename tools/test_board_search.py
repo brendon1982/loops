@@ -134,7 +134,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("0 goal(s)", result)
         self.assertIn("(no matches)", result)
 
-    # -- comment and pipeline sources (goal 26) ------------------------------
+    # -- comment and pipeline sources ----------------------------------------
 
     def test_matches_comment_text(self):
         card = self.store.create_card("Alpha")

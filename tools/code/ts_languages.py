@@ -1,7 +1,7 @@
 """Language lookup: thin re-exports from the plugin registry.
 
 All language knowledge lives in the ``tools.code.languages`` plugin
-registry (goal 59); this module only re-exports the lookup helpers
+registry; this module only re-exports the lookup helpers
 the code tools use (``language_for_path``, ``spec_for_path``,
 ``supported_extensions_text``) plus ``UnsupportedLanguageError`` for
 backward compatibility. ``language_for_path(path)`` returns a

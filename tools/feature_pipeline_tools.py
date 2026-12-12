@@ -1,5 +1,5 @@
 """The feature pipeline visibility tools: ``feature_pipeline`` and
-``pipeline_events`` (goal 25).
+``pipeline_events``.
 
 The chat tool set previously could not see a feature's review pipeline
 at all — only the HTTP API could (``GET /api/board/features/<id>/pipeline``
