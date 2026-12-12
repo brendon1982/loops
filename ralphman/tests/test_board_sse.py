@@ -331,6 +331,77 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(
             event_bus_module.bus.subscriber_count(channel), 0)
 
+    def test_card_channel_merges_board_base_layer(self):
+        # Board-view multiplexing: a card-<id> connection carries the
+        # card's polled event rows AND the board base layer (card_moved,
+        # scheduler_status, mirrored pipeline events) in one stream.
+        card = self._create_card("Merged")
+        channel = "card-%s" % card["id"]
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed(channel))
+            self.assertTrue(self._wait_subscribed("board"))
+            # The high-water mark is taken at subscribe time, so the
+            # event row must be written AFTER subscribing.
+            self._write_goal_event(card, payload={"note": "overlay"})
+            board_api.move_board_card(card["id"], column="todo")
+            self.assertTrue(self._wait_for(
+                lambda: b"event: card_event" in wfile.getvalue()
+                and b"event: card_moved" in wfile.getvalue(),
+                timeout=10.0))
+        finally:
+            sse.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        # The card_event overlay keeps its current shape (raw row).
+        self.assertIn(b"event: card_event", data)
+        self.assertIn(b"overlay", data)
+        # The board base layer arrives wrapped in the {type, data}
+        # envelope tagged with its logical channel.
+        self.assertIn(b"event: card_moved", data)
+        self.assertIn(b'"channel": "board"', data)
+        self.assertIn(b'"type": "card_moved"', data)
+        self.assertIn(b'"column": "todo"', data)
+        # Both subscriptions are cleaned up on exit.
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count(channel), 0)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+
+    def test_feature_channel_merges_board_base_layer(self):
+        # Same multiplexing for feature-<id>: pipeline events on the
+        # feature channel plus the board base layer.
+        feature = board_api.create_feature("Merged Feature",
+                                           description="d")
+        channel = "feature-%s" % feature["id"]
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed(channel))
+            self.assertTrue(self._wait_subscribed("board"))
+            board_api._publish_pipeline(feature["id"], "pipeline_step",
+                                        {"step": "plan"})
+            self.assertTrue(self._wait_for(
+                lambda: b"event: pipeline_step" in wfile.getvalue(),
+                timeout=10.0))
+        finally:
+            sse.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        # The feature overlay keeps its raw payload shape.
+        self.assertIn(b"event: pipeline_step", data)
+        self.assertIn(b'"step": "plan"', data)
+        # The mirrored board event arrives wrapped and channel-tagged.
+        self.assertIn(b'"channel": "board"', data)
+        self.assertIn(b'"type": "pipeline_step"', data)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count(channel), 0)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+
     def test_card_channel_ignores_events_written_before_subscribe(self):
         card = self._create_card("Old")
         # Write an event row BEFORE anyone subscribes: the high-water

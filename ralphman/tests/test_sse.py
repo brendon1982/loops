@@ -148,6 +148,36 @@ class SSEHandlerTest(unittest.TestCase):
         self.assertEqual(
             event_bus_module.bus.subscriber_count(self.chat["id"]), 0)
 
+    def test_chat_connection_receives_no_board_events(self):
+        # Board-view multiplexing must not bleed into chat connections:
+        # a chatId=... stream carries only that chat's events, even while
+        # board-channel publishes are happening.
+        import time
+        wfile = FakeWFile()
+        handler = FakeHandler("/api/events?chatId=%s" % self.chat["id"], wfile)
+        thread = self._run_handler(handler)
+        try:
+            self.assertTrue(self._wait_subscribed(self.chat["id"]))
+            event_bus_module.bus.publish("board", "card_moved",
+                                         {"card": {"id": "x"}})
+            event_bus_module.bus.publish(self.chat["id"], "message",
+                                         {"seq": 1, "text": "hi"})
+            # Let several poll cycles pass so a stray board event would
+            # have surfaced by now.
+            time.sleep(0.2)
+        finally:
+            sse.sse_shutdown.set()
+            thread.join(timeout=5)
+        data = wfile.getvalue()
+        self.assertIn(b"event: message", data)
+        self.assertNotIn(b"card_moved", data)
+        self.assertNotIn(b'"channel": "board"', data)
+        # The chat connection subscribed to exactly one channel.
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count("board"), 0)
+        self.assertEqual(
+            event_bus_module.bus.subscriber_count(self.chat["id"]), 0)
+
     def test_exits_cleanly_on_write_failure(self):
         sse.SSE_HEARTBEAT_SECONDS = 0.05
         wfile = FakeWFile(fail_after=1)  # first write (headers-free body) ok

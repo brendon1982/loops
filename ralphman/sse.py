@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+import time
 from urllib.parse import unquote, urlparse
 
 import board_api
@@ -35,7 +36,12 @@ def serve_sse(handler) -> None:
     DB, published by the server-side poll-and-publish thread - see
     :func:`board_api._ensure_card_poller`), ``feature-<id>`` (the
     feature's pipeline run/step/proposal events, goal 16), or ``chats``
-    (chat-list-level events such as ``chat_reordered``, goal 78). Either way
+    (chat-list-level events such as ``chat_reordered``, goal 78).
+    ``card-<id>`` and ``feature-<id>`` connections also carry the board
+    base layer merged into the same stream: each board event is wrapped
+    as ``{"channel": "board", "type": ..., "data": ...}`` so the client
+    can tell which logical channel it came from. Chat connections have
+    no base layer (no board bleed). Either way
     the handler writes
     ``event:``/``data:`` frames until the client disconnects (write
     failure), the shutdown flag is set, or the subscriber's queue is
@@ -76,39 +82,94 @@ def serve_sse(handler) -> None:
     handler.close_connection = True
 
     bus = event_bus_module.bus
+    # ``overlay`` is the channel named in the query string; ``base`` is an
+    # additional always-on channel merged into the same stream. The board
+    # base layer is multiplexed onto ``card-<id>`` and ``feature-<id>``
+    # connections (board-view SSE): the overlay carries the card's event
+    # rows / the feature's pipeline events, the base carries board-channel
+    # events (card_moved, scheduler_status, mirrored pipeline events).
+    # Chat connections (``chatId=...``) have no base: no board bleed.
+    overlay = None
+    base = None
     if channel:
         if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
-            q = board_api._subscribe_card_channel(
+            overlay = board_api._subscribe_card_channel(
                 channel[len(board_api.CARD_CHANNEL_PREFIX):])
+            base = bus.subscribe(board_api.BOARD_CHANNEL)
+        elif channel.startswith(board_api.FEATURE_CHANNEL_PREFIX):
+            overlay = bus.subscribe(channel)
+            base = bus.subscribe(board_api.BOARD_CHANNEL)
         else:
-            # ``board``, ``card-<id>`` (handled above) and ``feature-<id>``
-            # (goal 16) are all plain bus channels.
-            q = bus.subscribe(channel)
+            # ``board`` and ``chats`` are plain single-channel subscriptions.
+            overlay = bus.subscribe(channel)
     else:
-        q = bus.subscribe(chat_id)
+        overlay = bus.subscribe(chat_id)
+    queues = [(overlay, False)]
+    if base is not None:
+        queues.append((base, True))
     try:
         while not sse_shutdown.is_set():
-            try:
-                event = q.get(timeout=SSE_HEARTBEAT_SECONDS)
-            except queue.Empty:
+            pulled = _pull_event(queues)
+            if pulled is None:
                 handler.wfile.write(b": ping\n\n")
                 handler.wfile.flush()
                 continue
+            event, wrapped = pulled
+            if wrapped:
+                # Board base layer: the bus event's payload is already the
+                # ``{type, data}`` envelope (the ``scheduler_status`` /
+                # mirrored-pipeline convention); re-wrap it so the client
+                # can tell which logical channel the event came from.
+                payload = {"channel": board_api.BOARD_CHANNEL,
+                           "type": event["type"],
+                           "data": event["payload"]}
+            else:
+                payload = event["payload"]
             frame = "event: %s\ndata: %s\n\n" % (
-                event["type"], json.dumps(event["payload"]))
+                event["type"], json.dumps(payload))
             handler.wfile.write(frame.encode("utf-8"))
             handler.wfile.flush()
     except (BrokenPipeError, ConnectionResetError, OSError):
         pass  # client is gone; just unsubscribe and exit
     finally:
         if channel:
-            if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
-                board_api._unsubscribe_card_channel(
-                    channel[len(board_api.CARD_CHANNEL_PREFIX):], q)
-            else:
-                bus.unsubscribe(channel, q)
+            if overlay is not None and base is not None:
+                # card-/feature-<id>: overlay + board base.
+                if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
+                    board_api._unsubscribe_card_channel(
+                        channel[len(board_api.CARD_CHANNEL_PREFIX):], overlay)
+                else:
+                    bus.unsubscribe(channel, overlay)
+                bus.unsubscribe(board_api.BOARD_CHANNEL, base)
+            elif overlay is not None:
+                bus.unsubscribe(channel, overlay)
         else:
-            bus.unsubscribe(chat_id, q)
+            bus.unsubscribe(chat_id, overlay)
+
+
+def _pull_event(queues):
+    """Block until one of ``queues`` has an event.
+
+    ``queues`` is a list of ``(queue, wrapped)`` pairs where ``wrapped``
+    marks the board base-layer queue. Returns ``(event, wrapped)`` for the
+    first queue with a pending event, or ``None`` after
+    :data:`SSE_HEARTBEAT_SECONDS` of silence so the caller can send a
+    ``: ping`` heartbeat. ``queue.Queue`` is backed by a condition
+    variable rather than a file descriptor, so the queues are polled with
+    a short sleep instead of ``select``.
+    """
+    deadline = time.monotonic() + SSE_HEARTBEAT_SECONDS
+    while not sse_shutdown.is_set():
+        for q, wrapped in queues:
+            try:
+                return q.get_nowait(), wrapped
+            except queue.Empty:
+                continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        time.sleep(min(remaining, 0.05))
+    return None
 
 
 def validate_sse_channel(handler, channel: str) -> bool:
