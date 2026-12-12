@@ -7,7 +7,7 @@ strings; no exception escapes a tool.
 
 The tools talk to the Kanban catalogue through
 :class:`ralphman.board.BoardStore` and to each goal's goal text
-(``goal`` table: title/body/prompt) through plain stdlib ``sqlite3`` —
+(``goal`` table: title/body) through plain stdlib ``sqlite3`` —
 the same layout ``ralphman/board_api.py`` uses.
 
 The shared constants, tool specs, goal-db helpers, and formatting
@@ -167,7 +167,6 @@ def goal_read(store, goal_id: str = None, title: str = None,
     lines = ["goal:", _fmt_goal_record(goal), "", "goal:"]
     lines.append("  title: %s" % text["title"])
     lines.append("  body: %s" % (text["body"] or "(empty)"))
-    lines.append("  prompt: %s" % (text["prompt"] or "(empty)"))
     lines.append("")
     lines.append("links:")
     lines.append(_fmt_link_rows(store, links))
@@ -185,7 +184,7 @@ def goal_read(store, goal_id: str = None, title: str = None,
 
 def goal_create(store, title: str, description: str = None,
                 goal_title: str = None, body: str = None,
-                prompt: str = None, column: str = None,
+                column: str = None,
                 workspace: str = None, instance: str = None,
                 position=None, feature_id: str = None) -> str:
     """Create a goal, then write its goal text.
@@ -224,7 +223,7 @@ def goal_create(store, title: str, description: str = None,
     try:
         write_goal_text(goal["goal_db"],
                         goal_title if goal_title else title,
-                        body or "", prompt or "")
+                        body or "")
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
 
@@ -232,13 +231,12 @@ def goal_create(store, title: str, description: str = None,
     lines = ["created goal:", _fmt_goal_record(goal), "", "goal:"]
     lines.append("  title: %s" % text["title"])
     lines.append("  body: %s" % (text["body"] or "(empty)"))
-    lines.append("  prompt: %s" % (text["prompt"] or "(empty)"))
     return "\n".join(lines)
 
 
 def goal_update(store, goal_id: str, title: str = None,
                 description: str = None, goal_title: str = None,
-                body: str = None, prompt: str = None) -> str:
+                body: str = None) -> str:
     """Edit an editable (backlog) goal's fields."""
     goal_id = str(goal_id or "").strip()
     if not goal_id:
@@ -254,9 +252,9 @@ def goal_update(store, goal_id: str, title: str = None,
                 f"only {EDITABLE_COLUMN} goals are editable")
 
     if title is None and description is None and goal_title is None \
-            and body is None and prompt is None:
+            and body is None:
         return "error: nothing to update (provide title, description, " \
-               "goal_title, body, or prompt)"
+               "or goal_title/body)"
 
     try:
         if title is not None or description is not None:
@@ -267,8 +265,7 @@ def goal_update(store, goal_id: str, title: str = None,
 
     # Rewrite the goal row when any goal field is given, or when the goal
     # title changed (the goal text title follows the goal title by default).
-    if goal_title is not None or body is not None or prompt is not None \
-            or title is not None:
+    if goal_title is not None or body is not None or title is not None:
         text = read_goal_text(goal.get("goal_db"))
         try:
             write_goal_text(
@@ -276,7 +273,6 @@ def goal_update(store, goal_id: str, title: str = None,
                 goal_title if goal_title is not None
                 else (goal["title"] if title is not None else text["title"]),
                 body if body is not None else text["body"],
-                prompt if prompt is not None else text["prompt"],
             )
         except Exception as exc:  # noqa: BLE001 — degrade to a tool result
             return _error(exc)
@@ -285,7 +281,6 @@ def goal_update(store, goal_id: str, title: str = None,
     lines = ["updated goal:", _fmt_goal_record(goal), "", "goal:"]
     lines.append("  title: %s" % text["title"])
     lines.append("  body: %s" % (text["body"] or "(empty)"))
-    lines.append("  prompt: %s" % (text["prompt"] or "(empty)"))
     return "\n".join(lines)
 
 

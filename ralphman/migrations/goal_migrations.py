@@ -43,9 +43,9 @@ Design notes
 * ``cards.position`` is REAL so reordering within a column is a cheap
   midpoint insert without renumbering the whole column.
 * The ``goal`` table is a single-row table (``id = 1``) holding the goal
-  text in three columns (``title``, ``body``, ``prompt``). A single-row
-  design keeps reads/writes trivial and leaves room for a distinct
-  prompt override without a key/value indirection.
+  text in two columns (``title``, ``body``). A single-row design keeps
+  reads/writes trivial. (The former ``prompt`` column was dead code —
+  the writer always stored ``''`` — and was dropped by migration 6.)
 * ``exported`` is a single-row table (``id = 1``) with a ``last_seq``
   high-water mark, making the log exporter idempotent and restart-safe.
 * ``card_tags.card_id`` is deliberately NOT a foreign key: when a
@@ -183,6 +183,20 @@ def _create_progress_table(conn):
     )
 
 
+@migrations.migration(6, "drop goal prompt column")
+def _drop_goal_prompt_column(conn):
+    # The per-card ``prompt`` column was dead code end to end: the
+    # writer always stored ``''`` and the loop never read it (the real
+    # system prompt is assembled from the instructions layer). SQLite
+    # supports ``DROP COLUMN`` since 3.35; the guard keeps older
+    # SQLite builds working (the column stays, but nothing reads it).
+    row = conn.execute("SELECT sqlite_version()").fetchone()
+    parts = (row[0] or "0").split(".")
+    major, minor = int(parts[0]), int(parts[1])
+    if (major, minor) >= (3, 35):
+        conn.execute("ALTER TABLE goal DROP COLUMN prompt")
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
@@ -190,6 +204,7 @@ GOAL_SCHEMA = migrations.Schema("goal", [
     _create_events_table,
     _create_exported_table,
     _create_progress_table,
+    _drop_goal_prompt_column,
 ])
 
 migrations.register(GOAL_SCHEMA)

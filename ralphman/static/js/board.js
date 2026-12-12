@@ -9,11 +9,11 @@
 //
 // The goal dialog has three tabs (goal 42), in order:
 //   Goal    — the default tab: the full goal body, the latest progress
-//             record, the system prompt (collapsed), tags (editable
-//             inline for backlog cards), links (clicking one opens the
-//             linked goal's dialog) and the comment thread (add allowed
-//             in every column). Body/progress/prompt come from the card
-//             fetch on open; tags/links/comments load on first activation.
+//             record, tags (editable inline for backlog cards), links
+//             (clicking one opens the linked goal's dialog) and the
+//             comment thread (add allowed in every column). Body and
+//             progress come from the card fetch on open; tags/links/
+//             comments load on first activation.
 //   Events  — the goal DB's event thread (replay + live SSE rows).
 //   History — the card's column-transition history.
 //
@@ -67,14 +67,12 @@ function createBoardModule(deps) {
     goalEditTitle: byId("goal-edit-title"),
     goalEditDescription: byId("goal-edit-description"),
     goalEditGoal: byId("goal-edit-goal"),
-    // Goal dialog: the "Goal" tab (goal 42) and its six blocks.
+    // Goal dialog: the "Goal" tab (goal 42) and its blocks.
     goalDetail: byId("goal-detail"),
     goalDetailTitle: byId("goal-detail-title"),
     goalDetailDescription: byId("goal-detail-description"),
     goalDetailBody: byId("goal-detail-body"),
     goalDetailProgress: byId("goal-detail-progress"),
-    goalDetailPrompt: byId("goal-detail-prompt"),
-    goalDetailPromptText: byId("goal-detail-prompt-text"),
     goalDetailTags: byId("goal-detail-tags"),
     goalDetailLinks: byId("goal-detail-links"),
     goalDetailComments: byId("goal-detail-comments"),

@@ -54,7 +54,7 @@ const FEATURES = {
 
 const CARD_G1 = Object.assign({}, FEATURES.features[0].cards[0], {
   description: "", goal_db: "goal-g1.db",
-  goal: { title: "Backlog goal", body: "Do the thing.", prompt: "" },
+  goal: { title: "Backlog goal", body: "Do the thing." },
 });
 
 const EVENTS = {
@@ -176,8 +176,6 @@ function bootBoard(routes) {
     goalDetailDescription: dom.getElementById("goal-detail-description"),
     goalDetailBody: dom.getElementById("goal-detail-body"),
     goalDetailProgress: dom.getElementById("goal-detail-progress"),
-    goalDetailPrompt: dom.getElementById("goal-detail-prompt"),
-    goalDetailPromptText: dom.getElementById("goal-detail-prompt-text"),
     goalDetailTags: dom.getElementById("goal-detail-tags"),
     goalDetailLinks: dom.getElementById("goal-detail-links"),
     goalDetailComments: dom.getElementById("goal-detail-comments"),

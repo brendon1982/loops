@@ -322,7 +322,7 @@ it("a card_deleted event closes the goal dialog", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();

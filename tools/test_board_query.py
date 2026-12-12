@@ -82,8 +82,8 @@ class BoardQuerySelectTests(QueryToolTestCase):
         # Seed the goal row the way goal_create does (a fresh goal's
         # goal table is empty until the goal text is written).
         conn = inspect_connect(card["goal_db"])
-        conn.execute("INSERT OR REPLACE INTO goal (id, title, body, prompt) "
-                     "VALUES (1, 'Alpha', '', '')")
+        conn.execute("INSERT OR REPLACE INTO goal (id, title, body) "
+                     "VALUES (1, 'Alpha', '')")
         conn.commit()
         conn.close()
         result = board_query(self.store, db="goal:%s" % card["id"],

@@ -31,13 +31,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         self.assertEqual(board.latest_version, 13)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
-        self.assertEqual(goal.latest_version, 5)
+        self.assertEqual(goal.latest_version, 6)
 
     def test_board_schema_versions(self):
         self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 13)
 
     def test_goal_schema_versions(self):
-        self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 5)
+        self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 6)
 
 
 if __name__ == "__main__":

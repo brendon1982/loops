@@ -30,12 +30,12 @@ class GoalSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             self.assertEqual(_tables(conn),
                              ["events", "exported", "goal", "iterations",
                               "progress"])
             self.assertEqual(_columns(conn, "goal"),
-                             ["id", "title", "body", "prompt"])
+                             ["id", "title", "body"])
             self.assertEqual(_columns(conn, "iterations"), [
                 "number", "status", "started", "finished", "steps", "tokens"])
             self.assertEqual(_columns(conn, "events"), [
@@ -59,7 +59,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the progress migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(schema.current_version(conn), 6)
             self.assertIn("progress", _tables(conn))
             self.assertEqual(_columns(conn, "progress"),
                              ["id", "text", "updated"])
@@ -70,6 +70,32 @@ class GoalSchemaTests(BoardMigrationsTestCase):
             row = conn.execute(
                 "SELECT text FROM progress WHERE id = 1").fetchone()
             self.assertEqual(row[0], "did the thing")
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_5_drops_prompt_column(self):
+        """A database at v5 (goal still has prompt) steps up to v6."""
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-5.
+            partial = migrations.Schema("goal", schema.migrations[:5])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertIn("prompt", _columns(conn, "goal"))
+
+            # Step up with the full schema: migration 6 drops the column.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 6)
+            self.assertEqual(_columns(conn, "goal"),
+                             ["id", "title", "body"])
+            # The table is still usable after the drop.
+            conn.execute(
+                "INSERT INTO goal (id, title, body) "
+                "VALUES (1, 't', 'b')")
+            row = conn.execute(
+                "SELECT title, body FROM goal WHERE id = 1").fetchone()
+            self.assertEqual(row, ("t", "b"))
         finally:
             conn.close()
 

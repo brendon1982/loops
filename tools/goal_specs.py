@@ -83,7 +83,7 @@ TOOL_SPEC_READ = {
         "name": TOOL_NAME_READ,
         "description": (
             "Read one goal in full: its record, its goal text "
-            "(title/body/prompt), its parent feature, and its most "
+            "(title/body), its parent feature, and its most "
             "recent history rows. Identify the goal by goal_id, or by "
             "a unique title."
         ),
@@ -141,10 +141,6 @@ TOOL_SPEC_CREATE = {
                 "body": {
                     "type": "string",
                     "description": "Goal body text.",
-                },
-                "prompt": {
-                    "type": "string",
-                    "description": "Goal prompt text.",
                 },
                 "column": {
                     "type": "string",
@@ -208,10 +204,6 @@ TOOL_SPEC_UPDATE = {
                 "body": {
                     "type": "string",
                     "description": "New goal body text.",
-                },
-                "prompt": {
-                    "type": "string",
-                    "description": "New goal prompt text.",
                 },
             },
             "required": ["goal_id"],

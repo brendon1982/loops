@@ -27,31 +27,30 @@ def _connect_goal_db(path: str) -> sqlite3.Connection:
 
 
 def read_goal_text(goal_db: str) -> dict:
-    """Return the goal row as {title, body, prompt} (empty when absent)."""
+    """Return the goal row as {title, body} (empty when absent)."""
     if not goal_db or not os.path.isfile(goal_db):
-        return {"title": "", "body": "", "prompt": ""}
+        return {"title": "", "body": ""}
     conn = _connect_goal_db(goal_db)
     try:
         row = conn.execute(
-            "SELECT title, body, prompt FROM goal WHERE id = ?",
+            "SELECT title, body FROM goal WHERE id = ?",
             (GOAL_ROW_ID,),
         ).fetchone()
     finally:
         conn.close()
     if row is None:
-        return {"title": "", "body": "", "prompt": ""}
-    return {"title": row["title"], "body": row["body"],
-            "prompt": row["prompt"]}
+        return {"title": "", "body": ""}
+    return {"title": row["title"], "body": row["body"]}
 
 
-def write_goal_text(goal_db: str, title: str, body: str, prompt: str) -> None:
+def write_goal_text(goal_db: str, title: str, body: str) -> None:
     """Write the goal row (INSERT OR REPLACE at the fixed row id)."""
     conn = _connect_goal_db(goal_db)
     try:
         conn.execute(
-            "INSERT OR REPLACE INTO goal (id, title, body, prompt) "
-            "VALUES (?, ?, ?, ?)",
-            (GOAL_ROW_ID, title, body, prompt))
+            "INSERT OR REPLACE INTO goal (id, title, body) "
+            "VALUES (?, ?, ?)",
+            (GOAL_ROW_ID, title, body))
         conn.commit()
     finally:
         conn.close()

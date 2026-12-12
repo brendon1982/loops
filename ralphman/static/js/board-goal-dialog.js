@@ -252,11 +252,10 @@ function createGoalDialogModule(deps) {
   // -- goal dialog: the "Goal" tab (goal 42) ----------------------------------
   //
   // Blocks, top to bottom: title, description, goal text (body),
-  // latest progress, the system prompt (collapsed), tags, links and
-  // comments. Title/description/body/progress/prompt render from the
-  // card object open() already fetched; tags/links/comments load
-  // lazily on first activation of the tab (and are refetched after a
-  // tag/comment mutation).
+  // latest progress, tags, links and comments. Title/description/
+  // body/progress render from the card object open() already fetched;
+  // tags/links/comments load lazily on first activation of the tab
+  // (and are refetched after a tag/comment mutation).
 
   function renderGoalDetail() {
     const card = state.goalDetailCard;
@@ -265,7 +264,6 @@ function createGoalDialogModule(deps) {
     renderGoalDescription(card);
     renderGoalBody(card);
     renderGoalProgress(card);
-    renderGoalPrompt(card);
     renderGoalTags();
     renderGoalLinks();
     renderGoalComments();
@@ -317,7 +315,7 @@ function createGoalDialogModule(deps) {
     el.goalDetailBody.appendChild(textNode("board-goal-body-text", body));
   }
 
-  // Block 2: the latest progress record (the store keeps one row).
+  // Block 4: the latest progress record (the store keeps one row).
   function renderGoalProgress(card) {
     clear(el.goalDetailProgress);
     const progress = card.progress || {};
@@ -338,15 +336,7 @@ function createGoalDialogModule(deps) {
     }
   }
 
-  // Block 3: the system prompt, collapsed by default (a <details>).
-  function renderGoalPrompt(card) {
-    const prompt = (card.goal && card.goal.prompt) || "";
-    el.goalDetailPrompt.removeAttribute("open");
-    el.goalDetailPromptText.textContent = prompt
-      || "No system prompt recorded.";
-  }
-
-  // Block 4: tag chips. Backlog cards get inline editing (add via a
+  // Block 5: tag chips. Backlog cards get inline editing (add via a
   // small input, remove via a per-chip button); other columns are
   // read-only.
   function renderGoalTags() {
@@ -420,7 +410,7 @@ function createGoalDialogModule(deps) {
     }
   }
 
-  // Block 5: link rows, labelled by kind, opening the linked goal's
+  // Block 6: link rows, labelled by kind, opening the linked goal's
   // dialog on click. Read-only (no create/remove UI).
   const LINK_KIND_LABELS = {
     depends_on: "depends on", blocks: "blocks", related_to: "linked to",
@@ -448,7 +438,7 @@ function createGoalDialogModule(deps) {
     }
   }
 
-  // Block 6: the comment thread (oldest first) plus an add-comment box.
+  // Block 7: the comment thread (oldest first) plus an add-comment box.
   // Comments are annotations, not edits: allowed in every column.
   function renderGoalComments() {
     clear(el.goalDetailComments);
@@ -565,7 +555,6 @@ function createGoalDialogModule(deps) {
       clear(el.goalDetailTags);
       clear(el.goalDetailLinks);
       clear(el.goalDetailComments);
-      el.goalDetailPromptText.textContent = "";
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;

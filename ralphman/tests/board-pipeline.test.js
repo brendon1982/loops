@@ -84,7 +84,7 @@ function pipelineRoutes() {
     { method: "GET", url: "/api/board/cards/g9",
       body: Object.assign({}, goal("g9", "Fix the flake", "todo"), {
         description: "", goal_db: "goal-g9.db",
-        goal: { title: "Fix the flake", body: "Do the thing.", prompt: "" },
+        goal: { title: "Fix the flake", body: "Do the thing." },
       }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
       body: EVENTS },

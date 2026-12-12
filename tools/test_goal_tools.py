@@ -146,11 +146,10 @@ class GoalReadTests(GoalToolTestCase):
     def test_goal_text_included(self):
         goal = self.store.create_card("Alpha")
         from tools.goal_tools import write_goal_text
-        write_goal_text(goal["goal_db"], "Goal title", "Goal body", "Goal prompt")
+        write_goal_text(goal["goal_db"], "Goal title", "Goal body")
         result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("Goal title", result)
         self.assertIn("Goal body", result)
-        self.assertIn("Goal prompt", result)
 
     def test_history_limit_returns_most_recent_rows(self):
         goal = self.store.create_card("Alpha")
@@ -177,11 +176,10 @@ class GoalCreateTests(GoalToolTestCase):
 
     def test_goal_text_fields(self):
         result = goal_create(self.store, title="Goal", goal_title="GT",
-                             body="BODY", prompt="PROMPT")
+                             body="BODY")
         goal = self.store.list_cards()[0]
         text = read_goal_text(goal["goal_db"])
-        self.assertEqual(text, {"title": "GT", "body": "BODY",
-                                "prompt": "PROMPT"})
+        self.assertEqual(text, {"title": "GT", "body": "BODY"})
         self.assertIn("BODY", result)
 
     def test_todo_column_allowed(self):
@@ -223,11 +221,9 @@ class GoalUpdateTests(GoalToolTestCase):
 
     def test_goal_text_update(self):
         goal = self.store.create_card("Alpha")
-        goal_update(self.store, goal_id=goal["id"], body="new body",
-                    prompt="new prompt")
+        goal_update(self.store, goal_id=goal["id"], body="new body")
         text = read_goal_text(goal["goal_db"])
         self.assertEqual(text["body"], "new body")
-        self.assertEqual(text["prompt"], "new prompt")
         # The goal title follows the goal title when only the goal
         # title is edited.
         goal_update(self.store, goal_id=goal["id"], title="Renamed")

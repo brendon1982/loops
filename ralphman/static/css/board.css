@@ -428,7 +428,7 @@
   word-break: break-word;
 }
 
-/* The goal dialog's "Goal" tab (goal 42): body, progress, prompt,
+/* The goal dialog's "Goal" tab (goal 42): body, progress,
    tags, links and comments. The container is a .board-dialog-section;
    the blocks stack inside it. */
 
@@ -441,8 +441,7 @@
 }
 
 .board-goal-body-text,
-.board-goal-progress-text,
-.board-goal-prompt pre {
+.board-goal-progress-text {
   margin: 4px 0 0;
   font-size: 0.8rem;
   white-space: pre-wrap;
@@ -458,12 +457,6 @@
 .board-goal-empty {
   margin: 4px 0 0;
   font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.board-goal-prompt summary {
-  cursor: pointer;
-  font-size: 0.78rem;
   color: var(--muted);
 }
 

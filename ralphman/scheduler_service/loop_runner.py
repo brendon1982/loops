@@ -127,7 +127,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     conn = sqlite_conn.connect(goal_db, mode="reader")
     try:
         row = conn.execute(
-            "SELECT title, body, prompt FROM goal WHERE id = 1").fetchone()
+            "SELECT title, body FROM goal WHERE id = 1").fetchone()
     finally:
         conn.close()
     goal_text = ""

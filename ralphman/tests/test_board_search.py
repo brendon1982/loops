@@ -62,8 +62,8 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         conn = inspect_connect(card["goal_db"])
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO goal (id, title, body, prompt) "
-                "VALUES (1, ?, ?, '')", (title, body))
+                "INSERT OR REPLACE INTO goal (id, title, body) "
+                "VALUES (1, ?, ?)", (title, body))
             conn.commit()
         finally:
             conn.close()

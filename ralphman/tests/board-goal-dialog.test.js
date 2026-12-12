@@ -83,7 +83,7 @@ it("opening a non-backlog goal hides the edit form", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -131,7 +131,7 @@ it("opening a goal replays its events into the thread", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -147,7 +147,7 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -171,7 +171,7 @@ it("appends live SSE card events and dedupes by seq", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -194,7 +194,7 @@ it("attaches the card channel while a goal is selected and the board channel oth
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -210,7 +210,7 @@ it("shows the thinking indicator for running kinds and clears it on terminal kin
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -229,7 +229,7 @@ it("the goal dialog's history tab renders transitions, reasons and timestamps", 
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
   ]);
@@ -255,7 +255,7 @@ it("history rows show exit status and error when present", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: [
       { id: 1, card_id: "g3", from_column: "todo", to_column: "failed",
@@ -278,7 +278,7 @@ it("an empty history shows a placeholder", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: [] } },
   ]);
@@ -295,7 +295,7 @@ it("closing the goal dialog hides it", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
   await board.refresh();
@@ -336,7 +336,7 @@ it("the Goal tab renders the progress record and its timestamp", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" },
+        { goal: { title: "Wip goal", body: "" },
           progress: { text: "Halfway there.", updated: 500 } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
   ]);
@@ -356,28 +356,12 @@ it("an empty progress record shows the empty state", async () => {
     .toContain("No progress recorded yet.");
 });
 
-it("the system prompt renders collapsed inside a disclosure", async () => {
-  setup([
-    { method: "GET", url: "/api/board/features", body: FEATURES },
-    { method: "GET", url: "/api/board/cards/g3",
-      body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "You are Ralph." } }) },
-    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
-  ]);
-  await board.refresh();
-  await board.openGoal("g3");
-  const disclosure = dom.getElementById("goal-detail-prompt");
-  expect(disclosure.getAttribute("open")).toBe(null);
-  expect(dom.getElementById("goal-detail-prompt-text").textContent)
-    .toContain("You are Ralph.");
-});
-
 it("the Goal tab loads tags, links and comments on activation", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: ["ui", "bug"] } },
     { method: "GET", url: "/api/board/cards/g3/links", body: { links: [
@@ -467,7 +451,7 @@ it("clicking a link row opens the linked goal's dialog", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
     { method: "GET", url: "/api/board/cards/g3/links", body: { links: [
@@ -497,7 +481,7 @@ it("adding a comment posts to the comments endpoint and refreshes the thread", a
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
     { method: "GET", url: "/api/board/cards/g3/links", body: { links: [] } },
@@ -540,7 +524,7 @@ it("the Events and History tabs still work from the Goal tab", async () => {
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "", prompt: "" } }) },
+        { goal: { title: "Wip goal", body: "" } }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
   ]);

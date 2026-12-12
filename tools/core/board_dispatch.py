@@ -89,13 +89,13 @@ _BOARD_CORE_DISPATCH = {
     "goal_create": lambda store, a: goal_create(
         store, title=a.get("title", ""), description=a.get("description"),
         goal_title=a.get("goal_title"), body=a.get("body"),
-        prompt=a.get("prompt"), column=a.get("column"),
+        column=a.get("column"),
         workspace=a.get("workspace"), instance=a.get("instance"),
         position=a.get("position"), feature_id=a.get("feature_id")),
     "goal_update": lambda store, a: goal_update(
         store, goal_id=a.get("goal_id", ""), title=a.get("title"),
         description=a.get("description"), goal_title=a.get("goal_title"),
-        body=a.get("body"), prompt=a.get("prompt")),
+        body=a.get("body")),
     "goal_delete": lambda store, a: goal_delete(
         store, goal_id=a.get("goal_id", "")),
     "goal_move": lambda store, a: goal_move(
