@@ -61,11 +61,7 @@ byte-for-byte the same surface as before.
 
 ## Current state / next step
 
-The mixin split (feature_state/pipeline) was verified after the
-first commit: coordinator tests (46 + 18) OK and the full suite
-(1524 tests) PASS with the final layout. The mixin-split changes to
-`core.py`, `feature_state.py`, `pipeline.py`, and `PROGRESS.md` are
-still uncommitted in the working tree (the earlier commit contains
-the pre-mixin layout). Next iteration: commit the working-tree
-changes with a message describing the mixin split, then output
-`<promise>COMPLETE</promise>`.
+DONE. The mixin-split changes were re-verified (coordinator tests
+46 + 18 OK; full suite 1524 tests PASS) and committed as
+`20b1d9b Split Coordinator class into feature_state/pipeline mixins
+(pure refactor)`. The working tree is clean; the goal is complete.
