@@ -76,10 +76,6 @@
   margin-bottom: 0.5rem;
   padding: 6px 10px;
   background: var(--hover-bg);
-  /* Goal 57: same containment as .chat-message — event lists can grow
-     large; nothing measures these items programmatically. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
 }
 
 /* Severity styling per event kind, mirroring the board/chat language:

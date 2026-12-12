@@ -74,13 +74,6 @@
   padding: 8px 12px;
   background: var(--hover-bg);
   border: 1px solid var(--border);
-  /* Goal 57: skip layout/paint/style work for off-screen messages.
-     The `auto` keyword in contain-intrinsic-size lets the browser
-     remember each message's last-rendered size, keeping scrollbars
-     stable with variable-height content. 200px is the starting
-     estimate for an unrendered message. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
 }
 
 .chat-message-user {
