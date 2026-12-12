@@ -47,7 +47,6 @@ ALLOWLIST = {
     "ralphman/migrations/registry.py",
     "ralphman/scheduler_service.py",
     "ralphman/settings.py",
-    "ralphman/tests/test_board_api.py",
     "ralphman/tests/test_board_migrations.py",
     "ralphman/tests/test_chat_endpoints.py",
     "ralphman/tests/test_chats.py",

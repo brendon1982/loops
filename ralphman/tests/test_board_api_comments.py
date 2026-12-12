@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Card comment endpoint tests for the board API (``board_api/tags.py``
+route bodies): comment reads and the goal 41 add endpoint.
+
+Split out of the former ``test_board_api.py`` (goal: split by route
+group, mirroring the ``ralphman/board_api/`` package layout). The shared
+HTTP harness lives in ``board_api_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_board_api_comments -v
+"""
+
+import unittest
+
+from board_api_helpers import (  # noqa: F401
+    BoardApiTestCase,
+    UNKNOWN_ID,
+    _request,
+)
+
+# ``board_api_helpers`` puts the ralphman package on sys.path; import
+# the runtime modules after it so the plain-name imports resolve.
+import paths  # noqa: E402
+import events_log  # noqa: E402
+
+
+class BoardApiCommentsTest(BoardApiTestCase):
+
+    def test_card_comments_happy_path(self):
+        card = self._create_card()
+        store = paths.get_board_store()
+        store.add_comment(card["id"], "user", "first")
+        store.add_comment(card["id"], "assistant", "second")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        comments = body["comments"]
+        self.assertEqual([c["text"] for c in comments], ["first", "second"])
+        self.assertEqual([c["author"] for c in comments],
+                         ["user", "assistant"])
+        self.assertEqual([c["card_id"] for c in comments],
+                         [card["id"]] * 2)
+
+    def test_card_comments_empty(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(body["comments"], [])
+
+    # -- POST /api/board/cards/<id>/comments (goal 41) -----------------------
+
+    def test_post_comment_happy_path(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "looks good", "author": "alice"})
+        self.assertEqual(status, 201)
+        self.assertEqual(body["card_id"], card["id"])
+        self.assertEqual(body["text"], "looks good")
+        self.assertEqual(body["author"], "alice")
+        # The comment shows up in the Goal 40 comments endpoint.
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual([c["text"] for c in body["comments"]],
+                         ["looks good"])
+
+    def test_post_comment_default_author(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "hi"})
+        self.assertEqual(status, 201)
+        self.assertEqual(body["author"], "user")
+
+    def test_post_comment_empty_text_is_400(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "   "})
+        self.assertEqual(status, 400)
+        self.assertIn("empty", body["error"])
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {})
+        self.assertEqual(status, 400)
+
+    def test_post_comment_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/comments" % UNKNOWN_ID, "POST",
+            {"text": "hi"})
+        self.assertEqual(status, 404)
+
+    def test_post_comment_publishes_board_event(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/comments" % card["id"], "POST",
+            {"text": "note"})
+        self.assertEqual(status, 201)
+        rows = events_log.read_events("test", after_seq=0,
+                                      channel="board")
+        comment_events = [r for r in rows
+                          if r["payload"].get("cardId") == card["id"]
+                          and "comment" in r["payload"]]
+        self.assertEqual(len(comment_events), 1)
+        payload = comment_events[0]["payload"]
+        self.assertEqual(payload["cardId"], card["id"])
+        self.assertEqual(payload["comment"]["id"], body["id"])
+        self.assertEqual(payload["comment"]["text"], "note")
+
+
+if __name__ == "__main__":
+    unittest.main()

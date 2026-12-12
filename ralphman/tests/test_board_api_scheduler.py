@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Scheduler endpoint tests for the board API (the ``/api/scheduler/*``
+routes handled in ``server.py``): status/start/stop lifecycle and the
+blocked-card report.
+
+Split out of the former ``test_board_api.py`` (goal: split by route
+group). The shared HTTP harness lives in ``board_api_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_board_api_scheduler -v
+"""
+
+import unittest
+
+from board_api_helpers import (  # noqa: F401
+    BoardApiTestCase,
+    _request,
+)
+
+# ``board_api_helpers`` puts the ralphman package on sys.path; import
+# the runtime modules after it so the plain-name imports resolve.
+import paths  # noqa: E402
+
+
+class BoardApiSchedulerTest(BoardApiTestCase):
+
+    # -- scheduler endpoints --------------------------------------------------
+
+    def test_scheduler_status_start_stop(self):
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["running"])
+        self.assertIsNone(body["currentCardId"])
+
+        status, body = _request(self.base + "/api/scheduler/start", "POST")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertTrue(body["running"])
+
+        # Starting twice is a 409.
+        status, body = _request(self.base + "/api/scheduler/start", "POST")
+        self.assertEqual(status, 409)
+        self.assertFalse(body["ok"])
+
+        status, body = _request(self.base + "/api/scheduler/stop", "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertFalse(body["running"])
+
+        # Stopping when not running is a 409.
+        status, body = _request(self.base + "/api/scheduler/stop", "DELETE")
+        self.assertEqual(status, 409)
+        self.assertFalse(body["ok"])
+
+    def test_scheduler_status_reports_blocked_cards(self):
+        store = paths.get_board_store()
+        dep = store.create_card("Dependency", column="todo")
+        dependent = store.create_card("Dependent", column="todo")
+        store.add_link(dependent["id"], dep["id"], "depends_on")
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertEqual(status, 200)
+        self.assertIn("blockedCards", body)
+        self.assertEqual([entry["id"] for entry in body["blockedCards"]],
+                         [dependent["id"]])
+        entry = body["blockedCards"][0]
+        self.assertEqual(entry["title"], "Dependent")
+        self.assertEqual(entry["blockedBy"],
+                         [{"id": dep["id"], "title": "Dependency"}])
+        # Once the dependency is done, nothing is blocked.
+        store.move_card(dep["id"], "done", reason="user")
+        status, body = _request(self.base + "/api/scheduler/status")
+        self.assertEqual(body["blockedCards"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

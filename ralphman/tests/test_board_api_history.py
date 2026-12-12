@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Board history endpoint tests for the board API (``board_api/features.py``
+``board_history`` route body plus per-card history reads): card history
+ordering, history survival after deletion, board-wide history paging,
+and scheduler-driven history rows.
+
+Split out of the former ``test_board_api.py`` (goal: split by route
+group, mirroring the ``ralphman/board_api/`` package layout). The shared
+HTTP harness lives in ``board_api_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_board_api_history -v
+"""
+
+import time
+import unittest
+
+from board_api_helpers import (  # noqa: F401
+    BoardApiTestCase,
+    _FakeResult,
+    _request,
+)
+
+# ``board_api_helpers`` puts the ralphman package on sys.path; import
+# the runtime modules after it so the plain-name imports resolve.
+import paths  # noqa: E402
+import scheduler as scheduler_module  # noqa: E402
+
+
+class BoardApiHistoryTest(BoardApiTestCase):
+
+    # -- history endpoints --------------------------------------------------
+
+    def test_card_history_oldest_first(self):
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+        self._move(card["id"], column="done")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/history" % card["id"])
+        self.assertEqual(status, 200)
+        history = body["history"]
+        self.assertEqual(len(history), 3)
+        self.assertEqual([h["to_column"] for h in history],
+                         ["backlog", "todo", "done"])
+        self.assertEqual([h["reason"] for h in history],
+                         ["create", "user", "user"])
+        ids = [h["id"] for h in history]
+        self.assertEqual(ids, sorted(ids))  # oldest first
+
+    def test_card_history_survives_deletion(self):
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+        status, _ = _request(self.base + "/api/board/cards/%s" % card["id"],
+                             "DELETE")
+        self.assertEqual(status, 200)
+        status, body = _request(
+            self.base + "/api/board/cards/%s/history" % card["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["history"]), 2)
+
+    def test_board_history_newest_first_with_paging(self):
+        a = self._create_card("A")
+        b = self._create_card("B")
+        self._move(a["id"], column="todo")
+        self._move(b["id"], column="todo")
+        self._move(a["id"], column="done")
+        # Rows: a-create, b-create, a->todo, b->todo, a->done (5 total).
+        status, body = _request(self.base + "/api/board/history")
+        self.assertEqual(status, 200)
+        history = body["history"]
+        self.assertEqual(len(history), 5)
+        ids = [h["id"] for h in history]
+        self.assertEqual(ids, sorted(ids, reverse=True))  # newest first
+        self.assertEqual(history[0]["to_column"], "done")
+        # Paging: limit + offset.
+        status, body = _request(self.base + "/api/board/history?limit=2&offset=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["history"]), 2)
+        self.assertEqual(body["history"][0]["id"], ids[1])
+        self.assertEqual(body["history"][1]["id"], ids[2])
+
+    def test_board_history_bad_params_are_400(self):
+        status, _ = _request(self.base + "/api/board/history?limit=abc")
+        self.assertEqual(status, 400)
+        status, _ = _request(self.base + "/api/board/history?offset=x")
+        self.assertEqual(status, 400)
+
+    def test_history_rows_after_loop_outcomes(self):
+        """Scheduler-driven moves record history with scheduler reasons."""
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+
+        def fake_runner(card_arg, cancel_event):
+            return _FakeResult("complete")
+
+        paths.scheduler = scheduler_module.Scheduler(
+            paths.get_board_store(), fake_runner, poll_interval=0.05)
+        paths.scheduler.start()
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if paths.get_board_store().get_card(card["id"])["column"] == "done":
+                break
+            time.sleep(0.02)
+        paths.scheduler.stop()
+        paths.scheduler = None
+        status, body = _request(
+            self.base + "/api/board/cards/%s/history" % card["id"])
+        self.assertEqual(status, 200)
+        history = body["history"]
+        self.assertEqual([h["to_column"] for h in history],
+                         ["backlog", "todo", "wip", "done"])
+        self.assertEqual([h["reason"] for h in history],
+                         ["create", "user", "scheduler", "scheduler"])
+        self.assertEqual(history[-1]["exit_status"], "complete")
+
+
+if __name__ == "__main__":
+    unittest.main()

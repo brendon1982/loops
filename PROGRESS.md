@@ -1,21 +1,44 @@
 # Progress
 
-## Goal: Enforce the file-size guardrail with a test — COMPLETE
+## Goal: Split ralphman/tests/test_board_api.py — DONE (committed 42ddb90)
 
-- Added `tests/test_file_size_guardrail.py`:
-  - Walks all Python files in the repo (excluding `__pycache__`, `.venv`,
-    `node_modules`, vendored dirs) and fails if any file exceeds 500 lines
-    unless it is in the allowlist. Failure message names the file, its line
-    count, and points at AGENTS.md.
-  - `ALLOWLIST` contains the 20 currently-oversized files (generated via
-    `find . -name "*.py" ... | xargs wc -l`, filtered > 500 lines), with a
-    comment that entries must be removed as split goals land and new
-    entries are not allowed.
-  - Extra test `test_allowlist_contains_no_stale_entries` ensures the
-    allowlist only shrinks (entries must still exist and still be oversized).
-- Verified: new test passes; a temporary 501-line dummy file made it fail
-  (then deleted); full suite passes (89 modules / 1556 tests, JS 18 files,
-  0 failures).
-- Updated `AGENTS.md` "File size limit" section with a bullet noting the
-  limit is enforced by `tests/test_file_size_guardrail.py` and the
-  allowlist only shrinks.
+### This iteration
+
+- Inventoried the 913-line `ralphman/tests/test_board_api.py` (62 tests,
+  one `BoardApiTest` class with a shared ThreadingHTTPServer harness).
+- Created `ralphman/tests/board_api_helpers.py` (222 lines): shared
+  harness (`BoardApiTestCase`, `_request`, `UNKNOWN_ID`, `_FakeResult`,
+  `_create_card`/`_move`/`_write_goal_events`/`_write_iterations`/
+  `_write_progress`/`_start_fake_scheduler` helpers).
+- Split the tests into 7 route-group modules (test names unchanged):
+  - `test_board_api_cards.py` (265 lines) — snapshot, card CRUD, move, stop
+  - `test_board_api_goal_db.py` (111) — events paging, iterations, progress
+  - `test_board_api_tags.py` (135) — tag GET/POST
+  - `test_board_api_links.py` (66) — links GET
+  - `test_board_api_comments.py` (109) — comments GET/POST
+  - `test_board_api_history.py` (113) — card/board history
+  - `test_board_api_scheduler.py` (73) — /api/scheduler/* routes
+- Deleted `ralphman/tests/test_board_api.py`.
+- Removed `ralphman/tests/test_board_api.py` from the ALLOWLIST in
+  `tests/test_file_size_guardrail.py`.
+- Fixed import ordering in the new modules (runtime modules like `paths`
+  must be imported *after* `board_api_helpers`, which sets up sys.path).
+
+### Verification (all run)
+
+- `python run_tests.py board_api --python-only`: PASS — 7 modules, 62
+  tests, 0 failures (same count as before the split).
+- `python run_tests.py --python-only`: PASS — 95 modules, 1556 tests,
+  0 failures.
+- `tests.test_file_size_guardrail`: PASS.
+- All new files are under the 500-line limit.
+
+### Final step (this iteration)
+
+- Re-verified: `python run_tests.py board_api --python-only` → 7 modules,
+  62 tests, 0 failures; `python -m unittest tests.test_file_size_guardrail`
+  → OK; all new files under 500 lines.
+- Committed as `42ddb90` ("Split ralphman/tests/test_board_api.py into
+  per-route-group modules"). The untracked `goals/` directory contains
+  goal-definition files that were never tracked in git history; left
+  untracked, consistent with prior iterations.
