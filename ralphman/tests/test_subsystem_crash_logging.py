@@ -120,8 +120,14 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
         finally:
             scheduler.stop()
         self.assertEqual(runner.calls, [card["id"]])
-        # The card is stranded in wip: startup recovery owns it.
-        self.assertEqual(self.store.get_card(card["id"])["column"], "wip")
+        # Goal 78: the crash guard stamps the in-flight card instead of
+        # leaving it stranded in wip — it lands in failed with the
+        # one-line error summary (the full traceback stays in the log).
+        stamped = self.store.get_card(card["id"])
+        self.assertEqual(stamped["column"], "failed")
+        self.assertEqual(stamped["exit_status"], "failed")
+        self.assertEqual(stamped["error"],
+                         "KeyboardInterrupt: lifecycle exploded")
 
     def test_run_card_crash_logs_critical_with_card_id(self):
         card = self.make_todo("crasher")

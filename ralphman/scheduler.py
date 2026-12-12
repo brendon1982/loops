@@ -242,9 +242,54 @@ class Scheduler:
                         break
                     continue
                 self._run_card(card)
-        except BaseException:
+        except BaseException as exc:
+            # Goal 78: the card gets the one-line summary, the log gets
+            # the full traceback. Stamp the in-flight card first (so the
+            # board shows the real cause immediately), then log. The
+            # stamp is best-effort by contract, but the guard itself
+            # must never raise — a broken stamp falls back to the
+            # log-only path.
+            try:
+                self._stamp_inflight_card(exc)
+            except Exception as stamp_exc:  # noqa: BLE001 - never raise
+                logger.warning("could not stamp in-flight card: %s",
+                               stamp_exc)
             logger.critical("scheduler thread died", exc_info=True)
             raise
+
+    def _stamp_inflight_card(self, exc: BaseException) -> None:
+        """Move the in-flight card to ``failed`` with a one-line error.
+
+        Goal 78: when the scheduler thread dies while a card is in
+        flight, the card used to be stranded in ``wip`` with no record
+        of what killed the loop — the only evidence was the canned
+        startup-recovery stamp on the *next* server start. This guard
+        stamps the card immediately with ``"<ExcType>: <message>"``
+        (one line, never a traceback — the full traceback stays in the
+        critical log record).
+
+        Best-effort by design: if the crash *was* a database failure
+        (corruption, locked db, disk full) the reporting write fails
+        too, so the whole stamp is wrapped — on failure a warning is
+        logged and the log-only path stands. The guard must never
+        raise. Startup recovery (:meth:`recover`) remains the backstop
+        for process-level deaths where no in-process handler can run.
+        """
+        with self._lock:
+            card_id = self._current_card_id
+            self._current_card_id = None
+        if card_id is None:
+            return
+        error = "%s: %s" % (type(exc).__name__, exc)
+        try:
+            self.store.move_card(card_id, "failed", reason="scheduler",
+                                 exit_status="failed", error=error)
+            self._set_card_fields(card_id, finished_at=time.time(),
+                                  exit_status="failed", error=error)
+            publish_card_moved(self.store, card_id)
+        except Exception as stamp_exc:  # noqa: BLE001 - never raise here
+            logger.warning("could not stamp in-flight card %s: %s",
+                           card_id, stamp_exc)
 
     def _next_todo_card(self) -> dict | None:
         """Return the lowest-position *eligible* to-do card, or None.
@@ -304,8 +349,11 @@ class Scheduler:
         """Move one card to wip, run its loop, apply the lifecycle rules.
 
         An exception escaping here propagates to the outer guard in
-        :meth:`_run` (log-and-reraise); the card is left in ``wip`` and
-        startup recovery owns it.
+        :meth:`_run` (log-and-reraise). Goal 78: the guard stamps the
+        in-flight card with a one-line error summary before logging,
+        so the board shows the real cause immediately; startup
+        recovery (:meth:`recover`) remains the backstop for process
+        deaths where no in-process handler can run.
         """
         card_id = card["id"]
         self.store.move_card(card_id, "wip", reason="scheduler")
@@ -318,16 +366,29 @@ class Scheduler:
         try:
             result = self._run_in_worker(card, cancel_event)
         except BaseException:
+            # Goal 78: the runner died while the card was in flight —
+            # _current_card_id stays set so the guard in _run stamps
+            # the card with the real error.
             logger.critical("scheduler: card %s todo->wip run crashed",
                             card_id, exc_info=True)
             raise
         finally:
             with self._lock:
                 self._cancel_event = None
-                self._current_card_id = None
+                # Goal 78: _current_card_id is deliberately NOT cleared
+                # here — the crash guard in _run reads it to stamp the
+                # in-flight card. It is cleared by the guard itself
+                # (after the stamp) and by _apply_result on success.
         try:
             self._apply_result(card_id, result)
         except BaseException:
+            # Goal 78: do NOT clear the in-flight marker here. The
+            # lifecycle move may have partially succeeded, but the
+            # card is still in ``wip`` (the move is the first statement
+            # of every branch in _apply_result), so the guard in _run
+            # stamps it with the real error — a failed stamp is
+            # harmless (the card is already failed) and a successful
+            # one is exactly what the board needs.
             logger.critical("scheduler: card %s wip->lifecycle apply "
                             "crashed", card_id, exc_info=True)
             raise
@@ -368,6 +429,11 @@ class Scheduler:
         """Move the card per the engine's exit status."""
         status = getattr(result, "status", None)
         now = time.time()
+        # Goal 78: the lifecycle move resolves the card. The in-flight
+        # marker is cleared only AFTER the move succeeds — a crash
+        # before/at the move must leave the marker set so the guard in
+        # _run stamps the card with the real error instead of leaving
+        # it stranded in wip.
         if status == "complete":
             self.store.move_card(card_id, "done", reason="scheduler",
                                  exit_status="complete")
@@ -375,6 +441,8 @@ class Scheduler:
                                   exit_status="complete", error=None)
             publish_card_moved(self.store, card_id)
             self._notify_done(card_id)
+            with self._lock:
+                self._current_card_id = None
         elif status == "stopped":
             self.store.move_card(card_id, "failed", reason="stop",
                                  exit_status="stopped")
@@ -382,6 +450,8 @@ class Scheduler:
                                   exit_status="stopped", error=None)
             publish_card_moved(self.store, card_id)
             self._notify_failed(card_id)
+            with self._lock:
+                self._current_card_id = None
         else:
             error = getattr(result, "error", "") or "loop failed"
             self.store.move_card(card_id, "failed", reason="scheduler",
@@ -390,6 +460,8 @@ class Scheduler:
                                   exit_status="failed", error=error)
             publish_card_moved(self.store, card_id)
             self._notify_failed(card_id)
+            with self._lock:
+                self._current_card_id = None
 
     def _notify_done(self, card_id: str) -> None:
         """Call the ``on_card_done`` hook (coordinator rollup, goal 14).
