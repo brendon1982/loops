@@ -20,6 +20,28 @@ markers); it does not repeat it. Follow these conventions in every task.
 - When splitting, keep it mechanical: move code without changing behavior
   (see pure-refactor discipline below).
 
+### When a file is over the limit
+
+The size limit is never a license to reduce coverage or contort code.
+The only acceptable moves are:
+
+1. **Trim comments/docstrings** — remove redundancy, not information.
+2. **Split the file mechanically by area** — move cohesive groups into
+   sibling modules (the repo's precedent: `test_chat_engine.py` was
+   split into per-area test modules sharing `chat_engine_helpers.py`).
+3. **Move code/tests to a module where they cohesively belong** — the
+   justification must be cohesion, not line count.
+
+What is **not** acceptable:
+
+- **Never delete tests to reduce line count.**
+- **Never merge a test's assertions into an unrelated test** to save
+  lines — that hides the deletion and buries coverage in the wrong
+  module.
+- Landing "exactly at the limit" is a smell: it means you were
+  optimizing for the metric, not the structure. Prefer a real split
+  over squeezing.
+
 ## Pure-refactor discipline
 
 When a goal says "pure refactor", all of the following must hold:
@@ -45,6 +67,13 @@ When a goal says "pure refactor", all of the following must hold:
   skip, loosen, or rewrite a test's expectations just to get green. If a
   test fails, diagnose whether the code or the test is wrong and fix
   accordingly.
+- **Never delete a test — or fold its assertions into an unrelated
+  test — to bring a file under the size limit.** A test may only be
+  removed when its scenario *and every assertion* are provably covered
+  by a named surviving test, cited in the commit message. "Duplicate
+  coverage" without naming the surviving test and showing the assertion
+  there is not an acceptable justification. Moving a test between
+  modules requires a cohesion justification, not a line-count one.
 - Use the project's test runner (`run_tests.py` / `run_tests_parallel.py`)
   rather than ad-hoc invocations when running the full suite.
 
@@ -55,6 +84,10 @@ When a goal says "pure refactor", all of the following must hold:
   progress.
 - Write a **concise, descriptive commit message** (e.g. what was split or
   changed and why it is safe).
+- If a commit's diff **removes a test**, the message must name the
+  surviving test that covers the same scenario and show that each
+  assertion is present there. Vague claims like "duplicate coverage"
+  are not sufficient.
 - **Never push to a remote** or publish anything; a local commit is
   sufficient.
 - Leave the workspace in a state the next iteration can verify:

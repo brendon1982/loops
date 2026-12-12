@@ -73,9 +73,13 @@ class FileSizeGuardrailTests(unittest.TestCase):
             self.fail(
                 f"{len(offenders)} Python file(s) exceed the {MAX_LINES}-line "
                 f"limit:\n{listing}\n\n"
-                "Split the file or, if it is a legacy oversized file being "
-                "grandfathered, see AGENTS.md ('File size limit'). New "
-                "allowlist entries are not allowed; the allowlist only "
+                "Acceptable fixes: trim comments/docstrings, split the file "
+                "mechanically by area, or move code/tests to a module where "
+                "they cohesively belong (see AGENTS.md, 'File size limit'). "
+                "If the file contains tests: do NOT delete tests or merge "
+                "their assertions into unrelated tests to reduce line count "
+                "— that violates the test-discipline rules in AGENTS.md. "
+                "New allowlist entries are not allowed; the allowlist only "
                 "shrinks as split goals land."
             )
 
