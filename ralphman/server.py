@@ -373,6 +373,12 @@ def main():
     # shutdown race is revived now, not after the first interval.
     scheduler_service.start_watchdog()
     scheduler_service.run_watchdog_pass()
+    # Stuck-chat recovery: one bounded sweep right after the startup
+    # watchdog pass — a chat claimed by a consumer that died in a
+    # previous run (claimed-but-untitled, or unclaimed with a lost
+    # publish) is released and re-enqueued for the live consumer.
+    # The watchdog's timer pass runs the same sweep every interval.
+    scheduler_service.run_stuck_chat_sweep()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()

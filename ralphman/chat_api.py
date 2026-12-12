@@ -270,9 +270,17 @@ def send_chat_message(chat_id: str, text: str) -> dict:
             # completed turn either.
             try:
                 chat_classifier.maybe_classify_chat(store, chat_id, settings)
-            except Exception as exc:  # noqa: BLE001 - never touch the turn
-                print("chat classify dispatch %s failed: %s" % (chat_id, exc),
-                      file=sys.stderr, flush=True)
+            except Exception:  # noqa: BLE001 - never touch the turn
+                # Logging discipline: the server does not capture
+                # stderr, so the failure must reach the log with a
+                # traceback. The turn is already completed; the cheap
+                # guard passes on the next turn of the same chat
+                # (``classified = 0``), so a lost publish is
+                # best-effort retried there — and the startup /
+                # watchdog stuck-chat sweep re-enqueues it meanwhile.
+                logger.error(
+                    "chat classify dispatch %s failed", chat_id,
+                    exc_info=True)
         except chat_engine.TurnCancelled:
             # The engine already published turn_cancelled on its exit path.
             turn.state = "cancelled"

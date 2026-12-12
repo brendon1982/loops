@@ -219,6 +219,18 @@ def run_watchdog_pass() -> list:
     return consumer_watchdog.run_watchdog_pass()
 
 
+def run_stuck_chat_sweep() -> list:
+    """One immediate stuck-chat sweep (startup hygiene).
+
+    Recovers chats a dead consumer left stuck (claimed-but-untitled,
+    or unclaimed with a lost publish) by releasing the claim and
+    re-enqueuing the job. Called once at server start right after the
+    startup watchdog pass; the watchdog's timer pass runs it again
+    every interval (the sweep is idempotent).
+    """
+    return consumer_watchdog.run_stuck_chat_sweep()
+
+
 def get_log_exporter() -> log_exporter_module.LogExporter:
     """Return the module-level LogExporter, constructing it on first use.
 

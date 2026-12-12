@@ -36,6 +36,15 @@ Design (decided per the goal)
   server start (after the consumers are wired) so a consumer that died
   during a previous shutdown race is revived immediately instead of
   after the first interval.
+* **Stuck-chat sweep on the timer** — the same pass also runs
+  ``chat_classifier.sweep_stuck_chats`` (the chat subsystem's stuck
+  state: a chat claimed by a dead thread is exactly that state).
+  Decision (per the goal): the sweep runs on the watchdog's timer
+  alongside the watchdog pass, NOT wired into the restart path — the
+  sweep is subsystem-specific (chat classification), the watchdog is
+  deliberately subsystem-agnostic, and the sweep is cheap and
+  idempotent (one bounded pass per interval; a duplicate job loses the
+  claim guard).
 * **Observability** — ``watchdog_status()`` exposes the verdict: the
   per-subsystem restart counters and the last restart time, surfaced
   through ``scheduler_status()`` as ``watchdog``.
@@ -193,7 +202,8 @@ def _restart_count(name: str) -> int:
 class ConsumerWatchdog(ThreadedService):
     """The periodic liveness check: a :class:`ThreadedService` of its own.
 
-    Its work pass is :func:`run_watchdog_pass`; it is excluded from the
+    Its work pass is :func:`run_watchdog_pass` plus the stuck-chat
+    sweep (:func:`run_stuck_chat_sweep`); it is excluded from the
     registry (the watchdog never watches itself). The process-wide
     singleton lives in ``paths.consumer_watchdog`` (built by
     ``scheduler_service.start_watchdog``) so ``configure()`` and the
@@ -207,3 +217,24 @@ class ConsumerWatchdog(ThreadedService):
 
     def _work_once(self) -> None:
         run_watchdog_pass()
+        run_stuck_chat_sweep()
+
+
+def run_stuck_chat_sweep() -> list[str]:
+    """One bounded stuck-chat sweep for the chat subsystem.
+
+    Delegates to :func:`chat_classifier.sweep_stuck_chats` against the
+    module-level chat store and the default durable log. Called from
+    the watchdog's timer pass (and once at server start, right after
+    the startup watchdog pass). A failure is logged and swallowed: the
+    watchdog must survive a broken sweep, and the sweep itself is
+    idempotent (the next pass retries).
+    """
+    try:
+        from ralphman import chat_classifier
+        import paths
+        return chat_classifier.sweep_stuck_chats(paths.get_chat_store())
+    except Exception:  # noqa: BLE001 - the watchdog must survive
+        logger.error("consumer watchdog: stuck-chat sweep failed",
+                     exc_info=True)
+        return []

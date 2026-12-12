@@ -1,66 +1,68 @@
-# Consumer liveness watchdog: dead consumer threads must be revived
+# Stuck-chat recovery: chats left unclassified by a dead consumer
 
-A consumer thread that dies for any reason (the ack-hardening goal
-covers the known cause; a future bug or an OS-level failure can still
-kill one) is never restarted. `ThreadedService.start()` refuses to
-start a second thread while the first is alive, and nothing ever
-checks whether the thread is alive after it exits. The result is a
-silent, permanent stall: the durable queue accumulates rows, the
-cursor freezes, and user-visible features (chat auto-rename, watch
-notifications, pipeline runs) stop working with no error surfaced
-anywhere except one critical log line at death time.
+The auto-classifier's once-per-chat guard is a DB column
+(`chats.classified`), and the claim (`claim_classification`) sets it
+atomically before the model call. When a consumer thread dies between
+claim and rename — or when the durable job is never read because the
+consumer is dead — the chat is left in a stuck state:
 
-## 1. Registry of live consumers
+- `classified = 1` but the title is still the default (claimed, never
+  renamed): the cheap guard in `maybe_classify_chat` sees
+  `is_classified` and never re-enqueues. The chat stays untitled
+  forever.
+- `classified = 0` with a default title and a queued job above the
+  consumer's cursor: the job is unread; nothing re-enqueues it.
 
-Maintain a process-wide registry of started `ThreadedService`
-instances (the four subsystems: chat consumer, watch dispatcher,
-pipeline consumer, log exporter — plus the scheduler if it shares the
-machinery). Registration happens in `start()`; deregistration in
-`stop()`. The registry must be safe under concurrent start/stop.
+Observed in production: two chats renamed-but-unclassified and one
+chat with an unread `chat.classify` job, all after the consumer thread
+died on a transient SQLite error.
 
-## 2. Watchdog pass
+## 1. Startup sweep
 
-A periodic check (a `ThreadedService` of its own, or a hook on the
-scheduler's existing tick — decide and document) that walks the
-registry and, for any registered service whose thread is not alive
-and whose stop event is not set:
+On server start (after consumers are wired and the watchdog pass has
+run), sweep the chat catalogue for stuck chats:
 
-- logs a critical record naming the subsystem and that it is being
-  restarted,
-- restarts the thread (reusing `start()` semantics: fresh thread,
-  same instance, cursor state preserved in the durable log so no row
-  is skipped or double-processed beyond the at-least-once contract).
+- `classified = 1` AND default title AND has messages → release the
+  claim (`release_claim`) and re-enqueue a `chat.classify` job, so the
+  live consumer retries. Log each recovery at info with the chat id.
+- `classified = 0` AND default title AND has messages AND an unread
+  job exists above the consumer cursor → nothing to do (the consumer
+  will read it); but if no job exists (e.g. the producer's publish was
+  lost), re-enqueue. Log each recovery.
 
-The watchdog must never restart a service that was deliberately
-stopped (stop event set), and must not stack restarts (check liveness
-before restarting, and rate-limit: at most one restart per interval
-per subsystem, with escalating logging if it keeps dying).
+The sweep must be idempotent and bounded (one pass, no polling loop),
+and must not fight a live consumer (the claim guard makes a concurrent
+re-enqueue harmless — a duplicate job loses the claim).
 
-## 3. Startup hygiene
+## 2. Recovery on watchdog restart
 
-On server start, after consumers are wired, run one watchdog pass so
-a consumer that died during a previous shutdown race is revived
-immediately rather than after the first interval.
+When the watchdog revives a dead chat consumer, the same sweep should
+run for that subsystem's stuck state (a chat claimed by the dead
+thread is exactly the stuck state above). Wire the sweep into the
+watchdog's restart path, or run it on a timer alongside the watchdog
+pass — decide and document.
 
-## 4. Observability
+## 3. Producer-side resilience
 
-Expose the watchdog's verdict somewhere diagnosable: at minimum the
-critical log on restart; ideally a counter or status field readable
-from the existing diagnostics surface (e.g. the scheduler status or a
-health endpoint) so "consumer stalled" is visible without reading
-logs.
+`maybe_classify_chat` publishes on the durable log; if the publish
+raises (transient store failure), the turn worker's `except` swallows
+it with a stderr print. Convert that to a logged warning (logging
+discipline) and consider a best-effort re-enqueue on the next turn of
+the same chat (the cheap guard already passes when `classified = 0`).
 
 ## Tests
 
-- Kill a consumer thread artificially (raise `BaseException` from the
-  work pass with the fatal policy, or join-and-clear the thread
-  reference): the watchdog restarts it within one interval and the
-  queued job is processed.
-- A deliberately stopped service is NOT restarted.
-- Repeated deaths are rate-limited (no restart storm).
-- The registry deregisters on stop (no leak across test classes).
+- A chat claimed-but-untitled (simulated by setting `classified = 1`
+  with a default title) is recovered by the startup sweep: claim
+  released, job re-enqueued, and a live consumer renames it.
+- A chat with an unread job is left alone (the consumer reads it).
+- A chat with a non-default title is never touched (manual rename
+  respected).
+- The sweep is idempotent (running it twice enqueues at most one job
+  per chat).
 
 ## Dependencies
 
-Depends on the consumer-loop ack-hardening goal (the known thread-killer
-is fixed there; this goal is the safety net for everything else).
+Depends on the consumer-loop ack-hardening goal and the liveness
+watchdog goal (recovery is only useful once the consumer is guaranteed
+alive to process the re-enqueued jobs).

@@ -29,6 +29,12 @@ Design notes
   a durable publish; the turn worker spawns nothing. Any failure is
   logged to the module logger and the chat is left unnamed (the consumer releases
   the claim after its bounded retries so a later turn can re-enqueue).
+* **Stuck-chat recovery**: a consumer that dies between the claim and
+  the rename leaves the chat claimed-but-untitled, and the cheap guard
+  above never re-enqueues it. :func:`sweep_stuck_chats` (run at server
+  start after the watchdog pass, and on the watchdog's timer alongside
+  it) releases such claims and re-enqueues the job; see
+  :mod:`chat_consumer` for the wiring.
 * **Rename path**: on success the rename goes through the shared
   ``chat_api.rename_chat`` helper so the store update and the
   ``chat_updated`` SSE event cannot drift from the manual rename path.
@@ -234,3 +240,119 @@ def maybe_classify_chat(store, chat_id: str,
         events_log.CHAT_CLASSIFY_TOPIC, events_log.CHAT_CLASSIFY_TOPIC,
         contract.make_chat_classify(chat_id))
     return True
+
+
+def sweep_stuck_chats(store, event_log=None) -> list[str]:
+    """One bounded pass: recover chats a dead consumer left stuck.
+
+    Two stuck states exist (both observed in production after the chat
+    consumer thread died on a transient store error):
+
+    * ``classified = 1`` with a default title and messages — the chat
+      was claimed but never renamed (the consumer died between the
+      claim and the rename). The cheap guard in
+      :func:`maybe_classify_chat` sees ``is_classified`` and never
+      re-enqueues, so the chat stays untitled forever. Recovery:
+      release the claim (``release_claim``) and re-enqueue the job.
+    * ``classified = 0`` with a default title and messages — the job
+      may be queued above the consumer's cursor (the live consumer
+      will read it: leave it alone) or the publish may have been lost
+      (recovery: re-enqueue).
+
+    A chat with a non-default title is never touched (a manual rename
+    is respected). The pass is idempotent and bounded (one pass, no
+    polling loop): running it twice enqueues at most one job per chat
+    — the second pass sees the released claim re-claimed by the live
+    consumer (or the re-enqueued job above the cursor) and skips.
+    A concurrent live consumer cannot be fought: the claim guard makes
+    a duplicate job harmless (the loser skips).
+
+    Returns the list of recovered chat ids (logged at info each).
+    """
+    # Same dual-import pattern as ``maybe_classify_chat``: prefer the
+    # package-qualified modules so producer and consumer share one
+    # ``events_log`` instance (and one default log).
+    try:
+        from ralphman import events_log as _events_log
+        from events_log import contract as _contract
+    except ImportError:
+        import events_log as _events_log
+        from events_log import contract as _contract
+    log = event_log or _events_log.get_default_log()
+    recovered: list[str] = []
+    try:
+        chats = store.list_chats()
+    except Exception:  # noqa: BLE001 - the sweep must never crash its caller
+        logger.error("chat classifier: stuck-chat sweep could not read "
+                     "the catalogue", exc_info=True)
+        return recovered
+    for chat in chats:
+        chat_id = chat["id"]
+        try:
+            if not is_default_title(chat.get("title")):
+                continue  # a manual rename is respected: never touched
+            if not store.list_messages(chat_id):
+                continue  # nothing to classify
+            if store.is_classified(chat_id):
+                # Claimed but never renamed: the consumer died between
+                # the claim and the rename. Release and re-enqueue.
+                release_claim(store, chat_id)
+                _publish_classify(_events_log, _contract, log, chat_id)
+                recovered.append(chat_id)
+                logger.info("chat classifier: recovered stuck chat %s "
+                            "(claimed but never renamed): claim released, "
+                            "job re-enqueued", chat_id)
+                continue
+            # Unclaimed: the job may already be queued above the
+            # consumer's cursor (the live consumer reads it — leave it
+            # alone), or the publish may have been lost (re-enqueue).
+            if _unread_job_exists(log, chat_id):
+                continue
+            _publish_classify(_events_log, _contract, log, chat_id)
+            recovered.append(chat_id)
+            logger.info("chat classifier: recovered stuck chat %s "
+                        "(unclaimed, no queued job): job re-enqueued",
+                        chat_id)
+        except Exception:  # noqa: BLE001 - one bad chat must not wedge the sweep
+            logger.error("chat classifier: stuck-chat sweep failed for "
+                         "chat %s", chat_id, exc_info=True)
+    return recovered
+
+
+def _unread_job_exists(log, chat_id: str) -> bool:
+    """True when a ``chat.classify`` job for ``chat_id`` is queued.
+
+    "Queued" means above the chat consumer's cursor: the live consumer
+    will read it, so the sweep must not duplicate it. The read is
+    bounded (one page) and read-only — it never advances the cursor.
+    """
+    try:
+        from ralphman import events_log as _events_log
+        from events_log import contract as _contract
+    except ImportError:
+        import events_log as _events_log
+        from events_log import contract as _contract
+    # The consumer name is the chat consumer's queue identity; import
+    # it from the consumer module so the two can never drift.
+    try:
+        from ralphman import chat_consumer as _chat_consumer
+    except ImportError:
+        import chat_consumer as _chat_consumer
+    rows = log.read_events(
+        _chat_consumer.CONSUMER_NAME,
+        channel=_events_log.CHAT_CLASSIFY_TOPIC, limit=500)
+    for row in rows:
+        try:
+            if _contract.decode_chat_classify(row) == chat_id:
+                return True
+        except Exception:  # noqa: BLE001 - a malformed row is not this job
+            continue
+    return False
+
+
+def _publish_classify(events_log_module, contract_module, log, chat_id: str) -> None:
+    """Publish one ``chat.classify`` job on the durable log."""
+    log.publish(
+        events_log_module.CHAT_CLASSIFY_TOPIC,
+        events_log_module.CHAT_CLASSIFY_TOPIC,
+        contract_module.make_chat_classify(chat_id))
