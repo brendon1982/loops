@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Card CRUD, movement, listing, and loop-config seeding for BoardStore."""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+from ._common import (
+    COLUMNS,
+    REASONS,
+    _CARD_FIELDS,
+    CardNotFoundError,
+    goal_db_path,
+)
+
+
+class CardsMixin:
+    """Card CRUD, movement/ordering, listing, and loop-config seeding."""
+
+    def _seed_loop_config(self, loop_prompt: str = None) -> None:
+        """Ensure the ``loop_config`` row exists, seeded from the prompt.
+
+        The workspace DB must always have a prompt row once the board
+        exists. The seed value is ``loop_prompt`` when given, otherwise
+        the global ``loopPrompt`` setting (via ``paths`` when available,
+        falling back to the module default). An existing row is never
+        overwritten — except when it still holds the verbatim pre-goal-18
+        default (``settings.LEGACY_LOOP_PROMPT``): such a row is not
+        user-customised, so the seed replaces it with the current default.
+        """
+        if loop_prompt is None:
+            loop_prompt = self._default_loop_prompt()
+        loop_prompt = str(loop_prompt or "").strip()
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT id, prompt FROM loop_config WHERE id = 1").fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO loop_config (id, prompt, updated) "
+                    "VALUES (1, ?, ?)",
+                    (loop_prompt, time.time()),
+                )
+            elif str(row[1] or "").strip() == self._legacy_loop_prompt().strip():
+                conn.execute(
+                    "UPDATE loop_config SET prompt = ?, updated = ? "
+                    "WHERE id = 1",
+                    (loop_prompt, time.time()),
+                )
+
+    @staticmethod
+    def _legacy_loop_prompt() -> str:
+        """The verbatim pre-goal-18 default prompt, or ``None``.
+
+        ``None`` when the settings module is unreachable: without the
+        legacy text no row can be recognised as un-customised, so the
+        seed simply leaves every existing row alone.
+        """
+        try:
+            try:
+                import settings as loop_settings
+            except ImportError:
+                import ralphman.settings as loop_settings
+            return str(loop_settings.LEGACY_LOOP_PROMPT).strip()
+        except Exception:  # noqa: BLE001 - seeding must never fail
+            return None
+
+    @staticmethod
+    def _default_loop_prompt() -> str:
+        """The global ``loopPrompt`` setting, or the module default.
+
+        Reads through ``paths`` (attribute access, so ``configure()`` is
+        honoured); any failure falls back to the loop's default prompt
+        text so the seed is never empty.
+        """
+        try:
+            try:
+                import paths
+                return str(paths.get_settings_store().load()
+                           .get("loopPrompt") or "").strip()
+            except ImportError:
+                import settings as loop_settings
+                return str(loop_settings.default_settings()
+                           .get("loopPrompt") or "").strip()
+        except Exception:  # noqa: BLE001 - seeding must never fail
+            try:
+                from shared.prompts import DEFAULT_PROMPT
+                return DEFAULT_PROMPT.strip()
+            except Exception:  # noqa: BLE001
+                return ""
+
+    # -- card CRUD ----------------------------------------------------------
+
+    def create_card(self, title: str, description: str = "",
+                    column: str = "backlog", position: float = None,
+                    workspace: str = None, instance: str = None,
+                    feature_id: str = None) -> dict:
+        """Create a new card, its per-goal database, and a history row.
+
+        When ``position`` is None the card is appended to the end of the
+        target column; otherwise it is inserted at the given position
+        (midpoint between neighbours). The card's goal database is
+        created eagerly and its path recorded in ``goal_db``. When
+        ``feature_id`` is given the card is scoped to that feature (the
+        feature must exist).
+        """
+        column = self._validate_column(column)
+        title = (title or "").strip()
+        if not title:
+            raise ValueError("Card title must not be empty.")
+        if feature_id is not None:
+            self.get_feature(feature_id)  # existence check
+        card_id = uuid.uuid4().hex
+        now = time.time()
+        if position is None:
+            position = self._next_position(column)
+        else:
+            position = self._position_at(column, position)
+        goal_db = goal_db_path(card_id, self.directory)
+        with self._board() as conn:
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, position, "
+                "workspace, instance, goal_db, feature_id, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (card_id, title, description or "", column, position,
+                 workspace, instance, goal_db, feature_id, now, now),
+            )
+            self._record_history(conn, card_id, None, column, "create",
+                                 exit_status=None, error=None, when=now)
+            self._index_card(conn, {"id": card_id, "title": title,
+                                   "description": description or "",
+                                   "goal_db": goal_db})
+        # Create and migrate the per-goal database eagerly so the file
+        # exists right after card creation, as the goal_db path promises.
+        self._migrate_goal_db(goal_db)
+        return self.get_card(card_id)
+
+    def get_card(self, card_id: str) -> dict:
+        """Return the catalogue record for a card or raise CardNotFoundError."""
+        with self._board() as conn:
+            row = conn.execute(
+                "SELECT %s FROM cards WHERE id = ?" % ", ".join(_CARD_FIELDS),
+                (card_id,),
+            ).fetchone()
+        if row is None:
+            raise CardNotFoundError("Card not found: %s" % card_id)
+        return dict(row)
+
+    def update_card(self, card_id: str, title: str = None,
+                    description: str = None) -> dict:
+        """Update a card's editable fields. Returns the updated record."""
+        self.get_card(card_id)  # existence check
+        sets = []
+        params = []
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ValueError("Card title must not be empty.")
+            sets.append("title = ?")
+            params.append(title)
+        if description is not None:
+            sets.append("description = ?")
+            params.append(description)
+        if sets:
+            sets.append("updated = ?")
+            params.append(time.time())
+            params.append(card_id)
+            with self._board() as conn:
+                conn.execute("UPDATE cards SET %s WHERE id = ?"
+                             % ", ".join(sets), params)
+            # Keep the search index in step with the edited text.
+            self.refresh_card_search(card_id)
+        return self.get_card(card_id)
+
+    def delete_card(self, card_id: str) -> None:
+        """Delete a card and its goal database.
+
+        ``card_history`` rows for the card are deliberately kept: the
+        movement log is append-only and survives card deletion. The
+        card's ``card_search`` index rows, its ``card_tags`` rows, its
+        ``card_links`` rows (in either direction), and its
+        ``card_comments`` rows are removed with it; orphan tag names
+        may remain in ``tags``.
+        """
+        card = self.get_card(card_id)  # existence check
+        with self._board() as conn:
+            conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+            conn.execute("DELETE FROM card_tags WHERE card_id = ?",
+                         (card_id,))
+            conn.execute("DELETE FROM card_links WHERE from_id = ? "
+                         "OR to_id = ?", (card_id, card_id))
+            conn.execute("DELETE FROM card_comments WHERE card_id = ?",
+                         (card_id,))
+            self._unindex_card(conn, card_id)
+        path = card.get("goal_db") or goal_db_path(card_id, self.directory)
+        self._remove_file(path)
+
+    # -- movement and ordering ----------------------------------------------
+
+    def move_card(self, card_id: str, column: str, position: float = None,
+                  reason: str = "user", exit_status: str = None,
+                  error: str = None) -> dict:
+        """Move a card to ``column``, optionally at ``position``.
+
+        When ``position`` is None the card is appended to the end of the
+        target column; otherwise it is inserted at the given position
+        (midpoint between neighbours). Every successful move appends a
+        ``card_history`` row recording from/to column, reason, exit
+        status, and error.
+        """
+        column = self._validate_column(column)
+        if reason not in REASONS:
+            raise ValueError("Invalid move reason: %r" % reason)
+        card = self.get_card(card_id)
+        now = time.time()
+        if position is None:
+            new_position = self._next_position(column)
+        else:
+            new_position = self._position_at(column, position)
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE cards SET column = ?, position = ?, updated = ? "
+                "WHERE id = ?",
+                (column, new_position, now, card_id),
+            )
+            self._record_history(conn, card_id, card["column"], column,
+                                 reason, exit_status=exit_status,
+                                 error=error, when=now)
+        return self.get_card(card_id)
+
+    def reorder(self, card_id: str, position: float) -> dict:
+        """Set a card's position within its current column.
+
+        Pure reordering within the same column does NOT write history:
+        it is not a movement, just a re-sequencing of cards already in
+        the same column.
+        """
+        self.get_card(card_id)  # existence check
+        new_position = self._position_at(None, position)
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE cards SET position = ?, updated = ? WHERE id = ?",
+                (new_position, time.time(), card_id),
+            )
+        return self.get_card(card_id)
+
+    # -- listing ------------------------------------------------------------
+
+    def list_cards(self) -> list[dict]:
+        """Return all cards, ordered by column (board order) then position."""
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM cards" % ", ".join(_CARD_FIELDS)
+            ).fetchall()
+        cards = [dict(row) for row in rows]
+        order = {name: i for i, name in enumerate(COLUMNS)}
+        cards.sort(key=lambda c: (order[c["column"]], c["position"], c["id"]))
+        return cards
+
+    def list_cards_by_column(self) -> dict:
+        """Return cards grouped by column, each list ordered by position.
+
+        Every allowed column is present (possibly empty), in board order.
+        """
+        grouped = {name: [] for name in COLUMNS}
+        for card in self.list_cards():
+            grouped[card["column"]].append(card)
+        return grouped

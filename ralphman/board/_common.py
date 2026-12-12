@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Shared constants, field tuples, and helpers for the board package.
+
+Every module in :mod:`ralphman.board` imports from here; nothing in this
+module depends on the rest of the package.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
+
+DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+BOARD_DB = os.path.join(DATA_DIR, "board.db")
+
+#: The five allowed columns, in board order.
+COLUMNS = ("backlog", "todo", "wip", "done", "failed")
+
+#: The allowed movement reasons recorded in card_history.
+REASONS = ("create", "user", "scheduler", "recovery", "stop")
+
+#: The allowed card-link kinds recorded in card_links.
+LINK_KINDS = ("depends_on", "related_to", "blocks")
+
+#: The allowed feature statuses recorded in features.status.
+FEATURE_STATUSES = ("draft", "running", "reviewing", "complete",
+                    "attention")
+
+#: The allowed feature history reasons recorded in card_history for
+#: feature rows (the feature id in ``card_id``).
+FEATURE_REASONS = ("create", "status")
+
+_CARD_FIELDS = (
+    "id", "title", "description", "column", "position",
+    "workspace", "instance", "goal_db", "feature_id",
+    "created", "updated", "started_at", "finished_at",
+    "exit_status", "error",
+)
+
+_HISTORY_FIELDS = (
+    "id", "card_id", "from_column", "to_column",
+    "reason", "exit_status", "error", "created",
+)
+
+_FEATURE_FIELDS = (
+    "id", "title", "description", "status", "position",
+    "needs_attention", "worktree_path", "created", "updated",
+)
+
+
+def _read_goal_row(goal_db) -> tuple | None:
+    """Return the goal row's (title, body) or None when unavailable.
+
+    Used by the search-index rebuild/refresh paths: a missing goal
+    database file or a missing goal row simply contributes no ``goal``
+    index row.
+    """
+    if not goal_db or not os.path.isfile(goal_db):
+        return None
+    try:
+        with sqlite_conn.connection(goal_db, mode="reader") as conn:
+            row = conn.execute(
+                "SELECT title, body FROM goal WHERE id = 1").fetchone()
+    except sqlite3.Error:
+        return None
+    return tuple(row) if row is not None else None
+
+
+def _normalise_tag_names(names) -> list[str]:
+    """Normalise tag names: trim, lowercase, drop empties, dedupe.
+
+    A single string is treated as one name; an iterable of strings is
+    normalised element-wise. The result keeps first-seen order.
+    """
+    if names is None:
+        return []
+    if isinstance(names, str):
+        names = [names]
+    seen: dict = {}
+    for name in names:
+        normalised = str(name or "").strip().lower()
+        if normalised and normalised not in seen:
+            seen[normalised] = None
+    return list(seen)
+
+
+def goal_db_path(card_id: str, directory: str = None) -> str:
+    """Return the per-goal database path for a card id.
+
+    Per-goal databases live in a ``goals`` subfolder of the data folder.
+    """
+    directory = directory or os.path.join(DATA_DIR, "goals")
+    return os.path.join(directory, "goal-%s.db" % card_id)
+
+
+class CardNotFoundError(Exception):
+    """Raised when a card id does not exist in the catalogue."""
+
+
+class FeatureNotFoundError(Exception):
+    """Raised when a feature id does not exist in the catalogue."""
