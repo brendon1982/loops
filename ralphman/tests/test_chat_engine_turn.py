@@ -163,28 +163,22 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         )
         self.assertIn("RalphMan chat", calls["messages"][0]["content"])
 
-    def test_system_prompt_mentions_compact_tool(self):
-        # Goal F4: the compact-tool note rides on every system message,
-        # even a user-configured prompt, so the model always knows the
-        # tool exists (the user-initiated "compact this conversation"
-        # path). The configured prompt must still lead the message.
-        settings = dict(SETTINGS, chatSystemPrompt="Answer in French.")
-        chat = self.store.create_chat("Compact note")
+    def test_system_prompt_mentions_the_compact_tool(self):
+        # Goal F4 item 2: the system message carries the compact-tool
+        # note so the model knows the tool exists (user-initiated path).
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
-        chat_engine.run_chat_turn(
-            store=self.store,
-            chat_id=chat["id"],
-            user_text="hello",
-            settings=settings,
-            workspace=self.tmpdir,
-            shell=self.shell,
-            shell_kind=self.shell_kind,
-            command_timeout=30,
-            max_output=102400,
-            chat_fn=chat_fn,
-        )
+        self._turn(chat_fn)
         system = calls["messages"][0]["content"]
-        self.assertTrue(system.startswith("Answer in French."))
+        self.assertIn("compact tool", system)
+
+    def test_system_prompt_note_rides_on_configured_prompt(self):
+        # The note is appended even when chatSystemPrompt is custom,
+        # and the configured prompt still leads the message.
+        settings = dict(SETTINGS, chatSystemPrompt="You are a pirate.")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        self.assertTrue(system.startswith("You are a pirate."))
         self.assertIn("compact tool", system)
         self.assertIn(chat_engine.COMPACT_TOOL_NOTE, system)
 
