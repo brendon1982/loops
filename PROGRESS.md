@@ -46,3 +46,8 @@ Both oversized tool modules have been split into packages following the
 - No new module exceeds 500 lines (largest: `tools/intent/shell.py`, 331).
 
 Pure refactor: no behavior or API changes.
+
+## State
+
+Done and committed locally (commit 3988ca6, "Split tools/board_insight.py
+and tools/intent.py into packages"). No next step remains for this goal.
