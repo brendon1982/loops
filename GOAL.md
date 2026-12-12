@@ -1,67 +1,68 @@
-# Goal: Drop the summary echo from the compact tool's result
+# Goal 75: Global thread excepthook — catch every unguarded thread crash
 
-## Summary
+Python calls `threading.excepthook(args)` for **any exception that
+escapes a thread's target function**. Installing one hook at startup
+is the global safety net: every background thread crash in the
+server — scheduler, coordinator, consumers, or anything added later —
+gets recorded, even the ones nobody thought to wrap.
 
-The `compact` tool's result message currently echoes the model's own
-summary back into the transcript. After compaction the model's context
-contains the summary **twice**: once in the preserved assistant
-tool-call arguments (the `tool_calls` array is never rewritten by
-compaction) and once in the tool result. The echo is pure token
-duplication and should be removed.
+Today the server has no excepthook. A crash in `Scheduler._run`
+(`ralphman/scheduler.py:213-221` — the thread body has no try/except
+at all) kills the daemon thread silently: the process keeps living,
+the scheduler is dead, and the only evidence is a card stranded in
+`wip` that startup recovery later stamps "loop died with server
+shutdown". This goal makes every such crash visible in the log.
 
-## Evidence / trace
+Depends on goal 74 (logging foundation) — the hook logs through the
+configured logger.
 
-- `tools/compact.py` — `compact()` returns:
-  ```
-  compacted N tool result(s)
-  summary: <full summary again>
-  (~X characters saved)
-  ```
-- `ralphman/chat_engine/context.py` — `build_chat_messages` group rule 4:
-  the compact tool's own result message is never stripped (its
-  `tool_call_id` is never in the compacted set), and the assistant
-  message carrying the tool call is only dropped when its `tool_calls`
-  array empties *and* its content is empty. Tool-call arguments are
-  never rewritten. So the summary survives via the tool-call arguments
-  at the same conversation position.
-- `ralphman/chat_engine/turn.py` (~line 352) — after a successful
-  compact, the API view is rebuilt from the store; the summary anchor
-  comes from the preserved tool-call message, not the result echo.
+## What to do
 
-## Change
+### 1. Install a global excepthook at server startup
 
-In `tools/compact.py`, change the success return of `compact()` to keep
-only the non-redundant confirmation metadata and drop the `summary: ...`
-line:
+In the logging setup module from goal 74 (or a small new module),
+add:
 
-```
-compacted N tool result(s) (~X characters saved)
+```python
+def install_excepthook() -> None:
+    """Log every unhandled thread exception with full traceback."""
+    def _hook(args):
+        logger.critical(
+            "unhandled exception in thread %s",
+            getattr(args.thread, "name", "?"),
+            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+        )
+    threading.excepthook = _hook
 ```
 
-Keep:
-- the stripped tool-result count,
-- the `~X characters saved` note (including the "no net character
-  savings" variant),
-- all error paths unchanged.
+Call it from `server.py::main()` right after `setup_logging()`.
 
-Remove:
-- the `summary: {summary}` line from the success result.
+Notes:
+
+- Use `logger.critical` (or `error`) so it stands out in the log.
+- Include the thread name — the server's threads are named
+  (`ralphman-scheduler`, `ralphman-loop`, etc.), which is how you
+  will tell which subsystem died.
+- Do not swallow the exception in a way that changes behavior —
+  the hook only logs; Python's default behavior (thread dies) is
+  unchanged. (If you want the hook to also keep the process alive
+  on main-thread exceptions, that is out of scope — threads only.)
+
+### 2. Tests
+
+Add tests (extend `test_logging_setup.py` or a new
+`test_excepthook.py`):
+
+- Start a thread whose target raises; assert the excepthook logs a
+  record containing the thread name and the exception type/message
+  (use `assertLogs` or capture the log file).
+- Assert the hook does not re-raise (the thread still dies quietly
+  from Python's perspective — the hook is a logger, not a rescue).
 
 ## Constraints
 
-- Pure refactor of the result string only — no behavior change to
-  recording, stripping, or the bus publish.
-- Check tests that assert on the compact tool's result string (e.g.
-  anything matching `summary:` in the result) and update expectations
-  to the new format. Do not weaken assertions — the count and savings
-  note must still be asserted.
-- Run the narrowest test first (the compact tool's test file), then the
-  full suite via `run_tests.py` / `run_tests_parallel.py` before
-  completing.
-- Commit only when the full suite passes, with a concise message.
-
-## Acceptance criteria
-
-- The compact tool's success result no longer contains the summary text.
-- The count and character-savings note are still present.
-- Full test suite passes.
+- The hook must never itself raise (wrap its body defensively if
+  needed — a broken logger must not crash the process further).
+- No behavior changes beyond logging.
+- Run the full test suite before completing.
+- Commit only when the goal is fully achieved and verified.

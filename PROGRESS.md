@@ -1,38 +1,28 @@
-# Goal 74: Server error-logging foundation — COMPLETE
+# Goal 75: Global thread excepthook — DONE
 
-## What was done
+## What was built
 
-1. **`ralphman/paths.py`** — added `SERVER_LOG = os.path.join(DATA_DIR, "server.log")`
-   next to `FEEDER_LOG`, and `configure()` now recomputes it with the
-   instance suffix (`server%s.log`), like the other data-dir files.
-
-2. **`ralphman/logging_setup.py`** (new) — `setup_logging(level=logging.INFO)`:
-   - `RotatingFileHandler` (5 MB x 3 backups) writing timestamped,
-     levelled, logger-named records to `paths.SERVER_LOG` (resolved at
-     call time so `paths.configure()` is honoured).
-   - WARNING+ mirrored to stderr via a `StreamHandler`.
-   - Idempotent via a module-level `_configured` flag.
-   - Nothing configured at import time; only `main()` calls it.
-   - `reset_logging()` test-only seam to remove handlers / clear the flag.
-   - Decision: the structured log writes to the same `data/server.log`
-     file that previously held only the stdout redirect line; the
-     `print()` calls were converted to logging, so there is one output
-     channel (documented in the module docstring).
-
-3. **`ralphman/server.py`** — `main()` calls `logging_setup.setup_logging()`
-   right after `paths.configure()` and before any subsystem starts; the
-   two `print()` calls became `log.info(...)` on the `ralphman.server`
-   logger.
-
-4. **`ralphman/tests/test_logging_setup.py`** (new) — 5 tests: record
-   reaches the log file (tmp data dir via `paths.configure`), idempotent
-   double-call, WARNING reaches stderr, INFO does not reach stderr (but
-   does reach the file), and `SERVER_LOG` follows `configure()`.
+- **`ralphman/logging_setup.py`**: added `install_excepthook()`. It sets
+  `threading.excepthook` to a hook that logs every unhandled thread
+  exception at CRITICAL via the `ralphman.excepthook` logger, including
+  the thread name and full traceback (`exc_info=(type, value, tb)`).
+  The hook body is wrapped in a defensive try/except so a broken logger
+  can never crash the process further. The hook only logs — Python's
+  default behavior (thread dies) is unchanged.
+- **`ralphman/server.py::main()`**: calls `logging_setup.install_excepthook()`
+  immediately after `setup_logging()`, before any subsystem starts.
+- **`ralphman/tests/test_excepthook.py`** (4 tests):
+  - a crashing thread produces a CRITICAL record containing the thread
+    name, exception type, message, and traceback;
+  - the hook does not re-raise (thread dies quietly);
+  - the hook never raises even when the logger itself explodes;
+  - a thread object whose `name` access raises still logs (falls back
+    to `"?"`).
 
 ## Verification
 
-- `python -m unittest tests.test_logging_setup` — 5/5 OK.
-- Smoke test: server started with `--data-dir <tmp>`; serving line
-  landed in `<tmp>/data/server.log` as a structured record.
-- Full suite `python run_tests.py` — VERDICT: PASS
-  (python: 143 modules, 1878 tests, 0 failures; js: 18 files, 0 failed).
+- `python -m unittest tests.test_excepthook` — 4/4 OK.
+- Full suite (`python run_tests.py`): 144 modules, 1882 tests, 0
+  failures; js 18 files, 0 failed. (One earlier run had a
+  `test_board_sse` timing flake that passes in isolation and on rerun;
+  unrelated to this change.)

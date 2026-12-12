@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from logging.handlers import RotatingFileHandler
 
 try:
@@ -70,6 +71,33 @@ def setup_logging(level=logging.INFO) -> None:
     root.addHandler(console)
     root.setLevel(level)
     _configured = True
+
+
+def install_excepthook() -> None:
+    """Log every unhandled thread exception with full traceback (goal 75).
+
+    Python calls ``threading.excepthook(args)`` for any exception that
+    escapes a thread's target function. Installing this hook at startup
+    is the global safety net: every background thread crash in the
+    server — scheduler, coordinator, consumers, or anything added later
+    — gets recorded, even the ones nobody thought to wrap.
+
+    The hook only logs; Python's default behavior (the thread dies) is
+    unchanged. It never raises itself: a broken logger must not crash
+    the process further.
+    """
+    def _hook(args):
+        try:
+            logger = logging.getLogger("ralphman.excepthook")
+            logger.critical(
+                "unhandled exception in thread %s",
+                getattr(args.thread, "name", "?"),
+                exc_info=(args.exc_type, args.exc_value,
+                          args.exc_traceback),
+            )
+        except Exception:  # noqa: BLE001 - the hook must never raise
+            pass
+    threading.excepthook = _hook
 
 
 def reset_logging() -> None:

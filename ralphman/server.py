@@ -336,6 +336,10 @@ def main():
     # to stderr) before any subsystem starts, so a background thread
     # crash is never unrecorded again.
     logging_setup.setup_logging()
+    # Global thread safety net (goal 75): any exception that escapes a
+    # thread's target function is logged with full traceback instead of
+    # killing the daemon thread silently.
+    logging_setup.install_excepthook()
     log = logging.getLogger("ralphman.server")
 
     goals_api.ensure_goals_dir()
