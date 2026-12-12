@@ -440,8 +440,20 @@
   margin-top: 6px;
 }
 
+/* The Goal tab's Title/Description containers reuse the board-row
+   .board-goal-title class (nowrap + ellipsis); inside the dialog they
+   must wrap like the other blocks instead. */
+#goal-detail-title,
+#goal-detail-description {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .board-goal-body-text,
-.board-goal-progress-text {
+.board-goal-progress-text,
+.board-goal-title-text,
+.board-goal-description-text {
   margin: 4px 0 0;
   font-size: 0.8rem;
   white-space: pre-wrap;

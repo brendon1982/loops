@@ -648,15 +648,22 @@ function createGoalDialogModule(deps) {
       return;
     }
     try {
-      await api.updateCard(shared.getSelectedGoal(), {
+      // Goal 53: the form closes after a successful save and the
+      // read-only view refreshes from the updated card. The server
+      // returns the updated card (title/description/goal included):
+      // cache it and re-render both the form (which hides itself when
+      // editingGoal is false) and the read-only blocks, so the dialog
+      // never shows stale values.
+      const updated = await api.updateCard(shared.getSelectedGoal(), {
         title,
         description: el.goalEditDescription.value,
         goal: el.goalEditGoal.value,
       });
-      // Goal 53: the form closes after a successful save and the
-      // read-only view refreshes from the updated card.
       state.editingGoal = false;
+      state.goalDetailCard = updated;
       el.goalDialogTitle.textContent = title;
+      renderGoalEditForm(updated);
+      renderGoalDetail();
       setMessage("");
       await shared.refresh();
     } catch (err) {
