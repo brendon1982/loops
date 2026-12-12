@@ -167,7 +167,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         # Goal F4: the compact-tool note rides on every system message,
         # even a user-configured prompt, so the model always knows the
         # tool exists (the user-initiated "compact this conversation"
-        # path).
+        # path). The configured prompt must still lead the message.
         settings = dict(SETTINGS, chatSystemPrompt="Answer in French.")
         chat = self.store.create_chat("Compact note")
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
@@ -184,6 +184,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             chat_fn=chat_fn,
         )
         system = calls["messages"][0]["content"]
+        self.assertTrue(system.startswith("Answer in French."))
         self.assertIn("compact tool", system)
         self.assertIn(chat_engine.COMPACT_TOOL_NOTE, system)
 
