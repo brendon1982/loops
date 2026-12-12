@@ -1,61 +1,39 @@
-# Goal: Wire prompt-file injection into v2 loop and chat
+# Goal: Enforce the file-size guardrail with a test
 
-Connect the `guidance_sections()` helper (goal 11) to the two prompt
-assemblers. Concatenation only — no placeholder/binding engine.
+Add a mechanical guardrail so new oversized Python files fail the test
+suite, with the legacy oversized files grandfathered in an explicit
+allowlist.
 
 ## What to build
 
-1. **V2 loop** — `build_system_prompt()` in `ralphman/loop/context.py`:
-   insert a guidance section after the base instructions and before
-   `# Run context`:
-
-   ```text
-   ## Project guidance
-   {projectGuidanceHint}
-
-   ### AGENTS.md
-   {file contents}
-   ```
-
-   The engine must pass the resolved `promptFiles` / `promptFileLimit` /
-   `projectGuidanceHint` settings through to the builder (trace how
-   `instructions` is already threaded from the scheduler and follow the
-   same path). If `promptFiles` is empty or no file exists, omit the
-   whole `## Project guidance` section.
-
-2. **Chat** — `ralphman/chat_engine.py`: append the same
-   `## Project guidance` section (hint + files) at the very end of the
-   system prompt, after the existing `COMPACT_TOOL_NOTE` append, so it
-   survives a user-configured `chatSystemPrompt`. Re-read the files
-   every turn (same freshness as the compact note). Omit the section
-   when empty.
-
-3. **Settings UI** — `ralphman/static/partials/view-settings.html` and
-   `ralphman/static/js/settings.js`, following the existing
-   `progressPromptLimit` field pattern:
-   - `promptFileLimit`: number input (min 1000).
-   - `projectGuidanceHint`: text input.
-   - `promptFiles`: a simple newline- or comma-separated text input is
-     fine (no list widget needed).
-   Add populate/collect/validation entries mirroring the existing
-   fields.
-
-4. **Tests** — extend/adjust loop context tests and chat prompt tests:
-   guidance section present when files exist, absent when empty,
-   ordering (after base instructions / after compact note), custom
-   `chatSystemPrompt` still gets the section.
+1. **A test** (e.g. `ralphman/tests/test_file_size_guardrail.py` — check
+   where repo-wide checks live first) that walks all Python files in the
+   repo (excluding `__pycache__`, `.venv`, `node_modules`, vendored
+   dirs) and fails if any file exceeds 500 lines unless it is in the
+   allowlist. Failure message should name the file, its line count, and
+   point at AGENTS.md.
+2. **Allowlist** — a module-level list in the test file containing the
+   currently-oversized files. Generate it by running
+   `find . -name "*.py" -not -path "*/__pycache__/*" | xargs wc -l` and
+   filtering over 500 lines. Add a comment: allowlist entries must be
+   removed as the corresponding split goals land; new entries are not
+   allowed.
+3. **AGENTS.md note** — if `AGENTS.md` exists (goal 10), add a bullet
+   saying the size limit is enforced by this test and the allowlist only
+   shrinks.
 
 ## Steps
 
-1. Read `ralphman/loop/context.py`, `ralphman/chat_engine.py`
-   (`chat_system_prompt`, `build_chat_messages`, compact-note append),
-   and the settings UI files first.
-2. Implement loop wiring, then chat wiring, then UI, then tests.
-3. Run the loop context tests, chat tests, and settings tests; all must
-   pass.
-4. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
+1. Generate the current over-500 list and write the test with the
+   allowlist.
+2. Run the new test — it must pass.
+3. Sanity-check enforcement: temporarily add a dummy 501-line file,
+   confirm the test fails, then delete it.
+4. Run the full suite; all must pass.
+5. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- Do not touch the v1 loop (`ralph/`) — it is frozen.
-- Keep new/edited files under 500 lines where practical.
+- The test must run fast (a simple walk + line count; no imports of the
+  code under test).
+- Do not add new allowlist entries beyond the current oversized files.

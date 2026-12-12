@@ -13,6 +13,10 @@ markers); it does not repeat it. Follow these conventions in every task.
 - A grandfathered allowlist exists for legacy files that are temporarily
   exempt; an enforcement test (added by goal 11) checks new files against
   the limit and the allowlist. Do not add new entries to the allowlist.
+- The size limit is enforced by `tests/test_file_size_guardrail.py`, which
+  fails the suite if any Python file exceeds 500 lines unless it is in the
+  allowlist. The allowlist only shrinks: remove entries as the
+  corresponding split goals land.
 - When splitting, keep it mechanical: move code without changing behavior
   (see pure-refactor discipline below).
 
