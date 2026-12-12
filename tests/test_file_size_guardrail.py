@@ -39,7 +39,6 @@ EXCLUDED_DIRS = {
 # Legacy oversized files (grandfathered). See module docstring: this list
 # only shrinks; do not add new entries.
 ALLOWLIST = {
-    "ralphman/agent/tests/test_runner.py",
     "ralphman/events_log.py",
     "ralphman/migrations/board_migrations.py",
     "tools/board_insight.py",
