@@ -1,30 +1,27 @@
-# Goal: Split tools/board_insight.py and tools/intent.py
+# Goal: Split ralphman/migrations/board_migrations.py
 
-Two tools files just over the limit:
-- `tools/board_insight.py` — 528 lines.
-- `tools/intent.py` — 525 lines.
-
-Split each so no file exceeds ~500 lines.
+`ralphman/migrations/board_migrations.py` is 524 lines. Split it into
+focused modules so no file exceeds ~500 lines.
 
 ## Steps
 
-1. Read both files; identify the natural seams in each (e.g. insight
-   computation vs. formatting vs. tool registration in
-   `board_insight.py`; intent parsing vs. matching vs. tool wiring in
-   `intent.py` — adjust to what's actually there).
-2. Check how `tools/core.py` was split (see the `tools/core/` package)
-   and follow the same conventions.
-3. Split each into sibling modules (or a package), keeping the public
-   entry points used by the dispatcher unchanged (re-export if you use
-   a package).
-4. Update imports across `tools/`.
-5. Run `tools/test_intent.py` and any board-insight tests, plus the
-   full suite; all must pass.
-6. Remove `tools/board_insight.py` and `tools/intent.py` from the
-   ALLOWLIST in `tests/test_file_size_guardrail.py`.
-7. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
+1. Read the file fully; group its contents (e.g. migration definitions
+   by version range, shared helpers — adjust to what's actually there).
+   Coordinate with goal 26 (registry split) if it has already landed;
+   follow whatever layout it established.
+2. Split into sibling modules under `ralphman/migrations/`, keeping the
+   public API unchanged (re-export from `__init__.py` if you use a
+   package).
+3. Update imports across the repo (`search_file` for
+   `board_migrations`).
+4. Run `ralphman/tests/test_board_migrations.py` (or its split
+   successors) and the full suite; all must pass.
+5. Remove `ralphman/migrations/board_migrations.py` from the ALLOWLIST
+   in `tests/test_file_size_guardrail.py`.
+6. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- Pure refactor: no behavior or API changes.
+- Pure refactor: no behavior or API changes. Migrations must remain
+  idempotent and ordered exactly as before.
 - No new module over 500 lines.

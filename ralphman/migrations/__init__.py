@@ -17,6 +17,16 @@ Layout
   ``"chat-messages"`` schemas (the chat view).
 * :mod:`ralphman.migrations.board_migrations` — the ``"board"`` and
   ``"goal"`` schemas (the Kanban board and per-card goal databases).
+  ``board_migrations`` itself is a thin re-export module; its DDL lives
+  in three sibling modules split out of it:
+  :mod:`ralphman.migrations.board_core_migrations` (board migrations
+  1–8: the cards catalogue, history, search, tags, links, comments,
+  and loop_config tables),
+  :mod:`ralphman.migrations.board_schema_migrations` (board migrations
+  9–13: features, the pipeline tables, the durable event queue, and
+  watch subscriptions — and the ``BOARD_SCHEMA`` definition), and
+  :mod:`ralphman.migrations.goal_migrations` (the ``"goal"`` schema —
+  the per-card goal database — and the ``GOAL_SCHEMA`` definition).
 
 Import surface
 --------------
@@ -86,7 +96,10 @@ from .helpers import (
 )
 
 # Importing the schema modules registers their schemas in the default
-# registry (registration happens at import time).
+# registry (registration happens at import time). The board DDL modules
+# are imported first so ``board_migrations`` (below) can re-export them;
+# each registers its schema at import time.
+from . import board_core_migrations, board_schema_migrations, goal_migrations
 from . import board_migrations, chat_migrations
 
 # --------------------------------------------------------------------------

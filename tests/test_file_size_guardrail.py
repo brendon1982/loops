@@ -40,7 +40,6 @@ EXCLUDED_DIRS = {
 # only shrinks; do not add new entries.
 ALLOWLIST = {
     "ralphman/events_log.py",
-    "ralphman/migrations/board_migrations.py",
 }
 
 
