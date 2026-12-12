@@ -1,26 +1,30 @@
 # Progress
 
-## Goal: Split ralphman/tests/test_settings.py — COMPLETE
+## Goal: Split tools/goal_tools.py — COMPLETE
 
-- Inventoried the 746-line file: 84 tests across 8 classes
-  (DefaultSettingsTest, ValidateSettingsTest, SettingsStoreTest,
-  BuildRalphArgsTest, ResolveReviewPipelineTest, ChannelParityTest,
-  InstanceSuffixTest, SettingsPathTest). No shared fixtures beyond
-  sys.path setup and a per-class setUp.
-- Split into six sibling modules (test names unchanged):
-  - `test_settings_defaults.py` (105 lines) — DefaultSettingsTest
-  - `test_settings_validation.py` (264 lines) — ValidateSettingsTest
-  - `test_settings_persistence.py` (139 lines) — SettingsStoreTest
-  - `test_settings_args.py` (147 lines) — BuildRalphArgsTest +
-    ResolveReviewPipelineTest
-  - `test_settings_parity.py` (149 lines) — ChannelParityTest
-  - `test_settings_paths.py` (64 lines) — InstanceSuffixTest +
-    SettingsPathTest
-- Deleted `ralphman/tests/test_settings.py`.
-- Verified: `python -m unittest discover -s ralphman/tests -p
-  "test_settings*.py"` runs 84 tests, all OK (same count as before).
-- Removed `ralphman/tests/test_settings.py` from the ALLOWLIST in
-  `tests/test_file_size_guardrail.py`; guardrail tests pass.
-- Updated stale doc references in `ralphman/settings.py` to point at
-  `test_settings_parity.py`.
-- All new files are under the 500-line limit.
+- Read `tools/goal_tools.py` (745 lines) and inventoried its contents:
+  constants, six TOOL_SPECs, goal-db helpers, formatting helpers, and
+  the six tool implementations.
+- Split into three modules (following the `tools/core/` re-export
+  convention):
+  - `tools/goal_specs.py` (289 lines) — constants + TOOL_SPECs +
+    `GOAL_CORE_TOOL_SPECS`.
+  - `tools/goal_support.py` (186 lines) — goal-db helpers
+    (`read_goal_text`, `write_goal_text`) and formatting helpers
+    (`_fmt_time`, `_fmt_goal_line`, `_fmt_goal_record`, `_fmt_history_rows`,
+    `_fmt_link_rows`, `_fmt_comment_rows`, `_fmt_blocked_by`, `_error`,
+    `_positive_int`).
+  - `tools/goal_tools.py` (328 lines) — the six tool implementations
+    (`goal_list`, `goal_read`, `goal_create`, `goal_update`,
+    `goal_delete`, `goal_move`, `_resolve_goal`) plus re-exports of all
+    names from the two new modules, so every existing
+    `from tools.goal_tools import ...` keeps working unchanged.
+- No importers needed changes (`tools/core/board_dispatch.py`,
+  `tools/chat_registry.py`, `tools/board_insight.py`,
+  `tools/board_search.py`, and the tests all import from
+  `tools.goal_tools`, which re-exports everything).
+- Removed `tools/goal_tools.py` from the ALLOWLIST in
+  `tests/test_file_size_guardrail.py`.
+- Verified: `python -m unittest discover -s tools` (547 tests OK),
+  `python -m unittest discover -s tests` (38 tests OK). No module
+  exceeds 500 lines.
