@@ -1,0 +1,103 @@
+"""The ``tool_metadata`` labelling factory.
+
+``make_tool_metadata()`` builds the ``tool_metadata`` function one
+registry offers for duplicate detection: a best-effort structured
+metadata dict whose ``label`` names the actual target of the call.
+"""
+
+from __future__ import annotations
+
+from tools.core.board_dispatch import _board_label
+from tools.core.board_dispatch import _feature_label
+from tools.core.registry_names import BOARD_TOOLS
+from tools.core.registry_names import FEATURE_TOOLS
+
+
+def make_tool_metadata(tools: list, *, board_tools: bool = False):
+    """Build a ``tool_metadata`` labelling function for one tool set.
+
+    ``tools`` is the registry's ``TOOLS`` list. A tool whose spec is not
+    in ``tools`` falls through to the generic label branch, matching the
+    "not visible in this registry" contract of ``make_execute_tool``.
+
+    ``board_tools`` (chat registry only) makes the board tool names
+    labelable even before their specs are appended to ``TOOLS``.
+    """
+    registered = {spec["function"]["name"] for spec in tools}
+    if board_tools:
+        registered = registered | BOARD_TOOLS | FEATURE_TOOLS
+
+    def tool_metadata(name: str, arguments: dict, *,
+                      board_path: str | None = None) -> dict:
+        """Best-effort structured metadata for duplicate detection.
+
+        Always includes a human-readable `label` naming the actual target
+        of the call (the command, or the tool plus path/range/mode/hunk
+        count), so console output, logs, and stuck notes name what really
+        ran.
+
+        ``board_path`` (optional) is recorded in the metadata of board
+        tool calls so logs name which board database was targeted.
+        """
+        metadata: dict = {"tool": name}
+        if name == "run_command" and name in registered:
+            command = str(arguments.get("command", "")).strip()
+            metadata["command"] = command
+            metadata["label"] = command
+        elif name == "read_file" and name in registered:
+            path = str(arguments.get("path", ""))
+            metadata["path"] = path
+            label = f"read_file {path}"
+            start = arguments.get("start_line")
+            end = arguments.get("end_line")
+            if start is not None or end is not None:
+                label += f" lines {start if start is not None else 1}-{end if end is not None else 'end'}"
+            metadata["label"] = label
+        elif name == "search_file" and name in registered:
+            pattern = str(arguments.get("pattern", ""))
+            path = str(arguments.get("path") or "")
+            metadata["pattern"] = pattern
+            metadata["path"] = path
+            label = f"search_file {pattern}"
+            if path:
+                label += f" in {path}"
+            metadata["label"] = label
+        elif name == "write_file" and name in registered:
+            path = str(arguments.get("path", ""))
+            mode = str(arguments.get("mode", "create"))
+            metadata["path"] = path
+            metadata["mode"] = mode
+            metadata["label"] = f"write_file {path} (mode={mode})"
+        elif name == "edit_file" and name in registered:
+            path = str(arguments.get("path", ""))
+            edits = arguments.get("edits") or []
+            metadata["path"] = path
+            metadata["hunks"] = len(edits)
+            metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+        elif name == "propose_goal" and name in registered:
+            title = str(arguments.get("title") or "").strip()
+            metadata["title"] = title
+            metadata["label"] = ("propose_goal %s" % title) if title \
+                else "propose_goal"
+        elif name == "progress_update" and name in registered:
+            mode = str(arguments.get("mode") or "append")
+            metadata["mode"] = mode
+            metadata["label"] = f"progress_update (mode={mode})"
+        elif name == "chat_rename" and name in registered:
+            title = str(arguments.get("title") or "").strip()
+            metadata["title"] = title
+            metadata["label"] = (f'chat_rename "{title}"') if title \
+                else "chat_rename"
+        elif name == "compact" and name in registered:
+            metadata["label"] = "compact"
+        elif name in FEATURE_TOOLS and name in registered:
+            metadata["board_path"] = board_path
+            metadata["label"] = _feature_label(name, arguments)
+        elif name in BOARD_TOOLS and name in registered:
+            metadata["board_path"] = board_path
+            metadata["label"] = _board_label(name, arguments)
+        else:
+            metadata["label"] = name
+        return metadata
+
+    return tool_metadata

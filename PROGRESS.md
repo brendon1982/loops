@@ -1,40 +1,46 @@
-# Progress: split chats.py and chat_engine.py — COMPLETE
+# PROGRESS
 
-## Final state
+## Goal: Split tools/core.py — COMPLETE
 
-- `ralphman/chats` package (was `chats.py`, 871 lines):
-  - `base.py` (134): constants, `chat_db_path`, error types, row
-    converters, migration/sqlite helpers.
-  - `messages.py` (282): `MessageOperations` mixin.
-  - `compactions.py` (74): `CompactionOperations` mixin.
-  - `store.py` (475): `ChatStore(MessageOperations, CompactionOperations)`
-    — catalogue ops + `__init__` + `close`/`_flush_now`/`close_chat`.
-  - `__init__.py` (41): re-exports the public surface.
-- `ralphman/chat_engine` package (was `chat_engine.py`, 858 lines):
-  - `context.py` (338): constants + `chat_system_prompt` +
-    `api_key_from_env` + `stripped_tool_call_ids` +
-    `build_chat_messages` + `TurnCancelled` + watch block +
-    `resolve_chat_context` (the missing final `return 'Current chat: ...'`
-    line was restored this iteration — that was the root cause of the 4
-    failing tests).
-  - `tools_fn.py` (187): `_make_chat_rename_fn`, `_make_compact_fn`, and
-    tail helpers.
-  - `turn.py` (388): `run_chat_turn`.
-  - `__init__.py` (74): re-exports everything.
+`tools/core.py` (827 lines) was split into the `tools/core/` package.
+Pure refactor: no behavior or API changes; `from tools.core import ...`
+keeps working via re-exports in `tools/core/__init__.py`.
 
-## Verification
+### New modules (all under 500 lines)
 
-- All modules ≤ 475 lines (well under the 500-line cap).
-- Chat-related tests: 149 tests OK (`test_chats`,
-  `test_chat_engine_builder/turn/compaction/tools/duplicates/system`,
-  `test_chat_endpoints`, `test_chat_classifier`).
-- Full suite: 798 tests, 1 failure —
-  `test_coordinator_recovery.PipelineEventPublishTest.test_sink_events_publish_on_feature_and_board_channels`.
-  Confirmed **pre-existing and unrelated**: the same failure occurs on
-  the untouched HEAD tree (verified via `git stash -u` + full run), and
-  the test passes in isolation (timing-sensitive). No chats/chat_engine
-  references in that test file.
-- No import-site changes needed: all consumers use
-  `import chats` / `from chats import ...` / `import chat_engine`, which
-  resolve to the new packages via the re-exporting `__init__.py`.
-- Pure refactor: no behavior or API changes.
+- `tools/core/__init__.py` (90) — package docstring (design notes moved
+  from the old module docstring) + re-exports of every public name.
+- `tools/core/outcome.py` (23) — the `ToolOutcome` dataclass.
+- `tools/core/registry_names.py` (100) — spec aliases
+  (`CORE_TOOL_SPECS`, `PROGRESS_UPDATE_TOOL_SPEC`,
+  `CHAT_RENAME_TOOL_SPEC`) and tool-name sets (`BOARD_TOOLS`,
+  `FEATURE_TOOLS`, `GOAL_CARD_TOOLS`, `FEATURE_CARD_TOOLS`).
+- `tools/core/board_dispatch.py` (171) — `_BOARD_CORE_DISPATCH`,
+  `_FEATURE_DISPATCH`, `_board_dispatch_with_limits`, `_board_label`,
+  `_feature_label`.
+- `tools/core/dispatch.py` (423) — `make_execute_tool()`.
+- `tools/core/metadata.py` (103) — `make_tool_metadata()`.
+
+### Other changes
+
+- Deleted `tools/core.py`.
+- `tools/intent.py`: updated two doc comments pointing at
+  `tools/core.py::GOAL_CARD_TOOLS` / `::FEATURE_CARD_TOOLS` to
+  `tools/core/registry_names.py::...`.
+- Dropped dead code that had no references anywhere: the unused
+  `_resolve_workspace_path()` helper and unused spec re-exports
+  (`PROPOSE_GOAL_SPEC`, `GOAL_CORE_TOOL_SPECS`,
+  `BOARD_INSIGHT_TOOL_SPECS`, `GOAL_LINK_TOOL_SPECS`,
+  `GOAL_COMMENT_TOOL_SPECS`, `BOARD_QUERY_TOOL_SPECS`,
+  `BOARD_SEARCH_TOOL_SPECS`, `GOAL_TAG_TOOL_SPECS`,
+  `GOAL_WATCH_TOOL_SPECS`, `FEATURE_TOOL_SPECS`,
+  `FEATURE_PIPELINE_TOOL_SPECS`, `FEATURE_WATCH_TOOL_SPECS`).
+  Registries import these specs directly from their own modules.
+- Docstring references to `tools/core.py` in other tool modules left
+  unchanged (still accurate: the package lives at `tools/core/`).
+
+### Verification
+
+- `python -m unittest discover -s tools -t . -p "test_*.py"`: 547 tests, OK.
+- `python run_tests.py`: VERDICT PASS — 86 modules, 1524 tests, 0 failures.
+- No module in `tools/core/` exceeds 500 lines (max: dispatch.py, 423).

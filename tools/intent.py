@@ -254,7 +254,7 @@ def _first_path(tokens: list[str]) -> str:
 # plus the board-wide per-goal tool `board_history`. Everything else in
 # the board tool set is a listing operation
 # (`board:list:<column-or-filter>`). Kept in sync with
-# `tools/core.py::GOAL_CARD_TOOLS`.
+# `tools/core/registry_names.py::GOAL_CARD_TOOLS`.
 GOAL_CARD_TOOLS = frozenset({
     "goal_read",
     "goal_update",
@@ -271,7 +271,7 @@ GOAL_CARD_TOOLS = frozenset({
 # Feature tools whose intent signature is per-feature
 # (`feature:<feature_id>`); the rest are listing operations
 # (`feature:list:<status-or-filter>`). Kept in sync with
-# `tools/core.py::FEATURE_CARD_TOOLS`.
+# `tools/core/registry_names.py::FEATURE_CARD_TOOLS`.
 FEATURE_CARD_TOOLS = frozenset({
     "feature_read",
     "feature_update",
