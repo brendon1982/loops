@@ -1,52 +1,58 @@
-# Progress: goal 37 — `code_find_node` tool
+# Progress
 
-## Status: COMPLETE
+## Goal 38: `code_edit_node` tool — COMPLETE (this iteration)
 
-Built the `code_find_node` tool on the code-tools foundation. Additive
-only; no existing tool, registry, or shared utility was modified.
+Built `tools/code_edit_node.py` (306 lines) on top of the code-tools
+foundation (goal 33). Additive only; no existing tool, registry, or
+shared utility was modified.
 
 ### What was added
 
-- `tools/code/ts_queries.py` (54 lines) — the curated Tree-sitter
-  queries keyed by kind (`long_function`, `bare_except`,
-  `class_inheriting`, `todo_comment`). No raw query passthrough.
-- `tools/code_find_node.py` (322 lines) — `TOOL_NAME`, `TOOL_SPEC`,
-  and `code_find_node(kind, workspace, path=None, min_lines=None,
-  base=None, max_results=None, default_max_results=20)`.
-  - `long_function`: body length >= `min_lines` (default 50), detail
-    is the line count.
-  - `bare_except`: except clauses with no exception type and/or
-    pass-only bodies, detail is the source line.
-  - `class_inheriting`: classes whose base list contains `base`
-    (required for this kind), detail is the matched base.
-  - `todo_comment`: `# TODO` / `# FIXME` comments, detail is the text.
-  - Output: `kind qualified_name path:start-end  detail`, sorted by
-    path then line, capped at `codeFindNodeMaxResults` (default 20)
-    with a truncation marker reporting the true total.
-  - Actionable errors for unknown kind, missing `base`, and no
-    matches (exact wording per the goal).
-- `tests/fixtures/code_tools/queries_sample.py` — fixture with a
-  61-line function, a 10-line decoy, bare and typed excepts, classes
-  inheriting from named bases, and TODO/FIXME comments.
-- `tests/test_code_tools_find_node.py` (16 tests) — each kind finds
-  the right nodes and misses decoys; `min_lines` filtering; cap and
-  truncation; error wording; path handling.
-- `investigations/code-tools-demo-find-node.md` — demo output of each
-  kind against the real repo.
+- `tools/code_edit_node.py` — exports `TOOL_NAME`, `TOOL_SPEC`, and
+  `code_edit_node(path, node_type, qualified_name, new_text, workspace,
+  dry_run=None, default_dry_run=False, max_replacement_lines=None,
+  default_max_replacement_lines=50)`.
+  - Resolves the handle against a freshly-read file (own resolver over
+    `tools.code.defs` helpers; `node_type` is the friendly label
+    `class`/`function`/`method`, where `method` requires a `::`
+    qualifier).
+  - Splices `new_text` over the whole node's byte range (preserving the
+    trailing newline), re-parses the spliced source, and only writes
+    when validation passes; invalidates the parser cache after write.
+  - Dry-run mode via `dry_run` param or `default_dry_run` (flows from
+    the `codeToolsDryRunDefault` setting, goal 42 — not yet wired).
+  - Line cap on `new_text` via `max_replacement_lines` /
+    `default_max_replacement_lines` (flows from
+    `codeEditNodeMaxReplacements`, goal 42 — not yet wired).
+  - Actionable errors: ambiguity lists conflicting lines; not-found
+    lists available handles; syntax errors report line numbers and
+    confirm the file was NOT modified; non-UTF-8 files rejected.
+- `tests/fixtures/code_tools/edit_sample.py` — fixture with a class,
+  two methods, a standalone function, a decorated function, and
+  non-ASCII content.
+- `tests/test_code_tools_edit_node.py` — 21 tests: method replacement
+  + cache invalidation, whole-class replacement, standalone function,
+  ambiguity rejection, unresolved-handle listing, type mismatch,
+  method-requires-qualifier, invalid node_type, syntax-error no-write,
+  line cap (default + custom), dry-run (explicit, default-setting,
+  override), non-ASCII round-trip, sequential edits (handles survive
+  intervening edits), path errors.
+- `investigations/code-tools-demo-edit-node.md` — demo: dry-run
+  preview + real edit of `_search_file` in a scratch copy of
+  `tools/code_find_def.py`, then reverted.
 
 ### Verification
 
-- `python -m unittest tests.test_code_tools_find_node` — 16/16 OK.
-- `python run_tests.py --python-only` — 1633 tests, 0 failures.
-- Performance: whole-workspace search ~0.75s warm (cold ~1-2s
-  including parsing), under the 2s budget.
-- All new files under 500 lines; no allowlist entries added.
-- Tool is NOT registered in any registry (per goal step 5).
+- `python -m unittest tests.test_code_tools_edit_node` — 21/21 OK.
+- Full suite via `run_tests.py` — 130 modules, 1654 tests, 0 failures;
+  js 18 files, 0 failed. VERDICT: PASS.
+- File-size guardrail: all new files well under 500 lines; no
+  allowlist entries added.
+- Tool NOT registered in any registry (per goal constraint).
 
-### Notes from earlier iterations
+### Notes for later goals
 
-- tree-sitter 0.27: `QueryCursor(q).matches(node)` via the adapter's
-  `query_nodes`; captures dict keys have no `@` prefix.
-- Python class base lists are the `superclasses` field (not
-  `arguments`); the query uses `superclasses: (argument_list ...)`.
-- Tests in this repo are unittest-based (no pytest installed).
+- Goal 41 (registration) will wire `default_dry_run` and
+  `default_max_replacement_lines` from the settings system.
+- Goal 39 (`code_wrap_node`) can reuse the `_splice` pattern; it
+  currently lives privately in `code_edit_node.py`.
