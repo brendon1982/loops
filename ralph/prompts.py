@@ -1,5 +1,13 @@
 """Prompt text used by the loop: the default system prompt and the
-in-iteration instruction messages (progress phase, stuck reflection)."""
+in-iteration instruction messages (progress phase, stuck reflection).
+
+This is the frozen v1 loop's copy of the prompt text. It is kept in sync
+with ``shared/prompts.py`` for the reflection wording: the
+duplicate-loop reflection nudge was reworded to the "stuck in a loop"
+framing in both copies, so ``chat_reflection_message`` here opens with
+"You seem to be stuck in a loop." just like the shared version (the
+shared copy also takes an optional ``target`` hint; this frozen copy
+does not)."""
 
 from __future__ import annotations
 
@@ -73,8 +81,8 @@ def chat_reflection_message(command: str) -> str:
     not reference PROGRESS.md or the promise markers; it asks the model
     to try a different action or answer the user without tools.
     """
-    return f"""You are repeating yourself. This tool call has produced the same
-result multiple times and was blocked:
+    return f"""You seem to be stuck in a loop. This tool call has produced
+the same result multiple times and was blocked:
 
   {command}
 

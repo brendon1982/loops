@@ -163,8 +163,8 @@ def chat_reflection_message(command: str, target: str | None = None) -> str:
     present the reflection names the concrete better action for a
     blocked read/search instead of only "a genuinely different action".
     """
-    return f"""You are repeating yourself. This tool call has produced the same
-result multiple times and was blocked:
+    return f"""You seem to be stuck in a loop. This tool call has produced
+the same result multiple times and was blocked:
 
   {command}
 

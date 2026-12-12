@@ -73,7 +73,7 @@ class ChatEngineDuplicateLadderTest(ChatEngineTestCase):
         user_messages = [m for m in self.store.list_messages(self.chat["id"])
                          if m["role"] == "user"]
         self.assertEqual(len(user_messages), 3)
-        self.assertIn("You are repeating yourself", user_messages[1]["content"])
+        self.assertIn("You seem to be stuck in a loop", user_messages[1]["content"])
 
     def test_reflection_names_better_action_for_blocked_read(self):
         # A blocked read intent on a file produces a reflection that
@@ -95,7 +95,7 @@ class ChatEngineDuplicateLadderTest(ChatEngineTestCase):
         user_messages = [m for m in self.store.list_messages(self.chat["id"])
                          if m["role"] == "user"]
         reflection = user_messages[1]["content"]
-        self.assertIn("You are repeating yourself", reflection)
+        self.assertIn("You seem to be stuck in a loop", reflection)
         self.assertIn("read_file", reflection)
         self.assertIn("notes.md", reflection)
         self.assertIn("code_outline", reflection)

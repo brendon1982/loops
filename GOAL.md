@@ -1,97 +1,66 @@
-# Goal 12 — Add tool-usage guidance to the review pipeline prompts
+# Goal 13 — Reword the duplicate-loop reflection nudge to "stuck in a loop"
 
 ## Problem
 
-The review pipeline's agents run through the same loop engine as the
-scheduler's goals, but their system prompts come from a different
-source and carry none of the tool-usage guidance the loop prompt has.
+When the duplicate ladder blocks a repeated tool call, the engine injects
+a reflection nudge as a user message to unstack the agent. There are two
+wordings today:
 
-Trace of where review pipeline prompts come from:
+- **Loop** — `shared/prompts.py::reflection_message` opens with
+  "You are stuck. You have run this command repeatedly and received the
+  same result:".
+- **Chat** — `shared/prompts.py::chat_reflection_message` opens with
+  "You are repeating yourself. This tool call has produced the same
+  result multiple times and was blocked:".
 
-1. **Review steps** — `settings["reviewPipeline"]` (settings file
-   `ralphman/data/settings.json`, default in
-   `ralphman/settings/defaults.py` `DEFAULTS["reviewPipeline"]`).
-   Each step has a `name` and a `systemPrompt`. Resolution goes
-   through `ralphman.settings.validation.resolve_review_pipeline`
-   (global layer only today; workspace/per-feature layers are
-   documented future work). The step's `systemPrompt` is passed as
-   `instructions` to the agent runner
-   (`ralphman/coordinator/pipeline.py` `_run_step` -> `_invoke_agent`).
-2. **Consolidation agent** — `_CONSOLIDATION_PROMPT`, a hardcoded
-   constant in `ralphman/coordinator/pipeline.py` (not settings).
-3. **Assembly** — the runner calls the loop engine
-   (`ralphman/loop/engine.py` `run_loop`), which builds the system
-   prompt via `ralphman/loop/context.py` `build_system_prompt`:
-   `base = (instructions or "").strip() or DEFAULT_PROMPT`, then
-   appends the guidance section (promptFiles, e.g. AGENTS.md), run
-   context, goal, and progress record.
-
-The consequence: because the review steps always supply a non-empty
-`systemPrompt`, the loop's `DEFAULT_PROMPT` (which contains the full
-Tree-sitter tool guidance: `code_outline`, `code_symbol_at`,
-`code_find_def`, `code_find_node`, `code_edit_node`, `code_wrap_node`,
-the prefer-structured-tools-over-shell rule, and the "commit to one
-hypothesis per search" rule) is **never used** by review agents. The
-reviewer prompts are one or two sentences with no tool guidance at
-all — so reviewers fall back to grep/sed chains and fragmented reads,
-the same pathology the chat prompt has (goal 11).
-
-Note the settings file's `reviewPipeline` copies are currently
-byte-identical to the `defaults.py` copies, so both layers need the
-update (same duplication pattern as goal 10/11).
+Empirically, the "You are repeating yourself" phrasing unstucks the agent
+far less often than the "You are stuck" phrasing. The framing matters:
+"repeating yourself" reads as a complaint about the *form* of the output,
+while "stuck in a loop" names the *state* the agent is in and invites it
+to change approach.
 
 ## Scope
 
-1. **Update the default review step prompts** in
-   `ralphman/settings/defaults.py` (`DEFAULTS["reviewPipeline"]`):
-   append the tool-usage guidance to each step's `systemPrompt` —
-   the same guidance text goal 11 adds to the chat prompt (prefer
-   `search_file` with context lines over grep/sed chains; prefer the
-   Tree-sitter tools for Python files: `code_outline` to understand
-   structure, `code_find_def` to locate definitions, `code_find_node`
-   for shape searches, `code_symbol_at` for line context,
-   `code_edit_node` over `edit_file` for whole-definition edits;
-   commit to one hypothesis per search — after 2-3 searches for the
-   same concept, stop and read the likely region directly with
-   `read_file`; when fragments of the same region have been read more
-   than once, read the whole region in one `read_file` call instead
-   of slicing). Keep each step's role-specific text (architecture vs
-   code reviewer) intact; the tool guidance is appended, not
-   substituted.
-2. **Update the live settings file** `ralphman/data/settings.json`
-   `reviewPipeline` copies to match the new defaults (they are
-   currently identical copies; keep them in sync).
-3. **Consider the consolidation prompt** (`_CONSOLIDATION_PROMPT` in
-   `ralphman/coordinator/pipeline.py`): it runs with the same tool
-   set but its job is `propose_goal` calls, not code editing. Decide
-   whether it needs any tool guidance (likely minimal — it does not
-   read code — but the decision should be explicit, not accidental).
-4. **Single-source the review step prompts** if cheap: the
-   defaults.py copies and the settings.json copies are duplicated
-   text. If goal 10's consolidation pattern applies (one canonical
-   constant, settings file as override), apply it here too; otherwise
-   note the duplication as a known sync burden.
-5. **Tests**: update/extend the settings-defaults and pipeline tests
-   that assert on the review step prompts (e.g.
-   `ralphman/tests/test_settings_defaults.py`,
-   `ralphman/tests/coordinator_helpers.py` and the pipeline tests) so
-   they assert the guidance is present in each step's prompt. The
-   settings-parity test (`test_settings_parity.py` ChannelParityTest)
-   must keep passing — reviewPipeline is server-side only and must
-   not leak into the loop CLI settings.
+1. **Reword both reflection messages** in `shared/prompts.py` so they
+   open with the "stuck in a loop" framing:
+   - `reflection_message`: keep the existing "You are stuck." opening
+     (it already uses the better framing) — no change needed unless the
+     wording can be made consistent with the chat variant.
+   - `chat_reflection_message`: replace "You are repeating yourself."
+     with "You seem to be stuck in a loop." and keep the rest of the
+     message (the blocked-command block and the numbered guidance)
+     intact.
+2. **Keep the frozen v1 loop copies in sync or explicitly exempt them.**
+   `ralph/prompts.py` holds byte-identical copies of both functions
+   (`reflection_message` at line ~89, `chat_reflection_message` at
+   line ~69). The v1 loop is documented as frozen; decide explicitly
+   whether the wording change applies there too. If it does not, note
+   the divergence in the module docstring so the next reader does not
+   treat it as drift.
+3. **Update the tests that assert on the wording**:
+   - `ralphman/tests/test_chat_engine_duplicates.py` asserts
+     `"You are repeating yourself"` in the injected user message —
+     update the expected string.
+   - `tests/test_duplicate_flow.py` asserts the loop reflection starts
+     with `"You are stuck."` — update if that wording changes.
+   - Grep for any other assertion on these phrases before finishing.
 
 ## Out of scope
 
-- Changing `resolve_review_pipeline`'s layering (workspace/per-feature
-  overrides remain future work).
-- Changing the loop engine's `build_system_prompt` assembly order.
-- The chat prompt (goal 11) and the loop prompt (already has the
-  guidance).
+- Changing the duplicate ladder thresholds or the warn/block/stop texts
+  in `shared/duplicates.py` (the "warning: this command and result have
+  now occurred N times" and "error: duplicate command blocked" lines).
+- Changing `STOPPED_DUPLICATE_REPLY` in `ralphman/chat_engine/context.py`
+  (that message is shown to the user, not injected to unstack the model).
+- Changing when the reflection is injected (once per iteration/turn,
+  after a blocked call).
 
-## Dependencies
+## Verification
 
-- Goal 11 (chat prompt tool guidance) — the guidance text should be
-  consistent across chat and review prompts; ideally goal 11 factors
-  the guidance into a shared constant that this goal reuses.
-- Goal 10 (single-source pattern) — if the consolidation lands first,
-  follow the same pattern for the review step prompt duplication.
+- Run the narrowest tests first:
+  `python -m unittest ralphman.tests.test_chat_engine_duplicates` and
+  `python -m unittest tests.test_duplicate_flow`.
+- Run the full suite with `run_tests_parallel.py` before completing.
+- Confirm no test was weakened: the assertions should still check that
+  the reflection is injected as a user message with the command echoed
+  in it — only the opening phrase changes.

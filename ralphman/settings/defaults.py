@@ -56,7 +56,7 @@ SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 #: ``systemPrompt``, so the loop engine's ``DEFAULT_PROMPT`` (which
 #: carries this guidance) is never used by review agents; without the
 #: guidance reviewers fall back to grep/sed chains and fragmented
-#: reads. The text mirrors the chat prompt's guidance (goal 11) so the
+#: reads. The text mirrors the chat prompt's guidance so the
 #: two stay consistent. Single source: ``ralphman/data/settings.json``
 #: holds byte-identical copies of the default step prompts (role text +
 #: this guidance); keep them in sync when editing (the settings file is
