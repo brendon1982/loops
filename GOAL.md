@@ -1,132 +1,83 @@
-# Goal 61: Workspace-aware language plugin loading
+# Goal 63: Extract the settings validation-test helper in settings.test.js
 
-With the language plugin architecture in place (goals 59–60), this
-goal makes plugin loading workspace-aware so that different workspaces
-can have different language sets, and plugins are loaded lazily.
+`dup_lint.py` flagged 16 near-identical test blocks in
+`ralphman/tests/settings.test.js` (the "rejects ..." validation tests,
+lines ~655-880). Each block follows the same shape:
 
-## Context
+```js
+it("rejects <field> below <n>", async () => {
+  setup();
+  await mod.refresh();
+  el.<settingEl>.value = "<bad value>";
+  const ok = await mod.save();
+  expect(ok).toBe(false);
+  expect(el.settingsMessage.textContent).toContain("<expected message>");
+  // some also assert no POST was made:
+  const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+  expect(saveCall).toBeFalsy();
+});
+```
 
-The agent runner (`ralphman/agent/runner.py`) already has a
-`workspace: Path` concept. The code tools receive `workspace` as a
-parameter and resolve paths relative to it. When workspaces become
-first-class (multiple codebases, each with their own language needs),
-the language registry should be scoped to the workspace rather than
-being a global singleton.
+The only things that vary between blocks are: the setting element, the
+bad value, the expected error-message substring, and whether the
+no-POST assertion is present. This is genuine duplication worth
+extracting — unlike the api.js endpoint wrappers, which are intentional
+API surface.
 
 ## What to do
 
-### 1. Add workspace-scoped plugin registry
+### 1. Add a helper near the top of the test file (after `setup`/`flush`)
 
-Create a `WorkspaceLanguageRegistry` class (or extend the existing
-registry) that:
-
-- Takes a workspace path (or a list of allowed extensions)
-- Returns plugins for files within that workspace
-- Supports a default set of plugins (Python + JS) that can be
-  overridden per workspace
-
-```python
-class WorkspaceLanguageRegistry:
-    def __init__(self, workspace: Path, extensions: list[str] | None = None):
-        self.workspace = workspace
-        self.extensions = extensions or list(PLUGINS.keys())
-    
-    def plugin_for_path(self, path) -> LanguagePlugin | None:
-        """Return the plugin for a path, respecting workspace config."""
-        ...
-    
-    def supported_extensions(self) -> list[str]:
-        """Return the extensions available in this workspace."""
-        ...
+```js
+async function expectRejected(settingEl, badValue, expectedMessage,
+                              { noPost = false } = {}) {
+  setup();
+  await mod.refresh();
+  el[settingEl].value = badValue;
+  const ok = await mod.save();
+  expect(ok).toBe(false);
+  expect(el.settingsMessage.textContent).toContain(expectedMessage);
+  if (noPost) {
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  }
+}
 ```
 
-### 2. Add workspace configuration for languages
+Adjust the signature to whatever the file's existing conventions
+suggest (naming, whether `setup()` takes args, etc.). Keep the helper
+small and obvious — it is test scaffolding, not production code.
 
-Add a way for a workspace to declare which languages it supports.
-Options (pick one or combine):
+### 2. Convert the 16 flagged blocks to use the helper
 
-- **Config file**: a `.ralph/languages.json` or similar in the
-  workspace root listing allowed extensions.
-- **Settings**: a new setting like `workspaceLanguages` that lists
-  allowed extensions per workspace.
-- **Convention**: detect languages by scanning the workspace for
-  file extensions (e.g. if there are `.rs` files, enable Rust).
+Each becomes a one-liner-ish call, e.g.:
 
-Recommendation: start with the settings approach (a new setting
-`codeToolsWorkspaceLanguages` that defaults to all registered
-plugins). This is the simplest and most predictable. A workspace
-can override it in its settings.
+```js
+it("rejects a max tokens below 1", async () => {
+  await expectRejected("settingMaxTokens", "0", "Max tokens");
+});
+```
 
-### 3. Thread the workspace registry through tool dispatch
+Convert only the blocks that match the shape exactly. Leave alone any
+"rejects" test that does extra work (e.g. the pipeline-step tests that
+click buttons and dispatch input events, or tests that assert payload
+contents) — those are not duplicates of this shape.
 
-The tool dispatch (`tools/core/code_dispatch.py`) already receives
-`workspace: Path`. Update it to:
+### 3. Verify
 
-- Create (or receive) a `WorkspaceLanguageRegistry` for the workspace
-- Pass the registry (or the relevant plugin) to each tool call
-- Tools use the registry instead of the global `PLUGINS` dict
-
-This means the tool functions need a way to get the right plugin.
-Options:
-
-- **Pass the registry as a parameter**: each tool function takes a
-  `registry` parameter. The dispatch creates it from the workspace.
-- **Pass the plugin directly**: the dispatch resolves the plugin for
-  the target file and passes it to the tool. Simpler but less
-  flexible for workspace-wide searches.
-
-Recommendation: pass the registry. Workspace-wide searches
-(`code_find_def`, `code_find_node`) need to iterate multiple
-extensions, so they need the full registry, not just one plugin.
-
-### 4. Lazy plugin loading
-
-Currently, all language packages are imported at startup (via the
-plugin modules). For workspaces with many languages, this is wasteful.
-Make plugin loading lazy:
-
-- The `LanguagePlugin.package` attribute tells the loader what to
-  import.
-- The actual `tree_sitter_*` package is imported only when the plugin
-  is first used (when `ts_adapter.py` needs to create a parser).
-- If the package is not installed, the tool returns a clear error:
-  "Language support for .rs requires tree-sitter-rust. Install it
-  with: pip install tree-sitter-rust"
-
-This is already partially handled by `ts_adapter.py`'s
-`_language_for_spec` which does `importlib.import_module(spec.package)`.
-Verify this works lazily (the import happens on first use, not at
-plugin registration time).
-
-### 5. Update error messages
-
-When a tool encounters a file with an unregistered extension in a
-workspace, the error message should:
-
-- List the extensions available in THIS workspace (not all globally
-  registered extensions)
-- Suggest how to enable the missing language (e.g. "Add .rs to
-  codeToolsWorkspaceLanguages in settings, or install
-  tree-sitter-rust")
-
-### 6. Tests
-
-- Test that `WorkspaceLanguageRegistry` respects a restricted
-  extension list.
-- Test that a tool called with a workspace that doesn't support the
-  file's language returns a clear error.
-- Test that workspace-wide searches only iterate extensions available
-  in the workspace.
-- Test that lazy loading works (plugin package is not imported until
-  first use).
-- Test that the default workspace registry includes Python and JS.
+- Run the JS suite: `node ralphman/tests/run-all.js` (or the settings
+  test file alone if the harness supports it). All settings tests must
+  pass, with the same count as before — no tests removed or skipped.
+- Run `python dup_lint.py` and confirm the 16-member group is gone
+  (or shrunk to the genuinely-different leftovers).
+- Run the full Python suite (`python run_tests.py --python-only`) to
+  confirm nothing else regressed.
 
 ## Constraints
 
-- This goal depends on goals 59 and 60 being complete.
-- Do not change the model-facing API (same tool names, same
-  parameters).
-- Do not add entries to the file-size allowlist.
-- No new Python file may exceed 500 lines (AGENTS.md).
-- Run the full test suite before completing.
-- Commit only when the goal is fully achieved and verified.
+- Pure refactor of test code: no behavior changes, no assertion
+  weakening. The same validations must still be exercised.
+- Do not touch production code (`ralphman/static/js/settings.js` or
+  friends) — this goal is test-only.
+- Keep the helper's name and shape consistent with the file's existing
+  test helpers.

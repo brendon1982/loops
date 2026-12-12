@@ -137,6 +137,22 @@ describe("Settings view", () => {
 
   afterEach(() => { if (fetchMock) fetchMock.restore(); });
 
+  // Shared scaffolding for the "rejects <field>" validation tests: set a
+  // bad value on a settings field, save, and expect a client-side error.
+  async function expectRejected(settingEl, badValue, expectedMessage,
+                                { noPost = false } = {}) {
+    setup();
+    await mod.refresh();
+    el[settingEl].value = badValue;
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain(expectedMessage);
+    if (noPost) {
+      const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+      expect(saveCall).toBeFalsy();
+    }
+  }
+
   // -- section grouping --------------------------------------------------
 
   const SECTION_HEADINGS = [
@@ -653,12 +669,7 @@ describe("Settings view", () => {
   });
 
   it("rejects an invalid base URL", async () => {
-    setup();
-    await mod.refresh();
-    el.settingBaseUrl.value = "not-a-url";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Base URL");
+    await expectRejected("settingBaseUrl", "not-a-url", "Base URL");
   });
 
   it("rejects progress steps below 1", async () => {
@@ -710,120 +721,55 @@ describe("Settings view", () => {
   });
 
   it("rejects a max output below 500", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxOutput.value = "100";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max output");
+    await expectRejected("settingMaxOutput", "100", "Max output");
   });
 
   it("rejects a max tokens below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxTokens.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max tokens");
+    await expectRejected("settingMaxTokens", "0", "Max tokens");
   });
 
   it("rejects a context window below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingContextWindow.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Context window");
+    await expectRejected("settingContextWindow", "0", "Context window");
   });
 
   it("rejects a non-positive poll interval", async () => {
-    setup();
-    await mod.refresh();
-    el.settingPollInterval.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Poll interval");
+    await expectRejected("settingPollInterval", "0", "Poll interval");
   });
 
   it("rejects a non-positive kill grace timeout", async () => {
-    setup();
-    await mod.refresh();
-    el.settingKillGraceTimeout.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Kill grace timeout");
+    await expectRejected("settingKillGraceTimeout", "0", "Kill grace timeout");
   });
 
   it("rejects a non-positive taskkill timeout", async () => {
-    setup();
-    await mod.refresh();
-    el.settingTaskkillTimeout.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Taskkill timeout");
+    await expectRejected("settingTaskkillTimeout", "0", "Taskkill timeout");
   });
 
   it("rejects a max write size below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxWriteSize.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max write size");
+    await expectRejected("settingMaxWriteSize", "0", "Max write size");
   });
 
   it("rejects max edit hunks below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxEditHunks.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max edit hunks");
+    await expectRejected("settingMaxEditHunks", "0", "Max edit hunks");
   });
 
   it("rejects a board query limit below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingBoardQueryLimit.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Board query limit");
+    await expectRejected("settingBoardQueryLimit", "0", "Board query limit");
   });
 
   it("rejects a board search limit below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingBoardSearchLimit.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Board search limit");
+    await expectRejected("settingBoardSearchLimit", "0", "Board search limit");
   });
 
   it("rejects a search context lines below 0", async () => {
-    setup();
-    await mod.refresh();
-    el.settingSearchContextLines.value = "-1";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Search context lines");
+    await expectRejected("settingSearchContextLines", "-1", "Search context lines");
   });
 
   it("rejects a search max matches below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingSearchMaxMatches.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Search max matches");
+    await expectRejected("settingSearchMaxMatches", "0", "Search max matches");
   });
 
   it("rejects a search line max chars below 50", async () => {
-    setup();
-    await mod.refresh();
-    el.settingSearchLineMaxChars.value = "49";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Search line max chars");
+    await expectRejected("settingSearchLineMaxChars", "49", "Search line max chars");
   });
 
   it("accepts an empty search skip dirs list", async () => {
@@ -859,21 +805,12 @@ describe("Settings view", () => {
   });
 
   it("rejects a progress prompt limit below 1000", async () => {
-    setup();
-    await mod.refresh();
-    el.settingProgressPromptLimit.value = "999";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Progress prompt limit");
+    await expectRejected("settingProgressPromptLimit", "999", "Progress prompt limit");
   });
 
   it("rejects a compact at percent outside 1-100", async () => {
-    setup();
-    await mod.refresh();
-    el.settingCompactAtPercent.value = "101";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Compact at percent must be between 1 and 100.");
+    await expectRejected("settingCompactAtPercent", "101",
+      "Compact at percent must be between 1 and 100.");
   });
 
   it("accepts a progress prompt limit of exactly 1000", async () => {
