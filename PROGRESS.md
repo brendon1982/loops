@@ -51,6 +51,12 @@
   involved). Not fixed here — out of scope.
 - All goal-16-relevant tests pass.
 
-## Done (final)
+## Status: COMPLETE (committed)
 
-- Ready to commit.
+- Committed as `816ade5` (Goal 16: coordinator round wiring).
+- Goal fully achieved and verified; no further work needed for goal 16.
+- Note for future iterations: `test_sse.SSEHandlerTest.
+  test_chat_connection_receives_no_board_events` is a pre-existing
+  flaky cross-test event-bus subscriber leak (reproduces on the clean
+  tree); ignore it when judging full-suite results, or fix it as a
+  separate goal.
