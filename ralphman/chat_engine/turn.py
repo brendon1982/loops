@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Chat engine: runs a chat turn against the OpenAI-compatible API.
+
+The chat uses the chat tool registry (``tools.chat_registry``) and the
+same API settings (base URL, model) as the loop, read from the loop
+settings file. The API key comes from the environment, exactly like the
+loop (``RALPH_API_KEY`` / ``OPENAI_API_KEY``).
+
+Prompt constants and message building live in
+:mod:`ralphman.chat_engine.context`; the tool-callable factories and
+compaction helpers live in :mod:`ralphman.chat_engine.tools_fn`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+# The Ralph loop package and the tools registries live in the workspace root
+# (the parent of ralphman/); make them importable when the server runs.
+# ``chat_engine/`` is one level deeper than the former single module, so the
+# workspace root is three levels up from this file.
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from .context import (
+    CHAT_DUPLICATE_BLOCK_AT,
+    CHAT_DUPLICATE_STOP_AT_DEFAULT,
+    CHAT_DUPLICATE_WARN_AT,
+    STOPPED_DUPLICATE_REPLY,
+    TurnCancelled,
+    api_key_from_env,
+    build_chat_messages,
+    inject_watch_placeholder,
+    resolve_chat_context,
+)
+from .tools_fn import (
+    _compact_nudge_text,
+    _compactable_tool_call_ids,
+    _emit_context_usage,
+    _load_compactions,
+    _make_chat_rename_fn,
+    _make_compact_fn,
+    _resolve_compact_at_percent,
+)
+
+def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
+                  workspace, shell, shell_kind: str, command_timeout: float,
+                  max_output: int, api_key: str = None,
+                  chat_fn=None, emit=None, should_cancel=None,
+                  duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT,
+                  max_tokens: int = None,
+                  poll_interval: float = None,
+                  kill_grace_timeout: float = None,
+                  taskkill_timeout: float = None,
+                  max_write_size: int = None,
+                  max_edit_hunks: int = None,
+                  query_limit: int = None,
+                  search_limit: int = None,
+                  search_skip_dirs: list = None,
+                  search_context_lines: int = None,
+                  search_max_matches: int = None,
+                  search_line_max_chars: int = None) -> dict:
+    """Run one chat turn: user message, model turns, tool execution.
+
+    ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
+    ``tools=TOOLS`` from ``tools.chat_registry`` (the full chat tool set,
+    core tools plus board tools). It can be replaced in tests. Returns the
+    assistant reply text.
+
+    ``emit(event_type, payload)`` is called for every lifecycle event
+    (``turn_started``, ``message``, ``turn_completed``, ``turn_cancelled``,
+    ``turn_error``) plus ``duplicate_warning`` / ``duplicate_blocked`` when
+    the duplicate ladder trips; ``message`` events carry the stored message
+    (with its ``seq``). ``should_cancel()`` is checked at the loop top and
+    between tool calls; when it returns True the turn stops and raises
+    :class:`TurnCancelled`. A ``cancel_check`` callable is passed to tool
+    execution so in-flight ``run_command`` subprocesses are killed.
+
+    Repeated identical tool calls within one turn are detected by the
+    duplicate ladder (warn at 2, block at 3, stop at ``duplicate_stop_at``,
+    default 8). Duplicate state is per-turn only: the same command in a
+    later turn is never blocked.
+    """
+    from shared.api_client import chat as default_chat_fn
+    workspace = Path(workspace)
+    from tools.chat_registry import TOOLS, execute_tool, tool_metadata
+    from shared.duplicates import (
+        ACTION_BLOCK,
+        ACTION_STOP,
+        ACTION_WARN,
+        DuplicateState,
+        DuplicateThresholds,
+        command_key,
+        evaluate_call,
+    )
+    from shared.normalization import normalize_tool_result
+    from shared.prompts import chat_reflection_message
+
+    if chat_fn is None:
+        chat_fn = default_chat_fn
+
+    thresholds = DuplicateThresholds(
+        warn_at=CHAT_DUPLICATE_WARN_AT,
+        block_at=CHAT_DUPLICATE_BLOCK_AT,
+        stop_at=int(duplicate_stop_at),
+    )
+    # Per-turn scope: never persist duplicate state across turns.
+    duplicate_states: dict = {}
+    if api_key is None:
+        api_key = api_key_from_env()
+    if emit is None:
+        emit = lambda event_type, payload: None  # noqa: E731
+    if should_cancel is None:
+        should_cancel = lambda: False  # noqa: E731
+
+    def _add(role, content, **kwargs):
+        """Persist one message and emit it as a ``message`` event.
+
+        The event payload wraps the stored message with its ``chatId`` so
+        subscribers of the shared stream can tell which chat it belongs to.
+        """
+        message = store.add_message(chat_id, role, content, **kwargs)
+        emit("message", dict(message, chatId=chat_id))
+        return message
+
+    base_url = str(settings.get("baseUrl", "")).rstrip("/")
+    # An empty model is fine: ``shared.api_client.chat`` resolves the
+    # endpoint's first model (cached per base_url) and raises
+    # ``ModelResolutionError`` when none is available.
+    model = str(settings.get("model") or "")
+
+    emit("turn_started", {"chatId": chat_id})
+    history = store.list_messages(chat_id)
+    if user_text is not None:
+        # Goal 30: when the last assistant message carries a dangling
+        # watch tool call, persist the synthetic placeholder result
+        # *before* the user message is appended — the tool result must
+        # directly follow its call (strict ordering).
+        inject_watch_placeholder(store, chat_id, history)
+        # A resume turn (goal 29/30) runs from the persisted history
+        # only: the notification pair is already stored, no user text
+        # is appended.
+        _add("user", user_text)
+        # The placeholder was injected against the pre-user history; the
+        # model must also see the user message just appended, so refresh
+        # the list (the placeholder sits directly before it).
+        history = store.list_messages(chat_id)
+    # Goal 5: inject the current chat's title and id into the system
+    # message so the agent knows its own name without any tool call.
+    chat_context = resolve_chat_context(store, chat_id)
+    # Goal F3: the API view is built from the stored history minus the
+    # compacted tool results. The compaction list is loaded at turn
+    # start and refreshed after every successful compact tool call so a
+    # mid-turn compaction takes effect on the next model call.
+    compactions = _load_compactions(store, chat_id)
+    messages = build_chat_messages(
+        history, settings, chat_context=chat_context,
+        compactions=compactions, strip_compacted=True)
+
+    # Goal F4: context-pressure nudge state. ``last_usage_percent`` is
+    # the percent from the most recent model call that carried usage;
+    # ``nudge_injected`` keeps the nudge to at most once per turn.
+    last_usage_percent = None
+    nudge_injected = False
+
+    reply = ""
+    # The chat does not limit how many tool-call rounds a turn may take:
+    # the loop keeps running until the model returns a reply without tool
+    # calls. Repeated identical calls are handled by the duplicate ladder
+    # (warn -> block -> reflect -> stop at the configured threshold).
+    while True:
+        if should_cancel():
+            emit("turn_cancelled", {"chatId": chat_id})
+            raise TurnCancelled("Turn cancelled.")
+        # Goal F4: before each model call, nudge the model toward the
+        # compact tool when the last known context pressure reached the
+        # ``compactAtPercent`` threshold. At most once per turn, and
+        # skipped entirely when nothing is compactable (no tool results
+        # at all, or every one already compacted). The nudge is advisory: it
+        # is injected as a user-style message into the API list and the
+        # transcript (so the user sees why); the model decides whether
+        # to compact. The engine never force-compacts.
+        if (not nudge_injected
+                and last_usage_percent is not None
+                and last_usage_percent >= _resolve_compact_at_percent(settings)):
+            if _compactable_tool_call_ids(history, compactions):
+                nudge_text = _compact_nudge_text(last_usage_percent)
+                messages.append({"role": "user", "content": nudge_text})
+                _add("user", nudge_text)
+                nudge_injected = True
+        chat_kwargs = {}
+        if max_tokens is not None:
+            chat_kwargs["max_tokens"] = max_tokens
+        message = chat_fn(base_url, api_key, model, messages,
+                          tools=TOOLS, **chat_kwargs)
+        content = (message.get("content") or "").strip()
+        tool_calls = message.get("tool_calls") or []
+        # Goal 47: the model call may carry token usage (goal 46).
+        # Persist it on the assistant message when present; when absent
+        # (or None) store nothing — no empty dict.
+        usage = message.get("usage") or None
+        # Goal 48: publish the usage over the chat's bus channel so the
+        # UI can show context pressure. The percent is computed here so
+        # the UI stays dumb. When usage is unknown (fake clients,
+        # endpoints that omit it) nothing is emitted — never zeros.
+        # Goal F4: remember the percent for the next call's nudge check.
+        # The percent is computed from this call's fresh usage, so after
+        # a mid-turn compaction the next call's usage (and the meter)
+        # reflects the stripped conversation - the meter recovers.
+        if usage:
+            try:
+                _nudge_prompt_tokens = int(usage.get("prompt_tokens"))
+            except (TypeError, ValueError):
+                _nudge_prompt_tokens = None
+            _nudge_window = int(settings.get("contextWindow") or 0)
+            if (_nudge_prompt_tokens is not None and _nudge_window >= 1):
+                last_usage_percent = round(
+                    _nudge_prompt_tokens * 100 / _nudge_window)
+        _emit_context_usage(emit, chat_id, usage, settings)
+        if tool_calls:
+            messages.append({
+                "role": "assistant",
+                "content": content or None,
+                "tool_calls": tool_calls,
+            })
+            _add("assistant", content, tool_calls=tool_calls, usage=usage)
+            blocked_commands: list = []
+            stop_requested = False
+            for call in tool_calls:
+                if should_cancel():
+                    emit("turn_cancelled", {"chatId": chat_id})
+                    raise TurnCancelled("Turn cancelled.")
+                call_id = call.get("id")
+                name = call.get("function", {}).get("name", "")
+                raw_arguments = call.get("function", {}).get("arguments") or "{}"
+                try:
+                    arguments = json.loads(raw_arguments)
+                    if not isinstance(arguments, dict):
+                        raise ValueError("arguments must be a JSON object")
+                except (json.JSONDecodeError, ValueError) as exc:
+                    result = "error: tool arguments are not valid JSON: %s" % exc
+                else:
+                    try:
+                        label = tool_metadata(name, arguments).get("label", name)
+                    except Exception:  # noqa: BLE001 - label is cosmetic
+                        label = name
+                    key = command_key(name, arguments)
+                    state = duplicate_states.get(key)
+                    decision = evaluate_call(state, thresholds=thresholds)
+                    if decision.action in (ACTION_BLOCK, ACTION_STOP):
+                        # Do not execute the tool; mirror the loop's wording.
+                        result = decision.block_text + (
+                            f"intent: {key}\n"
+                            f"command: {label}"
+                        )
+                        emit("duplicate_blocked", {
+                            "chatId": chat_id,
+                            "command": label,
+                            "intent": key,
+                            "count": decision.count,
+                        })
+                        if decision.action == ACTION_STOP:
+                            stop_requested = True
+                        else:
+                            state.blocked_count += 1
+                            duplicate_states[key] = state
+                            blocked_commands.append(label)
+                    else:
+                        tool_kwargs = {}
+                        # Chat context for the ``chat_rename`` tool
+                        # (goal 3): the current chat id plus the rename
+                        # callable built from this turn's store and the
+                        # shared rename helper (goal 1), so the rename
+                        # publishes ``chat_updated`` like every other
+                        # rename path. Other tools ignore both kwargs.
+                        tool_kwargs["chat_id"] = chat_id
+                        tool_kwargs["chat_rename_fn"] = (
+                            _make_chat_rename_fn(store, chat_id))
+                        # Chat context for the ``compact`` tool (goal
+                        # C1): the callable built per turn from this
+                        # turn's store — it collects every eligible
+                        # tool-result id (all not yet compacted) and
+                        # records the compaction via goal F1's API.
+                        # Other tools ignore the kwarg.
+                        tool_kwargs["compact_fn"] = (
+                            _make_compact_fn(store, chat_id))
+                        if poll_interval is not None:
+                            tool_kwargs["poll_interval"] = poll_interval
+                        if kill_grace_timeout is not None:
+                            tool_kwargs["kill_grace_timeout"] = kill_grace_timeout
+                        if taskkill_timeout is not None:
+                            tool_kwargs["taskkill_timeout"] = taskkill_timeout
+                        if max_write_size is not None:
+                            tool_kwargs["max_write_size"] = max_write_size
+                        if max_edit_hunks is not None:
+                            tool_kwargs["max_hunks"] = max_edit_hunks
+                        if query_limit is not None:
+                            tool_kwargs["query_limit"] = query_limit
+                        if search_limit is not None:
+                            tool_kwargs["search_limit"] = search_limit
+                        if search_skip_dirs is not None:
+                            tool_kwargs["search_skip_dirs"] = search_skip_dirs
+                        if search_context_lines is not None:
+                            tool_kwargs["search_context_lines"] = (
+                                search_context_lines)
+                        if search_max_matches is not None:
+                            tool_kwargs["search_max_matches"] = (
+                                search_max_matches)
+                        if search_line_max_chars is not None:
+                            tool_kwargs["search_line_max_chars"] = (
+                                search_line_max_chars)
+                        outcome = execute_tool(
+                            name,
+                            arguments,
+                            workspace=workspace,
+                            shell=shell,
+                            shell_kind=shell_kind,
+                            timeout=command_timeout,
+                            max_output=max_output,
+                            cancel_check=should_cancel,
+                            **tool_kwargs,
+                        )
+                        result = outcome.result
+                        normalized = normalize_tool_result(result)
+                        if state is None or normalized != state.last_result:
+                            state = DuplicateState(last_result=normalized)
+                        else:
+                            state.same_count += 1
+                            state.blocked_count = 0
+                        duplicate_states[key] = state
+                        if decision.action == ACTION_WARN:
+                            result += decision.warning
+                            emit("duplicate_warning", {
+                                "chatId": chat_id,
+                                "command": label,
+                                "intent": key,
+                                "count": state.same_count,
+                            })
+                # Goal F3: a successful compact tool call records a
+                # compaction; refresh the turn's compaction list and
+                # rebuild the API message list from the store so the
+                # next model call sees the stripped conversation with
+                # the summary anchored. The stored transcript is
+                # untouched - only the in-memory API view changes.
+                if name == "compact" and not result.startswith("error:"):
+                    compactions = _load_compactions(store, chat_id)
+                    history = store.list_messages(chat_id)
+                    messages = build_chat_messages(
+                        history, settings, chat_context=chat_context,
+                        compactions=compactions, strip_compacted=True)
+                else:
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": result,
+                    })
+                _add("tool", result, tool_call_id=call_id)
+                # Goal F4: refresh the turn's history after every tool
+                # result is persisted so the next iteration's nudge check
+                # sees the freshly stored tool result (the turn-start
+                # history would miss it and wrongly report nothing
+                # compactable). Cheap: the compact branch above already
+                # does the same.
+                history = store.list_messages(chat_id)
+            if stop_requested:
+                # The ladder hit the chat stop threshold: end the turn with
+                # an explanatory message instead of looping forever.
+                reply = STOPPED_DUPLICATE_REPLY
+                _add("assistant", reply)
+                emit("turn_completed", {"chatId": chat_id})
+                return {"reply": reply}
+            if blocked_commands:
+                reflection = chat_reflection_message(blocked_commands[0])
+                messages.append({"role": "user", "content": reflection})
+                _add("user", reflection)
+                reflected = True
+            continue
+        reply = content
+        break
+
+    _add("assistant", reply, usage=usage)
+    emit("turn_completed", {"chatId": chat_id})
+    return {"reply": reply}

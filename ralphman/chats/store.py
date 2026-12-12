@@ -1,81 +1,45 @@
 #!/usr/bin/env python3
-"""Chat storage for RalphMan: catalogue + per-chat message databases.
+"""The :class:`ChatStore` abstraction over chat persistence.
 
-Two SQLite databases are used:
-
-* a central catalogue database (``data/chats.db``) listing every chat
-  (id, title, created/updated timestamps);
-* one database per chat (``data/chats/chat-<id>.db``) holding that
-  chat's messages.
-
-All access goes through the :class:`ChatStore` abstraction so the storage
-engine can be swapped out later (e.g. a different database or a remote
-service) without touching the server or the UI.
+Catalogue operations (list/create/get/rename/delete/reorder, the
+classification guard) live here; per-chat message and compaction
+operations live in :mod:`ralphman.chats.messages` and
+:mod:`ralphman.chats.compactions` and are mixed into :class:`ChatStore`
+via inheritance. The public surface is unchanged: ``ChatStore`` still
+exposes list_chats/create_chat/get_chat/delete_chat/add_message/...
+exactly as the former single-module ``ralphman/chats.py`` did.
 """
 
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import sqlite3
 import threading
 import time
 import uuid
 
-try:
-    from ralphman.migrations import chat_migrations
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # ``chat_migrations`` lives in the migrations package, not directly on
-    # sys.path, so import the package (which aliases the schema modules
-    # under their bare names) and pull the module out of it.
-    import migrations
-    chat_migrations = migrations.chat_migrations
-
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tools import sqlite_conn
-
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-CATALOGUE_DB = os.path.join(DATA_DIR, "chats.db")
+from .base import (
+    CATALOGUE_DB,
+    DATA_DIR,
+    ChatNotFoundError,
+    ChatStoreClosedError,
+    chat_db_path,
+    chat_migrations,
+    sqlite_conn,
+)
+from .compactions import CompactionOperations
+from .messages import MessageOperations
 
 
-def chat_db_path(chat_id: str, directory: str = None) -> str:
-    """Return the per-chat database path for a chat id.
-
-    Per-chat databases live in a ``chats`` subfolder of the data folder.
-    """
-    directory = directory or os.path.join(DATA_DIR, "chats")
-    return os.path.join(directory, "chat-%s.db" % chat_id)
-
-
-class ChatNotFoundError(Exception):
-    """Raised when a chat id does not exist in the catalogue."""
-
-
-class ChatStoreClosedError(Exception):
-    """Raised when the store is used after :meth:`ChatStore.close`.
-
-    Shutdown drains the chat turn workers with a bounded wait; if a
-    worker is still alive when ``close()`` runs, its next write must fail
-    with this clear error instead of hitting a closed SQLite database
-    ("Cannot operate on a closed database") or corrupting state. The
-    turn worker catches it and logs.
-    """
-
-
-class ChatStore:
+class ChatStore(MessageOperations, CompactionOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
     the server relies on; alternative backends can implement the same
     methods and be dropped in.
     """
+
 
     def __init__(self, catalogue_path: str = None, directory: str = None,
                  journal_mode: str = None, flush_interval: float = None):
@@ -462,317 +426,6 @@ class ChatStore:
                 conn.close()
             except sqlite3.Error:
                 pass
-
-    # -- per-chat message database ------------------------------------------
-
-    def _migrate_chat_db(self, chat_id: str) -> None:
-        """Bring a chat's message database up to date via migrations.
-
-        Cheap no-op once the database is current; databases created by the
-        old ``CREATE TABLE IF NOT EXISTS`` bootstrap (``user_version`` 0)
-        are stamped and migrated on first connect.
-        """
-        conn = chat_migrations.migrations.connect(
-            chat_db_path(chat_id, self.directory),
-            journal_mode=self.journal_mode)
-        try:
-            chat_migrations.CHAT_MESSAGES_SCHEMA.migrate(conn)
-        finally:
-            conn.close()
-
-    def _connect_chat(self, chat_id: str) -> sqlite3.Connection:
-        """Return a connection to the chat's database, reusing a cached one.
-
-        The connection is cached so callers can hold it open across calls;
-        :meth:`delete_chat` closes it before removing the file. The chat's
-        database is migrated lazily here (on first connect), which is the
-        right shape for per-chat databases and a no-op once current.
-        """
-        self.get_chat(chat_id)  # existence check
-        # The per-chat lock serialises creation with the timer's flush
-        # (which iterates the dict under _chat_conn_lock) and with
-        # delete_chat/close (which pop entries). Two threads racing on
-        # the same chat must not each create a connection: the loser
-        # would leave the winner's connection uncached and unclosed.
-        with self._chat_lock(chat_id):
-            conn = self._chat_connections.get(chat_id)
-            if conn is None:
-                self._migrate_chat_db(chat_id)
-                # check_same_thread=False lets the connection be reused
-                # (and closed) from any thread, e.g. the HTTP server
-                # thread closing a connection opened by the main thread
-                # during delete_chat. WAL + synchronous=NORMAL (set by
-                # the factory): a commit in the default journal mode
-                # costs ~8ms (fsync per commit); in WAL/NORMAL it costs
-                # ~0.03ms.
-                conn = sqlite_conn.connect(
-                    chat_db_path(chat_id, self.directory),
-                    journal_mode=self.journal_mode,
-                    check_same_thread=False)
-                with self._chat_conn_lock:
-                    self._chat_connections[chat_id] = conn
-            return conn
-
-    def _chat_busy_count(self, chat_id: str) -> int:
-        """Return the in-progress statement count for a chat's connection.
-
-        Same lazy-creation pattern as the per-chat locks (see
-        ``_chat_lock``).
-        """
-        return self._chat_busy.get(chat_id, 0)
-
-    def _chat_read_lock(self, chat_id: str) -> threading.Lock:
-        """Return the lock guarding reads on a chat's cached connection.
-
-        See ``_chat_locks`` for the creation rationale (same pattern).
-        """
-        lock = self._chat_read_locks.get(chat_id)
-        if lock is None:
-            lock = self._chat_read_locks.setdefault(chat_id,
-                                                   threading.Lock())
-        return lock
-
-    def _chat_lock(self, chat_id: str) -> threading.Lock:
-        """Return the lock guarding a chat's cached connection.
-
-        Created lazily so idle chats cost nothing; the dict is only
-        touched from threads that already hold ``_write_lock`` or during
-        single-threaded setup, and ``dict.setdefault`` is atomic under
-        the GIL, so concurrent creation cannot produce two locks.
-        """
-        lock = self._chat_locks.get(chat_id)
-        if lock is None:
-            lock = self._chat_locks.setdefault(chat_id, threading.Lock())
-        return lock
-
-    def _ensure_open(self) -> None:
-        """Raise :class:`ChatStoreClosedError` if the store has been closed."""
-        if self._closed:
-            raise ChatStoreClosedError(
-                "Chat store is closed; refusing to write after shutdown.")
-
-    def add_message(self, chat_id: str, role: str, content: str = "",
-                    tool_calls=None, tool_call_id: str = None,
-                    usage: dict = None) -> dict:
-        """Append one message to a chat. Returns the stored message.
-
-        Raises :class:`ChatStoreClosedError` if the store was already
-        closed (shutdown drain expired with a worker still running).
-        """
-        self._ensure_open()
-        if role not in ("system", "user", "assistant", "tool"):
-            raise ValueError("Invalid message role: %r" % role)
-        now = time.time()
-        # `with conn:` commits on exit. That is deliberate: a message must be
-        # durable (visible to other store instances/processes) as soon as
-        # add_message returns. The commit used to cost ~8ms (fsync per
-        # commit in the default journal mode), which dominated the write
-        # path; with WAL + synchronous=NORMAL (set in _connect_chat) it
-        # costs ~0.03ms, so the per-message commit is cheap and the
-        # durability contract is preserved.
-        with self._connect_chat(chat_id) as conn:
-            # The lock keeps the timer's flush commit off this
-            # connection while the INSERT/SELECT and the per-message
-            # commit run (see _chat_lock).
-            with self._chat_lock(chat_id):
-                self._chat_pending[chat_id] = (
-                    self._chat_pending.get(chat_id, 0) + 1)
-                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
-                try:
-                    with conn:  # commits on exit: the per-message durability
-                        cursor = conn.execute(
-                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, usage, created) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            (role, content or "",
-                             json.dumps(tool_calls) if tool_calls else None,
-                             tool_call_id,
-                             json.dumps(usage) if usage else None,
-                             now),
-                        )
-                        row = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
-                            "FROM messages WHERE seq = ?",
-                            (cursor.lastrowid,),
-                        ).fetchone()
-                finally:
-                    self._chat_busy[chat_id] -= 1
-        message = _message_from_row(row)
-        self._touch(chat_id, now)
-        return message
-
-    def _touch(self, chat_id: str, when: float) -> None:
-        """Update the catalogue's updated timestamp for a chat.
-
-        Uses the cached catalogue connection directly and does NOT commit:
-        add_message is the hot path and a commit costs ~8ms on this
-        platform, which dominated the write cost. The timestamp is
-        eventually consistent (flushed by _maybe_commit / close / the next
-        catalogue write), which is fine for a sort key.
-        """
-        conn = self._connect_catalogue()
-        with self._catalogue_lock:
-            conn.execute("UPDATE chats SET updated = ? WHERE id = ?",
-                         (when, chat_id))
-        self._maybe_commit()
-
-    def _maybe_commit(self) -> None:
-        """Flush buffered writes once _COMMIT_EVERY writes have piled up.
-
-        The cached connections are left in an open transaction between
-        commits; _flush_commits() is also called from close(),
-        delete_chat(), and the time-based flush timer so nothing is lost
-        on shutdown, deletion, or a quiet period.
-        """
-        with self._write_lock:
-            self._pending_writes += 1
-            if self._pending_writes >= self._COMMIT_EVERY:
-                self._flush_commits()
-
-    def _flush_timer_loop(self) -> None:
-        """Timer thread body: flush buffered writes at most every interval.
-
-        Sleeps in short slices so close() can stop the thread promptly;
-        the daemon flag means a forgotten store never blocks interpreter
-        exit. Only flushes when writes are actually pending, so an idle
-        store costs nothing beyond the sleep.
-        """
-        while not self._closed:
-            time.sleep(min(0.05, self._flush_interval))
-            if self._closed:
-                break
-            try:
-                with self._write_lock:
-                    if self._pending_writes > 0:
-                        self._flush_commits()
-            except BaseException:
-                # A flush must never kill the timer thread (which would
-                # silently drop the time bound); swallow and retry next
-                # tick. _flush_commits already tolerates sqlite errors.
-                pass
-
-    def _flush_commits(self) -> None:
-        """Commit every cached connection and reset the write counter.
-
-        Callers must hold ``self._write_lock`` (or be the sole caller,
-        e.g. during close()); the lock keeps the timer thread from
-        committing while add_message/_touch is mid-write. The catalogue
-        commit additionally takes ``_catalogue_write_lock`` so it never
-        races an in-flight _touch UPDATE on the shared connection.
-
-        Lock order is strictly ``_write_lock`` -> ``_catalogue_write_lock``
-        -> per-chat locks; no path may take them in the opposite order
-        (that would deadlock against the timer thread).
-        """
-        self._pending_writes = 0
-        if self._catalogue_connection is not None:
-            try:
-                with self._catalogue_lock:
-                    self._catalogue_connection.commit()
-            except sqlite3.Error:
-                pass
-        with self._chat_conn_lock:
-            items = list(self._chat_connections.items())
-        for chat_id, conn in items:
-            try:
-                with self._chat_lock(chat_id):
-                    # Only commit chats with pending writes, and never
-                    # while a statement is in progress on the
-                    # connection (see _chat_busy): committing a
-                    # connection with an active statement fails with
-                    # "cannot commit transaction - SQL statements in
-                    # progress".
-                    if (self._chat_pending.get(chat_id)
-                            and not self._chat_busy_count(chat_id)):
-                        conn.commit()
-                        self._chat_pending[chat_id] = 0
-            except sqlite3.Error:
-                pass
-
-    def list_messages(self, chat_id: str) -> list[dict]:
-        """Return the chat's messages, oldest first."""
-        with self._connect_chat(chat_id) as conn:
-            # The read lock keeps the timer's flush commit off this
-            # connection while the SELECT runs (see _chat_read_lock).
-            with self._chat_read_lock(chat_id):
-                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
-                try:
-                    with conn:
-                        rows = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
-                            "FROM messages ORDER BY seq ASC"
-                        ).fetchall()
-                finally:
-                    self._chat_busy[chat_id] -= 1
-        return [_message_from_row(row) for row in rows]
-
-    # -- compactions (goal F1) ---------------------------------------------
-
-    def record_compaction(self, chat_id: str, tool_call_ids, summary: str) -> dict:
-        """Record one compaction: the stripped tool-call ids plus summary.
-
-        Persists a single row in the chat's ``compactions`` table (one
-        row per compaction event, holding the whole id list as JSON).
-        Returns the stored record. Raises :class:`ChatNotFoundError` for
-        an unknown chat (same convention as every other per-chat method,
-        via the existence check in ``_connect_chat``).
-        """
-        self._ensure_open()
-        ids = [str(t) for t in (tool_call_ids or [])]
-        now = time.time()
-        with self._connect_chat(chat_id) as conn:
-            with self._chat_lock(chat_id):
-                self._chat_pending[chat_id] = (
-                    self._chat_pending.get(chat_id, 0) + 1)
-                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
-                try:
-                    with conn:  # commits on exit: same durability as add_message
-                        cursor = conn.execute(
-                            "INSERT INTO compactions (tool_call_ids, summary, created) "
-                            "VALUES (?, ?, ?)",
-                            (json.dumps(ids), summary or "", now),
-                        )
-                        row = conn.execute(
-                            "SELECT id, tool_call_ids, summary, created "
-                            "FROM compactions WHERE id = ?",
-                            (cursor.lastrowid,),
-                        ).fetchone()
-                finally:
-                    self._chat_busy[chat_id] -= 1
-        return _compaction_from_row(row)
-
-    def list_compactions(self, chat_id: str) -> list[dict]:
-        """Return the chat's recorded compactions, oldest first.
-
-        Each record carries ``id``, ``tool_call_ids`` (list), ``summary``
-        and ``created``. An empty list means no compactions yet. Raises
-        :class:`ChatNotFoundError` for an unknown chat (same convention
-        as :meth:`list_messages`).
-        """
-        with self._connect_chat(chat_id) as conn:
-            with self._chat_read_lock(chat_id):
-                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
-                try:
-                    with conn:
-                        rows = conn.execute(
-                            "SELECT id, tool_call_ids, summary, created "
-                            "FROM compactions ORDER BY id ASC"
-                        ).fetchall()
-                finally:
-                    self._chat_busy[chat_id] -= 1
-        return [_compaction_from_row(row) for row in rows]
-
-    def clear_messages(self, chat_id: str) -> None:
-        """Delete every message in a chat (the chat itself remains)."""
-        with self._connect_chat(chat_id) as conn:
-            with self._chat_read_lock(chat_id):
-                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
-                try:
-                    with conn:
-                        conn.execute("DELETE FROM messages")
-                finally:
-                    self._chat_busy[chat_id] -= 1
-        self._touch(chat_id, time.time())
-
     def close(self) -> None:
         """Close every cached connection held by the store.
 
@@ -820,53 +473,3 @@ class ChatStore:
         """
         self._close_chat_connections(chat_id)
 
-
-def _compaction_from_row(row: sqlite3.Row) -> dict:
-    """Convert a ``compactions`` row into the public record dict.
-
-    ``tool_call_ids`` is stored as JSON text; a corrupt value degrades to
-    an empty list (same defensive posture as ``_message_from_row``'s
-    ``tool_calls`` handling).
-    """
-    try:
-        ids = json.loads(row["tool_call_ids"])
-    except (ValueError, TypeError):
-        ids = []
-    if not isinstance(ids, list):
-        ids = []
-    return {
-        "id": row["id"],
-        "tool_call_ids": ids,
-        "summary": row["summary"],
-        "created": row["created"],
-    }
-
-
-def _message_from_row(row: sqlite3.Row) -> dict:
-    message = {
-        "seq": row["seq"],
-        "role": row["role"],
-        "content": row["content"],
-        "created": row["created"],
-    }
-    if row["tool_calls"]:
-        try:
-            message["tool_calls"] = json.loads(row["tool_calls"])
-        except ValueError:
-            message["tool_calls"] = []
-    if row["tool_call_id"]:
-        message["tool_call_id"] = row["tool_call_id"]
-    # Goal 47: the token usage dict when the column carries one; the key
-    # is absent otherwise (null column, or a row from a database that
-    # predates the migration — the migration guarantees the column on
-    # every migrated database, but the lookup stays defensive).
-    try:
-        usage = row["usage"]
-    except (IndexError, KeyError):
-        usage = None
-    if usage:
-        try:
-            message["usage"] = json.loads(usage)
-        except ValueError:
-            message["usage"] = None
-    return message

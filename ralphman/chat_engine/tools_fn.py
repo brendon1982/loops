@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Chat engine tool-callable factories and compaction helpers.
+
+Holds the factories that build the per-turn tool callables
+(:func:`_make_chat_rename_fn`, :func:`_make_compact_fn`) and the
+compaction/context-usage helpers they and :mod:`ralphman.chat_engine.turn`
+rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
+:func:`_resolve_compact_at_percent`, :func:`_load_compactions`,
+:func:`_emit_context_usage`).
+"""
+
+from __future__ import annotations
+
+from .context import (
+    COMPACT_AT_PERCENT_DEFAULT,
+    COMPACT_NUDGE_TEXT,
+    stripped_tool_call_ids,
+)
+
+def _make_chat_rename_fn(store, chat_id: str):
+    """Build the ``chat_rename_fn`` callable for one chat turn.
+
+    The rename goes through goal 1's shared helper
+    (``ralphman/chat_api.py::rename_chat``) so the store rename and the
+    ``chat_updated`` SSE event cannot drift from the other rename paths.
+    The helper resolves the store through ``paths.get_chat_store()``;
+    when that global is not this turn's store (tests inject one, or the
+    helper is unavailable), the rename falls back to the turn's own
+    store plus a direct publish on the chat's bus channel — the same
+    two steps the helper performs.
+    """
+    def rename(title: str) -> dict:
+        try:
+            import chat_api
+            if chat_api.paths.get_chat_store() is store:
+                return chat_api.rename_chat(chat_id, title)
+        except Exception:  # noqa: BLE001 - fall through to the direct path
+            pass
+        chat = store.rename_chat(chat_id, title)
+        try:
+            import events as events_module
+            events_module.bus.publish(chat_id, "chat_updated", {
+                "chatId": chat["id"],
+                "title": chat["title"],
+            })
+        except Exception:  # noqa: BLE001 - the rename itself succeeded
+            pass
+        return chat
+
+    return rename
+
+
+def _make_compact_fn(store, chat_id: str):
+    """Build the ``compact_fn`` callable for one chat turn (goal C1).
+
+    The callable ``compact(summary) -> dict`` is all-or-nothing: it
+    collects every eligible tool-result id (every stored tool message
+    not already compacted — the old keep-recent guard from goal F2 was
+    removed: a compact may run at any point, the only refusal is when
+    there are zero tool results to strip) and records the compaction
+    through goal F1's store API (``ChatStore.record_compaction``). It
+    never deletes or modifies stored messages. Raises ``ValueError``
+    when nothing is compactable (the tool turns exceptions into
+    ``error:`` results); on success returns the stored record plus a
+    ``stripped_chars`` estimate (the character count of the stripped
+    tool results) for the confirmation message.
+    """
+    def compact(summary: str) -> dict:
+        messages = store.list_messages(chat_id)
+        # Tool results stored in this chat, in chronological order.
+        tool_messages = [m for m in messages
+                         if m.get("role") == "tool"
+                         and m.get("tool_call_id")]
+        # Every stored tool result is eligible — a compact may run at
+        # any point in time (the old keep-recent guard from goal F2 was
+        # removed). Ids already compacted are skipped (re-recording
+        # them would be a no-op at best). Distinct ids are collected in
+        # chronological order; the same id can legitimately appear in
+        # consecutive results (e.g. a watch placeholder) and is then
+        # recorded once.
+        try:
+            compactions = store.list_compactions(chat_id)
+        except Exception:  # noqa: BLE001 - a vanished chat is not our error
+            compactions = []
+        already = stripped_tool_call_ids(compactions)
+        ids = []
+        for message in tool_messages:
+            tool_call_id = message["tool_call_id"]
+            if tool_call_id in already or tool_call_id in ids:
+                continue
+            ids.append(tool_call_id)
+        if not ids:
+            raise ValueError(
+                "nothing to compact: every older tool result is already "
+                "compacted.")
+        # Success: record via goal F1's API and estimate the characters
+        # the stripped results carried (for the confirmation message).
+        stripped_chars = sum(
+            len(str(m.get("content") or ""))
+            for m in tool_messages if m["tool_call_id"] in set(ids))
+        record = store.record_compaction(chat_id, ids, summary)
+        record["stripped_chars"] = stripped_chars
+        return record
+
+    return compact
+def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
+    """Return the tool-call ids the compact tool could strip right now.
+
+    Mirrors the compact tool's eligibility rule: every stored tool
+    result is compactable (the old keep-recent guard from goal F2 was
+    removed — a compact may run at any point). Ids already compacted
+    (goal F1's records) are excluded. Distinct ids are returned in
+    chronological order.
+    """
+    already = stripped_tool_call_ids(compactions)
+    ids = []
+    for message in history:
+        if message.get("role") != "tool" or not message.get("tool_call_id"):
+            continue
+        tool_call_id = str(message["tool_call_id"])
+        if tool_call_id in already or tool_call_id in ids:
+            continue
+        ids.append(tool_call_id)
+    return ids
+
+
+def _compact_nudge_text(percent: int) -> str:
+    """The nudge wording for one percent value (goal F4)."""
+    return COMPACT_NUDGE_TEXT.format(percent=percent)
+
+
+def _resolve_compact_at_percent(settings: dict) -> int:
+    """Return the validated ``compactAtPercent`` threshold.
+
+    Falls back to :data:`COMPACT_AT_PERCENT_DEFAULT` when the setting is
+    missing or malformed (the engine must never break a turn over a
+    settings value; ``ralphman/settings.py`` validates it on save).
+    """
+    try:
+        value = int((settings or {}).get("compactAtPercent"))
+    except (TypeError, ValueError):
+        return COMPACT_AT_PERCENT_DEFAULT
+    if value < 1:
+        return COMPACT_AT_PERCENT_DEFAULT
+    return value
+
+
+def _load_compactions(store, chat_id: str) -> list:
+    """Return the chat's recorded compactions, or an empty list.
+
+    A vanished chat or an unreadable table must never break a turn:
+    the API view simply falls back to the unstripped history.
+    """
+    try:
+        return store.list_compactions(chat_id)
+    except Exception:  # noqa: BLE001 - no compactions: no stripping
+        return []
+
+
+def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:
+    """Publish a ``context_usage`` event for one model call (goal 48).
+
+    ``usage`` is the raw OpenAI-style usage dict from the model response
+    (or None). The event carries the prompt/completion token counts, the
+    configured ``contextWindow`` and the rounded ``percent`` of the
+    window the prompt fills. When usage is missing or carries no prompt
+    token count, nothing is emitted: the UI must never see zeros or
+    garbage.
+    """
+    if not usage:
+        return
+    try:
+        prompt_tokens = int(usage.get("prompt_tokens"))
+        completion_tokens = int(usage.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return
+    context_window = int(settings.get("contextWindow") or 0)
+    if context_window < 1:
+        return
+    percent = round(prompt_tokens * 100 / context_window)
+    emit("context_usage", {
+        "chatId": chat_id,
+        "promptTokens": prompt_tokens,
+        "completionTokens": completion_tokens,
+        "contextWindow": context_window,
+        "percent": percent,
+    })
