@@ -1,7 +1,7 @@
 """HTTP route bodies for the :mod:`board_api` package.
 
-Extracted from the original ``board_api.py`` monolith (goal 11
-refactor: moved verbatim out of ``server.py``): the ``handle_*``
+Extracted from the original ``board_api.py`` monolith (moved
+verbatim out of ``server.py``): the ``handle_*``
 functions the router in ``server.py`` delegates to for the
 ``/api/board`` paths.
 """

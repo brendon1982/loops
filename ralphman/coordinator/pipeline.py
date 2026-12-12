@@ -10,10 +10,10 @@ invocation seam, and the goal-text builders. The class-level state
 :mod:`ralphman.coordinator.core`; this mixin only reads/writes it
 through ``self``.
 
-Design notes (goal 32/35): one pipeline run per feature at a time —
+Design notes: one pipeline run per feature at a time —
 the consumer thread processes events strictly one at a time and
 ``_pipeline_lock`` is the backstop. A run cancelled by shutdown
-leaves its run row ``running`` for startup recovery (goal 33) — the
+leaves its run row ``running`` for startup recovery — the
 shutdown path never writes a ``stopped`` outcome of its own.
 """
 
@@ -61,7 +61,7 @@ class PipelineMixin:
         the run record (``pipeline_runs`` row) or None when the
         coordinator is not running or a run is already in flight.
 
-        Called by the pipeline-consumer thread (goal 32) when it picks
+        Called by the pipeline-consumer thread when it picks
         up a ``feature.reviewable`` event — never inline on the
         scheduler thread. ``_pipeline_lock`` keeps one run per
         feature at a time (the consumer thread's strict one-at-a-time
@@ -71,12 +71,12 @@ class PipelineMixin:
         if not self.is_running:
             return None
         if self._shutting_down:
-            # Goal 35: shutdown is in progress — the run row is left
-            # ``running`` for startup recovery (goal 33) instead of
+            # Shutdown is in progress — the run row is left
+            # ``running`` for startup recovery instead of
             # starting a new round that shutdown would only interrupt.
             return None
         # Blocking acquire: one run per feature at a time, queued.
-        # The pipeline-consumer thread (goal 32) processes events
+        # The pipeline-consumer thread processes events
         # strictly one at a time, so the lock is uncontended in
         # practice; a blocking acquire keeps a second event for the
         # same feature from being silently dropped when a caller
@@ -115,9 +115,9 @@ class PipelineMixin:
                 self._current_round = None
             self._proposal_context = None
         if self._shutting_down:
-            # Goal 35: the run was cancelled by shutdown. The run row
+            # The run was cancelled by shutdown. The run row
             # stays ``running`` and the feature keeps its status, so
-            # startup recovery (goal 33) fails the stale run and
+            # startup recovery fails the stale run and
             # publishes ``pipeline.interrupted`` — the shutdown path
             # never writes a ``stopped`` outcome of its own.
             return None
@@ -163,12 +163,12 @@ class PipelineMixin:
         for step in pipeline:
             status = self._run_step(feature_id, run_id, step, settings)
             if self._shutting_down:
-                # Goal 35: shutdown cancelled the run mid-step. Leave
+                # Shutdown cancelled the run mid-step. Leave
                 # the run row ``running`` for startup recovery (goal
                 # 33) — never write a ``stopped`` outcome here.
                 return "stopped"
             if status != "complete":
-                # Goal 24: a failed (or user-stopped) step sends the
+                # A failed (or user-stopped) step sends the
                 # feature to ``attention`` — never to ``complete``, and
                 # never left sitting in ``reviewing`` where a later
                 # rollup re-evaluation could complete it.
@@ -183,7 +183,7 @@ class PipelineMixin:
         consolidation_status = self._run_consolidation(
             feature_id, run_id, settings)
         if self._shutting_down:
-            # Goal 35: shutdown cancelled the consolidation run — same
+            # Shutdown cancelled the consolidation run — same
             # rule as the review steps: leave the row for recovery.
             return "stopped"
         if consolidation_status != "complete":
@@ -229,7 +229,7 @@ class PipelineMixin:
             registry=_review_registry(),
             proposal_context=None,
         )
-        # Goal 65: the step's ``tokens`` column is a token count — the
+        # The step's ``tokens`` column is a token count — the
         # runner's summed usage, never its iteration count.
         self.store.finish_pipeline_step(
             run_id, step_id, result.status,
@@ -267,7 +267,7 @@ class PipelineMixin:
             )
         finally:
             self._proposal_context = None
-        # Goal 65: tokens, not iterations (see ``_run_step``).
+        # Tokens, not iterations (see ``_run_step``).
         self.store.finish_pipeline_step(
             run_id, step_id, result.status,
             tokens=getattr(result, "tokens", None),

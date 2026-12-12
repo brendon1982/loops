@@ -83,7 +83,7 @@ class TestErrorPaths(RunnerTestBase):
         self.assertIn("error", tool_result["payload"]["result"])
 
     def test_missing_shell_args_resolve_to_host_shell(self):
-        # Regression (goal 23): the runner must resolve the shell triple
+        # Regression: the runner must resolve the shell triple
         # via resolve_shell even when the caller passes no shell
         # arguments (the coordinator never does). Before the fix the
         # iteration_start payload carried ``shell: null``, the system

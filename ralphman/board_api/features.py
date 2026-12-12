@@ -1,6 +1,6 @@
 """Feature endpoints for the :mod:`board_api` package.
 
-Extracted from the original ``board_api.py`` monolith (goal 11):
+Extracted from the original ``board_api.py`` monolith:
 feature CRUD + move + stop + history, plus the board-wide history
 paging endpoint. Features mirror the card endpoints, with SSE
 publishes on the shared ``board`` channel (``feature_created``,
@@ -31,11 +31,11 @@ def _feature_cards_payload(store, feature_id: str) -> list[dict]:
 
 
 def _feature_pipeline_payload(store, feature_id: str) -> dict:
-    """The feature's pipeline runs and proposals (board view, goal 15).
+    """The feature's pipeline runs and proposals (board view).
 
     Read-only summary data for the feature dialog: runs (round, status,
     timestamps, outcome) and proposals (title, status, materialized card
-    id). The rich per-step rendering (goal 16) reads the dedicated
+    id). The rich per-step rendering reads the dedicated
     ``/pipeline`` endpoint; this summary stays cheap so the board list
     does not pay for step data.
     """
@@ -114,7 +114,7 @@ def update_feature(feature_id: str, title: str = None,
                                    description=description, status=status)
     if status is not None:
         _publish_board("feature_moved", {"feature": feature})
-        # Internal topic (goal 27 taxonomy): the watch machinery's hook
+        # Internal topic: the watch machinery's hook
         # path for feature status transitions.
         _publish_feature_transition(feature_id)
     else:
@@ -175,7 +175,7 @@ def move_feature(feature_id: str, status: str = None,
         _set_feature_position(store, feature_id, float(position))
         feature = store.get_feature(feature_id)
     _publish_board("feature_moved", {"feature": feature})
-    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # Internal topic: the watch machinery's hook
     # path for feature status transitions (user-driven moves).
     _publish_feature_transition(feature_id)
     return feature
@@ -184,7 +184,7 @@ def move_feature(feature_id: str, status: str = None,
 def _guard_completion(store, feature_id: str) -> None:
     """Refuse to complete a feature whose latest pipeline run is bad.
 
-    Goal 24: a feature may only move to ``complete`` when its latest
+    A feature may only move to ``complete`` when its latest
     pipeline run finished with status ``complete``. A latest run that
     is ``failed`` or ``stopped`` (or still ``running``) blocks the
     transition — a failed pipeline must never be papered over by a

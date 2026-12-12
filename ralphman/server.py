@@ -8,7 +8,7 @@ built on Python's built-in http.server. The API provides:
 * Start / stop control for the Ralph Feeder (ralph_feeder.py).
 * A live tail of the Ralph Feeder's log output.
 
-Since the goal 11 refactor this module is a thin HTTP router: the
+This module is a thin HTTP router: the
 handler delegates to the focused modules (paths, processes,
 scheduler_service, board_api, sse, chat_api, index_render) and keeps
 only the routing, the static file serving, the settings helpers and
@@ -16,7 +16,7 @@ only the routing, the static file serving, the settings helpers and
 
 Run with:  python server.py [--port 8000]
 
-Shutdown reliability (goal 06): the clean shutdown path (stop the
+Shutdown reliability: the clean shutdown path (stop the
 server, then ``processes.shutdown_all()``) runs on Ctrl+C, on SIGTERM
 (POSIX) and on any normal interpreter exit (an ``atexit`` backstop).
 On Windows, closing the console window or ``taskkill /F`` cannot be
@@ -334,12 +334,12 @@ def main():
     args = parser.parse_args()
     paths.configure(root=args.root, instance=args.instance,
                     data_dir=args.data_dir)
-    # Error logging foundation (goal 74): configure the root logger to
+    # Error logging foundation: configure the root logger to
     # write timestamped records to paths.SERVER_LOG (WARNING+ mirrored
     # to stderr) before any subsystem starts, so a background thread
     # crash is never unrecorded again.
     logging_setup.setup_logging()
-    # Global thread safety net (goal 75): any exception that escapes a
+    # Global thread safety net: any exception that escapes a
     # thread's target function is logged with full traceback instead of
     # killing the daemon thread silently.
     logging_setup.install_excepthook()
@@ -349,7 +349,7 @@ def main():
     # Crash recovery: any card left in wip died with the previous server
     # process; move it to failed so state never silently rots.
     scheduler_service.get_scheduler().recover()
-    # Coordinator crash recovery (goal 14): a feature left in
+    # Coordinator crash recovery: a feature left in
     # ``reviewing`` died with the previous server process; its
     # in-flight pipeline run is marked failed and the feature flagged
     # attention (no auto re-run — the user decides).
@@ -357,13 +357,13 @@ def main():
     # Start the log exporter alongside the scheduler: it mirrors goal
     # database events out to the .ralph tree in the background.
     scheduler_service.get_log_exporter().start()
-    # Start the pipeline consumer (goal 32): the handoff consumer
+    # Start the pipeline consumer: the handoff consumer
     # thread that runs review pipelines off the scheduler thread.
     scheduler_service.get_pipeline_consumer().start()
-    # Start the watch dispatcher (goal 29): the consumer thread that
+    # Start the watch dispatcher: the consumer thread that
     # evaluates pending watch subscriptions and fires them per chat.
     scheduler_service.get_watch_dispatcher().start()
-    # Start the chat consumer (goal 34): the consumer thread that runs
+    # Start the chat consumer: the consumer thread that runs
     # chat classification off the durable queue with bounded retries.
     scheduler_service.get_chat_consumer().start()
     ThreadingHTTPServer.daemon_threads = True

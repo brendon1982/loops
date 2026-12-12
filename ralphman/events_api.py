@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Read-only HTTP endpoints for the durable events queue (goal 86).
+"""Read-only HTTP endpoints for the durable events queue.
 
-Serves the two GET endpoints the Events screen (goal 87) consumes:
+Serves the two GET endpoints the Events screen consumes:
 
 * ``GET /api/events/queue`` — recent ``events_log`` rows (newest last)
   plus the consumer cursors from ``event_cursors``.
 * ``GET /api/events/dead-letter`` — the parked ``dead_letter`` rows
-  (goal 85's store). When the store is absent (no ``dead_letter``
+  (the store). When the store is absent (no ``dead_letter``
   table — an un-migrated database) the endpoint degrades gracefully
   with ``{"rows": [], "available": false}`` instead of failing.
 
@@ -72,7 +72,7 @@ def queue_view(handler, parsed) -> None:
         cursors = log.cursors()
     except sqlite3.Error as exc:
         # A missing/unmigrated database must not 500 the screen: log
-        # the failure (goal 77) and degrade to empty views.
+        # the failure and degrade to empty views.
         logger.warning("events queue read failed: %s", exc, exc_info=True)
         rows, cursors = [], {}
     return handler._send_json({"rows": rows, "cursors": cursors})
@@ -89,8 +89,8 @@ def dead_letter_view(handler, parsed) -> None:
     try:
         rows = log.dead_letters()[-limit:]
     except sqlite3.OperationalError as exc:
-        # No ``dead_letter`` table (goal 85's store absent): the screen
-        # degrades gracefully instead of failing (goal 86 contract).
+        # No ``dead_letter`` table (the store absent): the screen
+        # degrades gracefully instead of failing.
         logger.debug("dead-letter store unavailable: %s", exc,
                      exc_info=True)
         return handler._send_json(

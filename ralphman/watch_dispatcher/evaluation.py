@@ -33,7 +33,7 @@ class EvaluationMixin:
         for sub in self._pending_for("goal", card_id):
             card = self._card(card_id)
             if card is None:
-                # Lazy expiry (goal 28): the watched goal was deleted.
+                # Lazy expiry: the watched goal was deleted.
                 self._expire(sub["id"])
                 continue
             if not self._goal_satisfied(sub["condition"], card["column"]):
@@ -131,7 +131,7 @@ class EvaluationMixin:
                 fired += self.evaluate_goal(sub["target_id"])
             else:
                 fired += self.evaluate_feature(sub["target_id"])
-        # Goal 33 delivery replay: a subscription fired by a process
+        # Delivery replay: a subscription fired by a process
         # that died before the notification pair was stored is
         # delivered exactly once here (the pair is the marker).
         fired += self._deliver_fired()

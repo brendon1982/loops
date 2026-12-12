@@ -119,7 +119,7 @@ def _message_from_row(row: sqlite3.Row) -> dict:
             message["tool_calls"] = []
     if row["tool_call_id"]:
         message["tool_call_id"] = row["tool_call_id"]
-    # Goal 47: the token usage dict when the column carries one; the key
+    # The token usage dict when the column carries one; the key
     # is absent otherwise (null column, or a row from a database that
     # predates the migration — the migration guarantees the column on
     # every migrated database, but the lookup stays defensive).

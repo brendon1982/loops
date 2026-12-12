@@ -1,6 +1,6 @@
-"""Board API helpers (goal 04), split into route-group modules.
+"""Board API helpers, split into route-group modules.
 
-Extracted from ``server.py`` (goal 11 refactor): card CRUD wrappers,
+Extracted from ``server.py``: card CRUD wrappers,
 movement, history, the card-event poller, and the goal-DB text/event
 readers. Path/store access goes through ``paths``; board events are
 published on the shared event bus.

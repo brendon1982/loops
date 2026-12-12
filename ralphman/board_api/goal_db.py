@@ -27,7 +27,7 @@ def _write_goal_text(goal_db: str, title: str, body: str,
                      card_id: str = None) -> None:
     """Write the goal row: ``title`` -> title, ``body`` -> body.
 
-    The body is stored verbatim (goal 50): the goal text is one field
+    The body is stored verbatim: the goal text is one field
     per DB column, so the caller passes the body alone and the title
     comes from the card's title. No first-line splitting happens here.
 

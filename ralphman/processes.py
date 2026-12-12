@@ -1,6 +1,6 @@
 """Feeder process management.
 
-Section extracted from ``server.py`` (goal 11 refactor): pid-file
+Section extracted from ``server.py``: pid-file
 helpers, feeder start/stop/running, loop stop/running, and the
 process-level shutdown helpers. Path constants are read through
 ``paths`` (attribute access, so ``configure()`` is always honoured).
@@ -25,7 +25,7 @@ _feeder_process = None                       # subprocess.Popen or None
 _shutdown_lock = threading.Lock()
 _shutdown_done = False
 
-#: Bounded consumer-drain budget (seconds, goal 35): every background
+#: Bounded consumer-drain budget (seconds): every background
 #: consumer (pipeline consumer, watch dispatcher, chat consumer,
 #: coordinator housekeeping) gets a bounded join; a consumer still
 #: alive after the budget is abandoned (logged by its own ``stop()``)
@@ -268,18 +268,18 @@ def _shutdown_all_once() -> None:
 
     if paths.scheduler is not None:
         paths.scheduler.stop()
-    # Goal 35 consumer drain: every background consumer is stopped with
+    # Consumer drain: every background consumer is stopped with
     # a bounded join BEFORE the stores close, so no consumer is
     # mid-transaction on board.db or a chat db when the connections
     # close. The coordinator is stopped FIRST: its ``stop()`` sets the
     # cancel event (an in-flight pipeline run is cancelled through the
     # runner's cancel machinery) and the ``shutting_down`` flag (the
-    # interrupted run is left ``running`` for goal 33's startup
-    # recovery). The pipeline consumer (goal 32) is stopped next — its
+    # interrupted run is left ``running`` for the startup
+    # recovery). The pipeline consumer is stopped next — its
     # thread calls the coordinator's run_pipeline, so it must not
     # outlive the coordinator it drives — then the watch dispatcher
-    # (goal 29, writes notification pairs into the chat store) and the
-    # chat consumer (goal 34, writes classification renames into the
+    # (writes notification pairs into the chat store) and the
+    # chat consumer (writes classification renames into the
     # chat store). A consumer that ignores its stop event is abandoned
     # (logged by its own ``stop()``), never waited on forever.
     drain_deadline = time.monotonic() + CONSUMER_DRAIN_TIMEOUT

@@ -41,7 +41,7 @@ CONSUMER_NAME = "watch-dispatcher"
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
 
-#: Bounded drain grace period (seconds, goal 35): the consumer thread
+#: Bounded drain grace period (seconds): the consumer thread
 #: checks the stop event at its loop top and between polls, so a
 #: well-behaved thread exits within one poll interval. A thread still
 #: alive after the grace period is abandoned (logged) instead of
@@ -60,7 +60,7 @@ RELEVANT_TOPICS = (
 )
 
 #: The board-channel event types that carry a card/feature record.
-#: (Goal 91: the shapes live in the contract module; these names are
+#: (The shapes live in the contract module; these names are
 #: the dispatcher's reaction set, kept here.)
 _CARD_EVENTS = ("card_moved", "card_updated", "card_deleted")
 _FEATURE_EVENTS = ("feature_moved", "feature_updated", "feature_deleted")

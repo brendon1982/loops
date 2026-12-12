@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The shared durable-queue consumer loop and its ack contract (goal 85).
+"""The shared durable-queue consumer loop and its ack contract.
 
 The three durable-queue consumers — the watch dispatcher
 (:mod:`watch_dispatcher`), the chat consumer (:mod:`chat_consumer`),
 and the pipeline consumer (:mod:`pipeline_consumer`) — share one
-contract on top of the :mod:`events_log` queue (goal 27):
+contract on top of the :mod:`events_log` queue:
 
 * **Outcome-based acking.** Each consumer's per-row handler returns an
   outcome: :data:`HANDLED` (the row was the consumer's work and it
@@ -17,7 +17,7 @@ contract on top of the :mod:`events_log` queue (goal 27):
 * **Bounded retry, then dead letter.** A row that fails
   :data:`MAX_FAILURES` times in a row is parked in the ``dead_letter``
   table (``EventLog.dead_letter``) and acked past, with a warning log
-  naming consumer, seq, and channel (goal 77 discipline). The failure
+  naming consumer, seq, and channel (logging discipline). The failure
   count is per ``(consumer, seq)`` and in-memory: a restart resets it,
   which only means a poison row gets its budget again — the bound
   still terminates the loop.
@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import logging
 
-#: Handler outcomes (goal 85 ack contract).
+#: Handler outcomes (ack contract).
 HANDLED = "handled"   # the row was this consumer's work; it finished
 IGNORED = "ignored"   # recognized but not applicable to this consumer
 FAILED = "failed"     # an error: do not ack, retry on the next pass
@@ -52,7 +52,7 @@ _failures: dict = {}
 
 
 def consume_rows(log, consumer: str, rows: list, handler) -> int:
-    """Run ``handler(row)`` over ``rows`` under the goal-85 ack contract.
+    """Run ``handler(row)`` over ``rows`` under the ack contract.
 
     ``handler(row)`` returns one of :data:`HANDLED` / :data:`IGNORED` /
     :data:`FAILED` (a raising handler counts as :data:`FAILED`). The
@@ -75,7 +75,7 @@ def consume_rows(log, consumer: str, rows: list, handler) -> int:
         except Exception:
             # The per-item swallow stays (a poisoned row must not wedge
             # the consumer) but is logged with the full traceback
-            # (goal 76/77 discipline); the row counts as failed.
+            # (logging discipline); the row counts as failed.
             logger.error("%s: handler for seq %s raised", consumer, seq,
                          exc_info=True)
             outcome = FAILED
@@ -95,10 +95,10 @@ def consume_rows(log, consumer: str, rows: list, handler) -> int:
 
 
 def _dead_letter(log, logger, consumer: str, row: dict, attempts: int) -> None:
-    """Park one unhandleable row in the dead-letter store (goal 85).
+    """Park one unhandleable row in the dead-letter store.
 
     The park itself is best-effort: a failure to write the dead letter
-    is logged (goal 77) and re-raised so the pass fails loudly instead
+    is logged and re-raised so the pass fails loudly instead
     of silently dropping the row — the cursor has not advanced past it
     yet.
     """

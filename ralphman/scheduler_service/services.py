@@ -38,7 +38,7 @@ def get_scheduler() -> scheduler_module.Scheduler:
     subprocess), wired with the real board store and the v2 loop
     runner. Tests may replace ``paths.scheduler`` directly.
 
-    When the feature coordinator (goal 14) exists, the scheduler's
+    When the feature coordinator exists, the scheduler's
     coordinator hooks are (re)wired onto it: rollup detection and
     attention flagging run inline on the scheduler thread, and the
     coordinator's eligibility/ordering hooks gate the todo scan.
@@ -58,7 +58,7 @@ def get_scheduler() -> scheduler_module.Scheduler:
 def get_coordinator() -> coordinator_module.Coordinator:
     """Return the module-level Coordinator, constructing it on first use.
 
-    The coordinator is the feature-lifecycle brain (goal 14): a daemon
+    The coordinator is the feature-lifecycle brain: a daemon
     thread inside this process whose hooks are wired onto the
     scheduler. Building it also builds the scheduler (the hooks need
     it), so the two are always consistent. Tests may replace
@@ -69,7 +69,7 @@ def get_coordinator() -> coordinator_module.Coordinator:
         paths.coordinator = coordinator_module.Coordinator(
             store, board_path=paths.BOARD_DB_FILE,
             workspace=paths.ROOT_DIR,
-            # Goal 29 backstop: the housekeeping loop also sweeps the
+            # Backstop: the housekeeping loop also sweeps the
             # watch dispatcher's pending subscriptions, so transitions
             # that bypassed the hooks still fire.
             watch_sweep=get_watch_dispatcher().sweep)
@@ -80,7 +80,7 @@ def get_coordinator() -> coordinator_module.Coordinator:
 def get_pipeline_consumer() -> pipeline_consumer_module.PipelineConsumer:
     """Return the module-level PipelineConsumer, constructing it on first use.
 
-    The consumer is the goal 32 handoff: a daemon thread inside this
+    The consumer is the handoff: a daemon thread inside this
     process reading ``feature.reviewable`` events off the durable queue
     and running the review pipelines off the scheduler thread. It is
     built against the module-level coordinator (tests may replace
@@ -106,7 +106,7 @@ def _start_pipeline_consumer() -> None:
 def get_chat_consumer() -> chat_consumer_module.ChatConsumer:
     """Return the module-level ChatConsumer, constructing it on first use.
 
-    The consumer is the goal 34 handoff: a daemon thread inside this
+    The consumer is the handoff: a daemon thread inside this
     process reading ``chat.classify`` jobs off the durable queue and
     running the chat auto-classifier with bounded retries. It is built
     against the module-level chat store (tests may replace
@@ -123,7 +123,7 @@ def _start_chat_consumer() -> None:
     """Start the chat consumer's thread (idempotent).
 
     Called from ``system_start`` alongside the scheduler and the
-    coordinator: classification is a durable queued job (goal 34), so
+    coordinator: classification is a durable queued job, so
     the consumer thread runs whenever the system runs.
     """
     get_chat_consumer().start()
@@ -132,8 +132,8 @@ def _start_chat_consumer() -> None:
 def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
     """Return the module-level WatchDispatcher, constructing it on first use.
 
-    The dispatcher is the consumer side of the watch machinery
-    (goal 29): a daemon thread inside this process reading the durable
+    The dispatcher is the consumer side of the watch machinery:
+    a daemon thread inside this process reading the durable
     event queue and firing pending watch subscriptions per chat. Tests
     may replace ``paths.watch_dispatcher`` directly.
     """

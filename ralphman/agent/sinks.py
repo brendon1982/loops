@@ -13,7 +13,7 @@ module provides the pipeline implementation:
 
 The sink deliberately does NOT write the ``pipeline_runs`` /
 ``pipeline_steps`` lifecycle rows: those are the coordinator's
-bookkeeping (goal 14). The sink only owns the event stream.
+bookkeeping. The sink only owns the event stream.
 
 Thread safety mirrors :class:`~ralphman.loop.sinks.SqliteEventSink`: the
 runner runs in its own thread while the server may read the same
@@ -72,7 +72,7 @@ class PipelineEventSink:
         # never pass it.
         self.journal_mode = journal_mode
         # Optional callback invoked after each successful event write
-        # with the row dict (goal 16: the coordinator publishes the row
+        # with the row dict (the coordinator publishes the row
         # on the feature's SSE channel for live transcript updates).
         self.on_event = on_event
         conn = _migrations.connect(db_path, journal_mode=self.journal_mode)

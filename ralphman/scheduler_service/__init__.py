@@ -1,6 +1,6 @@
-"""Scheduler wiring (in-server thread, goal 03).
+"""Scheduler wiring (in-server thread).
 
-Section extracted from ``server.py`` (goal 11 refactor): the loop
+Section extracted from ``server.py``: the loop
 settings builder, the production card-loop runner, the lazily built
 scheduler/log-exporter threads, and the scheduler start/stop/status
 helpers. Path/store access goes through ``paths``.

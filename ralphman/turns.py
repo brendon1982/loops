@@ -22,7 +22,7 @@ database (the worker catches it and logs).
 
 Stdlib only.
 
-Logging discipline (goal 77): no exception is swallowed without a log
+Logging discipline: no exception is swallowed without a log
 record — best-effort paths log at debug, unexpected failures log at
 warning/error with ``exc_info=True``.
 """
@@ -62,7 +62,7 @@ class TurnManager:
     def __init__(self):
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}
-        # Completion callbacks (goal 29): per-chat lists of
+        # Completion callbacks: per-chat lists of
         # ``callback(chat_id, turn)`` callables invoked when the chat's
         # worker ends (any terminal state). The watch dispatcher uses
         # them to deliver queued notifications after the in-flight turn.
@@ -87,7 +87,7 @@ class TurnManager:
             try:
                 callback(chat_id, turn)
             except BaseException:  # noqa: BLE001 - never crash the worker
-                # Goal 77: the swallow stays, but the failure is logged
+                # The swallow stays, but the failure is logged
                 # so a broken callback is diagnosable after the fact.
                 logger.warning("turn completion callback failed for chat %s",
                                chat_id, exc_info=True)
@@ -115,7 +115,7 @@ class TurnManager:
             try:
                 run(turn)
             except BaseException as exc:  # noqa: BLE001 - reported via state
-                # Goal 77: keep the state/error behavior, but log the
+                # Keep the state/error behavior, but log the
                 # full traceback — ``str(exc)`` alone loses it.
                 logger.error("turn worker for chat %s crashed", chat_id,
                              exc_info=True)
@@ -132,7 +132,7 @@ class TurnManager:
                             "turn on_error publisher failed for chat %s",
                             chat_id, exc_info=True)
             finally:
-                # Goal 29: fire the chat's completion callbacks (the
+                # Fire the chat's completion callbacks (the
                 # watch dispatcher delivers queued notifications here)
                 # regardless of the terminal state.
                 self._fire_completions(chat_id, turn)

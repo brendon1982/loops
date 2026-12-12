@@ -1,7 +1,7 @@
 """Loop settings for the v2 loop engine.
 
 A plain dataclass with the same knobs the ``ralph/`` CLI exposes, so the
-scheduler (goal 03) can construct one per card without argparse.
+scheduler can construct one per card without argparse.
 
 Configuration channels (one source of truth per value):
 
@@ -64,7 +64,7 @@ class Settings:
     #: Size of the model's context window in tokens. There is no standard
     #: API field for it (/models returns ids, not context lengths), so it
     #: is a user setting; the chat uses it to compute context pressure
-    #: (the ``context_usage`` event, goal 48).
+    #: (the ``context_usage`` event).
     context_window: int = 128000
     #: How many times a truncated XML tool call may be retried within
     #: one iteration before the iteration ends with ``no_action``.
@@ -120,7 +120,7 @@ class Settings:
     #: (``codeEditNodeMaxReplacements``).
     code_edit_node_max_replacements: int = 50
     #: Extensions the ``code_*`` tools may parse in this workspace
-    #: (``codeToolsWorkspaceLanguages``, goal 61). ``None`` means every
+    #: (``codeToolsWorkspaceLanguages``). ``None`` means every
     #: registered language plugin is available.
     code_workspace_languages: list | None = None
     #: Character cap for the progress record in the system prompt

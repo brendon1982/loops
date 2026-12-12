@@ -7,7 +7,7 @@ call with a fresh call_id, then the ``tool``-role result) appended to
 the target chat, followed by a resume turn request. When the chat has
 a turn in flight the pair waits in a per-chat pending queue and is
 delivered when the turn completes (``TurnBusyError`` becomes a queue
-instead of a rejection). Also holds the goal 33 delivery replay
+instead of a rejection). Also holds the delivery replay
 (:meth:`DeliveryMixin._deliver_fired`).
 """
 
@@ -152,7 +152,7 @@ class DeliveryMixin:
     def _resume_worker(self, chat_id: str):
         """The ``run(turn)`` body of a notification resume turn.
 
-        The turn itself is the Goal 30 entry point
+        The turn itself is the resume entry point
         (:func:`chat_api.resume_chat_turn`): the engine runs from the
         persisted history (the notification pair is already stored),
         no user text is involved.
@@ -167,7 +167,7 @@ class DeliveryMixin:
         return run
 
     def _resume(self, chat_id: str) -> None:
-        """Run the Goal 30 resume entry point (injectable seam)."""
+        """Run the resume entry point (injectable seam)."""
         if self._resume_fn is not None:
             self._resume_fn(chat_id)
             return
@@ -401,7 +401,7 @@ class DeliveryMixin:
     def _deliver_fired(self) -> int:
         """Deliver every ``fired`` subscription whose pair is missing.
 
-        The goal 33 replay path: a subscription marked ``fired`` by a
+        The replay path: a subscription marked ``fired`` by a
         process that died before the notification pair reached the chat
         store is delivered exactly once by the restarted process. The
         delivery marker is the message pair itself (the last two

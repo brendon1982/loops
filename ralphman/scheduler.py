@@ -39,7 +39,7 @@ Crash recovery: :meth:`Scheduler.recover` is called at server startup
 and moves any card left in ``wip`` (its loop died with the process) to
 ``failed`` with an explanatory error, so state never silently rots.
 
-Feature-coordinator hooks (goal 14): the scheduler exposes three
+Feature-coordinator hooks: the scheduler exposes three
 injection points the feature coordinator (:mod:`ralphman.coordinator`)
 uses without the scheduler knowing about features:
 
@@ -77,7 +77,7 @@ RECOVERY_ERROR = "loop died with server shutdown"
 logger = logging.getLogger("ralphman.scheduler")
 
 
-# Goal 82: publish helper split out for the file-size limit; re-exported.
+# Publish helper split out for the file-size limit; re-exported.
 from scheduler_publish import publish_card_moved  # noqa: F401
 
 
@@ -100,7 +100,7 @@ class Scheduler:
         self.store = store
         self.loop_runner = loop_runner
         self.poll_interval = poll_interval
-        # Feature-coordinator hooks (goal 14); all optional, so the
+        # Feature-coordinator hooks; all optional, so the
         # scheduler behaves exactly as before when none are wired.
         self.eligibility = eligibility
         self.order_key = order_key
@@ -179,11 +179,11 @@ class Scheduler:
         recovered = []
         for card in self.store.list_cards_by_column().get("wip", []):
             now = time.time()
-            # Goal 76: the canned RECOVERY_ERROR text alone hides the
+            # The canned RECOVERY_ERROR text alone hides the
             # real cause (the loop died with the previous process and
             # left no per-card trace). Log a warning naming the card so
             # the operator can correlate with the server log; the real
-            # cause of future crashes is recorded by the goal 75/76
+            # cause of future crashes is recorded by the
             # crash logging.
             logger.warning(
                 "recovery: card %s was left in wip by a dead loop; "
@@ -202,9 +202,9 @@ class Scheduler:
     def _run(self) -> None:
         """The scheduler thread body: poll, run, apply lifecycle, repeat.
 
-        Crash policy (goal 76): log-and-reraise. An exception escaping
+        Crash policy: log-and-reraise. An exception escaping
         the loop kills the thread — deliberately, so the death is
-        visible (the critical record below plus the goal 75 excepthook)
+        visible (the critical record below plus the excepthook)
         instead of the scheduler silently limping on. Startup recovery
         (:meth:`recover`) already handles the stranded wip card, so a
         restart is clean. Auto-restart of the loop is future work and
@@ -219,7 +219,7 @@ class Scheduler:
                     continue
                 self._run_card(card)
         except BaseException as exc:
-            # Goal 78: the card gets the one-line summary, the log gets
+            # The card gets the one-line summary, the log gets
             # the full traceback. Stamp the in-flight card first (so the
             # board shows the real cause immediately), then log. The
             # stamp is best-effort by contract, but the guard itself
@@ -236,7 +236,7 @@ class Scheduler:
     def _stamp_inflight_card(self, exc: BaseException) -> None:
         """Move the in-flight card to ``failed`` with a one-line error.
 
-        Goal 78: when the scheduler thread dies while a card is in
+        When the scheduler thread dies while a card is in
         flight, the card used to be stranded in ``wip`` with no record
         of what killed the loop — the only evidence was the canned
         startup-recovery stamp on the *next* server start. This guard
@@ -284,7 +284,7 @@ class Scheduler:
             eligible = [c for c in eligible if self._eligible(c)]
         if not eligible:
             return None
-        # The ordering hook (goal 14) may reorder the pick: feature
+        # The ordering hook may reorder the pick: feature
         # ordering is FIFO by feature position, so the scheduler asks
         # the hook for the sort key instead of using the raw card
         # position. Without a hook the plain (position, id) pick applies.
@@ -297,7 +297,7 @@ class Scheduler:
         try:
             return self.order_key(card)
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
-            # Goal 77: the fallback stays, but a broken hook is logged
+            # The fallback stays, but a broken hook is logged
             # so the silent reorder is diagnosable.
             logger.warning("scheduler: order_key hook failed for card %s; "
                            "falling back to position",
@@ -307,14 +307,14 @@ class Scheduler:
     def _eligible(self, card: dict) -> bool:
         """Consult the eligibility hook; a raising hook means "not eligible".
 
-        The hook is the coordinator's feature-status gate (goal 14);
+        The hook is the coordinator's feature-status gate;
         an exception from it must never crash the scheduler, so a
         broken hook degrades to skipping the card.
         """
         try:
             return bool(self.eligibility(card))
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
-            # Goal 77: a broken hook silently skipping cards looks like
+            # A broken hook silently skipping cards looks like
             # "the board is flaky" — log it with the card id.
             logger.warning("scheduler: eligibility hook failed for card %s; "
                            "treating card as not eligible",
@@ -325,7 +325,7 @@ class Scheduler:
         """Move one card to wip, run its loop, apply the lifecycle rules.
 
         An exception escaping here propagates to the outer guard in
-        :meth:`_run` (log-and-reraise). Goal 78: the guard stamps the
+        :meth:`_run` (log-and-reraise). The guard stamps the
         in-flight card with a one-line error summary before logging,
         so the board shows the real cause immediately; startup
         recovery (:meth:`recover`) remains the backstop for process
@@ -342,7 +342,7 @@ class Scheduler:
         try:
             result = self._run_in_worker(card, cancel_event)
         except BaseException:
-            # Goal 78: the runner died while the card was in flight —
+            # The runner died while the card was in flight —
             # _current_card_id stays set so the guard in _run stamps
             # the card with the real error.
             logger.critical("scheduler: card %s todo->wip run crashed",
@@ -351,14 +351,14 @@ class Scheduler:
         finally:
             with self._lock:
                 self._cancel_event = None
-                # Goal 78: _current_card_id is deliberately NOT cleared
+                # _current_card_id is deliberately NOT cleared
                 # here — the crash guard in _run reads it to stamp the
                 # in-flight card. It is cleared by the guard itself
                 # (after the stamp) and by _apply_result on success.
         try:
             self._apply_result(card_id, result)
         except BaseException:
-            # Goal 78: do NOT clear the in-flight marker here. The
+            # Do NOT clear the in-flight marker here. The
             # lifecycle move may have partially succeeded, but the
             # card is still in ``wip`` (the move is the first statement
             # of every branch in _apply_result), so the guard in _run
@@ -393,7 +393,7 @@ class Scheduler:
         self._worker = None
         if "error" in box:
             exc = box["error"]
-            # Goal 76: the error text used to live only on the card row;
+            # The error text used to live only on the card row;
             # log it with the card id and full traceback so the log
             # carries the context, not just the board.
             logger.error("scheduler: loop runner raised for card %s",
@@ -405,7 +405,7 @@ class Scheduler:
         """Move the card per the engine's exit status."""
         status = getattr(result, "status", None)
         now = time.time()
-        # Goal 78: the lifecycle move resolves the card. The in-flight
+        # The lifecycle move resolves the card. The in-flight
         # marker is cleared only AFTER the move succeeds — a crash
         # before/at the move must leave the marker set so the guard in
         # _run stamps the card with the real error instead of leaving
@@ -440,7 +440,7 @@ class Scheduler:
                 self._current_card_id = None
 
     def _notify_done(self, card_id: str) -> None:
-        """Call the ``on_card_done`` hook (coordinator rollup, goal 14).
+        """Call the ``on_card_done`` hook (coordinator rollup).
 
         Runs inline on the scheduler thread after the lifecycle move;
         a raising hook is logged away so the scheduler never dies.
@@ -454,7 +454,7 @@ class Scheduler:
             pass
 
     def _notify_failed(self, card_id: str) -> None:
-        """Call the ``on_card_failed`` hook (attention flag, goal 14)."""
+        """Call the ``on_card_failed`` hook (attention flag)."""
         hook = self.on_card_failed
         if hook is None:
             return

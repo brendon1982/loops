@@ -4,7 +4,7 @@ The engine never writes to the filesystem for logging; every event goes
 through an :class:`EventSink`. Two implementations ship here:
 
 * :class:`SqliteEventSink` — writes rows into the goal database's
-  ``events`` table (schema from goal 01, ``ralphman/board_migrations``)
+  ``events`` table (schema from ``ralphman/board_migrations``)
   and tracks iteration rows in ``iterations``;
 * :class:`MemorySink` — an in-memory list sink for tests.
 
@@ -155,7 +155,7 @@ class MemorySink:
 
 
 class SqliteEventSink:
-    """Event sink writing into a goal database (goal-01 schema).
+    """Event sink writing into a goal database (the original schema).
 
     Events land in the ``events`` table (``seq``, ``iteration``, ``kind``,
     ``step``, ``payload`` JSON, ``created``); iteration lifecycle rows are

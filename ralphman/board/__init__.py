@@ -68,7 +68,7 @@ Design notes
   :meth:`_unindex_feature`) invoked from create/update/delete and
   goal-text writes. A one-time bootstrap rebuilds the index on first
   store construction when it is empty but cards exist.
-* Pipeline indexing cut (goal 26): only the searchable text of a
+* Pipeline indexing cut: only the searchable text of a
   feature's pipeline is indexed — the ``error`` text of each
   ``pipeline_steps`` row and the ``title``/``body`` of each
   ``goal_proposals`` row (source ``pipeline``, feature id in
@@ -80,7 +80,7 @@ Design notes
   feature (:meth:`delete_feature`); pipeline writes themselves do not
   refresh the index — the next feature edit or full rebuild picks
   them up.
-* Features (goal 10) are the feature-level work entities: a
+* Features are the feature-level work entities: a
   ``features`` table in the board database plus a nullable
   ``cards.feature_id`` scoping column. Feature status changes are
   recorded in ``card_history`` with the feature id as ``card_id``

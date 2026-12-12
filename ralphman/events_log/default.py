@@ -55,5 +55,5 @@ def ack(consumer: str, seq: int) -> None:
 
 
 def reset_lagging_cursors() -> dict:
-    """Startup cursor hygiene on the default log (goal 33)."""
+    """Startup cursor hygiene on the default log."""
     return get_default_log().reset_lagging_cursors()

@@ -82,7 +82,7 @@ def resolve_shell(shell: list[str] | None,
                   shell_label: str | None) -> tuple[list[str], str, str]:
     """Resolve the shell triple, defaulting to host shell detection.
 
-    Shared by the loop engine and the agent runner (goal 13): when the
+    Shared by the loop engine and the agent runner: when the
     caller passes no shell, :func:`tools.run_command.detect_shell` picks
     the host shell; explicit values are normalised to non-empty strings.
     """

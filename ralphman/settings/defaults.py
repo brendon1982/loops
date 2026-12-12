@@ -80,7 +80,7 @@ DEFAULTS = {
     # Size of the model's context window in tokens. There is no standard
     # API field for it (/models returns ids, not context lengths), so it
     # is a user setting; the chat uses it to compute context pressure
-    # (the ``context_usage`` event, goal 48).
+    # (the ``context_usage`` event).
     "contextWindow": 128000,
     # Context-pressure nudge threshold (goal F4): when the chat's last
     # known context usage reaches this percent of ``contextWindow``, the
@@ -92,7 +92,7 @@ DEFAULTS = {
     "taskkillTimeout": 10.0,
     "maxWriteSize": 1_000_000,
     "maxEditHunks": 50,
-    # search_file behaviour (goal 54). ``searchSkipDirs`` lists directory
+    # search_file behaviour. ``searchSkipDirs`` lists directory
     # names skipped during workspace-wide recursion (the module constant
     # SKIP_DIRS in tools/search_file.py plus ``.ralph``, which caused the
     # original context blowup). The other three replace the module
@@ -102,7 +102,7 @@ DEFAULTS = {
     "searchContextLines": 5,
     "searchMaxMatches": 20,
     "searchLineMaxChars": 500,
-    # Code tools (goal 42): knobs for the Tree-sitter ``code_*`` tools
+    # Code tools: knobs for the Tree-sitter ``code_*`` tools
     # (``tools/code_*``). ``codeToolsEnabled`` is the master on/off; when
     # false the ``code_*`` tools report a clear "disabled" error. The
     # numeric caps mirror the tool modules' hard-coded defaults
@@ -118,7 +118,7 @@ DEFAULTS = {
     "codeFindNodeMaxResults": 20,
     "codeToolsDryRunDefault": False,
     "codeEditNodeMaxReplacements": 50,
-    # Workspace-scoped language plugins (goal 61): list of file extensions
+    # Workspace-scoped language plugins: list of file extensions
     # (e.g. [".py", ".js"]) the ``code_*`` tools may use in this workspace.
     # ``None`` (default) means every registered plugin is available.
     "codeToolsWorkspaceLanguages": None,
@@ -128,9 +128,9 @@ DEFAULTS = {
     # has no counterpart — see ChannelParityTest in
     # ralphman/tests/test_settings_parity.py).
     "progressPromptLimit": 20000,
-    # Prompt-file injection (goal 11): workspace-relative files whose
+    # Prompt-file injection: workspace-relative files whose
     # contents are injected into the loop/chat prompts as guidance
-    # sections (``shared/prompt_files.py``; wiring is goal 12).
+    # sections (``shared/prompt_files.py``; wiring lives in the loop).
     # ``promptFileLimit`` caps each file's injected characters;
     # ``projectGuidanceHint`` is the preamble line injected above the
     # file sections.
@@ -280,7 +280,7 @@ DEFAULTS = {
 #: Upper bound for the ``loopPrompt`` setting (64 KB).
 LOOP_PROMPT_MAX = 64 * 1024
 
-#: The verbatim pre-goal-18 ``loopPrompt`` default. A board ``loop_config``
+#: The verbatim original ``loopPrompt`` default. A board ``loop_config``
 #: row still holding exactly this text is not user-customised: the seed
 #: replaces it with the current default (see ``board.py::_seed_loop_config``).
 #: Rows that differ from this text are user-owned and never touched.

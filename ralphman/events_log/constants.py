@@ -18,13 +18,13 @@ GOAL_TRANSITION_TOPIC = "goal.transition"
 FEATURE_TRANSITION_TOPIC = "feature.transition"
 PIPELINE_FINISHED_TOPIC = "pipeline.finished"
 
-#: The scheduler-to-coordinator handoff topic (goal 32): published when
+#: The scheduler-to-coordinator handoff topic: published when
 #: a feature's rollup condition is met (all cards done, feature
 #: ``running -> reviewing``). The pipeline consumer thread reads it and
 #: runs the review pipeline off the scheduler thread.
 FEATURE_REVIEWABLE_TOPIC = "feature.reviewable"
 
-#: The chat-classification handoff topic (goal 34): the turn worker
+#: The chat-classification handoff topic: the turn worker
 #: publishes it after a chat's first turn completes (cheap guards only,
 #: no claim); the chat consumer thread reads it, claims the chat with
 #: ``claim_classification`` and runs the one-shot title call with

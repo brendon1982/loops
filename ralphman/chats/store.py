@@ -239,7 +239,7 @@ class ChatStore(MessageOperations, CompactionOperations):
 
         The internal ``classified`` flag (the auto-classifier guard, goal
         2) is deliberately not exposed: the catalogue is a UI contract.
-        ``position`` (goal 69) is part of that contract: the UI orders
+        ``position`` is part of that contract: the UI orders
         and reorders chats by it.
         """
         with self._catalogue() as conn:
@@ -292,7 +292,7 @@ class ChatStore(MessageOperations, CompactionOperations):
     def is_classified(self, chat_id: str) -> bool:
         """Return whether the chat has already been auto-classified.
 
-        Backs the once-per-chat guard of the auto-classifier (goal 2).
+        Backs the once-per-chat guard of the auto-classifier.
         A DB column (not an in-memory set) so the guarantee survives
         restarts and concurrent workers cannot double-classify.
         """
@@ -336,7 +336,7 @@ class ChatStore(MessageOperations, CompactionOperations):
         return claimed
 
     def reorder_chat(self, chat_id: str, position: float) -> dict:
-        """Set a chat's position (goal 69), used as-is.
+        """Set a chat's position, used as-is.
 
         Mirrors :meth:`BoardStore.reorder`'s ``column=None`` path: the
         position is written verbatim (midpoint-insert semantics live in

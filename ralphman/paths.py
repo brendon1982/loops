@@ -1,6 +1,6 @@
 """Paths - workspace/data path constants, the lazy stores, and configure().
 
-Section extracted from ``server.py`` (goal 11 refactor). Owns every
+Section extracted from ``server.py``. Owns every
 module-level path constant, the lazily built stores (chat, settings,
 board), the in-server scheduler/log-exporter slots, and ``configure()``
 which recomputes them all. Other modules read these values through
@@ -40,7 +40,7 @@ DATA_DIR = os.path.join(APP_DIR, "data")
 FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
 FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
 LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
-# The server's structured log file (goal 74): written by the
+# The server's structured log file: written by the
 # RotatingFileHandler installed in ``logging_setup.setup_logging()``.
 # ``configure()`` recomputes it alongside the other data-dir files.
 SERVER_LOG = os.path.join(DATA_DIR, "server.log")
@@ -64,34 +64,34 @@ settings_store = None
 BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
 board_store = None
 
-# The in-server scheduler thread (goal 03). Built lazily by
+# The in-server scheduler thread. Built lazily by
 # get_scheduler(); configure() stops any running instance first.
 scheduler = None
 
-# The in-server feature coordinator (goal 14). Built lazily by
+# The in-server feature coordinator. Built lazily by
 # scheduler_service.get_coordinator(); configure() stops any running
 # instance first. The coordinator's hooks are wired onto the scheduler
 # when both are built.
 coordinator = None
 
-# The in-server log exporter thread (goal 06): mirrors goal-database
+# The in-server log exporter thread: mirrors goal-database
 # events out to the .ralph tree. Started/stopped with the server.
 log_exporter = None
 
-# The in-server pipeline consumer (goal 32): the handoff consumer
+# The in-server pipeline consumer: the handoff consumer
 # thread that reads ``feature.reviewable`` events off the durable
 # queue and runs the review pipelines off the scheduler thread.
 # Built lazily by scheduler_service.get_pipeline_consumer();
 # configure() stops any running instance first.
 pipeline_consumer = None
 
-# The in-server watch dispatcher (goal 29): the consumer thread that
+# The in-server watch dispatcher: the consumer thread that
 # evaluates pending watch subscriptions and fires them per chat.
 # Built lazily by scheduler_service.get_watch_dispatcher();
 # configure() stops any running instance first.
 watch_dispatcher = None
 
-# The in-server chat consumer (goal 34): the consumer thread that reads
+# The in-server chat consumer: the consumer thread that reads
 # ``chat.classify`` jobs off the durable queue and runs the chat
 # auto-classifier with bounded retries. Built lazily by
 # scheduler_service.get_chat_consumer(); configure() stops any running
@@ -240,7 +240,7 @@ def configure(root=None, instance=None, data_dir=None,
     if log_exporter is not None:
         log_exporter.stop()
     log_exporter = None
-    # Stop the pipeline consumer (goal 32) before repointing the board
+    # Stop the pipeline consumer before repointing the board
     # store: it reads the store to run pipelines, and its consumer
     # thread must not outlive the store it watches.
     if pipeline_consumer is not None:
@@ -252,7 +252,7 @@ def configure(root=None, instance=None, data_dir=None,
     if watch_dispatcher is not None:
         watch_dispatcher.stop()
     watch_dispatcher = None
-    # Stop the chat consumer (goal 34) before repointing the chat store:
+    # Stop the chat consumer before repointing the chat store:
     # it reads the store to classify chats, and its consumer thread must
     # not outlive the store it watches.
     if chat_consumer is not None:

@@ -8,10 +8,10 @@ It owns:
 * **Rollup detection** — when all of a feature's goal cards are
   ``done`` (and the feature is ``running``), the feature moves to
   ``reviewing`` and a ``feature.reviewable`` event is published on
-  the durable queue (goal 27). The hook is the scheduler's result
+  the durable queue. The hook is the scheduler's result
   application (``Scheduler.on_card_done``), so rollup is immediate —
   no polling. The pipeline run itself happens on the dedicated
-  pipeline-consumer thread (goal 32), never on the scheduler thread.
+  pipeline-consumer thread, never on the scheduler thread.
 * **Pipeline run execution** — for the feature's round N, each
   configured review step (``reviewPipeline`` settings) runs in order
   via the bounded agent runner (:mod:`ralphman.agent.runner`), with
@@ -43,7 +43,7 @@ settings helpers):
 * :mod:`ralphman.coordinator.pipeline` — the pipeline run execution,
   agent invocation, materialization, goal-text builders.
 
-Scheduler-to-coordinator handoff (goal 32, settled design)
+Scheduler-to-coordinator handoff (settled design)
 ----------------------------------------------------------
 
 The scheduler calls the coordinator's hooks (``on_card_done`` /
@@ -95,10 +95,10 @@ Crash recovery
 pipeline runs of features left in ``reviewing`` as ``failed`` and
 flags the feature ``attention`` with an explanatory note. The user
 decides whether to re-run; a partial pipeline is never auto-re-run
-(goal 33, Option A: the round is *not* re-queued automatically — a
+(the round is *not* re-queued automatically — a
 step that crashed the process may crash it again in a loop).
 
-Goal 33 adds the replay capability around that degradation:
+The replay capability wraps that degradation:
 
 * every stale run's recovery also publishes a durable
   ``pipeline.interrupted`` event (feature channel + board channel),
@@ -153,7 +153,7 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
                  cancel_event: threading.Event = None,
                  watch_sweep=None):
         self.store = store
-        # The watch dispatcher's sweep (goal 29): a zero-argument
+        # The watch dispatcher's sweep: a zero-argument
         # callable the housekeeping loop calls periodically as the
         # backstop for transitions that bypassed the hooks. None keeps
         # the loop exactly as before.
@@ -167,16 +167,16 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
-        # Goal 35: set by ``stop()`` — while it is set, a cancelled
+        # Set by ``stop()`` — while it is set, a cancelled
         # pipeline run leaves its run row ``running`` and the feature
-        # untouched so startup recovery (goal 33) owns the outcome.
+        # untouched so startup recovery owns the outcome.
         self._shutting_down = False
         self._pipeline_lock = threading.Lock()
         self._current_feature_id: str | None = None
         self._current_run_id: int | None = None
         self._current_round: int | None = None
         # The (feature_id, run_id) binding the consolidation agent's
-        # ``propose_goal`` tool resolves through (goal 14).
+        # ``propose_goal`` tool resolves through.
         self._proposal_context = None
 
     # -- lifecycle ----------------------------------------------------------
@@ -201,7 +201,7 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
             self._stop_event.clear()
             # A restart after ``stop()`` re-enables pipeline runs: the
             # shutdown guard only applies while the coordinator is
-            # draining (goal 35).
+            # draining.
             self._shutting_down = False
             self._thread = threading.Thread(
                 target=self._run, name="ralphman-coordinator", daemon=True)
@@ -213,13 +213,13 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         Safe to call when not running. When a pipeline run is in
         flight its cancel event is set and the coordinator waits for
         the run to finish before returning, so no agent subprocess is
-        orphaned. The join is bounded (goal 35): a thread still alive
+        orphaned. The join is bounded: a thread still alive
         after the grace period is abandoned (logged) — shutdown must
         never block on a consumer that ignores its stop event.
 
         The ``shutting_down`` flag is set first: a pipeline run that
         the cancel interrupts leaves its run row ``running`` and the
-        feature untouched, so startup recovery (goal 33) owns the
+        feature untouched, so startup recovery owns the
         outcome instead of the shutdown path writing a ``stopped``
         result.
         """
@@ -240,7 +240,7 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
     def _run(self) -> None:
         """The housekeeping thread body: attention refresh + watch sweep.
 
-        Survival policy (goal 76): unchanged — the loop survives a
+        Survival policy: unchanged — the loop survives a
         single bad pass (the per-step ``except`` below is the existing
         contract), but the swallow is no longer silent: each raising
         step is logged at error level with the subsystem name and
@@ -254,7 +254,7 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
                 except Exception:
                     logger.error("coordinator: attention refresh raised",
                                  exc_info=True)
-                # Goal 29 backstop: re-evaluate pending watch
+                # Backstop: re-evaluate pending watch
                 # subscriptions so transitions that bypassed the hooks
                 # (manual DB moves, direct store writes) still fire.
                 # The sweep is a backstop, not the primary mechanism —

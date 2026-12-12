@@ -4,9 +4,9 @@
 The feature-state half of the coordinator: the scheduler hooks
 (``on_card_done`` rollup detection, ``on_card_failed`` flagging),
 the attention-flag refresh, the scheduler eligibility/ordering
-hooks, the feature status transitions (with the goal 24 completion
-guard), and the crash recovery of stale ``reviewing`` features
-(goal 33). The class-level state (``_lock``, ``_stop_event``,
+hooks, the feature status transitions (with the completion
+guard), and the crash recovery of stale ``reviewing`` features.
+The class-level state (``_lock``, ``_stop_event``,
 ``_cancel_event``, ``_thread``) is owned by ``Coordinator`` in
 :mod:`ralphman.coordinator.core`; this mixin only reads/writes it
 through ``self``.
@@ -40,9 +40,9 @@ class FeatureStateMixin:
         (``running``) run of such a feature is marked ``failed`` with
         the recovery outcome, and the feature is flagged
         ``attention`` with an explanatory note. The partial pipeline
-        is never auto-re-run — the user decides (goal 33, Option A).
+        is never auto-re-run — the user decides.
 
-        Goal 33 additions around the existing behaviour:
+        Additions around the existing behaviour:
 
         * every stale run also publishes a durable
           ``pipeline.interrupted`` event (the feature channel plus the
@@ -71,7 +71,7 @@ class FeatureStateMixin:
         return recovered
 
     def _reset_lagging_cursors(self) -> None:
-        """Startup cursor hygiene (goal 33): reset lagging cursors.
+        """Startup cursor hygiene: reset lagging cursors.
 
         Best-effort: a failure here must never block the rest of the
         recovery (the per-read clamp in ``read_events`` is the
@@ -80,7 +80,7 @@ class FeatureStateMixin:
         try:
             events_log.reset_lagging_cursors()
         except Exception:  # noqa: BLE001 - hygiene is best-effort
-            # Goal 77: best-effort stays, but log at debug so the
+            # Best-effort stays, but log at debug so the
             # skipped hygiene pass is findable.
             logger.debug("coordinator: lagging-cursor reset failed",
                          exc_info=True)
@@ -92,8 +92,8 @@ class FeatureStateMixin:
 
         When the card's feature is ``running`` and every one of its
         cards is ``done``, the feature moves to ``reviewing`` and a
-        ``feature.reviewable`` event is published on the durable queue
-        (goal 32). The pipeline run itself happens on the dedicated
+        ``feature.reviewable`` event is published on the durable queue.
+        The pipeline run itself happens on the dedicated
         pipeline-consumer thread — this hook returns immediately and
         the scheduler thread never runs a pipeline.
         """
@@ -103,7 +103,7 @@ class FeatureStateMixin:
         try:
             feature = self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - the feature may be gone
-            # Goal 77: the swallow stays (the feature may legitimately
+            # The swallow stays (the feature may legitimately
             # be gone), but log with the feature id so a real store
             # failure is diagnosable.
             logger.warning("coordinator: on_card_done could not load "
@@ -132,7 +132,7 @@ class FeatureStateMixin:
         try:
             self.store.update_feature(feature_id, needs_attention=1)
         except Exception:  # noqa: BLE001 - the feature may be gone
-            # Goal 77: the swallow stays, but log with the feature id —
+            # The swallow stays, but log with the feature id —
             # a failed attention flag is exactly what needs to be
             # visible after the fact.
             logger.warning("coordinator: on_card_failed could not flag "
@@ -148,7 +148,7 @@ class FeatureStateMixin:
         status is ``attention`` keeps the flag until the user moves
         it back (the status transition is the user's decision).
 
-        Goal 24: this path never completes a feature. A feature whose
+        This path never completes a feature. A feature whose
         latest pipeline run is ``failed`` or ``stopped`` keeps its
         ``needs_attention`` flag even when no goal card is ``failed``
         (the pipeline failure is the unresolved problem), and a
@@ -223,7 +223,7 @@ class FeatureStateMixin:
     def set_feature_status(self, feature_id: str, status: str) -> dict:
         """Move a feature to ``status`` (history recorded by the store).
 
-        Completion guard (goal 24): a feature may only move to
+        Completion guard: a feature may only move to
         ``complete`` when its latest pipeline run finished with status
         ``complete``. A latest run that is ``failed``, ``stopped`` or
         still ``running`` blocks the transition (ValueError) — a
@@ -261,7 +261,7 @@ class FeatureStateMixin:
                          note: str) -> None:
         """Send the feature to ``attention`` after a failed/stopped run.
 
-        Goal 24: when a pipeline run fails (or the user stops it), the
+        When a pipeline run fails (or the user stops it), the
         feature goes to ``attention`` with ``needs_attention=1`` and an
         explanatory note (the existing ``_note_attention`` machinery).
         The feature is never completed on this path.
@@ -282,7 +282,7 @@ class FeatureStateMixin:
         try:
             feature = self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - the feature may be gone
-            # Goal 77: the swallow stays, but log with the feature id.
+            # The swallow stays, but log with the feature id.
             logger.warning("coordinator: attention note could not load "
                            "feature %s", feature_id, exc_info=True)
             return

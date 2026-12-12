@@ -14,9 +14,9 @@ the :mod:`migrations` registry:
   single-row ``loop_config`` table (the loop's instruction text, seeded
   from the global ``loopPrompt`` setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
-  ``goal_proposals`` — goal 13), and the durable event queue tables
-  (``events_log``, ``event_cursors`` — goal 27), and the
-  ``watch_subscriptions`` table (goal 28);
+  ``goal_proposals``), and the durable event queue tables
+  (``events_log``, ``event_cursors``), and the
+  ``watch_subscriptions`` table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -73,7 +73,7 @@ Design notes
   by explicit rebuild/refresh calls from
   :class:`ralphman.board.BoardStore` (``rebuild_search_index`` and the
   per-card / per-feature index hooks), not by DDL here.
-* ``features`` holds the feature-level work entities (goal 10). Its
+* ``features`` holds the feature-level work entities. Its
   ``status`` is one of ``draft|running|reviewing|complete|attention``;
   ``needs_attention`` is the human-in-the-loop flag (decision 6: the
   feature stays ``wip``/``running`` while flagged). ``worktree_path``
@@ -83,7 +83,7 @@ Design notes
   are unaffected; it is deliberately NOT a SQLite foreign key (the
   store enforces referential integrity in code, matching the schema's
   no-FK-on-catalogue-ids convention).
-* The durable event queue (goal 27) lives in two tables: ``events_log``
+* The durable event queue lives in two tables: ``events_log``
   (the append-only producer-consumer log: autoincrement ``seq`` primary
   key, ``channel`` topic name, ``payload`` JSON text, ``created`` REAL)
   and ``event_cursors`` (per-consumer high-water marks, keyed by
@@ -95,11 +95,11 @@ Design notes
   ``goal.transition``, ``feature.transition``) are durable — see
   :mod:`ralphman.events` for the taxonomy.
 * ``watch_subscriptions`` holds the register-and-return watch
-  subscriptions (goal 28): one row per watch registration, keyed by
+  subscriptions: one row per watch registration, keyed by
   ``(chat_id, target_kind, target_id, condition)``. ``target_kind`` /
   ``target_id`` are deliberately NOT foreign keys (the log-style
   tables in this schema outlive cards/features): expiry is evaluated
-  lazily at fire time — when the dispatcher (goal 29) finds a pending
+  lazily at fire time — when the dispatcher finds a pending
   subscription whose target no longer exists, it marks the row
   ``expired`` and never fires it. No deletion hooks are needed.
 * Feature status changes are recorded in ``card_history`` with the

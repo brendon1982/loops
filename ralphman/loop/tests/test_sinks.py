@@ -21,7 +21,7 @@ from tools.test_db import inspect_connect  # noqa: E402
 class SqliteEventSinkTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-sink-test-")
-        self.db_path = os.path.join(self.tmpdir, "goal-1.db")
+        self.db_path = os.path.join(self.tmpdir, "goaldb.db")
         self.sink = SqliteEventSink(self.db_path)
 
     def tearDown(self):

@@ -57,7 +57,7 @@ def scheduler_stop_current() -> tuple[bool, str]:
     return True, "Loop stop requested."
 
 
-# -- feature coordinator control (goal 14) -----------------------------------
+# -- feature coordinator control -----------------------------------
 #
 # The coordinator is wired like the scheduler (a daemon thread in this
 # process, lazily built, stopped by configure()/shutdown_all). The
@@ -125,13 +125,13 @@ def system_start() -> tuple[bool, str]:
         coord.recover()
         coord.start()
         messages.append("Coordinator started.")
-    # Goal 32: the pipeline consumer's thread runs whenever the system
+    # The pipeline consumer's thread runs whenever the system
     # runs — it is the primary pipeline trigger (the durable handoff).
     _start_pipeline_consumer()
-    # Goal 29: the watch dispatcher's consumer thread runs whenever the
+    # The watch dispatcher's consumer thread runs whenever the
     # system runs (the hook path is the primary firing mechanism).
     _start_watch_dispatcher()
-    # Goal 34: the chat consumer's thread runs whenever the system runs
+    # The chat consumer's thread runs whenever the system runs
     # — chat classification is a durable queued job with retry.
     _start_chat_consumer()
     import board_api
@@ -159,7 +159,7 @@ def system_stop() -> tuple[bool, str]:
         messages.append("Coordinator stopped.")
     else:
         messages.append("Coordinator not running.")
-    # Goal 32: the pipeline consumer thread is stopped with the system
+    # The pipeline consumer thread is stopped with the system
     # (an in-flight run finishes first — the thread checks the stop
     # event between events; the coordinator's cancel event stops any
     # in-flight pipeline through its own stop()).
@@ -167,14 +167,14 @@ def system_stop() -> tuple[bool, str]:
     if consumer is not None and consumer.is_running:
         consumer.stop()
         messages.append("Pipeline consumer stopped.")
-    # Goal 34: the chat consumer thread is stopped with the system (an
+    # The chat consumer thread is stopped with the system (an
     # in-flight classification finishes first — the thread checks the
     # stop event between events).
     chat_consumer = paths.chat_consumer
     if chat_consumer is not None and chat_consumer.is_running:
         chat_consumer.stop()
         messages.append("Chat consumer stopped.")
-    # Goal 29: the dispatcher's sweep backstop lives in the
+    # The dispatcher's sweep backstop lives in the
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is
     # cheap and idempotent — the sweep is the backstop, not the path).

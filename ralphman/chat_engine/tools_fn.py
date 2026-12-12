@@ -20,7 +20,7 @@ from .context import (
 def _make_chat_rename_fn(store, chat_id: str):
     """Build the ``chat_rename_fn`` callable for one chat turn.
 
-    The rename goes through goal 1's shared helper
+    The rename goes through the shared helper
     (``ralphman/chat_api.py::rename_chat``) so the store rename and the
     ``chat_updated`` SSE event cannot drift from the other rename paths.
     The helper resolves the store through ``paths.get_chat_store()``;
@@ -66,7 +66,7 @@ def _make_compact_fn(store, chat_id: str):
     tool results) for the confirmation message.
 
     On success it also publishes ``compaction_recorded`` on the chat's
-    bus channel (goal 68) so every connected tab can flag the stripped
+    bus channel so every connected tab can flag the stripped
     tool results in place instead of waiting for a full chat refetch.
     """
     def compact(summary: str) -> dict:
@@ -103,10 +103,10 @@ def _make_compact_fn(store, chat_id: str):
             len(str(m.get("content") or ""))
             for m in tool_messages if m["tool_call_id"] in set(ids))
         record = store.record_compaction(chat_id, ids, summary)
-        # Goal 68: publish the moment the compaction is recorded so every
+        # Publish the moment the compaction is recorded so every
         # connected tab can flag the stripped tool results in place — the
         # ``compacted`` display flag otherwise only appears on a full chat
-        # fetch. Same shared-bus path as ``chat_updated`` (goal 1), so a
+        # fetch. Same shared-bus path as ``chat_updated``, so a
         # second tab receives it even though it did not start the turn.
         # A publish failure must never break the turn: the record is
         # already stored and the full-fetch flagging path stays the
@@ -178,7 +178,7 @@ def _load_compactions(store, chat_id: str) -> list:
 
 
 def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:
-    """Publish a ``context_usage`` event for one model call (goal 48).
+    """Publish a ``context_usage`` event for one model call.
 
     ``usage`` is the raw OpenAI-style usage dict from the model response
     (or None). The event carries the prompt/completion token counts, the

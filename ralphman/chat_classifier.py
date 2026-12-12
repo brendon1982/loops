@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Auto-classifier: rename a chat after its first turn (goal 2, goal 34).
+"""Auto-classifier: rename a chat after its first turn.
 
 Chats are used as a backlog catalogue of work ideas, but every chat
 keeps its auto-generated title ("New Chat" / "Chat N"). After a chat's
 first turn completes, :func:`maybe_classify_chat` (called from the turn
 worker in ``chat_api.send_chat_message``) checks whether the chat still
 needs classification and, if so, publishes a ``chat.classify`` job on
-the durable queue (goal 27). The consumer side lives in
+the durable queue. The consumer side lives in
 :mod:`chat_consumer`, which claims the chat and runs the one-shot model
 call with bounded retries.
 
 Design notes
 ------------
 
-* **Durable job, not a thread** (goal 34): the dispatch is a cheap
+* **Durable job, not a thread**: the dispatch is a cheap
   guard plus one durable-queue publish. The model call runs on the
   chat consumer's thread; a restart mid-classification re-reads the
   job from the durable log instead of leaving the chat unclassified
@@ -27,10 +27,10 @@ Design notes
   restarts.
 * **Never breaks or delays a turn**: the dispatch is a cheap guard plus
   a durable publish; the turn worker spawns nothing. Any failure is
-  logged to the module logger (goal 84) and the chat is left unnamed (the consumer releases
+  logged to the module logger and the chat is left unnamed (the consumer releases
   the claim after its bounded retries so a later turn can re-enqueue).
 * **Rename path**: on success the rename goes through the shared
-  ``chat_api.rename_chat`` helper (goal 1) so the store update and the
+  ``chat_api.rename_chat`` helper so the store update and the
   ``chat_updated`` SSE event cannot drift from the manual rename path.
 * Stdlib + existing shared modules only; the review pipeline's
   ``run_agent`` loop is deliberately NOT reused.
@@ -70,7 +70,7 @@ DEFAULT_TITLE_PATTERN = re.compile(r"^Chat \d+$")
 #: callable, :func:`chat_classifier.classify_chat` uses it instead of
 #: ``shared.api_client.chat``. Production never sets it; tests use it to
 #: fake the model call without touching the network. The chat consumer
-#: (goal 34) resolves it per attempt, so tests can swap the fake between
+#: resolves it per attempt, so tests can swap the fake between
 #: retries.
 _test_chat_fn = None
 
@@ -131,8 +131,8 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
     ``chat_fn`` defaults to ``shared.api_client.chat``; when it is None
     the test seam :data:`_test_chat_fn` is honoured (if set), otherwise
     the real client is used. On any failure the exception is logged
-    (goal 84: to the module logger, not stderr) and False is returned;
-    the caller (the chat consumer, goal 34) retries and eventually
+    (to the module logger, not stderr) and False is returned;
+    the caller (the chat consumer) retries and eventually
     releases the claim.
     """
     try:
@@ -154,20 +154,20 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
                           max_tokens=CLASSIFY_MAX_TOKENS)
         title = clean_title(message.get("content") or "")
         if not title:
-            # Goal 84: log instead of printing to stderr (the server
+            # Log instead of printing to stderr (the server
             # does not capture stderr). WARNING, not ERROR: the consumer
             # retries, so this is recoverable.
             logger.warning("chat classifier %s: model returned an empty title",
                            chat_id)
             return False
-        # Rename through the shared helper (goal 1): store rename plus
+        # Rename through the shared helper: store rename plus
         # the chat_updated SSE event, the same path as a manual rename.
         import chat_api
         chat_api.rename_chat(chat_id, title)
         return True
     except Exception:  # noqa: BLE001 - classification must never break a turn
-        # Goal 84: this is the site that was hiding the real cause; the
-        # full traceback must reach the log (goal 77 discipline).
+        # This is the site that was hiding the real cause; the
+        # full traceback must reach the log (logging discipline).
         logger.error("chat classifier %s failed", chat_id, exc_info=True)
         return False
 
@@ -175,7 +175,7 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
 def release_claim(store, chat_id: str) -> None:
     """Undo a failed classification so a later turn can retry.
 
-    Called by the chat consumer (goal 34) after its bounded retries are
+    Called by the chat consumer after its bounded retries are
     exhausted: the claim is dropped so the next turn's
     :func:`maybe_classify_chat` guard passes and re-enqueues the job.
     """
@@ -184,8 +184,8 @@ def release_claim(store, chat_id: str) -> None:
             conn.execute(
                 "UPDATE chats SET classified = 0 WHERE id = ?", (chat_id,))
     except Exception:  # noqa: BLE001 - best effort only
-        # Goal 84: deliberate best-effort fallback; debug level per the
-        # goal 77 discipline.
+        # Deliberate best-effort fallback; debug level per the
+        # logging discipline.
         logger.debug("chat classifier %s: could not release claim",
                      chat_id, exc_info=True)
 
@@ -198,7 +198,7 @@ def maybe_classify_chat(store, chat_id: str,
     ``run_chat_turn`` returns successfully. The guard is cheap: one
     catalogue read plus the default-title check. When the chat still
     needs classification, a ``chat.classify`` job is published on the
-    durable queue (goal 27/34) and the turn worker returns immediately —
+    durable queue and the turn worker returns immediately —
     no thread is spawned and no claim is taken here (the consumer
     claims, so a replayed job cannot double-classify).
 
@@ -209,7 +209,7 @@ def maybe_classify_chat(store, chat_id: str,
     try:
         chat = store.get_chat(chat_id)
     except Exception:  # noqa: BLE001 - a vanished chat is not an error
-        # Goal 77: the swallow stays (a vanished chat is expected), but
+        # The swallow stays (a vanished chat is expected), but
         # log at debug so an unexpected store failure is findable.
         logger.debug("classifier: chat %s not loadable; skipping",
                      chat_id, exc_info=True)
@@ -229,7 +229,7 @@ def maybe_classify_chat(store, chat_id: str,
     except ImportError:
         import events_log
         from events_log import contract
-    # Goal 91: the payload shape comes from the contract module.
+    # The payload shape comes from the contract module.
     events_log.publish(
         events_log.CHAT_CLASSIFY_TOPIC, events_log.CHAT_CLASSIFY_TOPIC,
         contract.make_chat_classify(chat_id))

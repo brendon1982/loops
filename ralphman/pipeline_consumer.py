@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The pipeline consumer: runs review pipelines off the scheduler thread.
 
-The consumer side of the goal 32 handoff. When the coordinator's rollup
+The consumer side of the handoff. When the coordinator's rollup
 hook (``Coordinator.on_card_done``) finds a feature's cards all done, it
 moves the feature ``running -> reviewing`` and publishes a
-``feature.reviewable`` event on the durable queue (goal 27) — then
+``feature.reviewable`` event on the durable queue — then
 returns. This module's dedicated daemon thread reads that topic and
 calls ``Coordinator.run_pipeline`` for the feature, so the pipeline
 owns its own thread and the scheduler thread stays free.
@@ -12,8 +12,8 @@ owns its own thread and the scheduler thread stays free.
 Design (settled per the goal)
 -----------------------------
 
-* **Dedicated consumer thread** — not the watch dispatcher's consumer
-  (goal 29): pipelines are long-running and must never block
+* **Dedicated consumer thread** — not the watch dispatcher's consumer:
+  pipelines are long-running and must never block
   notification delivery. The consumer has its own cursor
   (``pipeline-consumer``) on the durable log.
 * **Ordering: queue, no coalescing.** The thread processes events
@@ -24,11 +24,11 @@ Design (settled per the goal)
   ``_pipeline_lock`` and the ``reviewing`` status check are the
   backstops).
 * **Failure semantics** — unchanged: a pipeline run that fails still
-  follows goal 24 (the coordinator flags the feature ``attention``
-  with a note). A consumer crash mid-run is recoverable via goal 33's
-  replay; this module only stops depending on the scheduler thread
+  follows the completion guard (the coordinator flags the feature
+  ``attention`` with a note). A consumer crash mid-run is recoverable
+  via the replay; this module only stops depending on the scheduler thread
   staying free.
-* **Ack contract (goal 85)** — the handler returns an outcome
+* **Ack contract** — the handler returns an outcome
   (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
   ``failed`` does not — the row is re-read on the next pass and
   dead-lettered past the retry bound. A missing ``featureId`` is
@@ -66,7 +66,7 @@ logger = logging.getLogger("ralphman.pipeline-consumer")
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
 
-#: Bounded drain grace period (seconds, goal 35): the consumer thread
+#: Bounded drain grace period (seconds): the consumer thread
 #: checks the stop event between events, so a well-behaved thread exits
 #: within one poll interval. A thread still alive after the grace period
 #: is abandoned (logged) instead of blocking shutdown forever.
@@ -102,7 +102,7 @@ class PipelineConsumer(ThreadedService):
         """Read the durable queue and run every reviewable event.
 
         Returns the number of events acked. The cursor advances per row
-        under the goal-85 ack contract (:mod:`consumer_loop`): a failed
+        under the ack contract (:mod:`consumer_loop`): a failed
         run is retried on the next pass and dead-lettered past the
         retry bound (a re-read for a feature that is no longer
         ``reviewing`` is a harmless no-op).
@@ -115,18 +115,18 @@ class PipelineConsumer(ThreadedService):
         return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
 
     def _handle_event(self, row: dict) -> str:
-        """Run the pipeline for one event; return the goal-85 outcome.
+        """Run the pipeline for one event; return the outcome.
 
-        ``ignored``: the row violates the message contract (goal 91 —
+        ``ignored``: the row violates the message contract —
         a malformed job is never this consumer's work; the rejection is
         logged with the row's ids by the decoder). ``handled``: the run
         finished (or was a no-op — the coordinator's status check).
-        ``failed``: the run raised — the loop retries the row. Goal 24
+        ``failed``: the run raised — the loop retries the row. The
         failure semantics live in the coordinator's run itself; a crash
-        mid-run is goal 33's replay problem.
+        mid-run is the replay problem.
         """
         try:
-            # Goal 91: decode through the contract instead of guessing
+            # Decode through the contract instead of guessing
             # at the payload shape.
             feature_id = decode_feature_reviewable(row)
         except ContractError:
@@ -134,7 +134,7 @@ class PipelineConsumer(ThreadedService):
         try:
             self._run_pipeline(feature_id)
         except Exception:  # noqa: BLE001 - the thread must stay alive
-            # Goal 76/77: keep the per-item swallow (a poisoned event
+            # keep the per-item swallow (a poisoned event
             # must not wedge the consumer) but log with the subsystem
             # name and full traceback; the loop retries the row.
             logger.error("pipeline consumer: run for feature %s raised",

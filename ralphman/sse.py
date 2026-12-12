@@ -1,6 +1,6 @@
 """Server-Sent Events machinery.
 
-Section extracted from ``server.py`` (goal 11 refactor): the shutdown
+Section extracted from ``server.py``: the shutdown
 flag, the heartbeat interval, and the ``_serve_sse`` handler body plus
 channel validation. The handler methods stay on ``RalphManHandler`` and
 delegate here; the card-event poller lives in ``board_api``.
@@ -35,8 +35,8 @@ def serve_sse(handler) -> None:
     changes), ``card-<id>`` (new event rows for that card's goal
     DB, published by the server-side poll-and-publish thread - see
     :func:`board_api._ensure_card_poller`), ``feature-<id>`` (the
-    feature's pipeline run/step/proposal events, goal 16), or ``chats``
-    (chat-list-level events such as ``chat_reordered``, goal 78).
+    feature's pipeline run/step/proposal events), or ``chats``
+    (chat-list-level events such as ``chat_reordered``).
     ``card-<id>`` and ``feature-<id>`` connections also carry the board
     base layer merged into the same stream: each board event is wrapped
     as ``{"channel": "board", "type": ..., "data": ...}`` so the client
@@ -176,7 +176,7 @@ def validate_sse_channel(handler, channel: str) -> bool:
     """Validate a board-scoped SSE channel name; 400/404 on failure.
 
     Returns True when the channel is valid. ``board`` and ``chats``
-    (goal 78) are always valid; ``card-<id>`` requires the card to exist
+    are always valid; ``card-<id>`` requires the card to exist
     and ``feature-<id>`` the feature to exist (404 otherwise).
     """
     if channel == board_api.BOARD_CHANNEL:

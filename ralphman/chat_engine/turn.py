@@ -137,12 +137,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     emit("turn_started", {"chatId": chat_id})
     history = store.list_messages(chat_id)
     if user_text is not None:
-        # Goal 30: when the last assistant message carries a dangling
+        # When the last assistant message carries a dangling
         # watch tool call, persist the synthetic placeholder result
         # *before* the user message is appended — the tool result must
         # directly follow its call (strict ordering).
         inject_watch_placeholder(store, chat_id, history)
-        # A resume turn (goal 29/30) runs from the persisted history
+        # A resume turn runs from the persisted history
         # only: the notification pair is already stored, no user text
         # is appended.
         _add("user", user_text)
@@ -150,7 +150,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # model must also see the user message just appended, so refresh
         # the list (the placeholder sits directly before it).
         history = store.list_messages(chat_id)
-    # Goal 5: inject the current chat's title and id into the system
+    # Inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.
     chat_context = resolve_chat_context(store, chat_id)
     # Goal F3: the API view is built from the stored history minus the
@@ -201,11 +201,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                           tools=TOOLS, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
-        # Goal 47: the model call may carry token usage (goal 46).
+        # The model call may carry token usage.
         # Persist it on the assistant message when present; when absent
         # (or None) store nothing — no empty dict.
         usage = message.get("usage") or None
-        # Goal 48: publish the usage over the chat's bus channel so the
+        # Publish the usage over the chat's bus channel so the
         # UI can show context pressure. The percent is computed here so
         # the UI stays dumb. When usage is unknown (fake clients,
         # endpoints that omit it) nothing is emitted — never zeros.
@@ -275,9 +275,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     else:
                         tool_kwargs = {}
                         # Chat context for the ``chat_rename`` tool
-                        # (goal 3): the current chat id plus the rename
+                        #: the current chat id plus the rename
                         # callable built from this turn's store and the
-                        # shared rename helper (goal 1), so the rename
+                        # shared rename helper, so the rename
                         # publishes ``chat_updated`` like every other
                         # rename path. Other tools ignore both kwargs.
                         tool_kwargs["chat_id"] = chat_id

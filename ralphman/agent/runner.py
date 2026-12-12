@@ -1,4 +1,4 @@
-"""The bounded single-shot agent runner (goal 13).
+"""The bounded single-shot agent runner.
 
 Home decision: the runner lives in its own ``ralphman/agent/`` package
 rather than inside ``ralphman/loop/``. It is a *sibling* of the loop
@@ -9,7 +9,7 @@ protocol), but it has no promise tags, no progress record, no
 duplicate/stuck machinery, and no PROGRESS.md fallback — a review step
 runs once, bounded, and reports.
 
-The coordinator that drives the review pipeline (goal 14) calls
+The coordinator that drives the review pipeline calls
 :func:`run_agent` once per pipeline step with the step's system prompt
 and caps; the pipeline event sink (:mod:`ralphman.agent.sinks`) carries
 the events into board.db.
@@ -55,7 +55,7 @@ class AgentResult:
     #: The run's total token usage: ``completion_tokens`` summed across
     #: every model call (goal T2 — completion-only; prompt tokens are
     #: the running context, re-sent on every call, and are never
-    #: summed), or ``None`` when no call reported usage (goal 65).
+    #: summed), or ``None`` when no call reported usage.
     #: Distinct from ``iterations``: this is a token count, never a
     #: step/iteration count.
     tokens: int | None = None
@@ -76,7 +76,7 @@ class _AgentState:
     max_steps: int
     steps: int = 0
     #: Running token total across every model call in the run: summed
-    #: completion tokens only (goal T2; goal 65); ``None`` until the
+    #: completion tokens only; ``None`` until the
     #: first call reports usage.
     tokens: int | None = None
     #: The raw ``{"prompt_max", "completion"}`` accumulator behind
@@ -173,7 +173,7 @@ def run_agent(
     custom ``chat`` that accepts a ``tool_specs`` keyword receives them
     too. ``proposal_context`` (optional) is the zero-argument callable
     the ``propose_goal`` tool resolves its ``(feature_id, run_id)``
-    binding through (wired by the coordinator, goal 14).
+    binding through (wired by the coordinator).
 
     Unlike the loop engine there are no promise tags, no progress
     record, and no stuck/duplicate machinery: the run completes when the
@@ -364,7 +364,7 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         # Accumulate the run's token total (goal T2): completion tokens
         # only — prompt tokens are the running context, re-sent on every
         # call, and are never summed. Calls whose usage is missing or
-        # malformed are skipped (goal 65).
+        # malformed are skipped.
         total = accumulate(state._token_total, usage)
         if total is not None:
             state._token_total = total

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Logging setup for the RalphMan server (goal 74).
+"""Logging setup for the RalphMan server.
 
 The server previously had no error logging at all: a background thread
 that crashed left no trace (the 13:09 scheduler-loop death went
@@ -74,7 +74,7 @@ def setup_logging(level=logging.INFO) -> None:
 
 
 def install_excepthook() -> None:
-    """Log every unhandled thread exception with full traceback (goal 75).
+    """Log every unhandled thread exception with full traceback.
 
     Python calls ``threading.excepthook(args)`` for any exception that
     escapes a thread's target function. Installing this hook at startup

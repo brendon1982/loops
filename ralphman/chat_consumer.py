@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The chat consumer: runs chat classification off the durable queue (goal 34).
+"""The chat consumer: runs chat classification off the durable queue.
 
-The consumer side of the goal-34 handoff. When a chat's first turn
+The consumer side of the handoff. When a chat's first turn
 completes, the turn worker's ``chat_classifier.maybe_classify_chat``
-publishes a ``chat.classify`` job on the durable queue (goal 27) — then
+publishes a ``chat.classify`` job on the durable queue — then
 returns. This module's dedicated daemon thread reads that topic, claims
 the chat (``claim_classification``) and runs the one-shot title call, so
 a restart mid-classification retries from the durable log instead of
@@ -12,16 +12,16 @@ leaving the chat unclassified forever.
 Design (settled per the goal)
 -----------------------------
 
-* **Dedicated consumer thread** — not the pipeline consumer (goal 32)
-  or the watch dispatcher (goal 29): classification is a model call and
+* **Dedicated consumer thread** — not the pipeline consumer
+  or the watch dispatcher: classification is a model call and
   must never block pipeline runs or notification delivery. The consumer
   has its own cursor (``chat-consumer``) on the durable log.
 * **Idempotency: the claim, not the queue.** The producer never claims;
   the consumer claims with the atomic conditional UPDATE
   (:meth:`chats.ChatStore.claim_classification`) before classifying. A
-  replayed job (crash before ack, goal 33) or a second consumer loses
+  replayed job (crash before ack) or a second consumer loses
   the claim and skips — the ``classified`` column is the guard, exactly
-  as in goal 2.
+  as in the original classifier.
 * **Bounded retry** — a failed classification is retried up to
   :data:`MAX_ATTEMPTS` times within one job (the model may be briefly
   down). After the last failure the claim is released
@@ -31,7 +31,7 @@ Design (settled per the goal)
 * **Failure isolation** — the turn already completed before the job was
   enqueued; nothing in this module can touch it. A job that raises is
   logged with the subsystem name and traceback.
-* **Ack contract (goal 85)** — the handler returns an outcome
+* **Ack contract** — the handler returns an outcome
   (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
   ``failed`` does not — the row is re-read on the next pass and
   dead-lettered past the retry bound. A missing ``chatId`` is
@@ -73,12 +73,12 @@ logger = logging.getLogger("ralphman.chat-consumer")
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
 
-#: Bounded retry count per classification job (goal 34): the model call
+#: Bounded retry count per classification job: the model call
 #: is attempted this many times before the job gives up and releases the
 #: claim (a later turn can re-enqueue).
 MAX_ATTEMPTS = 3
 
-#: Bounded drain grace period (seconds, goal 35): the consumer thread
+#: Bounded drain grace period (seconds): the consumer thread
 #: checks the stop event between events, so a well-behaved thread exits
 #: within one poll interval. A thread still alive after the grace period
 #: is abandoned (logged) instead of blocking shutdown forever.
@@ -117,7 +117,7 @@ class ChatConsumer(ThreadedService):
         """Read the durable queue and process every classification job.
 
         Returns the number of events acked. The cursor advances per row
-        under the goal-85 ack contract (:mod:`consumer_loop`): a failed
+        under the ack contract (:mod:`consumer_loop`): a failed
         job is retried on the next pass and dead-lettered past the
         retry bound (a re-read for an already-classified chat is a
         harmless no-op — the claim guard).
@@ -130,9 +130,9 @@ class ChatConsumer(ThreadedService):
         return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
 
     def _handle_event(self, row: dict) -> str:
-        """Classify one ``chat.classify`` event; return the goal-85 outcome.
+        """Classify one ``chat.classify`` event; return the outcome.
 
-        ``ignored``: the row violates the message contract (goal 91 —
+        ``ignored``: the row violates the message contract —
         a malformed job is never this consumer's work; the rejection is
         logged with the row's ids by the decoder). ``handled``: the job
         ran (or was skipped by the claim guard, or exhausted its
@@ -140,7 +140,7 @@ class ChatConsumer(ThreadedService):
         ``failed``: the classification raised — the loop retries the row.
         """
         try:
-            # Goal 91: decode through the contract instead of guessing
+            # Decode through the contract instead of guessing
             # at the payload shape.
             chat_id = decode_chat_classify(row)
         except ContractError:
@@ -148,7 +148,7 @@ class ChatConsumer(ThreadedService):
         try:
             self._classify(chat_id)
         except Exception:  # noqa: BLE001 - the thread must stay alive
-            # Goal 76/77: keep the per-item swallow (a poisoned job must
+            # keep the per-item swallow (a poisoned job must
             # not wedge the consumer) but log with the subsystem name
             # and full traceback; the loop retries the row.
             logger.error("chat consumer: classify for chat %s raised",
@@ -159,7 +159,7 @@ class ChatConsumer(ThreadedService):
     def _classify(self, chat_id: str) -> None:
         """Claim, then classify with bounded retries; release on give-up.
 
-        The claim is the idempotency guard (goal 34): a second consumer
+        The claim is the idempotency guard: a second consumer
         or a replayed event loses the conditional UPDATE and skips. On
         failure the claim is retried up to :data:`MAX_ATTEMPTS` times;
         after the last failure the claim is released so a later turn's
@@ -177,7 +177,7 @@ class ChatConsumer(ThreadedService):
                            "failed for chat %s",
                            attempt, MAX_ATTEMPTS, chat_id)
         # Bounded retries exhausted: release the claim so a later turn
-        # can re-enqueue (the goal-2 retry contract, now via the queue).
+        # can re-enqueue (the retry contract, now via the queue).
         chat_classifier.release_claim(self.store, chat_id)
 
     def _run_classify(self, chat_id: str, settings: dict) -> bool:
@@ -193,7 +193,7 @@ class ChatConsumer(ThreadedService):
             import chat_api
             return chat_api.get_settings()
         except Exception:  # noqa: BLE001 - defaults are fine
-            # Goal 77: the fallback stays, but log at debug so a broken
+            # The fallback stays, but log at debug so a broken
             # settings import is findable.
             logger.debug("chat consumer: settings lookup failed; "
                          "using defaults", exc_info=True)

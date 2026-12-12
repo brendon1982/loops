@@ -45,7 +45,7 @@ def _create_chats_table(conn):
 
 @migrations.migration(2, "add classified flag to chats catalogue")
 def _add_classified_column(conn):
-    # The once-per-chat auto-classifier guard (goal 2): a DB column (not
+    # The once-per-chat auto-classifier guard: a DB column (not
     # an in-memory set) so the guarantee survives restarts and concurrent
     # workers cannot double-classify. Existing rows are backfilled with 0
     # (not yet classified) by the DEFAULT.
@@ -55,7 +55,7 @@ def _add_classified_column(conn):
 
 @migrations.migration(3, "add position column to chats catalogue")
 def _add_position_column(conn):
-    # Goal 69: explicit ordering for the chat list, mirroring the board's
+    # Explicit ordering for the chat list, mirroring the board's
     # ``cards.position`` (REAL, midpoint-insert semantics). Nullable REAL:
     # existing rows are backfilled below in creation order (1.0, 2.0, ...)
     # so the current ``created ASC, id ASC`` order is preserved; new chats
@@ -86,7 +86,7 @@ def _create_messages_table(conn):
 
 @migrations.migration(2, "add usage column to messages table")
 def _add_usage_column(conn):
-    # Goal 47: persist the token usage (prompt/completion/total counts)
+    # Persist the token usage (prompt/completion/total counts)
     # reported by the model on each assistant message, so the history
     # carries a point-in-time series of context sizes. Nullable JSON
     # text: messages without usage (user/tool turns, older assistant

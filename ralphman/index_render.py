@@ -1,6 +1,6 @@
 """Index rendering (skeleton + partials).
 
-Section extracted from ``server.py`` (goal 11 refactor). Assembles the
+Section extracted from ``server.py``. Assembles the
 single-page app from ``static/index.html`` and its partials.
 """
 

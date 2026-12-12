@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The feature coordinator package: drives the feature lifecycle (goal 14).
+"""The feature coordinator package: drives the feature lifecycle.
 
 The former single-module ``ralphman/coordinator.py`` was split into
 focused submodules (no file exceeds ~500 lines):

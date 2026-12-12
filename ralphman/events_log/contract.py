@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The durable queue's message contract (goal 91): one shape, two sides.
+"""The durable queue's message contract: one shape, two sides.
 
 This module is the single source of truth for the shape of an
 ``events_log`` payload. Producers build payloads through the
 ``make_*`` constructors below; consumers decode rows through
 :func:`decode_event`. No side hand-rolls the payload shape — the
-goal-82 board-channel bug (producer published ``{"card": ...}`` with
+board-channel bug (producer published ``{"card": ...}`` with
 no ``type``, consumer looked for ``payload["type"]``) is a shape
 violation this module makes impossible to express silently.
 
@@ -17,7 +17,7 @@ Every event that crosses the durable queue carries:
 * a ``type`` — the event kind (the board-channel lifecycle names, the
   topic name for internal topics, ``pipeline.interrupted`` for the
   crash-recovery event). The durable row's ``type`` column mirrors it
-  (goal 85 parity); the payload stamp is the pre-migration fallback.
+  (message parity); the payload stamp is the pre-migration fallback.
 * the identifying record(s) the consumer reads: ``card`` / ``feature``
   (the full record), ``cardId`` / ``featureId`` / ``chatId`` (the id
   alone), and ``data`` for the wrapped board-mirror convention.
@@ -35,9 +35,9 @@ Consumers
 
 Decode through :func:`decode_event`, which validates the row's shape
 against the contract and raises :class:`ContractError` on a mismatch
-rather than returning a partial dict. Under the goal-85 ack contract
+rather than returning a partial dict. Under the ack contract
 a raising handler is a ``failed`` outcome (retry, then dead-letter),
-so a shape violation is loud, not silent. Per the goal-77 discipline,
+so a shape violation is loud, not silent. Per the logging discipline,
 a rejection is logged with the row's identifying ids before raising.
 
 Typed shapes
@@ -68,14 +68,14 @@ FEATURE_RECORD_EVENTS = ("feature_created", "feature_updated",
 CARD_ID_EVENTS = ("card_deleted", "card_stop_requested")
 FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested")
 
-#: The crash-recovery event type (goal 33; mirrors
+#: The crash-recovery event type (mirrors
 #: ``coordinator.constants.PIPELINE_INTERRUPTED_EVENT`` — duplicated
 #: here so this module stays importable without the coordinator).
 PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
 
 
 class ContractError(ValueError):
-    """A durable-log row violates the message contract (goal 91)."""
+    """A durable-log row violates the message contract."""
 
 
 # -- the typed shapes (static-typing surface) --------------------------------
@@ -125,20 +125,20 @@ class PipelineFinishedPayload(TypedDict, total=False):
 
 
 class FeatureReviewablePayload(TypedDict, total=False):
-    """The ``feature.reviewable`` handoff payload (goal 32)."""
+    """The ``feature.reviewable`` handoff payload."""
     type: str
     featureId: str
     cardId: Optional[str]
 
 
 class ChatClassifyPayload(TypedDict, total=False):
-    """The ``chat.classify`` handoff payload (goal 34)."""
+    """The ``chat.classify`` handoff payload."""
     type: str
     chatId: str
 
 
 class PipelineInterruptedPayload(TypedDict, total=False):
-    """The ``pipeline.interrupted`` crash-recovery payload (goal 33)."""
+    """The ``pipeline.interrupted`` crash-recovery payload."""
     type: str
     featureId: str
     runId: int
@@ -161,7 +161,7 @@ def make_card_event(event_type: str, card: dict) -> CardEventPayload:
 
 
 def make_card_moved(card: dict) -> CardEventPayload:
-    """The ``card_moved`` board-channel event (goal 82/83 shape)."""
+    """The ``card_moved`` board-channel event."""
     return make_card_event("card_moved", card)
 
 
@@ -193,27 +193,27 @@ def make_feature_transition(feature_id: str) -> FeatureTransitionPayload:
 
 def make_pipeline_finished(feature_id: str,
                            data: dict) -> PipelineFinishedPayload:
-    """The ``pipeline.finished`` topic payload (goal 27 taxonomy)."""
+    """The ``pipeline.finished`` topic payload."""
     return {"type": "pipeline.finished", "featureId": feature_id,
             "data": data}
 
 
 def make_feature_reviewable(feature_id: str,
                             card_id: Optional[str]) -> FeatureReviewablePayload:
-    """The ``feature.reviewable`` handoff payload (goal 32)."""
+    """The ``feature.reviewable`` handoff payload."""
     return {"type": "feature.reviewable", "featureId": feature_id,
             "cardId": card_id}
 
 
 def make_chat_classify(chat_id: str) -> ChatClassifyPayload:
-    """The ``chat.classify`` handoff payload (goal 34)."""
+    """The ``chat.classify`` handoff payload."""
     return {"type": "chat.classify", "chatId": chat_id}
 
 
 def make_pipeline_interrupted(feature_id: str, run_id: int,
                               round_: Optional[int],
                               outcome: str) -> PipelineInterruptedPayload:
-    """The ``pipeline.interrupted`` crash-recovery payload (goal 33)."""
+    """The ``pipeline.interrupted`` crash-recovery payload."""
     return {"type": PIPELINE_INTERRUPTED_EVENT, "featureId": feature_id,
             "runId": run_id, "round": round_, "outcome": outcome}
 
@@ -246,7 +246,7 @@ def decode_event(row: dict) -> dict:
     payload must carry a ``type`` and the identifying fields the
     channel's event kind requires; anything else raises
     :class:`ContractError` (logged with the row's identifying ids
-    first, per the goal-77 discipline). Under the goal-85 ack contract
+    first, per the logging discipline). Under the ack contract
     the raise becomes a ``failed`` outcome: retry, then dead-letter —
     a shape violation is loud, not silent.
     """
@@ -330,7 +330,7 @@ def _require_id(row: dict, payload: dict, key: str) -> None:
 def _reject(row: dict, reason: str) -> None:
     """Log the rejection with the row's identifying ids, then raise.
 
-    Goal 77 discipline: the log line names the seq, channel, type, and
+    Logging discipline: the log line names the seq, channel, type, and
     the payload's identifying ids so a dead-lettered row is diagnosable
     from the log alone.
     """

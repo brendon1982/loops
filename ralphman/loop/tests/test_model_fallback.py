@@ -1,4 +1,4 @@
-"""Model-fallback integration tests (goal 22).
+"""Model-fallback integration tests.
 
 The loop's default chat path (``ralphman.loop.engine._make_default_chat``
 -> ``ralphman.loop.api.chat`` -> ``shared.api_client.chat``) must

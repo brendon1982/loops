@@ -44,9 +44,9 @@ CARD_POLL_INTERVAL = 0.5
 # publishes them on the bus. The poller starts lazily on the first
 # ``card-<id>`` subscription and stops when the last one unsubscribes.
 #
-# Future work (noted during goal 34, deliberately out of scope there):
+# Future work (deliberately out of scope there):
 # this DB polling could become a consumer of the durable queue
-# (goal 27) instead — the engine would publish card events on a topic
+# instead — the engine would publish card events on a topic
 # and the server would consume them. The poller works and the payoff
 # is smallest, so it stays as-is for now.
 
@@ -79,11 +79,11 @@ def _stop_card_poller() -> None:
 def _card_poll_loop() -> None:
     """Poll watched goal DBs and publish new event rows on the bus.
 
-    Crash policy (goal 76): the per-card read keeps its existing
+    Crash policy: the per-card read keeps its existing
     swallow (a transient DB error must not wedge the poller), but a
     ``BaseException`` escaping the loop kills the thread after a
     critical record naming the subsystem — the death is visible
-    instead of silent (the goal 75 excepthook records it globally too).
+    instead of silent (the excepthook records it globally too).
     """
     try:
         while not _card_poll_stop.is_set():
@@ -149,7 +149,7 @@ def create_board_card(title: str, description: str = "",
                       goal_text: str = "", feature_id: str = None) -> dict:
     """Create a backlog card, its goal DB, and its goal text row.
 
-    ``goal_text`` is the goal body alone (goal 50): it is stored
+    ``goal_text`` is the goal body alone: it is stored
     verbatim in the goal table's ``body`` column, while the goal row's
     ``title`` follows the card's title. When ``feature_id`` is given
     the card is scoped to that feature (the store raises
@@ -182,7 +182,7 @@ def update_board_card(card_id: str, title: str = None,
                       goal_text: str = None) -> dict:
     """Edit a card. Only backlog cards are editable (409 otherwise).
 
-    ``goal_text`` is the goal body alone (goal 50): it is stored
+    ``goal_text`` is the goal body alone: it is stored
     verbatim in the goal row's ``body`` column; the goal row's title
     follows the card's (possibly just edited) title.
     """
@@ -213,7 +213,7 @@ def delete_board_card(card_id: str) -> None:
         raise ValueError("Cannot delete a card while it is in wip.")
     store.delete_card(card_id)
     _publish_board("card_deleted", {"cardId": card_id})
-    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # Internal topic: the watch machinery's hook
     # path for goal transitions (the dispatcher re-reads the state;
     # a deleted card expires its pending subscriptions).
     _publish_goal_transition(card_id)
@@ -246,7 +246,7 @@ def move_board_card(card_id: str, column: str = None,
             card = store.move_card(card_id, column, position=position,
                                    reason="user")
     _publish_board("card_moved", {"card": card})
-    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # Internal topic: the watch machinery's hook
     # path for goal transitions (the dispatcher re-reads the column
     # from the DB — the payload is only a hint).
     _publish_goal_transition(card["id"])

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The :class:`EventLog` durable producer-consumer log (goal 27).
+"""The :class:`EventLog` durable producer-consumer log.
 
 One :class:`EventLog` instance per board database file: producers
 append rows to ``events_log`` (and fan events out on the in-memory
@@ -144,7 +144,7 @@ class EventLog:
 
         Returns a list of ``{"seq", "channel", "type", "payload",
         "created"}`` dicts (``payload`` decoded from JSON), oldest
-        first. ``type`` is the durable event-type column (goal 85);
+        first. ``type`` is the durable event-type column;
         pre-migration rows (``NULL``) and producers that only stamp the
         payload fall back to ``payload["type"]``.
         """
@@ -173,9 +173,9 @@ class EventLog:
                 payload = json.loads(r["payload"])
                 events.append({
                     "seq": r["seq"], "channel": r["channel"],
-                    # Goal 85 parity: the column is the durable source
-                    # of truth; fall back to the payload stamp (goal 82
-                    # producers, ``publish_transition``) for rows
+                    # Message parity: the column is the durable source
+                    # of truth; fall back to the payload stamp
+                    # (producers, ``publish_transition``) for rows
                     # written before the column existed.
                     "type": r["type"] or payload.get("type"),
                     "payload": payload,
@@ -217,14 +217,14 @@ class EventLog:
         finally:
             conn.close()
 
-    # -- dead letter (goal 85) ------------------------------------------------
+    # -- dead letter ------------------------------------------------
 
     def dead_letter(self, consumer: str, row: dict, attempts: int,
                    error: str) -> None:
         """Record one unhandleable row in the ``dead_letter`` table.
 
         Called by a consumer that failed to handle a row past the retry
-        bound (goal 85): the row is parked here (keyed by
+        bound: the row is parked here (keyed by
         ``(consumer, seq)`` — a re-park updates the counters) so the
         consumer's cursor can advance past it. The original
         channel/type/payload travel with the row for diagnosis.
@@ -274,11 +274,11 @@ class EventLog:
         finally:
             conn.close()
 
-    # -- read-only views (goal 86: the Events screen) -----------------------
+    # -- read-only views (the Events screen) -------------------------------
 
     def recent_rows(self, limit: int = 500, channel: str = None,
                     after_seq: int = None) -> list[dict]:
-        """Recent durable-log rows, newest last (read-only, goal 86).
+        """Recent durable-log rows, newest last (read-only).
 
         Same row shape as :meth:`read_events` (``seq``, ``channel``,
         ``type``, decoded ``payload``, ``created``) but with no consumer
@@ -371,10 +371,10 @@ class EventLog:
             conn.close()
 
     def reset_lagging_cursors(self) -> dict:
-        """Startup cursor hygiene (goal 33): reset cursors behind pruning.
+        """Startup cursor hygiene: reset cursors behind pruning.
 
         Validates every consumer cursor against the pruned window and
-        applies the documented reset rule (goal 27): a cursor that
+        applies the documented reset rule: a cursor that
         points at deleted rows is clamped forward to the oldest
         surviving ``seq`` minus one, so the consumer re-reads from the
         oldest surviving row and never stays stuck on rows that no

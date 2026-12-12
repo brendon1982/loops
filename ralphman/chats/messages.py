@@ -215,7 +215,7 @@ class MessageOperations:
                 # A flush must never kill the timer thread (which would
                 # silently drop the time bound); swallow and retry next
                 # tick. _flush_commits already tolerates sqlite errors.
-                # Goal 77: the retry stays, but the error is logged so a
+                # The retry stays, but the error is logged so a
                 # persistently failing flush is diagnosable.
                 logger.warning("message flush timer: flush failed, "
                                "will retry next tick", exc_info=True)

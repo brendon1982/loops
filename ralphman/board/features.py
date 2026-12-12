@@ -252,11 +252,11 @@ class FeaturesMixin:
                                (feature_id,)).fetchone()
         return row[0] if row is not None else None
 
-    # -- review pipeline storage (goal 13/14) ----------------------------------
+    # -- review pipeline storage ----------------------------------
     #
     # The pipeline tables (``pipeline_runs`` / ``pipeline_steps`` /
     # ``pipeline_events`` / ``goal_proposals``, board schema migration 11)
-    # are written by the feature coordinator (goal 14): the run/step
+    # are written by the feature coordinator: the run/step
     # lifecycle rows here, the event stream through
     # ``ralphman.agent.sinks.PipelineEventSink``, and the consolidation
     # proposals through :meth:`record_proposal` (the ``propose_goal``

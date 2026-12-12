@@ -35,7 +35,7 @@ def build_guidance_section(
     """Return the ``## Project guidance`` section, or ``None`` when empty.
 
     The section is omitted entirely when ``prompt_files`` is empty or
-    none of the listed files exists/is readable (goal 12).
+    none of the listed files exists/is readable.
     """
     sections = guidance_sections(workspace, prompt_files or [],
                                  per_file_cap=per_file_cap)

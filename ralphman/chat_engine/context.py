@@ -107,8 +107,8 @@ def build_guidance_section(settings: dict = None,
                            workspace=None) -> str | None:
     """Return the ``## Project guidance`` section, or ``None`` when empty.
 
-    Built from the ``promptFiles`` / ``projectGuidanceHint`` settings
-    (goal 12). The files are re-read on every call so edits between
+    Built from the ``promptFiles`` / ``projectGuidanceHint`` settings.
+    The files are re-read on every call so edits between
     turns take effect immediately. The section is omitted entirely when
     ``promptFiles`` is empty or no listed file exists/is readable.
     """
@@ -150,7 +150,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     turn of a brand-new chat - flows the configured prompt to the model.
 
     ``chat_context`` is an optional extra line appended to the system
-    message (goal 5: the current chat's title and id). The classifier
+    message (the current chat's title and id). The classifier
     reuses this function without it, so its trimmed history is unaffected.
 
     ``compactions`` (goal F1) is the optional list of recorded compactions
@@ -189,7 +189,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
-    # Goal 12: the project-guidance section rides on every system
+    # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.
     guidance = build_guidance_section(settings, workspace=workspace)
@@ -264,7 +264,7 @@ class TurnCancelled(Exception):
 def _watch_subscription_for_chat(board_store, chat_id: str) -> dict | None:
     """Return the chat's oldest pending watch subscription, or ``None``.
 
-    The placeholder-injection lookup (goal 30): a user turn must not
+    The placeholder-injection lookup: a user turn must not
     start while the chat's last assistant message carries a dangling
     watch tool call. The subscription row carries the id, target kind,
     target id and condition the placeholder wording needs. The board
@@ -299,7 +299,7 @@ def _watch_target_title(board_store, sub: dict) -> str:
 
 
 def watch_placeholder_text(sub: dict, title: str = "") -> str:
-    """The settled placeholder wording (goal 30, item 3).
+    """The settled placeholder wording.
 
     The final sentence matters: without it the model may helpfully
     re-register the same watch during the user turn, creating a
@@ -341,7 +341,7 @@ def _dangling_watch_call(history: list[dict]) -> dict | None:
 
 
 def inject_watch_placeholder(store, chat_id: str, history: list[dict]) -> None:
-    """Persist a synthetic tool result for a dangling watch call (goal 30).
+    """Persist a synthetic tool result for a dangling watch call.
 
     When the *last* assistant message in ``history`` carries a dangling
     tool call (no matching result yet) and the chat has a pending watch

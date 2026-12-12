@@ -93,7 +93,7 @@ class PipelineEventSinkTest(unittest.TestCase):
 
     def test_lifecycle_methods_are_noops(self):
         # The pipeline sink does not write run/step lifecycle rows; the
-        # coordinator (goal 14) owns those.
+        # coordinator owns those.
         self.sink.iteration_start(1, 1.0)
         self.sink.iteration_finish(1, "complete", 2.0, steps=3)
         self.assertEqual(self.sink.events(), [])

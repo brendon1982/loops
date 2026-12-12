@@ -1,6 +1,6 @@
 """Goals folder, loop history (.ralph) and feeder log helpers.
 
-Sections extracted from ``server.py`` (goal 11 refactor): the goals
+Sections extracted from ``server.py``: the goals
 folder helpers (list/read/write/delete/rename of goal files), the loop
 history helpers (run folders and iteration files under .ralph), and the
 feeder log tail/clear helpers. All paths are read through ``paths``
@@ -172,7 +172,7 @@ def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
     the same iteration.
 
     Returns ``None`` when no assistant event carries usable usage (runs
-    recorded before token usage existed, goal 63/65), so the Runs view
+    recorded before token usage existed), so the Runs view
     can hide the tokens part entirely instead of showing a misleading
     zero.
     """
@@ -215,8 +215,8 @@ def read_run(run_id: str) -> dict:
         if m and entry.endswith(".jsonl"):
             iterations.append(int(m.group(1)))
     iterations = sorted(set(iterations))
-    # Per-iteration token totals (goal 68, completion-only since goal
-    # T3): summed from the exported assistant events' usage through the
+    # Per-iteration token totals (completion-only): summed from the
+    # exported assistant events' usage through the
     # shared helper. ``None`` when no usable usage was recorded.
     tokens = {str(n): _iteration_tokens(run_dir, n) for n in iterations}
     return {"id": run_id, "config": config, "iterations": iterations,
@@ -283,7 +283,7 @@ def clear_log() -> None:
 
 
 # --------------------------------------------------------------------------
-# HTTP route bodies (goal 11 refactor: moved verbatim out of server.py)
+# HTTP route bodies (moved verbatim out of server.py)
 # --------------------------------------------------------------------------
 
 def handle_goals_get(handler, path: str, parsed) -> None:

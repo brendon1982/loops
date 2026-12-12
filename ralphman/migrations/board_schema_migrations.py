@@ -14,10 +14,10 @@ the :mod:`migrations` registry:
   single-row ``loop_config`` table (the loop's instruction text, seeded
   from the global ``loopPrompt`` setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
-  ``goal_proposals`` — goal 13), and the durable event queue tables
-  (``events_log``, ``event_cursors`` — goal 27), the
-  ``watch_subscriptions`` table (goal 28), and the ``events_log.type``
-  column plus the ``dead_letter`` table (goal 85);
+  ``goal_proposals``), and the durable event queue tables
+  (``events_log``, ``event_cursors``), the
+  ``watch_subscriptions`` table, and the ``events_log.type``
+  column plus the ``dead_letter`` table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -74,7 +74,7 @@ Design notes
   by explicit rebuild/refresh calls from
   :class:`ralphman.board.BoardStore` (``rebuild_search_index`` and the
   per-card / per-feature index hooks), not by DDL here.
-* ``features`` holds the feature-level work entities (goal 10). Its
+* ``features`` holds the feature-level work entities. Its
   ``status`` is one of ``draft|running|reviewing|complete|attention``;
   ``needs_attention`` is the human-in-the-loop flag (decision 6: the
   feature stays ``wip``/``running`` while flagged). ``worktree_path``
@@ -84,7 +84,7 @@ Design notes
   are unaffected; it is deliberately NOT a SQLite foreign key (the
   store enforces referential integrity in code, matching the schema's
   no-FK-on-catalogue-ids convention).
-* The durable event queue (goal 27) lives in two tables: ``events_log``
+* The durable event queue lives in two tables: ``events_log``
   (the append-only producer-consumer log: autoincrement ``seq`` primary
   key, ``channel`` topic name, ``payload`` JSON text, ``created`` REAL)
   and ``event_cursors`` (per-consumer high-water marks, keyed by
@@ -95,22 +95,22 @@ Design notes
   internal topics (``board``, ``feature-<id>``, ``pipeline.finished``,
   ``goal.transition``, ``feature.transition``) are durable — see
   :mod:`ralphman.events` for the taxonomy.
-* The durable event queue carries the event type in its own column
-  (goal 85): ``events_log.type`` names the specific event (the same
+* The durable event queue carries the event type in its own column:
+  ``events_log.type`` names the specific event (the same
   value the in-memory bus carries), so durable-row consumers never
   have to guess the payload shape. Pre-migration rows keep ``NULL``;
-  readers fall back to ``payload["type"]`` (goal 82's producer-side
-  stamping) for those. ``dead_letter`` (goal 85) holds the rows a
+  readers fall back to ``payload["type"]`` (the producer-side
+  stamping) for those. ``dead_letter`` holds the rows a
   consumer failed to handle past the retry bound: one row per
   ``(consumer, seq)`` with the original channel/type/payload, the
   failure count, and the last error — the poison-row escape hatch that
   lets the consumer cursor advance past a row it can never handle.
 * ``watch_subscriptions`` holds the register-and-return watch
-  subscriptions (goal 28): one row per watch registration, keyed by
+  subscriptions: one row per watch registration, keyed by
   ``(chat_id, target_kind, target_id, condition)``. ``target_kind`` /
   ``target_id`` are deliberately NOT foreign keys (the log-style
   tables in this schema outlive cards/features): expiry is evaluated
-  lazily at fire time — when the dispatcher (goal 29) finds a pending
+  lazily at fire time — when the dispatcher finds a pending
   subscription whose target no longer exists, it marks the row
   ``expired`` and never fires it. No deletion hooks are needed.
 * Feature status changes are recorded in ``card_history`` with the
@@ -137,7 +137,7 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
 
 @migrations.migration(9, "create features table")
 def _create_features_table(conn):
-    # The feature-level work entities (goal 10). ``status`` is one of
+    # The feature-level work entities. ``status`` is one of
     # draft|running|reviewing|complete|attention; ``needs_attention``
     # is the human-in-the-loop flag; ``worktree_path`` is nullable and
     # reserved for the future worktree-per-feature era.
@@ -171,7 +171,7 @@ def _add_cards_feature_id(conn):
 
 @migrations.migration(12, "create durable event queue tables")
 def _create_event_queue_tables(conn):
-    # The durable event queue (goal 27). ``events_log`` is the
+    # The durable event queue. ``events_log`` is the
     # append-only producer-consumer log: every durable publish writes
     # one row (autoincrement ``seq`` is the global ordering). The
     # ``created`` index exists because pruning deletes by age.
@@ -200,7 +200,7 @@ def _create_event_queue_tables(conn):
 
 @migrations.migration(11, "create pipeline tables")
 def _create_pipeline_tables(conn):
-    # The review pipeline storage (goal 13). ``pipeline_runs`` is one
+    # The review pipeline storage. ``pipeline_runs`` is one
     # row per pipeline run over a feature (a run executes the whole
     # review pipeline); ``pipeline_steps`` is one row per step within a
     # run, carrying a snapshot of the step config (name + system prompt)
@@ -275,13 +275,13 @@ def _create_pipeline_tables(conn):
 
 @migrations.migration(14, "add events_log.type and create dead_letter")
 def _add_event_type_and_dead_letter(conn):
-    # Goal 85, message parity: the durable row carries the event type
+    # Message parity: the durable row carries the event type
     # in its own column (the in-memory bus already does), so consumers
     # never have to guess the payload shape. Additive and nullable:
     # existing rows keep ``NULL`` and readers fall back to
-    # ``payload["type"]`` (goal 82's producer-side stamping).
+    # ``payload["type"]`` (the producer-side stamping).
     migrations.add_column(conn, "events_log", "type", "TEXT")
-    # Goal 85, ack contract: a row a consumer failed to handle past the
+    # Ack contract: a row a consumer failed to handle past the
     # retry bound lands here (with the failure count and the last
     # error) and the consumer's cursor advances past it. One row per
     # ``(consumer, seq)``: the dead letter is keyed by the source row,
@@ -306,10 +306,10 @@ def _add_event_type_and_dead_letter(conn):
 
 @migrations.migration(13, "create watch_subscriptions table")
 def _create_watch_subscriptions_table(conn):
-    # The watch subscriptions table (goal 28). A watch tool
-    # (``goal_watch`` today, ``feature_watch`` in goal 31) registers a
+    # The watch subscriptions table. A watch tool
+    # (``goal_watch`` today, ``feature_watch`` later) registers a
     # subscription row and returns immediately; the result arrives
-    # later as an injected tool result (goal 29 dispatches, goal 30
+    # later as an injected tool result (the dispatcher dispatches, the
     # delivers). Durability replaces the old blocking wait: the wait
     # is unbounded by design and survives restarts.
     #

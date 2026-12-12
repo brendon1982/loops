@@ -1,6 +1,6 @@
 """Chat helpers.
 
-Section extracted from ``server.py`` (goal 11 refactor): chat store
+Section extracted from ``server.py``: chat store
 access, message send/stop, and chat listing. Path/store access goes
 through ``paths``; turns run on the shared turn manager.
 """
@@ -43,11 +43,11 @@ def get_chat(chat_id: str) -> dict:
     reconnect (the terminal event may have been missed while the
     connection was down).
 
-    And ``contextUsage`` (goal 49): the latest known context usage for
+    And ``contextUsage``: the latest known context usage for
     the chat, so the UI's context meter survives a refresh or an SSE
     reconnect instead of waiting for the next live ``context_usage``
     event. It is the ``usage`` stored on the last assistant message that
-    carries one (goal 47) plus the configured ``contextWindow`` setting,
+    carries one plus the configured ``contextWindow`` setting,
     with the percent computed the same way the live event computes it
     (``chat_engine._emit_context_usage``). The key is absent when no
     usage is known (new chat, or an endpoint that omits usage): the UI
@@ -80,7 +80,7 @@ def _mark_compacted_messages(store, chat_id: str,
     try:
         compactions = store.list_compactions(chat_id)
     except Exception:  # noqa: BLE001 - no compactions: no flags
-        # Goal 77: the fallback stays (no flags rather than a broken
+        # The fallback stays (no flags rather than a broken
         # chat view), but log so an unreadable table is diagnosable.
         logger.debug("chat view: compaction lookup failed for chat %s",
                      chat_id, exc_info=True)
@@ -105,7 +105,7 @@ def _latest_context_usage(messages: list[dict]) -> dict | None:
     """Return the latest context usage for the meter, or None.
 
     Scans the messages newest-first for the last assistant message with
-    a usable ``usage`` dict (goal 47) and pairs its prompt token count
+    a usable ``usage`` dict and pairs its prompt token count
     with the configured ``contextWindow`` setting. Returns None when no
     message carries usage or the window is not configured, so the UI
     never sees zeros.
@@ -140,8 +140,8 @@ def _latest_context_usage(messages: list[dict]) -> dict | None:
 def rename_chat(chat_id: str, title: str) -> dict:
     """Rename a chat and publish ``chat_updated`` on its SSE channel.
 
-    The single shared rename path: both the auto-classifier (goal 2) and
-    the ``chat_rename`` tool (goal 3) must go through this helper so the
+    The single shared rename path: both the auto-classifier and
+    the ``chat_rename`` tool must go through this helper so the
     two paths cannot drift. It renames the chat in the store and then
     publishes the updated record on the chat's own bus channel (the same
     channel ``message`` / ``turn_completed`` events use), mirroring the
@@ -154,7 +154,7 @@ def rename_chat(chat_id: str, title: str) -> dict:
         "title": chat["title"],
     }
     # Publish on the chat's own channel (the open chat's header updates
-    # in place) AND on the global "chats" channel (goal 78): the list
+    # in place) AND on the global "chats" channel: the list
     # item can be renamed while the client's single EventSource is
     # attached elsewhere — no chat selected, or a board channel — and
     # without the global copy the list only picked the new title up on
@@ -166,7 +166,7 @@ def rename_chat(chat_id: str, title: str) -> dict:
     return chat
 
 
-#: The global bus channel for chat-list-level events (goal 78). Any tab
+#: The global bus channel for chat-list-level events. Any tab
 #: can subscribe via ``GET /api/events?channel=chats``; the chat view
 #: attaches to it whenever no chat is selected so a reorder in one tab
 #: reaches the list in every other tab.
@@ -176,13 +176,13 @@ CHATS_CHANNEL = "chats"
 def reorder_chat(chat_id: str, position) -> dict:
     """Set a chat's position and publish ``chat_reordered`` globally.
 
-    Goal 70: the HTTP entry point for chat reordering. Validates that
+    The HTTP entry point for chat reordering. Validates that
     ``position`` is a number (ValueError -> 400), writes it through the
     store's ``reorder_chat`` (ChatNotFoundError -> 404) and then
     publishes the updated record's position on the global ``chats``
-    bus channel (goal 78).
+    bus channel.
 
-    Delivery decision (goal 78): the event is published on ``chats``
+    Delivery decision: the event is published on ``chats``
     ONLY, not on the reordered chat's own channel. The client has a
     single EventSource, and the chat view attaches it to the ``chats``
     channel whenever no chat is selected — the state a reorder is
@@ -263,8 +263,8 @@ def send_chat_message(chat_id: str, text: str) -> dict:
                                        or turn_manager_module.shutdown_event.is_set()),
             )
             turn.state = "completed"
-            # Auto-classify the chat after its first turn (goal 2,
-            # goal 34): a cheap guard plus a durable-queue publish; the
+            # Auto-classify the chat after its first turn: a cheap guard
+            # plus a durable-queue publish; the
             # chat consumer thread does the model call, so the turn
             # worker spawns nothing. Failures here must not affect the
             # completed turn either.
@@ -308,7 +308,7 @@ def send_chat_message(chat_id: str, text: str) -> dict:
 def resume_chat_turn(chat_id: str) -> dict:
     """Run a resume turn for ``chat_id`` from the persisted history.
 
-    The Goal 30 entry point the watch dispatcher (goal 29) calls after
+    The resume entry point the watch dispatcher calls after
     appending a notification message pair: the engine runs from the
     stored history (the pair is already persisted), no user text is
     involved. Raises :class:`ChatNotFoundError` for an unknown chat and
@@ -318,7 +318,7 @@ def resume_chat_turn(chat_id: str) -> dict:
     The engine runs from the persisted history only (``user_text=None``):
     the dispatcher-appended pair is already stored, so the model sees the
     tool result and the turn completes normally. Placeholder injection
-    (goal 30) lives in the engine's user path and does not apply here —
+    lives in the engine's user path and does not apply here —
     the resume history ends in a matched pair by construction.
     """
     store = paths.get_chat_store()
@@ -392,7 +392,7 @@ def get_settings() -> dict:
 
 
 # --------------------------------------------------------------------------
-# HTTP route bodies (goal 11 refactor: moved verbatim out of server.py)
+# HTTP route bodies (moved verbatim out of server.py)
 # --------------------------------------------------------------------------
 
 def handle_chats_get(handler, path: str, parsed) -> None:

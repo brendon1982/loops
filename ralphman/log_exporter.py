@@ -172,7 +172,7 @@ class LogExporter(ThreadedService):
         self.flush_once()
 
     def _on_stopped(self) -> None:
-        """Final flush after the thread stops (goal 66 hook).
+        """Final flush after the thread stops.
 
         Events from a loop that just finished are on disk before
         shutdown completes; a failing flush must never raise during
@@ -200,7 +200,7 @@ class LogExporter(ThreadedService):
             try:
                 exported += self._flush_goal_db(goal_db, card)
             except Exception:  # noqa: BLE001 - retry on the next pass
-                # Goal 77: the retry stays, but log so a persistently
+                # The retry stays, but log so a persistently
                 # failing goal db is diagnosable.
                 logger.warning("log exporter: flush failed for goal db %s; "
                                "will retry on the next pass",

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Durable event queue: a SQLite-backed producer-consumer log (goal 27).
+"""Durable event queue: a SQLite-backed producer-consumer log.
 
 The in-memory :mod:`events` bus is a UI transport (SSE fan-out); this
-package adds the durable signal channel the watch machinery (goal 28+),
-the scheduler-coordinator handoff (goal 32), and replay-based recovery
-(goal 33) need: "this transition just happened, here is the payload",
+package adds the durable signal channel the watch machinery,
+the scheduler-coordinator handoff, and replay-based recovery
+need: "this transition just happened, here is the payload",
 delivered at-least-once and surviving restarts.
 
 Storage
@@ -15,13 +15,13 @@ and 14 of the ``board`` schema):
 
 * ``events_log`` — the append-only log: autoincrement ``seq`` (primary
   key, the global ordering), ``channel`` (the topic name), ``type``
-  (the event type — goal 85 message parity; ``NULL`` on rows written
+  (the event type — message parity; ``NULL`` on rows written
   before migration 14, whose readers fall back to ``payload["type"]``),
   ``payload`` (JSON text), ``created`` (REAL, indexed for age-based
   pruning).
 * ``event_cursors`` — one row per consumer name with a ``last_seq``
   high-water mark.
-* ``dead_letter`` (goal 85) — the rows a consumer failed to handle past
+* ``dead_letter`` — the rows a consumer failed to handle past
   the retry bound, parked here (keyed by ``(consumer, seq)``) so the
   consumer's cursor can advance past them.
 
@@ -66,15 +66,15 @@ Durable topics (written to ``events_log`` by the retrofit sites in
   watch machinery can subscribe to "any pipeline finished" without
   knowing feature ids.
 * ``goal.transition`` / ``feature.transition`` — internal topics for
-  state transitions the watch machinery needs (goal 28+). Producers
+  state transitions the watch machinery needs. Producers
   publish them through :func:`publish_transition`; nothing emits them
   yet beyond the retrofit sites' natural equivalents.
-* ``feature.reviewable`` — the scheduler-to-coordinator handoff
-  (goal 32): the coordinator's rollup hook publishes it when a
+* ``feature.reviewable`` — the scheduler-to-coordinator handoff:
+  the coordinator's rollup hook publishes it when a
   feature's cards are all done (``running -> reviewing``); the
   pipeline consumer thread reads it and runs the review pipeline off
   the scheduler thread.
-* ``pipeline.interrupted`` — crash recovery (goal 33): the
+* ``pipeline.interrupted`` — crash recovery: the
   coordinator's ``recover()`` publishes it for every stale ``running``
   pipeline run it fails at startup, so the UI/agent can see what
   happened and a re-run is one action away (the user still decides —
@@ -108,7 +108,7 @@ API change — everything below is re-exported here):
 * :mod:`events_log.default` — the process-wide default log and the
   module-level :func:`publish` / :func:`read_events` / :func:`ack`
   helpers.
-* :mod:`events_log.contract` — the message contract (goal 91): the
+* :mod:`events_log.contract` — the message contract: the
   payload shapes, the producer constructors, and the consumer-side
   decoder, re-exported here.
 
@@ -190,7 +190,7 @@ __all__ = [
     "BOARD_CHANNEL",
     "FEATURE_CHANNEL_PREFIX",
     "PRUNE_INTERVAL_SECONDS",
-    # The message contract (goal 91): one shape, both sides.
+    # The message contract: one shape, both sides.
     "ContractError",
     "decode_event",
     "decode_chat_classify",

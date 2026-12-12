@@ -12,7 +12,7 @@ module; it was split into three focused sibling modules (no file over
 * :mod:`ralphman.migrations.board_schema_migrations` — board migrations
   9–14: ``features``, ``cards.feature_id``, the review pipeline tables,
   the durable event queue (``events_log`` / ``event_cursors``),
-  ``watch_subscriptions``, and the goal-85 event-queue additions
+  ``watch_subscriptions``, and the event-queue additions
   (``events_log.type``, ``dead_letter``); also defines ``BOARD_SCHEMA``;
 * :mod:`ralphman.migrations.goal_migrations` — the ``"goal"`` schema
   (the per-card goal database: ``goal``, ``iterations``, ``events``,

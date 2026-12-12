@@ -11,7 +11,7 @@ from __future__ import annotations
 #: attention-flag refreshes.
 REFRESH_INTERVAL = 2.0
 
-#: Bounded drain grace period (seconds, goal 35): the housekeeping
+#: Bounded drain grace period (seconds): the housekeeping
 #: thread checks the stop event between sweeps, so a well-behaved
 #: thread exits within one refresh interval. A thread still alive after
 #: the grace period is abandoned (logged) instead of blocking shutdown
@@ -22,7 +22,7 @@ STOP_GRACE_TIMEOUT = 5.0
 RECOVERY_ERROR = "pipeline run died with server shutdown"
 
 #: The durable event type published for every stale run recovered at
-#: startup (goal 33, Option A): the UI/agent sees what happened and a
+#: startup: the UI/agent sees what happened and a
 #: re-run is one action away. The round is never auto-re-queued.
 PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
 

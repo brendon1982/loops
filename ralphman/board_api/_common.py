@@ -49,7 +49,7 @@ _CARD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _FEATURE_ID_RE = _CARD_ID_RE
 
 #: SSE channel names: the board channel, per-card channels, and the
-#: per-feature pipeline channel (goal 16).
+#: per-feature pipeline channel.
 BOARD_CHANNEL = "board"
 CARD_CHANNEL_PREFIX = "card-"
 FEATURE_CHANNEL_PREFIX = "feature-"
@@ -74,11 +74,11 @@ def validate_feature_id(feature_id: str) -> str:
 def _publish_board(event_type: str, payload: Any) -> None:
     """Publish one event on the board-scoped SSE channel.
 
-    Durable (goal 27): the event is also written to the ``events_log``
+    Durable: the event is also written to the ``events_log``
     table in the board database (one step: row committed, then bus
     fan-out), so the watch machinery can consume it at-least-once.
 
-    Goal 82: the durable row stores only ``(channel, payload)`` — the
+    The durable row stores only ``(channel, payload)`` — the
     event type is a separate argument to ``events_log.publish`` and is
     used for the in-memory bus fan-out only. The watch dispatcher
     re-reads durable rows and matches on ``payload["type"]``, so the
@@ -86,7 +86,7 @@ def _publish_board(event_type: str, payload: Any) -> None:
     dict is never mutated). ``setdefault`` keeps the ``type`` that
     :func:`_publish_pipeline` already sets.
     """
-    # Goal 91: the payload shape comes from the contract module — the
+    # The payload shape comes from the contract module — the
     # type stamp is the contract's, not a hand-rolled dict key.
     stamped = dict(payload or {})
     stamped.setdefault("type", event_type)
@@ -107,7 +107,7 @@ def _feature_channel(feature_id: str) -> str:
 def _publish_goal_transition(card_id: str) -> None:
     """Publish the durable ``goal.transition`` topic for one card.
 
-    Best-effort: the watch dispatcher's sweep backstop (goal 29)
+    Best-effort: the watch dispatcher's sweep backstop
     re-evaluates pending subscriptions periodically, so a failed
     publish never loses a notification — the hook path is just faster.
     """
@@ -116,7 +116,7 @@ def _publish_goal_transition(card_id: str) -> None:
             events_log.GOAL_TRANSITION_TOPIC,
             contract.make_goal_transition(card_id))
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        # Goal 77: best-effort stays, but log at debug so a failed
+        # Best-effort stays, but log at debug so a failed
         # publish is findable without being noisy.
         logger.debug("goal transition publish failed for card %s",
                      card_id, exc_info=True)
@@ -132,7 +132,7 @@ def _publish_feature_transition(feature_id: str) -> None:
             events_log.FEATURE_TRANSITION_TOPIC,
             contract.make_feature_transition(feature_id))
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        # Goal 77: same best-effort contract — log at debug.
+        # Same best-effort contract — log at debug.
         logger.debug("feature transition publish failed for feature %s",
                      feature_id, exc_info=True)
 
@@ -145,14 +145,14 @@ def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
     without a second subscription.
     """
     events_log.publish(_feature_channel(feature_id), event_type, payload)
-    # Goal 91: the board mirror's {type, data} shape comes from the
+    # The board mirror's {type, data} shape comes from the
     # contract module.
     _publish_board(event_type,
                    contract.make_board_mirror(event_type, payload))
     # (mypy: the mirror's ``data`` is typed ``Any``; the narrowing
     # helper exists for callers that need the plain dict.)
     if event_type == "pipeline_run_finished":
-        # Internal topic (goal 27 taxonomy): "any pipeline finished",
+        # Internal topic: "any pipeline finished",
         # so the watch machinery need not know feature ids.
         events_log.publish_transition(
             events_log.PIPELINE_FINISHED_TOPIC,

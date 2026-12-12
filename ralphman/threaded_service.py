@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The shared daemon-thread lifecycle for the long-running services (goal 66).
+"""The shared daemon-thread lifecycle for the long-running services.
 
 Four services run as dedicated daemon threads inside the server process
 and share one lifecycle shape:
 
-* :class:`~ralphman.chat_consumer.ChatConsumer` (goal 34);
-* :class:`~ralphman.pipeline_consumer.PipelineConsumer` (goal 32);
+* :class:`~ralphman.chat_consumer.ChatConsumer`;
+* :class:`~ralphman.pipeline_consumer.PipelineConsumer`;
 * :class:`~ralphman.log_exporter.LogExporter`;
-* :class:`~ralphman.watch_dispatcher.WatchDispatcher` (goal 29).
+* :class:`~ralphman.watch_dispatcher.WatchDispatcher`.
 
 This module captures only what is truly shared:
 
@@ -15,7 +15,7 @@ This module captures only what is truly shared:
 * ``start()`` — lock, no-op when alive, clear the stop event, spawn a
   named daemon thread targeting :meth:`ThreadedService._run`;
 * ``stop(timeout)`` — set the stop event, bounded join, abandon-with-log
-  when the thread survives the grace period (goal 35), clear the thread
+  when the thread survives the grace period, clear the thread
   under the lock;
 * ``_run()`` — the poll loop: ``while not stop_event.is_set():`` try
   :meth:`_work_once` / except pass / ``stop_event.wait(interval)``.
@@ -25,11 +25,11 @@ The legitimate per-service differences are hooks, not copies:
 * :meth:`_work_once` — the per-pass work (``consume_once`` /
   ``flush_once``);
 * :meth:`_on_starting` — runs under the lock before the thread spawns
-  (the watch dispatcher's goal 33 delivery replay);
+  (the watch dispatcher's delivery replay);
 * :meth:`_on_stopped` — runs after the thread is cleared (the log
   exporter's final flush);
 * ``abandon_log`` — the label used in the bounded-drain abandonment
-  message (goal 35); ``None`` disables the abandonment log entirely
+  message; ``None`` disables the abandonment log entirely
   (the log exporter never logged it).
 
 The scheduler (``ralphman/scheduler.py``) deliberately does NOT use
@@ -89,7 +89,7 @@ class ThreadedService:
 
         The thread checks the stop event between passes, so an
         in-flight work pass finishes before the thread exits. The join
-        is bounded (goal 35): a thread still alive after the grace
+        is bounded: a thread still alive after the grace
         period is abandoned (logged) — shutdown must never block on a
         service that ignores its stop event.
         """
@@ -121,14 +121,14 @@ class ThreadedService:
     def _run(self) -> None:
         """The service thread body: work, sleep, repeat.
 
-        Survival policy (goal 76): the loop survives a single bad work
+        Survival policy: the loop survives a single bad work
         pass — the per-pass ``except`` below is the existing contract
         (a poisoned event must not wedge the consumer). What changed:
         the swallow is no longer silent. A raising pass is logged at
         error level with the subsystem name and traceback, and a
         non-``Exception`` crash (``BaseException``) kills the thread
         after a critical record naming the subsystem — the excepthook
-        (goal 75) then records it globally too.
+        then records it globally too.
         """
         # Strip the "ralphman-" thread-name prefix so the logger name
         # matches the module loggers ("ralphman.chat-consumer", ...).

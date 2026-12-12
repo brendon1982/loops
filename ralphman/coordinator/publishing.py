@@ -58,7 +58,7 @@ def publish_event_row(feature_id: str, run_id: int,
 
 
 def publish_reviewable(feature_id: str, card: dict) -> None:
-    """Publish the ``feature.reviewable`` handoff event (goal 32).
+    """Publish the ``feature.reviewable`` handoff event.
 
     Best-effort: the durable publish is the handoff to the
     pipeline consumer; when it fails the feature stays
@@ -68,7 +68,7 @@ def publish_reviewable(feature_id: str, card: dict) -> None:
     scheduler.
     """
     try:
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(
             events_log.FEATURE_REVIEWABLE_TOPIC,
             events_log.FEATURE_REVIEWABLE_TOPIC,
@@ -79,7 +79,7 @@ def publish_reviewable(feature_id: str, card: dict) -> None:
 
 
 def publish_interrupted(feature_id: str, run: dict) -> None:
-    """Publish the durable ``pipeline.interrupted`` event (goal 33).
+    """Publish the durable ``pipeline.interrupted`` event.
 
     The event rides the feature's channel (the UI reconciles from
     the feature view) and the board channel (wrapped as
@@ -88,7 +88,7 @@ def publish_interrupted(feature_id: str, run: dict) -> None:
     subscription. Best-effort: recovery must never die because the
     publish hiccuped.
     """
-    # Goal 91: the payload shape comes from the contract module.
+    # The payload shape comes from the contract module.
     payload = contract.make_pipeline_interrupted(
         feature_id, run["id"], run.get("round"), RECOVERY_ERROR)
     try:
@@ -97,7 +97,7 @@ def publish_interrupted(feature_id: str, run: dict) -> None:
         # convention). Deliberately NOT via
         # ``board_api._publish_pipeline``: the board_api module may
         # be a distinct import object whose default log differs
-        # from the coordinator's ``events_log`` (goal 33), and the
+        # from the coordinator's ``events_log``, and the
         # durable row is the point of the event.
         events_log.publish(
             events_log.FEATURE_CHANNEL_PREFIX + feature_id,

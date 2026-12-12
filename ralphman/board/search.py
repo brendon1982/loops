@@ -13,7 +13,7 @@ for a full rebuild, and the per-card / per-feature hooks
 create/update/delete and goal-text writes. A one-time bootstrap rebuilds
 the index on first store construction when it is empty but cards exist.
 
-Pipeline indexing cut (goal 26): only the searchable text of a
+Pipeline indexing cut: only the searchable text of a
 feature's pipeline is indexed — the ``error`` text of each
 ``pipeline_steps`` row and the ``title``/``body`` of each
 ``goal_proposals`` row (source ``pipeline``, feature id in

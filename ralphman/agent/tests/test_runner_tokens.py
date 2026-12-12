@@ -60,10 +60,10 @@ class TestUsageInModelMessage(RunnerTestBase):
 class TestResultTokenTotals(RunnerTestBase):
     """``AgentResult.tokens`` is the run's summed completion tokens.
 
-    Goal 65 regression: the coordinator used to write the run's
+    Regression: the coordinator used to write the run's
     *iteration count* into the pipeline step's ``tokens`` column, so
-    every step line reported iterations as tokens. Goal T2 tightened
-    the arithmetic: the total is ``completion_tokens`` summed across
+    every step line reported iterations as tokens. A later fix
+    tightened the arithmetic: the total is ``completion_tokens`` summed across
     model calls only — prompt tokens are the running context, re-sent
     on every call, and are never summed. The coordinator passes the
     runner's total through unchanged.

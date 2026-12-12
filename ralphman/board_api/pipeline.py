@@ -1,7 +1,7 @@
 """Pipeline endpoints for the :mod:`board_api` package.
 
-Extracted from the original ``board_api.py`` monolith (goal 16):
-read-only views over the pipeline storage (goal 13) — the feature's
+Extracted from the original ``board_api.py`` monolith:
+read-only views over the pipeline storage — the feature's
 runs with their steps and proposals, and one step's event transcript.
 Live updates ride the ``feature-<id>`` SSE channel (see
 :func:`~ralphman.board_api._common._publish_pipeline` and the
@@ -22,7 +22,7 @@ def _pipeline_step_payload(store, step: dict) -> dict:
 
     ``tokens`` is the step's agent run's summed token usage (prompt +
     completion across every model call), or ``None`` when the endpoint
-    reported no usage (goal 65). It is never an iteration count.
+    reported no usage. It is never an iteration count.
     """
     return {
         "id": step["id"],
@@ -84,7 +84,7 @@ def pipeline_step_events(run_id: int, step_id: int, after_seq: int = 0,
                          limit: int = 200) -> dict:
     """One pipeline step's event transcript, paged (same shape as goal events).
 
-    The rows live in board.db's ``pipeline_events`` table (goal 13);
+    The rows live in board.db's ``pipeline_events`` table;
     ``seq`` is the table's global autoincrement key, so paging by
     ``after_seq`` works exactly like the goal-DB event endpoint. A
     missing run or step is a 404 (ValueError -> 404 in the router).

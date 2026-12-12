@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Board-channel publish helper for the scheduler (goal 82 split).
+"""Board-channel publish helper for the scheduler.
 
 Extracted from :mod:`scheduler` so the module stays under the 500-line
 limit (AGENTS.md). ``scheduler`` re-exports :func:`publish_card_moved`,
@@ -22,7 +22,7 @@ def publish_card_moved(store, card_id: str) -> None:
     Two publishes per lifecycle move, both best-effort:
 
     * ``card_moved`` on the board channel (client UI), and
-    * ``goal.transition`` on the durable topic (goal 83) so the watch
+    * ``goal.transition`` on the durable topic so the watch
       dispatcher's fast hook path evaluates the card immediately,
       without waiting for the coordinator's sweep backstop.
 
@@ -32,7 +32,7 @@ def publish_card_moved(store, card_id: str) -> None:
     with the full card record), so the existing client handler works
     unchanged.
 
-    Goal 82: the payload also carries ``"type": "card_moved"`` — the
+    The payload also carries ``"type": "card_moved"`` — the
     durable event log stores only ``(channel, payload)``, and the watch
     dispatcher matches board-channel events on ``payload["type"]``.
 
@@ -44,11 +44,11 @@ def publish_card_moved(store, card_id: str) -> None:
         return
     try:
         card = store.get_card(card_id)
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.BOARD_CHANNEL, "card_moved",
                            contract.make_card_moved(card))
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        # Goal 77: best-effort stays, but log so a failed publish is
+        # Best-effort stays, but log so a failed publish is
         # findable. The logger lives in ``scheduler`` (same subsystem).
         from scheduler import logger
         logger.warning("card_moved publish failed for card %s",
@@ -60,7 +60,7 @@ def _publish_goal_transition(card_id: str) -> None:
     """Publish the durable ``goal.transition`` topic for one card.
 
     Mirrors ``board_api._common._publish_goal_transition``: best-effort,
-    logged at debug (goal 77). The watch dispatcher's sweep backstop
+    logged at debug. The watch dispatcher's sweep backstop
     re-evaluates pending subscriptions periodically, so a failed publish
     never loses a notification — the hook path is just faster.
     """

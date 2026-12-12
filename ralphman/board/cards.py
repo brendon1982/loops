@@ -29,7 +29,7 @@ class CardsMixin:
         exists. The seed value is ``loop_prompt`` when given, otherwise
         the global ``loopPrompt`` setting (via ``paths`` when available,
         falling back to the module default). An existing row is never
-        overwritten — except when it still holds the verbatim pre-goal-18
+        overwritten — except when it still holds the verbatim original
         default (``settings.LEGACY_LOOP_PROMPT``): such a row is not
         user-customised, so the seed replaces it with the current default.
         """
@@ -54,7 +54,7 @@ class CardsMixin:
 
     @staticmethod
     def _legacy_loop_prompt() -> str:
-        """The verbatim pre-goal-18 default prompt, or ``None``.
+        """The verbatim original default prompt, or ``None``.
 
         ``None`` when the settings module is unreachable: without the
         legacy text no row can be recognised as un-customised, so the
@@ -67,7 +67,7 @@ class CardsMixin:
                 import ralphman.settings as loop_settings
             return str(loop_settings.LEGACY_LOOP_PROMPT).strip()
         except Exception:  # noqa: BLE001 - seeding must never fail
-            # Goal 77: the fallback stays, but log at debug so the
+            # The fallback stays, but log at debug so the
             # skipped legacy check is findable.
             logger.debug("board seed: legacy loop prompt unavailable",
                          exc_info=True)
@@ -91,7 +91,7 @@ class CardsMixin:
                 return str(loop_settings.default_settings()
                            .get("loopPrompt") or "").strip()
         except Exception:  # noqa: BLE001 - seeding must never fail
-            # Goal 77: the fallback chain stays, but each hop logs at
+            # The fallback chain stays, but each hop logs at
             # debug so a broken settings path is findable.
             logger.debug("board seed: loopPrompt setting unavailable",
                          exc_info=True)

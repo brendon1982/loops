@@ -13,12 +13,12 @@ from .services import get_scheduler
 
 
 def scheduler_status() -> dict:
-    """Scheduler status for the goal 04 API: running? current card?
+    """Scheduler status for the API: running? current card?
 
     Also reports ``blockedCards``: the todo cards whose ``depends_on``
     links are not all satisfied, each with its unmet dependencies (so
     the UI and tools can see why the scheduler is idle), and the
-    feature coordinator's state (goal 14): ``coordinator`` with its
+    feature coordinator's state: ``coordinator`` with its
     ``running`` flag and the feature whose pipeline run is in flight.
     """
     sched = get_scheduler()

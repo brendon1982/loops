@@ -113,7 +113,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         # completion tokens only — prompt tokens are the running
         # context, re-sent on every call, and are never summed.
         # Calls whose usage is missing or malformed are skipped
-        # (goal 64).
+        #.
         total = accumulate(state._token_total, usage)
         if total is not None:
             state._token_total = total
