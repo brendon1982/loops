@@ -28,10 +28,16 @@ class FakeChat:
     def __init__(self, script: list[dict]) -> None:
         self.script = list(script)
         self.calls: list[list[dict]] = []
+        #: Snapshot of the user-message contents at each call, taken
+        #: at call time (``calls`` records the live list, which later
+        #: appends would otherwise mutate).
+        self.user_snapshots: list[list[str]] = []
         self.index = 0
 
     def __call__(self, messages: list[dict]) -> dict:
         self.calls.append(messages)
+        self.user_snapshots.append(
+            [m["content"] for m in messages if m["role"] == "user"])
         if self.index < len(self.script):
             reply = self.script[self.index]
             self.index += 1

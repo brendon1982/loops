@@ -106,8 +106,9 @@ class _AgentState:
     proposal_context: object = None
     #: Per-step end-of-iteration progress phase size (steps reserved
     #: at the end of each iteration for updating the progress record).
-    #: ``None`` means no progress phase; the phase logic itself is a
-    #: later goal — the runner currently ignores this value.
+    #: ``None`` (or 0) disables the phase; the phase only runs when the
+    #: run also has a ``progress_store`` (see
+    #: :func:`ralphman.agent.steps._run_iteration`).
     progress_steps: int | None = None
     #: The per-feature progress record store (pipeline runs only).
     #: ``None`` keeps the minimal prompt with no progress section.
@@ -205,6 +206,15 @@ def run_agent(
     ``progress_update`` tool executes against the store. ``None``
     (standalone runs, tests) keeps the minimal prompt with no progress
     section.
+
+    ``progress_steps`` (optional, from the step config) reserves the
+    last N steps of each iteration as a dedicated end-of-iteration
+    progress phase (mirroring the loop engine): the phase message is
+    appended, a ``progress_phase`` event is emitted, and a text reply
+    during the phase does not complete the run. ``None``/0 — or a run
+    without a ``progress_store`` — disables the phase entirely, keeping
+    today's behaviour. The record is model-written only: the engine
+    writes no diagnostic notes for pipeline runs (no stuck ladder here).
 
     Unlike the loop engine there are no promise tags and no
     stuck/duplicate machinery: the run completes when the model replies

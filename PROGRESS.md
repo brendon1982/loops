@@ -1,46 +1,46 @@
 # Progress
 
-## Iteration 4 — COMPLETE: all tests pass, full suite green
+## Goal: End-of-iteration progress phase in the agent runner — DONE
 
-### Done this iteration
+### What landed
 
-1. **Fixed the prompt-injection test**
-   (`ralphman/agent/tests/test_runner_progress.py`). Diagnosis from
-   iteration 3 was confirmed: the runner rebuilds the system prompt
-   per **iteration**, not per step — a tool call and the final text
-   reply are both steps of iteration 1, so a single run can never
-   produce an iteration-2 prompt from a `[tool_call, text]` script.
-   Resolution (the "simplest acceptable" path from iteration 3's
-   notes): renamed the test to
-   `test_next_run_prompt_carries_previous_run_update` and ran the
-   agent **twice over the same store** — run 1's `progress_update`
-   appends `SENTINEL-PROGRESS-UPDATE`; run 2's iteration-1 prompt
-   must carry it. This still proves the runner reads
-   `read_for_prompt()` fresh every iteration and injects the
-   `## Progress record` section. Both tests in the module pass.
-2. **Fixed the file-size guardrail failure**: moved
-   `ProgressRecordLifecycleTest` out of
-   `ralphman/tests/test_coordinator_rollup.py` (517 → 432 lines) into
-   a new cohesive module `ralphman/tests/test_coordinator_progress_record.py`
-   (no tests deleted; the runner auto-discovers it — module count went
-   156 → 157).
-3. **Full suite green**: `python run_tests_parallel.py` →
-   `VERDICT: PASS`, 157 modules, 1993 tests, 0 failures.
+- `ralphman/agent/steps.py` `_run_iteration`: phase logic mirroring the
+  loop engine — `work_steps = max(1, max_steps - progress_steps)` when
+  the run has a progress store and `progress_steps > 0`; at
+  `step > work_steps` the phase message (`shared/prompts.py`
+  `progress_message`, reused as-is — its wording fits the review runner)
+  is appended and a `progress_phase` event is emitted. A text reply
+  during the phase emits `complete_ignored` and does NOT complete the
+  run; the run completes on a text reply outside the phase. Like the
+  loop, nothing ends the phase early. Documented in the docstring: the
+  record is model-written only (no engine diagnostic notes / stuck
+  ladder for pipeline runs).
+- `ralphman/agent/runner.py`: `progress_steps`/`progress_store` wired
+  into `_AgentState`; phase disabled when either is absent.
+- `ralphman/loop/tests/fakes.py` `FakeChat`: added `user_snapshots`
+  (per-call snapshot of user-message contents) — `calls` records the
+  live message list, so later appends mutated earlier entries and made
+  conversation-position assertions unreliable.
+- `ralphman/agent/tests/test_runner_progress_phase.py`: 4 tests —
+  phase boundary (message + event at step 4, work phase ends at
+  `work_steps`), completion-ignored-during-phase, phase-disabled
+  (None/0), and the end-to-end handover proof (iteration 1's phase
+  `progress_update` lands in the store; iteration 2's system prompt
+  carries the sentinel).
+- `ralphman/agent/tests/test_runner_caps.py`: the old
+  "accepted and ignored for now" test replaced with
+  "without store keeps current behaviour".
 
-### Goal status — all four parts implemented and verified
+### Verification
 
-1. **Store**: coordinator opens `data/review-progress/<feature_id>.db`
-   per round (`_open_progress_store` in
-   `ralphman/coordinator/pipeline.py`), appends `## Round N` per round,
-   reuses `ProgressStore` (append + head+tail truncation).
-2. **Tool wiring**: review/consolidation registries dispatch
-   `progress_update` against the store; registry stays board-free.
-3. **Prompt injection**: `ralphman/agent/runner.py` `_build_system_prompt`
-   takes `progress_text`; runner reads `read_for_prompt()` each
-   iteration; docstring updated.
-4. **Consolidation**: `_CONSOLIDATION_PROMPT` / `_consolidation_goal_text`
-   point at the progress record.
+- `python -m unittest ralphman.agent.tests.test_runner_progress_phase`
+  — 4/4 OK.
+- `python -m unittest ralphman.agent.tests.test_runner_caps
+  ralphman.loop.tests.test_engine_steps` — 15/15 OK.
+- Full suite: 1005 tests, 2 failures — both in
+  `test_run_tests_parallel.py`, confirmed pre-existing at HEAD via
+  `git stash` (unrelated to this goal).
 
-Tests: lifecycle (two rounds, new module), tool dispatch through the
-review registry (`tools.test_tools_registries`, 15 tests), prompt
-injection (`ralphman/agent/tests/test_runner_progress.py`, 2 tests).
+### Cleanup
+
+- Removed stray empty `nul` file (Windows artifact).

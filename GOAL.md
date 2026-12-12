@@ -1,58 +1,53 @@
-# Per-feature reviewer progress record store and progress_update tool wiring
+# End-of-iteration progress phase in the agent runner
 
-Give review and consolidation agents a durable progress record.
+Implement the dedicated end-of-iteration progress phase in the agent
+runner, mirroring the loop engine's logic (`ralphman/loop/steps.py`
+`run_iteration`).
 
-## 1. Store
+## 1. Phase logic (in `ralphman/agent/steps.py` after the split)
 
-A per-feature `ProgressStore` in its own DB file, e.g.
-`data/review-progress/<feature_id>.db` (`ProgressStore` from
-`ralphman/loop/progress_store.py` is already path-generic — reuse it, do
-not fork it). The coordinator owns the lifecycle: create/open it per
-pipeline round in `_run_pipeline_locked` (or `_execute_round`) and pass it
-down. Decide and document the round semantics: append a `## Round N`
-section per round and let `read_for_prompt`'s head+tail truncation manage
-growth (the store's section-snap logic already respects `##` headings).
+When the run has a progress store and `progress_steps > 0`, reserve the
+last `progress_steps` steps of each iteration:
+`work_steps = max(1, max_steps - progress_steps)`; when `step > work_steps`
+and the phase has not started, append the progress-phase user message and
+emit a `progress_phase` event. Reuse `shared/prompts.py`
+`progress_message(steps)` if its wording fits (it references
+`progress_update` by name — verify; add a review-specific variant in
+`shared/prompts.py` if the loop's text needs adjusting, keeping the loop's
+output byte-identical).
 
-Open question (decide before starting): append `## Round N` per round vs.
-reset the record each round. Leaning: append + truncation, since the
-store's section-snap logic already handles it; reset-per-round is
-defensible if stale findings should not leak between rounds.
+## 2. Completion semantics
 
-## 2. Tool wiring
+Mirror the loop's guard — a plain-text reply during the progress phase
+does NOT complete the run (the loop ignores complete/blocked promises
+there); the run completes on a text reply outside the phase. Decide and
+document what ends the phase early (the loop simply lets the phase run its
+steps; match that unless there is a reason not to).
 
-The review registry gains the `progress_update` spec
-(`tools/progress_update.py` — reuse the pure tool function; do not fork
-it). The dispatch path in `tools/core/` already routes `progress_update`
-when a `progress_store` is provided; wire the review/consolidation
-registries' `execute_tool` to accept the store the same way the loop
-registry does. The record DB is NOT board.db — the registry stays
-board-free.
+## 3. Store wiring
 
-## 3. Prompt injection
+The phase's `progress_update` calls execute against the run's
+`ProgressStore` (wired by the previous goal); the engine writes no
+diagnostic notes for pipeline runs (no stuck ladder here) — document that
+the record is model-written only.
 
-`ralphman/agent/runner.py`'s `_build_system_prompt` gains an optional
-`progress_text` parameter; when the run has a progress store, the runner
-reads `read_for_prompt()` each iteration and injects a
-`## Progress record` section (mirror `ralphman/loop/context.py`'s
-`build_system_prompt`). Update the runner docstring: it currently claims
-"no progress record" — that is now false for pipeline runs.
+## 4. Settings flow
 
-## 4. Consolidation
-
-Consolidation inherits the record automatically (same registry lineage) —
-consolidation reads the reviewers' findings from the record instead of
-guessing at workspace files. Update `_CONSOLIDATION_PROMPT` and
-`_consolidation_goal_text` in `ralphman/coordinator/pipeline.py` to point
-at the progress record.
+`progress_steps` comes from the step config via the coordinator plumbing
+landed earlier; `None`/0 disables the phase (today's behavior preserved
+for any caller that does not pass it).
 
 ## Tests
 
-Store lifecycle test (record persists across two rounds of a fake
-pipeline run), tool dispatch test through the review registry, and a
-prompt-injection test asserting the record text appears in the system
-prompt of iteration 2. Run the full suite before completing.
+Phase-boundary test (work phase ends at `work_steps`, phase message
+appended, `progress_phase` event emitted), completion-ignored-during-phase
+test, phase-disabled test (`progress_steps` None/0 keeps current
+behavior), and an end-to-end fake-chat test where iteration 2's system
+prompt contains what iteration 1's phase appended — the actual handover
+proof. Run the full suite before completing.
 
 ## Dependencies
 
-Depends on the per-step progress-phase settings goal (the `progress_steps`
-plumbing lands there).
+Depends on the runner split (the phase logic lands in the extracted
+`steps.py`) and on the progress-record store goal (the phase writes to
+the store).

@@ -13,6 +13,7 @@ import json
 from typing import TYPE_CHECKING
 
 from shared.normalization import normalize_tool_calls
+from shared.prompts import progress_message
 from shared.token_usage import accumulate
 
 if TYPE_CHECKING:  # pragma: no cover — typing only; avoids a circular
@@ -43,6 +44,17 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
     Statuses: ``complete`` (text reply, no tool calls), ``stopped``
     (cancelled), ``empty`` (blank reply), ``step_limit`` (the step cap
     was exhausted).
+
+    End-of-iteration progress phase (mirrors the loop engine's
+    ``run_iteration``): when the run has a progress store and
+    ``progress_steps > 0``, the last ``progress_steps`` steps of the
+    iteration form a dedicated phase — the model updates the progress
+    record there instead of doing work. A plain-text reply during the
+    phase does NOT complete the run (the loop ignores complete/blocked
+    promises there too); the run completes on a text reply outside the
+    phase. Like the loop, the phase simply runs its steps: nothing ends
+    it early. The record is model-written only — the engine writes no
+    diagnostic notes for pipeline runs (there is no stuck ladder here).
     """
     settings = state.settings
     messages: list[dict] = [
@@ -62,10 +74,35 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
     if _chat_accepts_tool_specs(chat):
         chat_kwargs["tool_specs"] = state.tool_specs
 
+    # The last ``progress_steps`` turns form the dedicated
+    # end-of-iteration phase: the model updates the progress record
+    # there instead of doing work. Disabled (``None``/0, or no store)
+    # keeps the pre-phase behaviour: every step is a working step.
+    progress_steps = (
+        state.progress_steps
+        if state.progress_store is not None else None
+    )
+    if progress_steps is None or progress_steps <= 0:
+        work_steps = state.max_steps
+        progress_phase = False
+    else:
+        work_steps = max(1, state.max_steps - progress_steps)
+        progress_phase = False
+
     for step in range(1, state.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
         state.steps += 1
+
+        if step > work_steps and not progress_phase:
+            progress_phase = True
+            messages.append({
+                "role": "user",
+                "content": progress_message(progress_steps),
+            })
+            state.emit(iteration, "progress_phase", step, {
+                "progress_steps": progress_steps,
+            })
 
         message = chat(messages, **chat_kwargs)
         content = (message.get("content") or "").strip()
@@ -97,6 +134,13 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
             continue
 
         if content:
+            if progress_phase:
+                # Mirror the loop's guard: a promise-style reply during
+                # the progress phase does not complete the run — the
+                # phase keeps going until its steps run out.
+                state.emit(iteration, "complete_ignored", step,
+                           {"content": content})
+                continue
             return {"status": "complete", "final": content}
 
         state.emit(iteration, "empty_response", step, {})
