@@ -32,6 +32,7 @@ from .context import (
     chat_system_prompt,
     inject_watch_placeholder,
     resolve_chat_context,
+    build_guidance_section,
     stripped_tool_call_ids,
     watch_placeholder_text,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "STOPPED_DUPLICATE_REPLY",
     "TurnCancelled",
     "chat_system_prompt",
+    "build_guidance_section",
     "api_key_from_env",
     "stripped_tool_call_ids",
     "build_chat_messages",

@@ -13,6 +13,15 @@ the watch-placeholder / chat-context resolution helpers used by
 from __future__ import annotations
 
 import os
+import sys
+
+# The workspace root (parent of ``ralphman/``) holds the ``shared/``
+# package; make it importable when the module is loaded directly.
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from shared.prompt_files import guidance_sections  # noqa: E402
 
 CHAT_SYSTEM_PROMPT = (
     "You are a helpful assistant in the RalphMan chat. You have tools "
@@ -94,9 +103,46 @@ def stripped_tool_call_ids(compactions) -> set:
     return ids
 
 
+def build_guidance_section(settings: dict = None,
+                           workspace=None) -> str | None:
+    """Return the ``## Project guidance`` section, or ``None`` when empty.
+
+    Built from the ``promptFiles`` / ``projectGuidanceHint`` settings
+    (goal 12). The files are re-read on every call so edits between
+    turns take effect immediately. The section is omitted entirely when
+    ``promptFiles`` is empty or no listed file exists/is readable.
+    """
+    settings = settings or {}
+    prompt_files = settings.get("promptFiles") or []
+    if not prompt_files:
+        return None
+    if workspace is None:
+        try:
+            import paths
+            workspace = paths.ROOT_DIR
+        except Exception:  # noqa: BLE001 - no paths module: no injection
+            return None
+    try:
+        limit = int(settings.get("promptFileLimit") or 8000)
+    except (TypeError, ValueError):
+        limit = 8000
+    sections = guidance_sections(workspace, prompt_files, per_file_cap=limit)
+    if not sections:
+        return None
+    parts = ["## Project guidance"]
+    hint = str(settings.get("projectGuidanceHint") or "").strip()
+    if hint:
+        parts.append(hint)
+    for header, content in sections:
+        parts.append("### %s" % header)
+        parts.append(content.strip())
+    return "\n\n".join(parts)
+
+
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
-                        strip_compacted: bool = True) -> list[dict]:
+                        strip_compacted: bool = True,
+                        workspace=None) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -143,6 +189,12 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
+    # Goal 12: the project-guidance section rides on every system
+    # message, even a user-configured prompt, and is re-read every turn
+    # (same freshness as the compact note). Omitted when empty.
+    guidance = build_guidance_section(settings, workspace=workspace)
+    if guidance is not None:
+        system = system + "\n\n" + guidance
     if chat_context:
         system = system + "\n\n" + chat_context
     messages = [{"role": "system", "content": system}]

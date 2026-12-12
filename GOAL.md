@@ -1,57 +1,61 @@
-# Goal: Prompt-file injection helper (shared/prompt_files.py)
+# Goal: Wire prompt-file injection into v2 loop and chat
 
-Add a shared helper that reads "prompt files" from the workspace and
-returns them as injectable sections. This is the backend piece of the
-prompt-file injection feature; wiring it into the v2 loop and chat
-happens in goal 12.
+Connect the `guidance_sections()` helper (goal 11) to the two prompt
+assemblers. Concatenation only — no placeholder/binding engine.
 
 ## What to build
 
-1. **`shared/prompt_files.py`** with one public function:
+1. **V2 loop** — `build_system_prompt()` in `ralphman/loop/context.py`:
+   insert a guidance section after the base instructions and before
+   `# Run context`:
 
-   ```python
-   def guidance_sections(workspace, prompt_files, per_file_cap=8000):
-       """Return [(header, content), ...] for existing, readable files.
+   ```text
+   ## Project guidance
+   {projectGuidanceHint}
 
-       - header is the file name (e.g. "AGENTS.md")
-       - skips missing/unreadable files silently
-       - rejects absolute paths and any path containing ".."
-       - caps each file at per_file_cap chars, appending
-         "\n\n... [truncated]" when cut
-       - preserves the order given in prompt_files
-       """
+   ### AGENTS.md
+   {file contents}
    ```
 
-   Reuse the truncation pattern from `read_text()` in
-   `ralphman/loop/context.py`.
+   The engine must pass the resolved `promptFiles` / `promptFileLimit` /
+   `projectGuidanceHint` settings through to the builder (trace how
+   `instructions` is already threaded from the scheduler and follow the
+   same path). If `promptFiles` is empty or no file exists, omit the
+   whole `## Project guidance` section.
 
-2. **Settings** in `ralphman/settings.py`, following the existing
-   `progressPromptLimit` pattern (default dict entry + validation):
-   - `promptFiles`: list of workspace-relative paths, default
-     `["AGENTS.md"]`. Validate: list of strings, no absolute paths, no
-     `..` components.
-   - `promptFileLimit`: integer, default `8000`, minimum `1000`.
-   - `projectGuidanceHint`: string, default
-     `"The following files contain project conventions. Follow them
-     when writing or editing code."` — this preamble line is injected
-     above the file sections.
-   Add all three to the settings validation/normalization paths that
-   `progressPromptLimit` already participates in.
+2. **Chat** — `ralphman/chat_engine.py`: append the same
+   `## Project guidance` section (hint + files) at the very end of the
+   system prompt, after the existing `COMPACT_TOOL_NOTE` append, so it
+   survives a user-configured `chatSystemPrompt`. Re-read the files
+   every turn (same freshness as the compact note). Omit the section
+   when empty.
 
-3. **Tests** — new `shared/tests/test_prompt_files.py` (check where
-   existing shared tests live first): missing files skipped, traversal
-   and absolute paths rejected, truncation marker applied, order
-   preserved, and settings defaults/validation for the three new keys.
+3. **Settings UI** — `ralphman/static/partials/view-settings.html` and
+   `ralphman/static/js/settings.js`, following the existing
+   `progressPromptLimit` field pattern:
+   - `promptFileLimit`: number input (min 1000).
+   - `projectGuidanceHint`: text input.
+   - `promptFiles`: a simple newline- or comma-separated text input is
+     fine (no list widget needed).
+   Add populate/collect/validation entries mirroring the existing
+   fields.
+
+4. **Tests** — extend/adjust loop context tests and chat prompt tests:
+   guidance section present when files exist, absent when empty,
+   ordering (after base instructions / after compact note), custom
+   `chatSystemPrompt` still gets the section.
 
 ## Steps
 
-1. Read `ralphman/settings.py` and `ralphman/loop/context.py` first.
-2. Build the helper + settings + tests.
-3. Run the new tests plus any settings tests; all must pass.
+1. Read `ralphman/loop/context.py`, `ralphman/chat_engine.py`
+   (`chat_system_prompt`, `build_chat_messages`, compact-note append),
+   and the settings UI files first.
+2. Implement loop wiring, then chat wiring, then UI, then tests.
+3. Run the loop context tests, chat tests, and settings tests; all must
+   pass.
 4. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- No wiring into prompts yet — that is goal 12. This goal only adds the
-  helper, the settings, and tests.
-- Keep new files under 500 lines.
+- Do not touch the v1 loop (`ralph/`) — it is frozen.
+- Keep new/edited files under 500 lines where practical.

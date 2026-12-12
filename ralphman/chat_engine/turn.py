@@ -160,7 +160,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     compactions = _load_compactions(store, chat_id)
     messages = build_chat_messages(
         history, settings, chat_context=chat_context,
-        compactions=compactions, strip_compacted=True)
+        compactions=compactions, strip_compacted=True,
+        workspace=workspace)
 
     # Goal F4: context-pressure nudge state. ``last_usage_percent`` is
     # the percent from the most recent model call that carried usage;
@@ -352,7 +353,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     history = store.list_messages(chat_id)
                     messages = build_chat_messages(
                         history, settings, chat_context=chat_context,
-                        compactions=compactions, strip_compacted=True)
+                        compactions=compactions, strip_compacted=True,
+                        workspace=workspace)
                 else:
                     messages.append({
                         "role": "tool",

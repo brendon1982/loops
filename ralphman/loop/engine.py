@@ -270,6 +270,9 @@ def run_loop(
                 workspace, goal_path, progress_path,
                 goal_text, state.shell_label, instructions,
                 progress_text=state.progress_text(progress_path),
+                prompt_files=settings.prompt_files,
+                prompt_file_limit=settings.prompt_file_limit,
+                project_guidance_hint=settings.project_guidance_hint,
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,

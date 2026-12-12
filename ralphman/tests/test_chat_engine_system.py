@@ -131,5 +131,87 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         self.assertNotIn("error", tool_message["content"])
 
 
+class ChatEngineGuidanceSectionTest(ChatEngineTestCase):
+    """Goal 12: the ``## Project guidance`` section on the system message.
+
+    The section is built from the ``promptFiles`` / ``projectGuidanceHint``
+    settings, appended after ``COMPACT_TOOL_NOTE`` (so it survives a
+    user-configured ``chatSystemPrompt``), re-read every turn, and
+    omitted entirely when no listed file exists.
+    """
+
+    def _write_agents(self, content="# Agents\n\nBe helpful.\n"):
+        with open(os.path.join(self.tmpdir, "AGENTS.md"), "w",
+                  encoding="utf-8") as handle:
+            handle.write(content)
+
+    def test_guidance_section_present_when_file_exists(self):
+        self._write_agents()
+        settings = dict(SETTINGS, promptFiles=["AGENTS.md"],
+                        projectGuidanceHint="Follow the guidance below.")
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        self.assertIn("## Project guidance", system)
+        self.assertIn("Follow the guidance below.", system)
+        self.assertIn("### AGENTS.md", system)
+        self.assertIn("Be helpful.", system)
+
+    def test_guidance_section_absent_when_prompt_files_empty(self):
+        self._write_agents()
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn)
+        system = calls["messages"][0]["content"]
+        self.assertNotIn("## Project guidance", system)
+
+    def test_guidance_section_absent_when_file_missing(self):
+        # promptFiles names a file that does not exist in the workspace:
+        # the whole section is omitted, not just the file.
+        settings = dict(SETTINGS, promptFiles=["NOPE.md"])
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        self.assertNotIn("## Project guidance", system)
+
+    def test_guidance_section_follows_compact_note(self):
+        # Ordering: base prompt, then COMPACT_TOOL_NOTE, then guidance.
+        self._write_agents()
+        settings = dict(SETTINGS, promptFiles=["AGENTS.md"])
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        note_at = system.index(chat_engine.COMPACT_TOOL_NOTE)
+        guidance_at = system.index("## Project guidance")
+        self.assertLess(note_at, guidance_at)
+
+    def test_guidance_section_survives_custom_chat_system_prompt(self):
+        # A user-configured chatSystemPrompt replaces the default prompt
+        # but the guidance section still rides along (goal 12).
+        self._write_agents()
+        settings = dict(SETTINGS, chatSystemPrompt="Custom prompt body.",
+                        promptFiles=["AGENTS.md"])
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        system = calls["messages"][0]["content"]
+        self.assertIn("Custom prompt body.", system)
+        self.assertIn("## Project guidance", system)
+        self.assertIn("### AGENTS.md", system)
+
+    def test_guidance_section_reread_every_turn(self):
+        # Same freshness as the compact note: an edit between turns is
+        # visible in the next turn's system message.
+        self._write_agents("first version")
+        settings = dict(SETTINGS, promptFiles=["AGENTS.md"])
+        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn, settings=settings)
+        self.assertIn("first version", calls["messages"][0]["content"])
+        self._write_agents("second version")
+        chat_fn2, calls2 = fake_chat_fn([{"content": "ok"}])
+        self._turn(chat_fn2, text="second turn", settings=settings)
+        system = calls2["messages"][0]["content"]
+        self.assertIn("second version", system)
+        self.assertNotIn("first version", system)
+
+
 if __name__ == "__main__":
     unittest.main()

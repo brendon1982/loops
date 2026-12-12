@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.prompts import DEFAULT_PROMPT
+from shared.prompt_files import guidance_sections
 
 
 def read_text(path: Path, limit: int = 20000) -> str | None:
@@ -25,6 +26,31 @@ def read_text(path: Path, limit: int = 20000) -> str | None:
     return text
 
 
+def build_guidance_section(
+    workspace: Path,
+    prompt_files: list[str] | None,
+    hint: str = "",
+    per_file_cap: int = 8000,
+) -> str | None:
+    """Return the ``## Project guidance`` section, or ``None`` when empty.
+
+    The section is omitted entirely when ``prompt_files`` is empty or
+    none of the listed files exists/is readable (goal 12).
+    """
+    sections = guidance_sections(workspace, prompt_files or [],
+                                 per_file_cap=per_file_cap)
+    if not sections:
+        return None
+    parts = ["## Project guidance"]
+    hint = (hint or "").strip()
+    if hint:
+        parts.append(hint)
+    for header, content in sections:
+        parts.append("### %s" % header)
+        parts.append(content.strip())
+    return "\n\n".join(parts)
+
+
 def build_system_prompt(
     workspace: Path,
     goal_path: Path,
@@ -33,6 +59,9 @@ def build_system_prompt(
     shell_label: str,
     instructions: str | None = None,
     progress_text: str | None = None,
+    prompt_files: list[str] | None = None,
+    prompt_file_limit: int = 8000,
+    project_guidance_hint: str = "",
 ) -> str:
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
@@ -44,15 +73,20 @@ def build_system_prompt(
     else:
         progress = read_text(progress_path)
 
-    return "\n\n".join(
-        [
-            base.strip(),
-            "# Run context",
-            f"Workspace: {workspace}",
-            f"Shell: {shell_label}",
-            "## GOAL.md",
-            (goal or "(GOAL.md is missing or empty)").strip(),
-            "## Progress record",
-            (progress or "(progress record is empty)").strip(),
-        ]
-    )
+    guidance = build_guidance_section(
+        workspace, prompt_files, project_guidance_hint,
+        per_file_cap=prompt_file_limit)
+
+    parts = [base.strip()]
+    if guidance is not None:
+        parts.append(guidance)
+    parts.extend([
+        "# Run context",
+        f"Workspace: {workspace}",
+        f"Shell: {shell_label}",
+        "## GOAL.md",
+        (goal or "(GOAL.md is missing or empty)").strip(),
+        "## Progress record",
+        (progress or "(progress record is empty)").strip(),
+    ])
+    return "\n\n".join(parts)
