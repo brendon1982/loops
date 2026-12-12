@@ -318,6 +318,17 @@ it("opening a goal shows the Goal tab by default with the full body", async () =
   expect(dom.getElementById("goal-tab-events").hasClass("active")).toBe(false);
   const body = dom.getElementById("goal-detail-body");
   expect(body.textContent).toContain("Do the thing.");
+  // Goal 51: every card field gets a labelled block. The Goal text
+  // heading sits above the body; the Description block renders with
+  // its heading and the empty-state message (CARD_G1 has no
+  // description).
+  expect(body.textContent).toContain("Goal text");
+  const description = dom.getElementById("goal-detail-description");
+  expect(description.textContent).toContain("Description");
+  expect(description.textContent).toContain("No description.");
+  const title = dom.getElementById("goal-detail-title");
+  expect(title.textContent).toContain("Title");
+  expect(title.textContent).toContain("Backlog goal");
 });
 
 it("the Goal tab renders the progress record and its timestamp", async () => {

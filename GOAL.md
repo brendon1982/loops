@@ -1,66 +1,44 @@
-# Goal 50: Fix the goal dialog edit form (toggle bug + 1:1 field mapping)
+# Goal 51: Goal dialog — labelled read-only blocks for all three card fields
 
-Two related bugs in the goal dialog's inline edit form
+The Goal tab of the goal dialog
 (`ralphman/static/js/board-goal-dialog.js`, markup in
-`ralphman/static/partials/view-board.html`). Both were found in a UX
-review; the form is currently incoherent.
+`ralphman/static/partials/view-board.html`) currently renders the goal
+**body** as an unlabelled text box at the top, while every other block
+("Latest progress", "Tags", "Links", "Comments") has a heading. The
+card's **description** is not displayed at all, even though it is
+editable in the edit form. The result is a tab where the user cannot
+tell what the first box is for.
 
-## Bug 1: re-opening the edit form loses the goal text
+## Required layout
 
-`toggleEdit()` rebuilds the form from `shared.findGoalCard(...)`, which
-returns the **board list card** (only `title` and `description` — see
-`_CARD_FIELDS` in `ralphman/board/_common.py`). The goal text
-(`card.goal`) is attached only by the single-card endpoint
-`get_board_card` (`ralphman/board_api/cards.py`). So after the user
-closes and re-opens the edit form, `renderGoalEditForm` falls back to
-`card.title` and the textarea contains **just the title** — the body is
-silently lost (and would be lost on save).
+The read-only Goal tab must show **all three card fields**, each with a
+heading in the same style as the existing blocks (use the
+`board-goal-heading` class, like "Tags" / "Links" / "Comments"):
 
-Fix: cache the full card fetched by `open()` in module state (e.g.
-`state.editCard`) and have `toggleEdit()` render from that cached card
-instead of `findGoalCard`. The cache is already effectively present as
-`state.goalDetailCard` (set in `open()` from the same fetch) — reuse it
-or add a dedicated field; either way the form must always be populated
-from the full card (title, description, goal), never from the list card.
+1. **Title** — the card title (already in the dialog header, but show
+   it as a labelled block too, or at minimum ensure the three fields
+   below are unambiguous; prefer an explicit labelled block for
+   consistency).
+2. **Description** — the card description (`card.description`). New
+   block. Empty state: a short "No description." message using the
+   existing `board-goal-empty` class.
+3. **Goal text** — the goal body (`card.goal.body`). Add the missing
+   heading (e.g. "Goal text") to the existing `goal-detail-body`
+   block. Keep the existing empty state ("No goal breakdown
+   recorded.").
 
-## Bug 2: the goal textarea merges title + body
-
-`renderGoalEditForm` fills the textarea with
-`goal.title + "\n" + goal.body`, but the server's `_write_goal_text`
-(`ralphman/board_api/goal_db.py`) **discards the textarea's first line**
-and uses the Title input's value as the goal row's title. The title is
-therefore editable in two places, and editing the textarea's first line
-silently does nothing.
-
-Fix: the textarea must hold **only the goal body** (`goal.body`), one
-field per DB column, no merging. `saveEdit()` sends `goal:
-el.goalEditGoal.value` — after this change the server receives the body
-alone. Check `update_board_card` / `_write_goal_text` in
-`ralphman/board_api/cards.py` + `goal_db.py`: they currently split the
-incoming goal text into first-line-title + rest-body. With the UI now
-sending body-only, adjust the write path so the body is stored as the
-body (the title still comes from the Title input). Keep the API
-contract explicit — if you change what `goal_text` means on PUT, update
-the docstring and any callers/tests.
-
-## Tests
-
-Update `ralphman/tests/board-goal-dialog.test.js`:
-
-- The test "opening a backlog goal shows the edit form with its values"
-  currently expects the textarea to be `"Backlog goal\nDo the thing."`
-  — change it to expect the body only (`"Do the thing."`).
-- Add a test: open a backlog goal, click Edit (closes), click Edit
-  again (re-opens) — the textarea must still contain the full body, not
-  just the title.
-- Add/adjust a test for the save path so the PUT payload carries the
-  body-only goal text.
+Order top to bottom: Title, Description, Goal text, then the existing
+blocks (Latest progress, Tags, Links, Comments) unchanged.
 
 ## Constraints
 
-- Do not change the Events/History tabs or the read-only Goal-tab
-  blocks (goal 51 covers those).
-- Run the JS board tests (`ralphman/tests/board-goal-dialog.test.js`
-  and the full JS suite via the project runner) and the full Python
-  suite before completing.
+- Do not touch the edit form or its wiring (goal 50 covers that).
+- Do not touch the Events/History tabs.
+- Update `ralphman/tests/board-goal-dialog.test.js`: the existing test
+  "opening a goal shows the Goal tab by default with the full body"
+  checks `goal-detail-body` text content — keep it passing, and add
+  assertions for the new headings (Description block present, Goal
+  text heading present).
+- Run the JS board tests and the full suite (Python + JS via the
+  project runner) before completing.
 - No new Python file may exceed 500 lines (AGENTS.md).

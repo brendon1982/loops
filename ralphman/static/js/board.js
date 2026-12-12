@@ -69,6 +69,8 @@ function createBoardModule(deps) {
     goalEditGoal: byId("goal-edit-goal"),
     // Goal dialog: the "Goal" tab (goal 42) and its six blocks.
     goalDetail: byId("goal-detail"),
+    goalDetailTitle: byId("goal-detail-title"),
+    goalDetailDescription: byId("goal-detail-description"),
     goalDetailBody: byId("goal-detail-body"),
     goalDetailProgress: byId("goal-detail-progress"),
     goalDetailPrompt: byId("goal-detail-prompt"),

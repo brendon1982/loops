@@ -251,15 +251,18 @@ function createGoalDialogModule(deps) {
 
   // -- goal dialog: the "Goal" tab (goal 42) ----------------------------------
   //
-  // Six blocks, top to bottom: body, latest progress, the system prompt
-  // (collapsed), tags, links and comments. Body/progress/prompt render
-  // from the card object open() already fetched; tags/links/comments
-  // load lazily on first activation of the tab (and are refetched after
-  // a tag/comment mutation).
+  // Blocks, top to bottom: title, description, goal text (body),
+  // latest progress, the system prompt (collapsed), tags, links and
+  // comments. Title/description/body/progress/prompt render from the
+  // card object open() already fetched; tags/links/comments load
+  // lazily on first activation of the tab (and are refetched after a
+  // tag/comment mutation).
 
   function renderGoalDetail() {
     const card = state.goalDetailCard;
     if (!card) return;
+    renderGoalTitle(card);
+    renderGoalDescription(card);
     renderGoalBody(card);
     renderGoalProgress(card);
     renderGoalPrompt(card);
@@ -268,9 +271,43 @@ function createGoalDialogModule(deps) {
     renderGoalComments();
   }
 
-  // Block 1: the full goal breakdown, read-only, for every column.
+  // Block 1: the card title, read-only (goal 51). The dialog header
+  // shows it too, but the labelled block keeps the three card fields
+  // unambiguous.
+  function renderGoalTitle(card) {
+    clear(el.goalDetailTitle);
+    el.goalDetailTitle.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Title",
+    }));
+    el.goalDetailTitle.appendChild(textNode("board-goal-title-text",
+      card.title || ""));
+  }
+
+  // Block 2: the card description, read-only (goal 51).
+  function renderGoalDescription(card) {
+    clear(el.goalDetailDescription);
+    el.goalDetailDescription.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Description",
+    }));
+    const description = card.description || "";
+    if (!description.trim()) {
+      el.goalDetailDescription.appendChild(textNode("board-goal-empty",
+        "No description."));
+      return;
+    }
+    el.goalDetailDescription.appendChild(
+      textNode("board-goal-description-text", description));
+  }
+
+  // Block 3: the full goal breakdown, read-only, for every column.
   function renderGoalBody(card) {
     clear(el.goalDetailBody);
+    el.goalDetailBody.appendChild(h("div", {
+      class: "board-goal-heading",
+      text: "Goal text",
+    }));
     const body = (card.goal && card.goal.body) || "";
     if (!body.trim()) {
       renderEmpty(el.goalDetailBody, "board-goal-empty",
@@ -521,6 +558,8 @@ function createGoalDialogModule(deps) {
       state.goalDetailComments = [];
       state.goalDetailLoaded = false;
       el.goalDialogTitle.textContent = "Goal";
+      clear(el.goalDetailTitle);
+      clear(el.goalDetailDescription);
       clear(el.goalDetailBody);
       clear(el.goalDetailProgress);
       clear(el.goalDetailTags);

@@ -172,6 +172,8 @@ function bootBoard(routes) {
     goalEditDescription: dom.getElementById("goal-edit-description"),
     goalEditGoal: dom.getElementById("goal-edit-goal"),
     goalDetail: dom.getElementById("goal-detail"),
+    goalDetailTitle: dom.getElementById("goal-detail-title"),
+    goalDetailDescription: dom.getElementById("goal-detail-description"),
     goalDetailBody: dom.getElementById("goal-detail-body"),
     goalDetailProgress: dom.getElementById("goal-detail-progress"),
     goalDetailPrompt: dom.getElementById("goal-detail-prompt"),
