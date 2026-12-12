@@ -30,6 +30,7 @@ from tools.compact import TOOL_SPEC as COMPACT_SPEC
 from tools.core import CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
+from tools.feature_rerun_tools import FEATURE_RERUN_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
 #: The tools the chat offers to the model. Append new chat-only tool
@@ -41,6 +42,7 @@ TOOLS = (list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS)
          + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
          + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
          + list(FEATURE_PIPELINE_TOOL_SPECS)
+         + list(FEATURE_RERUN_TOOL_SPECS)
          + list(FEATURE_WATCH_TOOL_SPECS)
          + [CHAT_RENAME_SPEC, COMPACT_SPEC])
 

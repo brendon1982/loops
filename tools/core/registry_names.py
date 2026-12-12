@@ -104,6 +104,7 @@ FEATURE_TOOLS = frozenset({
     "feature_delete",
     "feature_pipeline",
     "pipeline_events",
+    "feature_rerun_pipeline",
     "feature_watch",
 })
 
@@ -115,5 +116,6 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_pipeline",
+    "feature_rerun_pipeline",
     "feature_watch",
 })

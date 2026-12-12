@@ -1,80 +1,117 @@
-# Goal 96 — Remove goal-number references from docs, then add a guardrail
+# Goal — Add a `feature_rerun_pipeline` chat tool
 
 ## Context
 
-~800 comments and docstrings across the repo reference historical goal
-numbers that no longer map to anything (see goal 92 for the
-convention). Goals 93-95 clean the code areas. This goal finishes the
-job: the docs, then a guardrail so the cleanup sticks.
+A feature can end up stranded in `reviewing` with no pipeline ever
+running:
 
-Doc areas:
+1. **Crash mid-pipeline.** Startup recovery (`Coordinator.recover` in
+   `ralphman/coordinator/feature_state.py`) fails the stale run and
+   flags the feature, with the settled policy that a partial pipeline
+   is never auto-re-run — the user decides. But no user action exists:
+   the UI's Resolve button only moves the feature back to `running`,
+   and the board API's `move_feature` never publishes a
+   `feature.reviewable` event. Only the rollup hook (`on_card_done`,
+   when the last goal card lands in `done`) publishes it.
+2. **Silent publish failure.** `publish_reviewable` in
+   `ralphman/coordinator/publishing.py` is best-effort with a bare
+   `except: pass`, so a hiccuped durable publish strands the feature
+   identically.
 
-- `GOAL.md` — the current goal file; references to other goals in its
-  body (e.g. "the dispatcher (Goal 29) invokes"). Note: GOAL.md is
-  consumed by the feeder and may be overwritten when the next goal
-  file is promoted — check whether it is still the active goal file
-  before editing, and if it has been replaced, skip it and note that
-  in the commit message.
-- `README.md`, `ralphman/README.md` — any numbered references.
-- `investigations/` — ~20 references across the design/plan docs
-  (`js-test-harness-exit-hang-and-runs-stall.md`,
-  `time_tools_modules.py`, `jsdiag/README.md`, etc.). These are
-  historical records: prefer rewriting to describe the work without
-  the number over deleting content.
+The dead-end is total: the feature can never reach `complete` (the
+completion guard refuses while the latest run is `failed`), and the
+`reviewing` status blocks the entire scheduler queue. Today the only
+escape is hand-publishing a row into the durable queue.
+
+The fix is a new chat tool — the house style is deliberately
+tool-first: the board UI gets no re-run button, and no HTTP endpoint
+is added. Tools are pure Python functions taking a `BoardStore` and
+returning a model-visible string (see `tools/feature_tools.py`).
 
 ## What to do
 
-### 1. Clean the docs
+### 1. New tool module `tools/feature_rerun_tools.py`
 
-    grep -rniE "goal[ _-]?[0-9]{1,3}\b" --include="*.md" --include="*.py" \
-      GOAL.md README.md ralphman/README.md investigations/
+Follow the shape of `tools/feature_tools.py` and
+`tools/feature_pipeline_tools.py` exactly:
 
-Rewrite each reference per the goal 92 convention: keep the intent,
-drop the number. For investigations docs, the goal number is often the
-only identifier of a historical effort — if removing it makes the
-document unintelligible, rewrite as "a past effort to ..." rather than
-leaving a dangling number.
+- `TOOL_NAME_RERUN = "feature_rerun_pipeline"` and a `TOOL_SPEC`
+  (JSON-schema parameters: `feature_id` string, required;
+  `additionalProperties: False`).
+- One function `feature_rerun_pipeline(store, feature_id) -> str`.
+  Errors are always `error: ...` strings; no exception escapes.
+- Export a `FEATURE_RERUN_TOOL_SPECS` list, mirroring
+  `FEATURE_TOOL_SPECS`.
 
-### 2. Add a guardrail test
+### 2. Tool semantics
 
-Following the `tests/test_file_size_guardrail.py` pattern, add
-`tests/test_comment_reference_guardrail.py` that:
+- Validate the feature exists (`store.get_feature`; a missing feature
+  is an `error:` result).
+- Refuse when a pipeline run is already in flight: the feature's
+  latest run (`store.list_pipeline_runs(feature_id)[-1]`) has status
+  `running`. Return an `error:` string naming the in-flight run id.
+- Accept the feature when its status is `reviewing`, or when it is
+  `attention` / carries `needs_attention` from a recovery flag (the
+  re-run supersedes the stale failure). Refuse any other status with
+  an `error:` string explaining that only a stranded `reviewing`
+  (or recovery-flagged) feature can be re-run.
+- On success:
+  1. Publish the handoff event through the **same contract** the
+     rollup hook uses — `events_log.publish(FEATURE_REVIEWABLE_TOPIC,
+     FEATURE_REVIEWABLE_TOPIC, contract.make_feature_reviewable(
+     feature_id, card_id))` where `card_id` is any one of the
+     feature's card ids (the payload only identifies the feature;
+     `make_feature_reviewable` types `card_id` as `Optional[str]`,
+     so pass the first card's id, or `None` when the feature has no
+     cards). One code path with the hook so the two cannot drift.
+  2. Clear the recovery flag: `store.update_feature(feature_id,
+     needs_attention=0)` and strip the trailing
+     `[attention] ...` note from the feature's description (the note
+     is appended by the coordinator's `_note_attention`; remove the
+     note text, keep everything before it, trim trailing whitespace).
+  3. Return a model-visible string confirming the re-run was queued,
+     naming the feature id and that the pipeline consumer will pick
+     the event up on its next poll.
 
-- Scans all tracked `.py`, `.js`, and `.md` files (excluding `goals/`,
-  `.ralph/`, `.git/`, `__pycache__/`, and this test file itself) for
-  the pattern `goal[- _]?[0-9]{1,3}\b` (case-insensitive) in comments,
-  docstrings, and markdown prose.
-- Fails with a message naming each offending file:line and pointing at
-  the AGENTS.md convention.
-- Keep it simple: a regex over file contents is fine; do not build an
-  AST-based comment extractor unless the regex produces too many false
-  positives (e.g. legitimate uses of "goal" followed by a number that
-  are not references — document any allowlist decisions in the test
-  docstring).
+### 3. Wiring
 
-The guardrail must hard-fail on violations — no graceful skip.
+- `tools/chat_registry.py`: append `FEATURE_RERUN_TOOL_SPECS` to the
+  `TOOLS` list alongside `FEATURE_TOOL_SPECS`.
+- `tools/core/registry_names.py`: add `"feature_rerun_pipeline"` to
+  the same registries the other feature tools appear in (check both
+  occurrences of `feature_update` and mirror them).
+- `tools/core/board_dispatch.py`: add the dispatch entry, mirroring
+  the `feature_update` lambda.
+- The tool is chat-only, like the other feature tools — never
+  register it for the loops.
 
-### 3. Verify
+### 4. Tests
 
-- The doc grep returns zero matches.
-- The new guardrail test passes on the cleaned tree, and fails when a
-  violation is introduced (verify manually, then remove the
-  violation).
-- Full suite green via `run_tests.py` / `run_tests_parallel.py`.
+Follow the existing tool-test patterns (`tools/test_tools.py`,
+`tools/test_feature_watch.py`):
+
+- Happy path: a stranded `reviewing` feature (latest run `failed`)
+  gets a `feature.reviewable` row in the durable log (assert via the
+  events log the tool publishes to — use the test seam
+  `events_log.set_default_log` with a throwaway database, as
+  `test_events_contract.py` does), `needs_attention` clears, the
+  `[attention]` note is stripped, and the result string confirms.
+- Refusal: latest run `running` → `error:` naming the run.
+- Refusal: feature status `draft` or `complete` → `error:`.
+- Acceptance: feature in `attention` with the recovery flag →
+  succeeds.
+- Missing feature id / unknown feature id → `error:` strings.
+- Registry tests: the new tool appears in the chat registry's
+  `TOOLS` and in the dispatch table (mirror whatever the existing
+  feature tools assert).
 
 ## Constraints
 
-- Docs are prose: no behavior changes possible, but do not delete
-  historical content — rewrite it.
-- Do not touch code areas owned by goals 93-95; if the guardrail finds
-  stragglers there, fix them (they should be zero by now) rather than
-  allowlisting.
-- Never delete, skip, or fold a test.
-
-## Done when
-
-- Zero goal-number references remain in docs.
-- The guardrail test exists, passes, and demonstrably fails on a
-  planted violation.
-- Full suite green. Commit with a concise message naming both the doc
-  cleanup and the guardrail.
+- No HTTP endpoint, no board UI changes, no automatic re-triggering
+  anywhere (the housekeeping sweep must NOT re-publish — the user
+  decides, always).
+- No behavior changes to existing tools or the coordinator.
+- New Python files must stay under 500 lines (AGENTS.md).
+- Run the narrowest tests first, then the full suite
+  (`run_tests.py` / `run_tests_parallel.py`) before completing.
+- Commit only when the goal is fully achieved and verified.

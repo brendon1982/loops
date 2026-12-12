@@ -47,7 +47,8 @@ class RegistryTests(unittest.TestCase):
              "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
              "feature_update", "feature_delete", "feature_pipeline",
-             "pipeline_events", "feature_watch", "chat_rename",
+             "pipeline_events", "feature_rerun_pipeline",
+             "feature_watch", "chat_rename",
              "compact"],
         )
 
