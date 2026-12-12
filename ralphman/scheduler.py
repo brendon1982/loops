@@ -67,11 +67,39 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
 
+try:
+    import events_log
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    events_log = None
+
 #: How long the main loop sleeps between polls of the to-do column.
 POLL_INTERVAL = 1.0
 
 #: Error text used by :meth:`Scheduler.recover` for stale wip cards.
 RECOVERY_ERROR = "loop died with server shutdown"
+
+
+def publish_card_moved(store, card_id: str) -> None:
+    """Publish ``card_moved`` on the board channel for one lifecycle move.
+
+    Every scheduler lifecycle move goes through this helper so no call
+    site can forget the publish. The payload shape matches the API
+    layer's ``card_moved`` event (``board_api/cards.py``: ``{"card": ...}``
+    with the full card record), so the existing client handler works
+    unchanged.
+
+    Best-effort (same discipline as ``board_api._common``'s publish
+    helpers): a publish failure is swallowed so it can never kill the
+    scheduler loop.
+    """
+    if events_log is None:
+        return
+    try:
+        card = store.get_card(card_id)
+        events_log.publish(events_log.BOARD_CHANNEL, "card_moved",
+                           {"card": card})
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        pass
 
 
 class Scheduler:
@@ -176,6 +204,7 @@ class Scheduler:
                                  exit_status="failed", error=RECOVERY_ERROR)
             self._set_card_fields(card["id"], finished_at=now,
                                   exit_status="failed", error=RECOVERY_ERROR)
+            publish_card_moved(self.store, card["id"])
             recovered.append(card["id"])
         return recovered
 
@@ -240,6 +269,7 @@ class Scheduler:
         card_id = card["id"]
         self.store.move_card(card_id, "wip", reason="scheduler")
         self._set_card_fields(card_id, started_at=time.time())
+        publish_card_moved(self.store, card_id)
         cancel_event = threading.Event()
         with self._lock:
             self._cancel_event = cancel_event
@@ -288,12 +318,14 @@ class Scheduler:
                                  exit_status="complete")
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="complete", error=None)
+            publish_card_moved(self.store, card_id)
             self._notify_done(card_id)
         elif status == "stopped":
             self.store.move_card(card_id, "failed", reason="stop",
                                  exit_status="stopped")
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="stopped", error=None)
+            publish_card_moved(self.store, card_id)
             self._notify_failed(card_id)
         else:
             error = getattr(result, "error", "") or "loop failed"
@@ -301,6 +333,7 @@ class Scheduler:
                                  exit_status="failed", error=error)
             self._set_card_fields(card_id, finished_at=now,
                                   exit_status="failed", error=error)
+            publish_card_moved(self.store, card_id)
             self._notify_failed(card_id)
 
     def _notify_done(self, card_id: str) -> None:

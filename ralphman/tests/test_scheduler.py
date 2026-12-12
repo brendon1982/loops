@@ -2,116 +2,22 @@
 """Unit tests for the in-server scheduler (ralphman/scheduler.py).
 
 The loop engine is injected as a fake runner, so no network, no model,
-and no subprocesses are involved.
+and no subprocesses are involved. Shared harness (``FakeRunner``,
+``SchedulerTestBase``) lives in ``scheduler_helpers.py``.
 
 Run with:  python -m unittest ralphman.tests.test_scheduler -v
 """
 
 from __future__ import annotations
 
-import os
-import shutil
 import sys
-import tempfile
-import threading
+import os
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
-import board_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import BoardTemplateMixin  # noqa: E402
+from scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
-
-
-class FakeResult:
-    """Stand-in for ralphman.loop.engine.LoopResult."""
-
-    def __init__(self, status: str, error: str = ""):
-        self.status = status
-        self.error = error
-        self.iterations = 1
-        self.final = ""
-
-
-class FakeRunner:
-    """Scripted loop runner: one result per card, in call order.
-
-    Records every call as ``(card_id, cancel_event)``. When a scripted
-    result is the string ``"wait"``, the runner blocks until its cancel
-    event is set (simulating a loop that observes a user stop), then
-    returns status ``stopped``.
-    """
-
-    def __init__(self, results):
-        self.results = list(results)
-        self.calls = []
-        self._lock = threading.Lock()
-
-    def __call__(self, card, cancel_event):
-        with self._lock:
-            self.calls.append((card["id"], cancel_event))
-            index = len(self.calls) - 1
-        result = self.results[index] if index < len(self.results) \
-            else self.results[-1]
-        if result == "wait":
-            cancel_event.wait(10)
-            return FakeResult("stopped")
-        return result
-
-
-class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
-    # setUp/tearDown come from the shared template harness
-    # (db_template.py): one pre-migrated template per class, one copy
-    # per test, opened with the test-only ``journal_mode="OFF"`` seam
-    # (see ``tools/sqlite_conn.py``). Data isolation is unchanged.
-
-    def make_todo(self, title: str, position: float = None) -> dict:
-        card = self.store.create_card(title, column="todo",
-                                      position=position)
-        return card
-
-    def wait_for(self, predicate, timeout: float = 5.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
-
-    def _wait_idle(self, scheduler, cycles: int = 5,
-                   timeout: float = 5.0) -> bool:
-        """Wait until ``cycles`` idle poll cycles have elapsed.
-
-        An idle cycle is one where the scheduler found no eligible card
-        and slept for ``poll_interval``. The count is derived from the
-        scheduler's own ``_stop_event.wait`` calls (the sleep at the
-        bottom of each idle iteration of ``_run``), so it advances even
-        when every todo card is blocked and no pick hook is consulted.
-        Test-only: wraps an existing attribute, no production change.
-        """
-        if not hasattr(scheduler, "_test_idle_count"):
-            scheduler._test_idle_count = 0
-            real_wait = scheduler._stop_event.wait
-
-            def counting_wait(t=None):
-                scheduler._test_idle_count += 1
-                return real_wait(t)
-
-            scheduler._stop_event.wait = counting_wait
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if scheduler._test_idle_count >= cycles:
-                return True
-            time.sleep(0.01)
-        return False
 
 
 class SelectionTest(SchedulerTestBase):
@@ -230,6 +136,45 @@ class LifecycleTest(SchedulerTestBase):
             scheduler.stop()
         self.assertEqual(self.store.get_card(first["id"])["exit_status"],
                          "failed")
+
+    def test_lifecycle_moves_publish_card_moved_on_board_channel(self):
+        # One card per lifecycle outcome: complete -> done, stopped ->
+        # failed, failed -> failed. Every scheduler move must publish
+        # card_moved on the board channel with the API-layer payload
+        # shape ({"card": ...}).
+        done_card = self.make_todo("done card", position=1.0)
+        stopped_card = self.make_todo("stopped card", position=2.0)
+        failed_card = self.make_todo("failed card", position=3.0)
+        queue_ = self.subscribe_board()
+        runner = FakeRunner([FakeResult("complete"), FakeResult("stopped"),
+                             FakeResult("failed", error="boom")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(failed_card["id"])["column"]
+                == "failed"))
+        finally:
+            scheduler.stop()
+        events = self.collect_board_events(queue_)
+        moved = [e for e in events if e["type"] == "card_moved"]
+        by_id = {e["payload"]["card"]["id"]: e["payload"]["card"]
+                 for e in moved}
+        self.assertEqual(set(by_id), {done_card["id"], stopped_card["id"],
+                                      failed_card["id"]})
+        # The wip move and the terminal move both published for each
+        # card; the terminal payload carries the final column.
+        self.assertEqual(by_id[done_card["id"]]["column"], "done")
+        self.assertEqual(by_id[stopped_card["id"]]["column"], "failed")
+        self.assertEqual(by_id[failed_card["id"]]["column"], "failed")
+        for card_id in (done_card["id"], stopped_card["id"],
+                        failed_card["id"]):
+            columns = sorted(e["payload"]["card"]["column"]
+                             for e in moved
+                             if e["payload"]["card"]["id"] == card_id)
+            self.assertEqual(columns, ["failed", "wip"]
+                             if card_id != done_card["id"]
+                             else ["done", "wip"])
 
     def test_runner_exception_is_reported_as_failure(self):
         card = self.make_todo("explodes")
@@ -447,6 +392,20 @@ class RecoverTest(SchedulerTestBase):
         history = self.store.card_history(stale["id"])
         self.assertEqual(history[-1]["reason"], "recovery")
         self.assertEqual(self.store.get_card(fresh["id"])["column"], "todo")
+
+    def test_recover_publishes_card_moved_on_board_channel(self):
+        stale = self.make_todo("stale")
+        self.store.move_card(stale["id"], "wip", reason="scheduler")
+        queue_ = self.subscribe_board()
+        scheduler = Scheduler(self.store, FakeRunner([]))
+        recovered = scheduler.recover()
+        self.assertEqual(recovered, [stale["id"]])
+        events = self.collect_board_events(queue_)
+        moved = [e for e in events if e["type"] == "card_moved"]
+        self.assertEqual(len(moved), 1)
+        card = moved[0]["payload"]["card"]
+        self.assertEqual(card["id"], stale["id"])
+        self.assertEqual(card["column"], "failed")
 
     def test_recover_with_no_wip_cards_is_a_noop(self):
         self.make_todo("todo card")
