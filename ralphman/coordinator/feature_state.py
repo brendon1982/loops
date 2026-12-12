@@ -14,6 +14,8 @@ through ``self``.
 
 from __future__ import annotations
 
+import logging
+
 try:
     from ralphman import events_log
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -21,6 +23,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 from .constants import RECOVERY_ERROR
 from .publishing import publish_interrupted, publish_reviewable
+
+logger = logging.getLogger("ralphman.coordinator")
 
 
 class FeatureStateMixin:
@@ -76,7 +80,10 @@ class FeatureStateMixin:
         try:
             events_log.reset_lagging_cursors()
         except Exception:  # noqa: BLE001 - hygiene is best-effort
-            pass
+            # Goal 77: best-effort stays, but log at debug so the
+            # skipped hygiene pass is findable.
+            logger.debug("coordinator: lagging-cursor reset failed",
+                         exc_info=True)
 
     # -- scheduler hooks (cheap; called inline on the scheduler thread) --------
 
@@ -96,6 +103,11 @@ class FeatureStateMixin:
         try:
             feature = self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - the feature may be gone
+            # Goal 77: the swallow stays (the feature may legitimately
+            # be gone), but log with the feature id so a real store
+            # failure is diagnosable.
+            logger.warning("coordinator: on_card_done could not load "
+                           "feature %s", feature_id, exc_info=True)
             return
         if feature["status"] != "running":
             return
@@ -120,6 +132,11 @@ class FeatureStateMixin:
         try:
             self.store.update_feature(feature_id, needs_attention=1)
         except Exception:  # noqa: BLE001 - the feature may be gone
+            # Goal 77: the swallow stays, but log with the feature id —
+            # a failed attention flag is exactly what needs to be
+            # visible after the fact.
+            logger.warning("coordinator: on_card_failed could not flag "
+                           "feature %s", feature_id, exc_info=True)
             return
 
     def refresh_attention(self) -> None:
@@ -265,6 +282,9 @@ class FeatureStateMixin:
         try:
             feature = self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - the feature may be gone
+            # Goal 77: the swallow stays, but log with the feature id.
+            logger.warning("coordinator: attention note could not load "
+                           "feature %s", feature_id, exc_info=True)
             return
         description = feature["description"] or ""
         marker = "[attention]"

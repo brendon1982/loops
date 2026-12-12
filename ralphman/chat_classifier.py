@@ -38,6 +38,7 @@ Design notes
 
 from __future__ import annotations
 
+import logging
 import re
 import sys
 
@@ -52,6 +53,8 @@ MAX_CLASSIFY_CONTENT_CHARS = 2000
 #: Response token cap for the one-shot title call. A title is a few
 #: tokens; the cap only bounds a misbehaving model.
 CLASSIFY_MAX_TOKENS = 64
+
+logger = logging.getLogger("ralphman.chat-classifier")
 
 CLASSIFY_PROMPT = (
     "Give this conversation a short title (max ~6 words, no quotes). "
@@ -197,6 +200,10 @@ def maybe_classify_chat(store, chat_id: str, settings: dict = None) -> bool:
     try:
         chat = store.get_chat(chat_id)
     except Exception:  # noqa: BLE001 - a vanished chat is not an error
+        # Goal 77: the swallow stays (a vanished chat is expected), but
+        # log at debug so an unexpected store failure is findable.
+        logger.debug("classifier: chat %s not loadable; skipping",
+                     chat_id, exc_info=True)
         return False
     if store.is_classified(chat_id) or not is_default_title(chat.get("title")):
         return False

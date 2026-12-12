@@ -44,6 +44,7 @@ the entry point for tests and manual use.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -63,6 +64,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
     from threaded_service import ThreadedService
+
+logger = logging.getLogger("ralphman.log-exporter")
 
 #: How long the exporter thread sleeps between flush passes.
 POLL_INTERVAL = 2.0
@@ -197,6 +200,11 @@ class LogExporter(ThreadedService):
             try:
                 exported += self._flush_goal_db(goal_db, card)
             except Exception:  # noqa: BLE001 - retry on the next pass
+                # Goal 77: the retry stays, but log so a persistently
+                # failing goal db is diagnosable.
+                logger.warning("log exporter: flush failed for goal db %s; "
+                               "will retry on the next pass",
+                               goal_db, exc_info=True)
                 continue
         return exported
 

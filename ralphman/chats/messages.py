@@ -11,6 +11,7 @@ plumbing they rely on. Behaviour is unchanged from the former single-module
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
@@ -23,6 +24,8 @@ from .base import (
     sqlite_conn,
     _message_from_row,
 )
+
+logger = logging.getLogger("ralphman.chats.messages")
 
 
 class MessageOperations:
@@ -212,7 +215,10 @@ class MessageOperations:
                 # A flush must never kill the timer thread (which would
                 # silently drop the time bound); swallow and retry next
                 # tick. _flush_commits already tolerates sqlite errors.
-                pass
+                # Goal 77: the retry stays, but the error is logged so a
+                # persistently failing flush is diagnosable.
+                logger.warning("message flush timer: flush failed, "
+                               "will retry next tick", exc_info=True)
 
     def _flush_commits(self) -> None:
         """Commit every cached connection and reset the write counter.

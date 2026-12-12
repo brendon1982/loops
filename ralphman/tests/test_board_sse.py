@@ -384,8 +384,12 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
             self.assertTrue(self._wait_subscribed("board"))
             board_api._publish_pipeline(feature["id"], "pipeline_step",
                                         {"step": "plan"})
+            # Wait for BOTH the feature overlay and the mirrored board
+            # base layer: the overlay is published first, so waiting
+            # only for it can race the board event's delivery.
             self.assertTrue(self._wait_for(
-                lambda: b"event: pipeline_step" in wfile.getvalue(),
+                lambda: b"event: pipeline_step" in wfile.getvalue()
+                and b'"channel": "board"' in wfile.getvalue(),
                 timeout=10.0))
         finally:
             sse.sse_shutdown.set()

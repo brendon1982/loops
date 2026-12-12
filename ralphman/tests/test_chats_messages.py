@@ -8,8 +8,10 @@ Shared fixtures live in ``chats_helpers.py``.
 Run with:  python -m unittest ralphman.tests.test_chats_messages -v
 """
 
+import logging
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -111,6 +113,60 @@ class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
         self.store.clear_messages(chat["id"])
         self.assertEqual(self.store.list_messages(chat["id"]), [])
         self.assertEqual(self.store.get_chat(chat["id"])["title"], "Keep")
+
+    def test_flush_timer_logs_and_survives_a_failing_flush(self):
+        """Goal 77: a failing flush is logged and the timer keeps retrying."""
+        import threading
+
+        store = ChatStore(self.catalogue,
+                          journal_mode=self.template_journal_mode,
+                          flush_interval=0.01)
+        original_flush = store._flush_commits
+        calls = []
+
+        def failing_flush():
+            calls.append(1)
+            raise RuntimeError("flush exploded")
+
+        store._flush_commits = failing_flush
+        store._pending_writes = 1
+        # Capture records via a handler attached to the logger: the
+        # timer thread emits from another thread, and assertLogs.output
+        # is formatted text that races the thread, while the handler
+        # sees the LogRecord objects directly.
+        records = []
+
+        class _Collector(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+
+        logger_obj = logging.getLogger("ralphman.chats.messages")
+        collector = _Collector()
+        logger_obj.addHandler(collector)
+        timer = threading.Thread(target=store._flush_timer_loop,
+                                 daemon=True)
+        try:
+            timer.start()
+            deadline = time.time() + 5.0
+            while time.time() < deadline and len(calls) < 2:
+                time.sleep(0.01)
+            # The retry behavior is intact: the timer ticked again after
+            # the first failure instead of dying.
+            self.assertGreaterEqual(len(calls), 2)
+            self.assertTrue(timer.is_alive())
+            # The message names the failure; the traceback (exc_info)
+            # carries the "flush exploded" text.
+            self.assertTrue(any("flush failed" in r.getMessage()
+                                for r in records))
+            self.assertTrue(any(r.exc_info is not None
+                                and "flush exploded" in
+                                str(r.exc_info[1]) for r in records))
+        finally:
+            logger_obj.removeHandler(collector)
+            store._closed = True
+            store._flush_commits = original_flush
+            timer.join(timeout=5)
+            store.close()
 
     def test_message_database_is_sqlite(self):
         chat = self.store.create_chat()

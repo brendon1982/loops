@@ -235,6 +235,59 @@ class TurnManagerTest(unittest.TestCase):
         self.manager.wait_all(timeout=5)
         self.assertEqual(errors, [])
 
+    # -- goal 77: swallowed failures are logged ---------------------------
+
+    def test_failing_completion_callback_is_logged(self):
+        # A broken on_complete callback must not crash the worker, but
+        # the failure is logged with the chat id (goal 77).
+        def boom_callback(chat_id, turn):
+            raise RuntimeError("callback exploded")
+
+        self.manager.on_complete(self.chat["id"], boom_callback)
+        with self.assertLogs("ralphman.turns", level="WARNING") as logs:
+            self.manager.start_turn(
+                self.chat["id"],
+                lambda t: t.__setattr__("state", "completed"))
+            self.manager.wait_all(timeout=5)
+        self.assertTrue(any("callback exploded" in line
+                            or "callback failed" in line
+                            for line in logs.output))
+
+    def test_worker_crash_is_logged_with_traceback(self):
+        # The worker keeps its state/error behavior, but the crash is
+        # logged at ERROR with the full traceback (goal 77).
+        def boom(*args, **kwargs):
+            raise RuntimeError("model exploded")
+
+        with self.assertLogs("ralphman.turns", level="ERROR") as logs:
+            self.manager.start_turn(self.chat["id"], lambda t: self._body(
+                t, boom, []))
+            self.manager.wait_all(timeout=5)
+        turn = self.manager.get_turn(self.chat["id"])
+        self.assertEqual(turn.state, "error")
+        self.assertIn("model exploded", turn.error)
+        self.assertTrue(any("crashed" in line for line in logs.output))
+
+    def test_failing_on_error_publisher_is_logged(self):
+        # A broken on_error publisher must not crash the worker, but
+        # the failure is logged with the chat id (goal 77).
+        def boom(*args, **kwargs):
+            raise RuntimeError("worker exploded")
+
+        def bad_publisher(turn, message):
+            raise RuntimeError("publisher exploded")
+
+        with self.assertLogs("ralphman.turns", level="WARNING") as logs:
+            self.manager.start_turn(
+                self.chat["id"], lambda t: self._body(t, boom, []),
+                on_error=bad_publisher)
+            self.manager.wait_all(timeout=5)
+        turn = self.manager.get_turn(self.chat["id"])
+        self.assertEqual(turn.state, "error")
+        self.assertTrue(any("publisher exploded" in line
+                            or "on_error publisher failed" in line
+                            for line in logs.output))
+
     def test_cancel_all_and_running_chats(self):
         release = threading.Event()
 

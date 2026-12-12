@@ -276,6 +276,11 @@ class Scheduler:
         try:
             return self.order_key(card)
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            # Goal 77: the fallback stays, but a broken hook is logged
+            # so the silent reorder is diagnosable.
+            logger.warning("scheduler: order_key hook failed for card %s; "
+                           "falling back to position",
+                           card.get("id"), exc_info=True)
             return (card["position"], card["id"])
 
     def _eligible(self, card: dict) -> bool:
@@ -288,6 +293,11 @@ class Scheduler:
         try:
             return bool(self.eligibility(card))
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            # Goal 77: a broken hook silently skipping cards looks like
+            # "the board is flaky" — log it with the card id.
+            logger.warning("scheduler: eligibility hook failed for card %s; "
+                           "treating card as not eligible",
+                           card.get("id"), exc_info=True)
             return False
 
     def _run_card(self, card: dict) -> None:

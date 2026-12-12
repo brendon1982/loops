@@ -21,12 +21,19 @@ clear :class:`chats.ChatStoreClosedError` instead of hitting a closed
 database (the worker catches it and logs).
 
 Stdlib only.
+
+Logging discipline (goal 77): no exception is swallowed without a log
+record — best-effort paths log at debug, unexpected failures log at
+warning/error with ``exc_info=True``.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
+
+logger = logging.getLogger("ralphman.turns")
 
 #: Set by ``processes.shutdown_all()`` before cancelling turns. Turn
 #: workers treat it like cancellation (checked alongside ``turn.cancel``)
@@ -80,7 +87,10 @@ class TurnManager:
             try:
                 callback(chat_id, turn)
             except BaseException:  # noqa: BLE001 - never crash the worker
-                pass
+                # Goal 77: the swallow stays, but the failure is logged
+                # so a broken callback is diagnosable after the fact.
+                logger.warning("turn completion callback failed for chat %s",
+                               chat_id, exc_info=True)
 
     def start_turn(self, chat_id: str, run, on_error=None) -> Turn:
         """Spawn ``run(turn)`` on a worker thread for ``chat_id``.
@@ -105,6 +115,10 @@ class TurnManager:
             try:
                 run(turn)
             except BaseException as exc:  # noqa: BLE001 - reported via state
+                # Goal 77: keep the state/error behavior, but log the
+                # full traceback — ``str(exc)`` alone loses it.
+                logger.error("turn worker for chat %s crashed", chat_id,
+                             exc_info=True)
                 turn.error = str(exc) or exc.__class__.__name__
                 turn.state = "error"
                 # Publish a terminal event so clients are never left
@@ -114,7 +128,9 @@ class TurnManager:
                     try:
                         on_error(turn, turn.error)
                     except BaseException:  # noqa: BLE001 - never crash worker
-                        pass
+                        logger.warning(
+                            "turn on_error publisher failed for chat %s",
+                            chat_id, exc_info=True)
             finally:
                 # Goal 29: fire the chat's completion callbacks (the
                 # watch dispatcher delivers queued notifications here)

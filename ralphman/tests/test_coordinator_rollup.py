@@ -338,6 +338,40 @@ class RoundCapTest(CoordinatorTestBase):
             self.make_card(other["id"])))
 
 
+class HookLoggingTest(CoordinatorTestBase):
+    """Goal 77: scheduler-hook store failures are logged, not swallowed."""
+
+    def test_on_card_done_missing_feature_logs_warning(self):
+        # A card whose feature is gone must not crash the hook, but the
+        # failure is logged with the feature id.
+        # create_card validates the feature id, so the card is created
+        # against a real feature that is then deleted underneath the
+        # hook — the store lookup fails exactly like a vanished feature.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="done")
+        with self.store._board() as conn:
+            conn.execute("DELETE FROM features WHERE id = ?",
+                         (feature["id"],))
+        with self.assertLogs("ralphman.coordinator", level="WARNING") as logs:
+            self.coordinator.on_card_done(card)
+        self.assertTrue(any(feature["id"] in line
+                            for line in logs.output))
+
+    def test_on_card_failed_missing_feature_logs_warning(self):
+        # create_card validates the feature id, so the card is created
+        # against a real feature that is then deleted underneath the
+        # hook — the store lookup fails exactly like a vanished feature.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="failed")
+        with self.store._board() as conn:
+            conn.execute("DELETE FROM features WHERE id = ?",
+                         (feature["id"],))
+        with self.assertLogs("ralphman.coordinator", level="WARNING") as logs:
+            self.coordinator.on_card_failed(card)
+        self.assertTrue(any(feature["id"] in line
+                            for line in logs.output))
+
+
 class FailureFlagTest(CoordinatorTestBase):
     def test_goal_failure_flags_attention_and_flag_clears(self):
         feature = self.make_feature()

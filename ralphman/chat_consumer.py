@@ -176,6 +176,10 @@ class ChatConsumer(ThreadedService):
             import chat_api
             return chat_api.get_settings()
         except Exception:  # noqa: BLE001 - defaults are fine
+            # Goal 77: the fallback stays, but log at debug so a broken
+            # settings import is findable.
+            logger.debug("chat consumer: settings lookup failed; "
+                         "using defaults", exc_info=True)
             return {}
 
     def _log(self):

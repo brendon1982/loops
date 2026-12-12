@@ -77,6 +77,24 @@ When a goal says "pure refactor", all of the following must hold:
 - Use the project's test runner (`run_tests.py` / `run_tests_parallel.py`)
   rather than ad-hoc invocations when running the full suite.
 
+## Failure-logging discipline (goal 77)
+
+- **Never swallow an exception without logging it.** Every `except`
+  that discards the exception (bare `pass`, or `return False/None`)
+  must emit a log record so the failure is diagnosable after the fact.
+- **Best-effort paths log at debug** — deliberate fallbacks (a failed
+  publish, a hygiene sweep, a settings lookup) stay silent to the user
+  but must be findable in the log: `logger.debug(..., exc_info=True)`.
+- **Unexpected failures log at warning/error with `exc_info=True`** —
+  a broken hook, a crashed worker, a store error on a path that should
+  not fail. Include the identifying id (chat, card, feature) in the
+  message.
+- **Logging never changes control flow**: a converted site keeps its
+  existing swallow / retry / return behavior; only the log record is
+  added. Never convert a deliberate best-effort swallow into a re-raise.
+- Rollback-on-error paths that re-raise are *not* swallows and need no
+  log record (the re-raise is the report).
+
 ## Commit hygiene
 
 - Commit **only when the goal is fully achieved and verified** — never

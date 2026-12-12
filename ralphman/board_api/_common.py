@@ -7,6 +7,7 @@ helpers, and the query-string parser used by the route handlers.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 
@@ -78,6 +79,9 @@ def _publish_board(event_type: str, payload: dict) -> None:
     events_log.publish(BOARD_CHANNEL, event_type, payload)
 
 
+logger = logging.getLogger("ralphman.board_api")
+
+
 def _card_channel(card_id: str) -> str:
     return CARD_CHANNEL_PREFIX + card_id
 
@@ -97,7 +101,10 @@ def _publish_goal_transition(card_id: str) -> None:
         events_log.publish_transition(
             events_log.GOAL_TRANSITION_TOPIC, {"cardId": card_id})
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        pass
+        # Goal 77: best-effort stays, but log at debug so a failed
+        # publish is findable without being noisy.
+        logger.debug("goal transition publish failed for card %s",
+                     card_id, exc_info=True)
 
 
 def _publish_feature_transition(feature_id: str) -> None:
@@ -109,7 +116,9 @@ def _publish_feature_transition(feature_id: str) -> None:
         events_log.publish_transition(
             events_log.FEATURE_TRANSITION_TOPIC, {"featureId": feature_id})
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        pass
+        # Goal 77: same best-effort contract — log at debug.
+        logger.debug("feature transition publish failed for feature %s",
+                     feature_id, exc_info=True)
 
 
 def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:

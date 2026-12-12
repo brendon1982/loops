@@ -59,6 +59,42 @@ class SelectionTest(SchedulerTestBase):
         self.assertIsNotNone(finished["finished_at"])
 
 
+class HookLoggingTest(SchedulerTestBase):
+    """Goal 77: a raising scheduler hook is logged, not swallowed."""
+
+    def test_raising_eligibility_hook_logs_warning_with_card_id(self):
+        card = self.make_todo("hooked", position=1.0)
+
+        def bad_hook(c):
+            raise RuntimeError("eligibility exploded")
+
+        scheduler = Scheduler(self.store, FakeRunner([]),
+                              eligibility=bad_hook)
+        with self.assertLogs("ralphman.scheduler", level="WARNING") as logs:
+            self.assertFalse(scheduler._eligible(card))
+        self.assertTrue(any(card["id"] in line
+                            for line in logs.output))
+        self.assertTrue(any("eligibility exploded" in line
+                            for line in logs.output))
+
+    def test_raising_order_key_hook_logs_warning_and_falls_back(self):
+        card = self.make_todo("hooked", position=2.0)
+
+        def bad_hook(c):
+            raise RuntimeError("order exploded")
+
+        scheduler = Scheduler(self.store, FakeRunner([]),
+                              order_key=bad_hook)
+        with self.assertLogs("ralphman.scheduler", level="WARNING") as logs:
+            key = scheduler._order_key(card)
+        # The fallback keeps the control flow: position-based ordering.
+        self.assertEqual(key, (card["position"], card["id"]))
+        self.assertTrue(any(card["id"] in line
+                            for line in logs.output))
+        self.assertTrue(any("order exploded" in line
+                            for line in logs.output))
+
+
 class LifecycleTest(SchedulerTestBase):
     def test_complete_moves_card_to_done(self):
         card = self.make_todo("done card")

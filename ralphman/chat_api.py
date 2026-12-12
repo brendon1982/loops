@@ -8,6 +8,7 @@ through ``paths``; turns run on the shared turn manager.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from urllib.parse import unquote
 
@@ -21,6 +22,8 @@ import turns as turn_manager_module
 
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = turn_manager_module.TurnBusyError
+
+logger = logging.getLogger("ralphman.chat-api")
 
 
 def list_chats() -> list[dict]:
@@ -77,6 +80,10 @@ def _mark_compacted_messages(store, chat_id: str,
     try:
         compactions = store.list_compactions(chat_id)
     except Exception:  # noqa: BLE001 - no compactions: no flags
+        # Goal 77: the fallback stays (no flags rather than a broken
+        # chat view), but log so an unreadable table is diagnosable.
+        logger.debug("chat view: compaction lookup failed for chat %s",
+                     chat_id, exc_info=True)
         return
     compacted_ids = set()
     for compaction in compactions or []:

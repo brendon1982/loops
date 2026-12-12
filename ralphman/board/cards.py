@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 
@@ -13,6 +14,9 @@ from ._common import (
     CardNotFoundError,
     goal_db_path,
 )
+
+
+logger = logging.getLogger("ralphman.board")
 
 
 class CardsMixin:
@@ -63,6 +67,10 @@ class CardsMixin:
                 import ralphman.settings as loop_settings
             return str(loop_settings.LEGACY_LOOP_PROMPT).strip()
         except Exception:  # noqa: BLE001 - seeding must never fail
+            # Goal 77: the fallback stays, but log at debug so the
+            # skipped legacy check is findable.
+            logger.debug("board seed: legacy loop prompt unavailable",
+                         exc_info=True)
             return None
 
     @staticmethod
@@ -83,10 +91,16 @@ class CardsMixin:
                 return str(loop_settings.default_settings()
                            .get("loopPrompt") or "").strip()
         except Exception:  # noqa: BLE001 - seeding must never fail
+            # Goal 77: the fallback chain stays, but each hop logs at
+            # debug so a broken settings path is findable.
+            logger.debug("board seed: loopPrompt setting unavailable",
+                         exc_info=True)
             try:
                 from shared.prompts import DEFAULT_PROMPT
                 return DEFAULT_PROMPT.strip()
             except Exception:  # noqa: BLE001
+                logger.debug("board seed: default prompt module "
+                             "unavailable", exc_info=True)
                 return ""
 
     # -- card CRUD ----------------------------------------------------------

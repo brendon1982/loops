@@ -20,6 +20,7 @@ throwaway board database via ``events_log.set_default_log``.
 Run with:  python -m unittest ralphman.tests.test_chat_classifier -v
 """
 
+import logging
 import os
 import shutil
 import sys
@@ -433,6 +434,34 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertTrue(chat_classifier.is_default_title("Chat 3"))
         self.assertTrue(chat_classifier.is_default_title(""))
         self.assertFalse(chat_classifier.is_default_title("Real Title"))
+
+    def test_vanished_chat_logs_debug_and_returns_false(self):
+        """Goal 77: the vanished-chat swallow logs at debug and returns
+        False — the control flow is unchanged, only a record is added."""
+        store = paths.get_chat_store()
+        records = []
+
+        class _Collector(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+
+        # Note the hyphen in the logger name ("ralphman.chat-classifier").
+        logger_obj = logging.getLogger("ralphman.chat-classifier")
+        collector = _Collector()
+        logger_obj.addHandler(collector)
+        # The logger's effective level would filter DEBUG before the
+        # handler sees it; drop it to DEBUG for the test and restore.
+        original_level = logger_obj.level
+        logger_obj.setLevel(logging.DEBUG)
+        try:
+            result = chat_classifier.maybe_classify_chat(store, "no-such-chat")
+        finally:
+            logger_obj.removeHandler(collector)
+            logger_obj.setLevel(original_level)
+        self.assertFalse(result)
+        self.assertTrue(any("no-such-chat" in r.getMessage()
+                            for r in records))
+        self.assertTrue(all(r.levelno == logging.DEBUG for r in records))
 
 
 if __name__ == "__main__":
