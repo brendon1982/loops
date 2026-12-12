@@ -18,7 +18,10 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
-               "searchLineMaxChars", "compactAtPercent", "promptFileLimit")
+               "searchLineMaxChars", "compactAtPercent", "promptFileLimit",
+               "codeToolsMaxFileSize", "codeOutlineMaxEntries",
+               "codeFindDefMaxResults", "codeFindDefMaxBytes",
+               "codeFindNodeMaxResults", "codeEditNodeMaxReplacements")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -139,6 +142,12 @@ def validate_settings(data) -> dict:
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
 
+    for field in ("codeToolsEnabled", "codeToolsDryRunDefault"):
+        value = data.get(field, result[field])
+        if not isinstance(value, bool):
+            raise ValueError("%s must be true or false." % field)
+        result[field] = value
+
     chat_prompt = data.get("chatSystemPrompt", result["chatSystemPrompt"])
     if not isinstance(chat_prompt, str):
         raise ValueError("Chat system prompt must be a string.")
@@ -240,4 +249,16 @@ def validate_settings(data) -> dict:
         raise ValueError("Search max matches must be at least 1.")
     if result["searchLineMaxChars"] < 50:
         raise ValueError("Search line max chars must be at least 50.")
+    if result["codeToolsMaxFileSize"] < 1:
+        raise ValueError("Code tools max file size must be at least 1.")
+    if result["codeOutlineMaxEntries"] < 1:
+        raise ValueError("Code outline max entries must be at least 1.")
+    if result["codeFindDefMaxResults"] < 1:
+        raise ValueError("Code find-def max results must be at least 1.")
+    if result["codeFindDefMaxBytes"] < 500:
+        raise ValueError("Code find-def max bytes must be at least 500.")
+    if result["codeFindNodeMaxResults"] < 1:
+        raise ValueError("Code find-node max results must be at least 1.")
+    if result["codeEditNodeMaxReplacements"] < 1:
+        raise ValueError("Code edit-node max replacements must be at least 1.")
     return result

@@ -41,6 +41,15 @@ function createSettingsModule(deps) {
     settingSearchContextLines: byId("setting-search-context-lines"),
     settingSearchMaxMatches: byId("setting-search-max-matches"),
     settingSearchLineMaxChars: byId("setting-search-line-max-chars"),
+    settingCodeToolsEnabled: byId("setting-code-tools-enabled"),
+    settingCodeToolsMaxFileSize: byId("setting-code-tools-max-file-size"),
+    settingCodeOutlineMaxEntries: byId("setting-code-outline-max-entries"),
+    settingCodeFindDefMaxResults: byId("setting-code-find-def-max-results"),
+    settingCodeFindDefMaxBytes: byId("setting-code-find-def-max-bytes"),
+    settingCodeFindNodeMaxResults: byId("setting-code-find-node-max-results"),
+    settingCodeToolsDryRunDefault: byId("setting-code-tools-dry-run-default"),
+    settingCodeEditNodeMaxReplacements: byId(
+      "setting-code-edit-node-max-replacements"),
     settingInterval: byId("setting-interval"),
     settingVerbose: byId("setting-verbose"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
@@ -97,6 +106,15 @@ function createSettingsModule(deps) {
     ["settingSearchContextLines", "searchContextLines", "number"],
     ["settingSearchMaxMatches", "searchMaxMatches", "number"],
     ["settingSearchLineMaxChars", "searchLineMaxChars", "number"],
+    ["settingCodeToolsEnabled", "codeToolsEnabled", "bool"],
+    ["settingCodeToolsMaxFileSize", "codeToolsMaxFileSize", "number"],
+    ["settingCodeOutlineMaxEntries", "codeOutlineMaxEntries", "number"],
+    ["settingCodeFindDefMaxResults", "codeFindDefMaxResults", "number"],
+    ["settingCodeFindDefMaxBytes", "codeFindDefMaxBytes", "number"],
+    ["settingCodeFindNodeMaxResults", "codeFindNodeMaxResults", "number"],
+    ["settingCodeToolsDryRunDefault", "codeToolsDryRunDefault", "bool"],
+    ["settingCodeEditNodeMaxReplacements",
+      "codeEditNodeMaxReplacements", "number"],
     ["settingInterval", "interval", "number"],
     ["settingVerbose", "verbose", "bool"],
     ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
@@ -140,6 +158,21 @@ function createSettingsModule(deps) {
     el.settingSearchContextLines.value = String(settings.searchContextLines);
     el.settingSearchMaxMatches.value = String(settings.searchMaxMatches);
     el.settingSearchLineMaxChars.value = String(settings.searchLineMaxChars);
+    el.settingCodeToolsEnabled.checked = Boolean(settings.codeToolsEnabled);
+    el.settingCodeToolsMaxFileSize.value =
+      String(settings.codeToolsMaxFileSize);
+    el.settingCodeOutlineMaxEntries.value =
+      String(settings.codeOutlineMaxEntries);
+    el.settingCodeFindDefMaxResults.value =
+      String(settings.codeFindDefMaxResults);
+    el.settingCodeFindDefMaxBytes.value =
+      String(settings.codeFindDefMaxBytes);
+    el.settingCodeFindNodeMaxResults.value =
+      String(settings.codeFindNodeMaxResults);
+    el.settingCodeToolsDryRunDefault.checked =
+      Boolean(settings.codeToolsDryRunDefault);
+    el.settingCodeEditNodeMaxReplacements.value =
+      String(settings.codeEditNodeMaxReplacements);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
@@ -410,6 +443,15 @@ function createSettingsModule(deps) {
       searchContextLines: Number(el.settingSearchContextLines.value),
       searchMaxMatches: Number(el.settingSearchMaxMatches.value),
       searchLineMaxChars: Number(el.settingSearchLineMaxChars.value),
+      codeToolsEnabled: el.settingCodeToolsEnabled.checked,
+      codeToolsMaxFileSize: Number(el.settingCodeToolsMaxFileSize.value),
+      codeOutlineMaxEntries: Number(el.settingCodeOutlineMaxEntries.value),
+      codeFindDefMaxResults: Number(el.settingCodeFindDefMaxResults.value),
+      codeFindDefMaxBytes: Number(el.settingCodeFindDefMaxBytes.value),
+      codeFindNodeMaxResults: Number(el.settingCodeFindNodeMaxResults.value),
+      codeToolsDryRunDefault: el.settingCodeToolsDryRunDefault.checked,
+      codeEditNodeMaxReplacements: Number(
+        el.settingCodeEditNodeMaxReplacements.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
@@ -516,6 +558,24 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.searchLineMaxChars) || data.searchLineMaxChars < 50) {
       return "Search line max chars must be at least 50.";
+    }
+    if (!Number.isInteger(data.codeToolsMaxFileSize) || data.codeToolsMaxFileSize < 1) {
+      return "Code tools max file size must be at least 1.";
+    }
+    if (!Number.isInteger(data.codeOutlineMaxEntries) || data.codeOutlineMaxEntries < 1) {
+      return "Code outline max entries must be at least 1.";
+    }
+    if (!Number.isInteger(data.codeFindDefMaxResults) || data.codeFindDefMaxResults < 1) {
+      return "Code find-def max results must be at least 1.";
+    }
+    if (!Number.isInteger(data.codeFindDefMaxBytes) || data.codeFindDefMaxBytes < 500) {
+      return "Code find-def max bytes must be at least 500.";
+    }
+    if (!Number.isInteger(data.codeFindNodeMaxResults) || data.codeFindNodeMaxResults < 1) {
+      return "Code find-node max results must be at least 1.";
+    }
+    if (!Number.isInteger(data.codeEditNodeMaxReplacements) || data.codeEditNodeMaxReplacements < 1) {
+      return "Code edit-node max replacements must be at least 1.";
     }
     if (!Number.isFinite(data.interval) || data.interval < 0) {
       return "Interval must be at least 0.";

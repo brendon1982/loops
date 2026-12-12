@@ -38,6 +38,7 @@ def _code_dispatch(
     code_find_node_max_results: int | None = None,
     code_edit_node_max_replacement_lines: int | None = None,
     code_dry_run_default: bool | None = None,
+    code_tools_enabled: bool = True,
 ) -> ToolOutcome | None:
     """Dispatch one ``code_*`` tool call; ``None`` for other names.
 
@@ -48,6 +49,18 @@ def _code_dispatch(
     module's hard-coded default, so direct callers and tests are
     unaffected.
     """
+    if name.startswith("code_") and not code_tools_enabled:
+        return ToolOutcome(
+            result=("The code tools are disabled (codeToolsEnabled is "
+                    "false). Enable them in the settings to use "
+                    "%s." % name),
+            exit_code=None,
+            duration_s=0.0,
+            timed_out=False,
+            command=f"{name} (disabled)",
+            metadata={"tool": name, "disabled": True},
+        )
+
     if name == "code_outline":
         path = str(arguments.get("path", ""))
         result = code_outline(

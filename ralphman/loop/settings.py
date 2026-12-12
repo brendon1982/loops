@@ -95,6 +95,30 @@ class Settings:
     #: Per-line truncation threshold for ``search_file`` output
     #: (``searchLineMaxChars``).
     search_line_max_chars: int = MAX_LINE_CHARS
+    #: Master on/off for the ``code_*`` tools (``codeToolsEnabled``);
+    #: when false the tools report a clear "disabled" error.
+    code_tools_enabled: bool = True
+    #: Byte size above which ``code_*`` tools skip parsing a file
+    #: (``codeToolsMaxFileSize``).
+    code_tools_max_file_size: int = 1_000_000
+    #: Cap on definitions returned by ``code_outline``
+    #: (``codeOutlineMaxEntries``).
+    code_outline_max_entries: int = 50
+    #: Cap on matches returned by ``code_find_def``
+    #: (``codeFindDefMaxResults``).
+    code_find_def_max_results: int = 20
+    #: Output byte budget for ``code_find_def`` (``codeFindDefMaxBytes``).
+    code_find_def_max_bytes: int = 102_400
+    #: Cap on matches returned by ``code_find_node``
+    #: (``codeFindNodeMaxResults``).
+    code_find_node_max_results: int = 20
+    #: When true, ``code_edit_node``/``code_wrap_node`` default to
+    #: dry-run mode (``codeToolsDryRunDefault``); the model can override
+    #: per call.
+    code_tools_dry_run_default: bool = False
+    #: Cap on lines in ``new_text`` for ``code_edit_node``
+    #: (``codeEditNodeMaxReplacements``).
+    code_edit_node_max_replacements: int = 50
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
     #: head+tail-cuts the record to this limit.

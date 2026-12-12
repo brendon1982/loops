@@ -1,88 +1,119 @@
-# Goal: Register the `code_*` tools and update prompt guidance
+# Goal: Surface code-tools settings through the settings system
 
-Register all six Tree-sitter code tools in the agent's tool
-registries and update the prompt files with tool-selection guidance.
-This goal modifies existing wiring (registries, prompt) — that is its
-explicit purpose — but must not change the behavior of any existing
-tool.
+Add settings for the Tree-sitter code tools, following the existing
+three-channel pattern (settings defaults → loop settings dataclass →
+CLI flags/env vars). This goal modifies existing settings wiring —
+that is its explicit purpose — but must not change the behavior of any
+existing tool or setting.
 
 ## Prerequisites
 
-All of goals 33-39 and 42 must be complete: the foundation, all six
-tools (`code_outline`, `code_symbol_at`, `code_find_def`,
-`code_find_node`, `code_edit_node`, `code_wrap_node`), and the
-settings wiring exist, are tested, and pass the full suite.
-Verify this first: run the full test suite and confirm the
-`tests/test_code_tools_*.py` files all exist and pass. If any are
-missing or failing, write the blocker to PROGRESS.md and output
-`<promise>BLOCKED</promise>`.
+Goal 33 (foundation) must be complete: the `tools/code/` package
+exists with the parser cache, language registry, and adapter. The
+code-tools modules (goals 34-39) may or may not be complete yet —
+this goal adds the settings infrastructure they will consume. If the
+foundation is not complete, write the blocker to PROGRESS.md and
+output `<promise>BLOCKED</promise>`.
 
-## What to do
+## Settings to add
 
-### 1. Register the tools
+All settings go under a new **"Code tools"** section in the settings
+UI (separate from the existing "Tool limits" section to avoid noise).
+Each setting must have:
+- A key in `DEFAULTS` in `ralphman/settings/defaults.py`
+- A matching field in `ralphman/loop/settings.py` (the `Settings`
+  dataclass)
+- A matching CLI flag + env var in `ralph/cli.py`
+- Validation in `ralphman/settings/validation.py` (or wherever the
+  existing validation lives)
+- The parity test (`ralphman/tests/test_settings_parity.py`) must
+  pass — every key must exist in all three channels.
 
-- Add the six `TOOL_SPEC` imports to `tools/core/registry_names.py`
-  and include them in the appropriate spec list(s). Follow the
-  existing pattern exactly (see how `SEARCH_FILE_SPEC` is wired).
-- Wire dispatch in `tools/core/dispatch.py` following the existing
-  pattern for core tools.
-- Decide and document which registries get the new tools: the loop
-  registries (`tools/loop_registry.py`, `tools/loop_registry_v2.py`)
-  are the primary consumers — the agent building code needs them.
-  Check `tests/test_tools_registries.py` and `tests/test_duplicate_tools.py`
-  for constraints on registry contents and follow them.
-- If `tools/intent.py` has intent signatures that must stay in sync
-  with registry names (per the `registry_names.py` docstring), update
-  them.
+### Settings list
 
-### 2. Update prompt guidance
+| Key | Type | Default | Maps to / inspired by | What it controls |
+|---|---|---|---|---|
+| `codeToolsEnabled` | bool | `true` | New (boolean toggle, like `verbose`) | Master on/off for all `code_*` tools. When false, the tools are not registered / return a clear "disabled" error. |
+| `codeToolsMaxFileSize` | int | `1000000` | Draws from `maxWriteSize` (same default) | Skip parsing files above this byte size. Tools report "file too large" instead of parsing. |
+| `codeOutlineMaxEntries` | int | `50` | New (result cap, like `searchMaxMatches`) | Cap on definitions returned by `code_outline`. |
+| `codeFindDefMaxResults` | int | `20` | Maps to `searchMaxMatches` (same default) | Cap on matches returned by `code_find_def`. |
+| `codeFindDefMaxBytes` | int | `102400` | Maps to `maxOutput` (same default) | Output byte budget for `code_find_def`. |
+| `codeFindNodeMaxResults` | int | `20` | Maps to `searchMaxMatches` (same default) | Cap on matches returned by `code_find_node`. |
+| `codeToolsDryRunDefault` | bool | `false` | New (safety toggle) | When true, `code_edit_node` and `code_wrap_node` default to dry-run mode (report what would change without writing). The model can override per-call. |
+| `codeEditNodeMaxReplacements` | int | `50` | Maps to `maxEditHunks` (same default) | Cap on lines in `new_text` for `code_edit_node`. Prevents accidental massive pastes. |
 
-Update the prompt file(s) that describe the agent's tools (check
-`PROMPT.md` and any registry-level prompt text) to add a short
-tool-selection section. Requirements for the guidance text:
+### Naming convention
 
-- Concrete triggers, concrete tool names — a small model must not have
-  to guess. Example style:
-  "To understand a file's structure (what functions/classes it
-  contains), use `code_outline` instead of reading the whole file.
-  To find where a symbol is defined, use `code_find_def`. To find
-  code by shape (long functions, bare excepts), use `code_find_node`.
-  To edit a function or class, prefer `code_edit_node` over
-  `edit_file` — it addresses the whole definition, not exact text.
-  `search_file` and `read_file` remain the fallback for non-Python
-  files and plain text search."
-- State the hierarchy explicitly where it matters: e.g. for editing
-  Python definitions, the order is `code_outline` (locate) →
-  `code_edit_node` (edit) → `code_symbol_at` (verify context).
-- Keep it short — a paragraph or a compact list, not an essay. The
-  prompt is read every turn.
+Use camelCase keys in `DEFAULTS` (matching existing keys like
+`searchMaxMatches`, `maxWriteSize`). Use snake_case fields in the
+`Settings` dataclass (matching `search_max_matches`, `max_write_size`).
+Use kebab-case CLI flags (matching `--search-max-matches`,
+`--max-write-size`). Use `RALPH_*` env vars (matching
+`RALPH_SEARCH_MAX_MATCHES`, `RALPH_MAX_WRITE_SIZE`).
 
-### 3. Tests
+### CLI flag names
 
-- Update/extend `tests/test_tools_registries.py` and
-  `tests/test_duplicate_tools.py` as needed so the new tools are
-  covered by the existing registry invariants.
-- Add a dispatch smoke test: each of the six tools is callable
-  through the dispatch layer and returns a well-formed result for a
-  trivial input (use the committed fixtures under
-  `tests/fixtures/code_tools/`).
-- Run the full suite (`run_tests.py`). All must pass.
+- `--code-tools-enabled` / `RALPH_CODE_TOOLS_ENABLED`
+- `--code-tools-max-file-size` / `RALPH_CODE_TOOLS_MAX_FILE_SIZE`
+- `--code-outline-max-entries` / `RALPH_CODE_OUTLINE_MAX_ENTRIES`
+- `--code-find-def-max-results` / `RALPH_CODE_FIND_DEF_MAX_RESULTS`
+- `--code-find-def-max-bytes` / `RALPH_CODE_FIND_DEF_MAX_BYTES`
+- `--code-find-node-max-results` / `RALPH_CODE_FIND_NODE_MAX_RESULTS`
+- `--code-tools-dry-run-default` / `RALPH_CODE_TOOLS_DRY_RUN_DEFAULT`
+- `--code-edit-node-max-replacements` / `RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS`
 
-### 4. Demo and finish
+### Validation rules
 
-- Write `investigations/code-tools-demo-registration.md`: list the
-  registered tools, which registries they appear in, and paste the
-  final prompt-guidance text.
-- Update `PROGRESS.md`, commit, and output
-  `<promise>COMPLETE</promise>`.
+- `codeToolsMaxFileSize`: must be >= 1
+- `codeOutlineMaxEntries`: must be >= 1
+- `codeFindDefMaxResults`: must be >= 1
+- `codeFindDefMaxBytes`: must be >= 500
+- `codeFindNodeMaxResults`: must be >= 1
+- `codeEditNodeMaxReplacements`: must be >= 1
+- `codeToolsEnabled`: boolean, no numeric validation
+- `codeToolsDryRunDefault`: boolean, no numeric validation
+
+## Steps
+
+1. Add the eight keys to `DEFAULTS` in `ralphman/settings/defaults.py`
+   with the defaults listed above. Add a comment block above them
+   explaining the "Code tools" section.
+2. Add matching fields to the `Settings` dataclass in
+   `ralphman/loop/settings.py` with doc comments referencing the
+   settings key.
+3. Add CLI flags and env var defaults in `ralph/cli.py`. Add
+   validation checks (same pattern as existing `--search-max-matches`
+   validation).
+4. Update `ralphman/settings/args.py` (the `build_ralph_args`
+   function) to pass the new settings as CLI flags when building the
+   command line.
+5. Update `ralphman/server.py::_build_loop_settings` if it maps
+   settings keys onto the dataclass (check the existing pattern).
+6. Run the parity test: `python -m pytest
+   ralphman/tests/test_settings_parity.py` (or the equivalent via
+   `run_tests.py`). It must pass — every key must exist in all three
+   channels.
+7. Write a test (`tests/test_code_tools_settings.py` or extend an
+   existing settings test) that verifies:
+   - All eight keys appear in `DEFAULTS` with correct types and
+     defaults.
+   - The `Settings` dataclass has matching fields.
+   - CLI flags parse correctly.
+8. Run the full suite (`run_tests.py`). All must pass.
+9. Update `PROGRESS.md`, commit, and output
+   `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- This goal MAY modify `tools/core/registry_names.py`,
-  `tools/core/dispatch.py`, registry modules, `tools/intent.py`, and
-  prompt files — that is the point. It must NOT change the behavior
-  of any existing tool or any existing tool's spec.
+- This goal MAY modify `ralphman/settings/defaults.py`,
+  `ralphman/loop/settings.py`, `ralph/cli.py`,
+  `ralphman/settings/args.py`, `ralphman/server.py`, and settings
+  tests — that is the point. It must NOT change the behavior of any
+  existing setting or tool.
 - Do not add entries to the file-size allowlist. Every new file under
   500 lines.
-- All existing tests must pass; registry invariant tests must be
-  extended, not weakened.
+- The parity test must pass. Do not weaken or skip it.
+- All existing tests must pass unchanged.
+- The settings UI section should be labeled "Code tools" (separate
+  from "Tool limits") — check how the settings screen renders sections
+  and follow the existing pattern.

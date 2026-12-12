@@ -111,6 +111,33 @@
               <small class="hint">Per-line truncation threshold for search_file output.</small>
             </section>
             <section class="settings-section">
+              <h3>Code tools</h3>
+              <label for="setting-code-tools-enabled">Code tools enabled</label>
+              <input id="setting-code-tools-enabled" type="checkbox">
+              <small class="hint">Master on/off for the Tree-sitter code_* tools; when off they report a disabled error.</small>
+              <label for="setting-code-tools-max-file-size">Max file size (bytes)</label>
+              <input id="setting-code-tools-max-file-size" type="number" min="1">
+              <small class="hint">Skip parsing files above this byte size; the code tools report "file too large" instead.</small>
+              <label for="setting-code-outline-max-entries">Outline max entries</label>
+              <input id="setting-code-outline-max-entries" type="number" min="1">
+              <small class="hint">Cap on definitions returned by code_outline.</small>
+              <label for="setting-code-find-def-max-results">Find-def max results</label>
+              <input id="setting-code-find-def-max-results" type="number" min="1">
+              <small class="hint">Cap on matches returned by code_find_def.</small>
+              <label for="setting-code-find-def-max-bytes">Find-def max bytes</label>
+              <input id="setting-code-find-def-max-bytes" type="number" min="500">
+              <small class="hint">Output byte budget for code_find_def.</small>
+              <label for="setting-code-find-node-max-results">Find-node max results</label>
+              <input id="setting-code-find-node-max-results" type="number" min="1">
+              <small class="hint">Cap on matches returned by code_find_node.</small>
+              <label for="setting-code-tools-dry-run-default">Dry-run default</label>
+              <input id="setting-code-tools-dry-run-default" type="checkbox">
+              <small class="hint">When on, code_edit_node and code_wrap_node default to dry-run mode; the model can override per call.</small>
+              <label for="setting-code-edit-node-max-replacements">Edit-node max replacements</label>
+              <input id="setting-code-edit-node-max-replacements" type="number" min="1">
+              <small class="hint">Cap on lines in new_text for code_edit_node; prevents accidental massive pastes.</small>
+            </section>
+            <section class="settings-section">
               <h3>Command tool execution</h3>
               <label for="setting-poll-interval">Poll interval (s)</label>
               <input id="setting-poll-interval" type="number" min="0.01" step="any">

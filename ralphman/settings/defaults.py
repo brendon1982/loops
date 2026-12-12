@@ -102,6 +102,22 @@ DEFAULTS = {
     "searchContextLines": 5,
     "searchMaxMatches": 20,
     "searchLineMaxChars": 500,
+    # Code tools (goal 42): knobs for the Tree-sitter ``code_*`` tools
+    # (``tools/code_*``). ``codeToolsEnabled`` is the master on/off; when
+    # false the ``code_*`` tools report a clear "disabled" error. The
+    # numeric caps mirror the tool modules' hard-coded defaults
+    # (DEFAULT_MAX_ENTRIES / DEFAULT_MAX_RESULTS / DEFAULT_MAX_BYTES /
+    # DEFAULT_MAX_REPLACEMENT_LINES); the model's per-call arguments still
+    # win. ``codeToolsDryRunDefault`` makes the mutating tools default to
+    # dry-run mode.
+    "codeToolsEnabled": True,
+    "codeToolsMaxFileSize": 1_000_000,
+    "codeOutlineMaxEntries": 50,
+    "codeFindDefMaxResults": 20,
+    "codeFindDefMaxBytes": 102_400,
+    "codeFindNodeMaxResults": 20,
+    "codeToolsDryRunDefault": False,
+    "codeEditNodeMaxReplacements": 50,
     # Character cap for the progress record in the loop's system prompt
     # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
     # cuts the record to this limit; the v1 loop reads PROGRESS.md and

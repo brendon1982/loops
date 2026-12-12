@@ -282,6 +282,21 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         search_context_lines=state.settings.search_context_lines,
                         search_max_matches=state.settings.search_max_matches,
                         search_line_max_chars=state.settings.search_line_max_chars,
+                        code_tools_enabled=state.settings.code_tools_enabled,
+                        code_outline_max_file_size=(
+                            state.settings.code_tools_max_file_size),
+                        code_outline_max_entries=(
+                            state.settings.code_outline_max_entries),
+                        code_find_def_max_results=(
+                            state.settings.code_find_def_max_results),
+                        code_find_def_max_bytes=(
+                            state.settings.code_find_def_max_bytes),
+                        code_find_node_max_results=(
+                            state.settings.code_find_node_max_results),
+                        code_edit_node_max_replacement_lines=(
+                            state.settings.code_edit_node_max_replacements),
+                        code_dry_run_default=(
+                            state.settings.code_tools_dry_run_default),
                         board_path=state.settings.board_path,
                         progress_read=(
                             state.progress_store.read

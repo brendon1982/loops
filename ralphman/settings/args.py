@@ -38,6 +38,22 @@ def build_ralph_args(settings: dict) -> list:
                  str(int(settings["searchMaxMatches"]))])
     args.extend(["--search-line-max-chars",
                  str(int(settings["searchLineMaxChars"]))])
+    args.extend(["--code-tools-enabled",
+                 "true" if settings["codeToolsEnabled"] else "false"])
+    args.extend(["--code-tools-max-file-size",
+                 str(int(settings["codeToolsMaxFileSize"]))])
+    args.extend(["--code-outline-max-entries",
+                 str(int(settings["codeOutlineMaxEntries"]))])
+    args.extend(["--code-find-def-max-results",
+                 str(int(settings["codeFindDefMaxResults"]))])
+    args.extend(["--code-find-def-max-bytes",
+                 str(int(settings["codeFindDefMaxBytes"]))])
+    args.extend(["--code-find-node-max-results",
+                 str(int(settings["codeFindNodeMaxResults"]))])
+    args.extend(["--code-tools-dry-run-default",
+                 "true" if settings["codeToolsDryRunDefault"] else "false"])
+    args.extend(["--code-edit-node-max-replacements",
+                 str(int(settings["codeEditNodeMaxReplacements"]))])
     args.extend(["--interval", str(settings["interval"])])
     if settings.get("verbose"):
         args.append("--verbose")

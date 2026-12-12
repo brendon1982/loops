@@ -22,6 +22,25 @@ from tools.run_command import (
 from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
+def _parse_bool(text: str) -> bool:
+    """Parse a boolean flag value (true/false, 1/0, yes/no, on/off)."""
+    lowered = str(text).strip().lower()
+    if lowered in ("1", "true", "yes", "on"):
+        return True
+    if lowered in ("0", "false", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError(
+        "expected a boolean (true/false), got %r" % (text,))
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    """Read a boolean setting from the environment, falling back to default."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return _parse_bool(raw)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Minimal Ralph loop with a shell-command tool."
@@ -161,6 +180,67 @@ def parse_args() -> argparse.Namespace:
         "(default: %d)." % MAX_LINE_CHARS,
     )
     parser.add_argument(
+        "--code-tools-enabled",
+        type=_parse_bool,
+        default=_env_bool("RALPH_CODE_TOOLS_ENABLED", True),
+        help="Master on/off for the code_* tools (default: true).",
+    )
+    parser.add_argument(
+        "--code-tools-max-file-size",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_TOOLS_MAX_FILE_SIZE", "1000000")),
+        help="Skip parsing files above this byte size in the code_* tools "
+        "(default: 1000000).",
+    )
+    parser.add_argument(
+        "--code-outline-max-entries",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_OUTLINE_MAX_ENTRIES", "50")),
+        help="Cap on definitions returned by code_outline "
+        "(default: 50).",
+    )
+    parser.add_argument(
+        "--code-find-def-max-results",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_FIND_DEF_MAX_RESULTS", "20")),
+        help="Cap on matches returned by code_find_def "
+        "(default: 20).",
+    )
+    parser.add_argument(
+        "--code-find-def-max-bytes",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_FIND_DEF_MAX_BYTES", "102400")),
+        help="Output byte budget for code_find_def "
+        "(default: 102400).",
+    )
+    parser.add_argument(
+        "--code-find-node-max-results",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_FIND_NODE_MAX_RESULTS", "20")),
+        help="Cap on matches returned by code_find_node "
+        "(default: 20).",
+    )
+    parser.add_argument(
+        "--code-tools-dry-run-default",
+        type=_parse_bool,
+        default=_env_bool("RALPH_CODE_TOOLS_DRY_RUN_DEFAULT", False),
+        help="When true, code_edit_node/code_wrap_node default to dry-run "
+        "mode (default: false).",
+    )
+    parser.add_argument(
+        "--code-edit-node-max-replacements",
+        type=int,
+        default=int(os.environ.get(
+            "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS", "50")),
+        help="Cap on lines in new_text for code_edit_node "
+        "(default: 50).",
+    )
+    parser.add_argument(
         "--interval",
         type=float,
         default=float(os.environ.get("RALPH_INTERVAL", "1")),
@@ -203,4 +283,16 @@ def parse_args() -> argparse.Namespace:
         parser.error("--search-max-matches must be at least 1")
     if args.search_line_max_chars < 50:
         parser.error("--search-line-max-chars must be at least 50")
+    if args.code_tools_max_file_size < 1:
+        parser.error("--code-tools-max-file-size must be at least 1")
+    if args.code_outline_max_entries < 1:
+        parser.error("--code-outline-max-entries must be at least 1")
+    if args.code_find_def_max_results < 1:
+        parser.error("--code-find-def-max-results must be at least 1")
+    if args.code_find_def_max_bytes < 500:
+        parser.error("--code-find-def-max-bytes must be at least 500")
+    if args.code_find_node_max_results < 1:
+        parser.error("--code-find-node-max-results must be at least 1")
+    if args.code_edit_node_max_replacements < 1:
+        parser.error("--code-edit-node-max-replacements must be at least 1")
     return args

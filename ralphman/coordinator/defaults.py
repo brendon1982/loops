@@ -99,6 +99,21 @@ def _build_loop_settings(settings: dict):
         search_context_lines=int(settings.get("searchContextLines", 5)),
         search_max_matches=int(settings.get("searchMaxMatches", 20)),
         search_line_max_chars=int(settings.get("searchLineMaxChars", 500)),
+        code_tools_enabled=bool(settings.get("codeToolsEnabled", True)),
+        code_tools_max_file_size=int(
+            settings.get("codeToolsMaxFileSize", 1_000_000)),
+        code_outline_max_entries=int(
+            settings.get("codeOutlineMaxEntries", 50)),
+        code_find_def_max_results=int(
+            settings.get("codeFindDefMaxResults", 20)),
+        code_find_def_max_bytes=int(
+            settings.get("codeFindDefMaxBytes", 102_400)),
+        code_find_node_max_results=int(
+            settings.get("codeFindNodeMaxResults", 20)),
+        code_tools_dry_run_default=bool(
+            settings.get("codeToolsDryRunDefault", False)),
+        code_edit_node_max_replacements=int(
+            settings.get("codeEditNodeMaxReplacements", 50)),
         progress_limit=int(settings.get("progressPromptLimit", 20000)),
         prompt_files=list(settings.get("promptFiles", ["AGENTS.md"])),
         prompt_file_limit=int(settings.get("promptFileLimit", 8000)),

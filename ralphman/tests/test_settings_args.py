@@ -41,6 +41,14 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--search-context-lines", "5",
             "--search-max-matches", "20",
             "--search-line-max-chars", "500",
+            "--code-tools-enabled", "true",
+            "--code-tools-max-file-size", "1000000",
+            "--code-outline-max-entries", "50",
+            "--code-find-def-max-results", "20",
+            "--code-find-def-max-bytes", "102400",
+            "--code-find-node-max-results", "20",
+            "--code-tools-dry-run-default", "false",
+            "--code-edit-node-max-replacements", "50",
             "--interval", "1",
             "--verbose",
         ])
@@ -112,6 +120,36 @@ class BuildRalphArgsTest(unittest.TestCase):
         self.assertEqual(args[args.index("--search-max-matches") + 1], "50")
         self.assertEqual(args[args.index("--search-line-max-chars") + 1],
                          "200")
+
+    def test_code_tools_settings_flow_through(self):
+        settings = loop_settings.default_settings()
+        settings.update({
+            "codeToolsEnabled": False,
+            "codeToolsMaxFileSize": 4096,
+            "codeOutlineMaxEntries": 10,
+            "codeFindDefMaxResults": 5,
+            "codeFindDefMaxBytes": 2048,
+            "codeFindNodeMaxResults": 7,
+            "codeToolsDryRunDefault": True,
+            "codeEditNodeMaxReplacements": 3,
+        })
+        args = loop_settings.build_ralph_args(settings)
+        self.assertEqual(args[args.index("--code-tools-enabled") + 1],
+                         "false")
+        self.assertEqual(args[args.index("--code-tools-max-file-size") + 1],
+                         "4096")
+        self.assertEqual(args[args.index("--code-outline-max-entries") + 1],
+                         "10")
+        self.assertEqual(args[args.index("--code-find-def-max-results") + 1],
+                         "5")
+        self.assertEqual(args[args.index("--code-find-def-max-bytes") + 1],
+                         "2048")
+        self.assertEqual(args[args.index("--code-find-node-max-results") + 1],
+                         "7")
+        self.assertEqual(args[args.index("--code-tools-dry-run-default") + 1],
+                         "true")
+        self.assertEqual(
+            args[args.index("--code-edit-node-max-replacements") + 1], "3")
 
 
 class ResolveReviewPipelineTest(unittest.TestCase):

@@ -72,6 +72,14 @@ def run_iteration(
     search_context_lines: int = None,
     search_max_matches: int = None,
     search_line_max_chars: int = None,
+    code_tools_enabled: bool = None,
+    code_tools_max_file_size: int = None,
+    code_outline_max_entries: int = None,
+    code_find_def_max_results: int = None,
+    code_find_def_max_bytes: int = None,
+    code_find_node_max_results: int = None,
+    code_tools_dry_run_default: bool = None,
+    code_edit_node_max_replacements: int = None,
 ) -> IterationResult:
     duplicate_states: dict[str, DuplicateState] = {}
     thresholds = DuplicateThresholds()
@@ -268,6 +276,30 @@ def run_iteration(
                             if search_line_max_chars is not None:
                                 tool_kwargs["search_line_max_chars"] = (
                                     search_line_max_chars)
+                            if code_tools_enabled is not None:
+                                tool_kwargs["code_tools_enabled"] = (
+                                    code_tools_enabled)
+                            if code_tools_max_file_size is not None:
+                                tool_kwargs["code_outline_max_file_size"] = (
+                                    code_tools_max_file_size)
+                            if code_outline_max_entries is not None:
+                                tool_kwargs["code_outline_max_entries"] = (
+                                    code_outline_max_entries)
+                            if code_find_def_max_results is not None:
+                                tool_kwargs["code_find_def_max_results"] = (
+                                    code_find_def_max_results)
+                            if code_find_def_max_bytes is not None:
+                                tool_kwargs["code_find_def_max_bytes"] = (
+                                    code_find_def_max_bytes)
+                            if code_find_node_max_results is not None:
+                                tool_kwargs["code_find_node_max_results"] = (
+                                    code_find_node_max_results)
+                            if code_tools_dry_run_default is not None:
+                                tool_kwargs["code_dry_run_default"] = (
+                                    code_tools_dry_run_default)
+                            if code_edit_node_max_replacements is not None:
+                                tool_kwargs["code_edit_node_max_replacement_lines"] = (
+                                    code_edit_node_max_replacements)
                             outcome = _execute_tool(
                                 name,
                                 arguments,

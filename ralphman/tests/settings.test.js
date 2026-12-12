@@ -33,6 +33,14 @@ const SETTINGS = {
   searchContextLines: 5,
   searchMaxMatches: 20,
   searchLineMaxChars: 500,
+  codeToolsEnabled: true,
+  codeToolsMaxFileSize: 1000000,
+  codeOutlineMaxEntries: 50,
+  codeFindDefMaxResults: 20,
+  codeFindDefMaxBytes: 102400,
+  codeFindNodeMaxResults: 20,
+  codeToolsDryRunDefault: false,
+  codeEditNodeMaxReplacements: 50,
   interval: 1,
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
@@ -81,6 +89,14 @@ describe("Settings view", () => {
       settingSearchContextLines: dom.getElementById("setting-search-context-lines"),
       settingSearchMaxMatches: dom.getElementById("setting-search-max-matches"),
       settingSearchLineMaxChars: dom.getElementById("setting-search-line-max-chars"),
+      settingCodeToolsEnabled: dom.getElementById("setting-code-tools-enabled"),
+      settingCodeToolsMaxFileSize: dom.getElementById("setting-code-tools-max-file-size"),
+      settingCodeOutlineMaxEntries: dom.getElementById("setting-code-outline-max-entries"),
+      settingCodeFindDefMaxResults: dom.getElementById("setting-code-find-def-max-results"),
+      settingCodeFindDefMaxBytes: dom.getElementById("setting-code-find-def-max-bytes"),
+      settingCodeFindNodeMaxResults: dom.getElementById("setting-code-find-node-max-results"),
+      settingCodeToolsDryRunDefault: dom.getElementById("setting-code-tools-dry-run-default"),
+      settingCodeEditNodeMaxReplacements: dom.getElementById("setting-code-edit-node-max-replacements"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
@@ -130,6 +146,7 @@ describe("Settings view", () => {
     "Loop prompt",
     "Tool limits",
     "Search",
+    "Code tools",
     "Command tool execution",
     "Chat",
     "Review",
@@ -139,7 +156,7 @@ describe("Settings view", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(9);
+    expect(sections).toHaveLength(10);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -161,9 +178,14 @@ describe("Settings view", () => {
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
+      "setting-code-tools-enabled", "setting-code-tools-max-file-size",
+      "setting-code-outline-max-entries", "setting-code-find-def-max-results",
+      "setting-code-find-def-max-bytes", "setting-code-find-node-max-results",
+      "setting-code-tools-dry-run-default",
+      "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(26);
+    expect(fieldIds).toHaveLength(34);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -189,9 +211,14 @@ describe("Settings view", () => {
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
+      "setting-code-tools-enabled", "setting-code-tools-max-file-size",
+      "setting-code-outline-max-entries", "setting-code-find-def-max-results",
+      "setting-code-find-def-max-bytes", "setting-code-find-node-max-results",
+      "setting-code-tools-dry-run-default",
+      "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(26);
+    expect(fieldIds).toHaveLength(34);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
