@@ -27,7 +27,7 @@ from shared.normalization import normalize_tool_calls, normalize_tool_result
 from shared.token_usage import accumulate
 from tools import consolidation_registry, review_registry
 
-from ralphman.loop.engine import resolve_shell
+from ralphman.loop.state import resolve_shell
 from ralphman.loop.settings import Settings
 from ralphman.loop.sinks import EventSink
 

@@ -1,0 +1,93 @@
+"""Per-run bookkeeping shared by the loop engine helpers.
+
+Split out of the former ``ralphman/loop/engine.py``: the mutable
+:class:`_RunState` dataclass plus the shell-triple resolution helper
+shared with the agent runner.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .progress_notes import append_progress_section
+from .progress_store import ProgressStore
+from .settings import Settings
+from .sinks import EventSink
+
+
+@dataclass
+class _RunState:
+    """Mutable per-run bookkeeping shared by the engine helpers."""
+
+    sink: EventSink
+    workspace: Path
+    settings: Settings
+    cancel_event: threading.Event
+    shell: list[str]
+    shell_kind: str
+    shell_label: str
+    steps: int = 0
+    #: Per-iteration token total: the sum of ``completion_tokens``
+    #: across every model call in the current iteration whose usage was
+    #: known (goal T2 — completion-only; prompt tokens are the running
+    #: context and are never summed). ``None`` when no call in the
+    #: iteration reported usage. Passed to ``iteration_finish``.
+    iteration_tokens: int | None = None
+    #: The raw ``{"prompt_max", "completion"}`` accumulator behind
+    #: ``iteration_tokens`` (goal T2), kept so the shared helper can
+    #: fold in the peak prompt size even though only the completion
+    #: sum is reported. ``None`` until the first usable call.
+    _token_total: dict | None = None
+    started: float = field(default_factory=time.time)
+    #: The progress record store (goal C). ``None`` keeps the file-based
+    #: PROGRESS.md fallback for standalone CLI use and tests.
+    progress_store: ProgressStore | None = None
+
+    def progress_text(self, progress_path: Path) -> str | None:
+        """The progress text for the system prompt.
+
+        With a store, the record comes from the goal database; without
+        one, the file fallback reads ``progress_path`` (``None`` when
+        missing).
+        """
+        if self.progress_store is not None:
+            return self.progress_store.read_for_prompt(
+                limit=self.settings.progress_limit)
+        from .context import read_text
+        return read_text(progress_path)
+
+    def add_progress_note(self, progress_path: Path, section: str) -> None:
+        """Append an engine diagnostic note to the progress record."""
+        if self.progress_store is not None:
+            self.progress_store.append_note(section)
+        else:
+            append_progress_section(progress_path, section)
+
+    def now(self) -> float:
+        return time.time()
+
+    def cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def emit(self, iteration: int, kind: str, step: int | None,
+             payload: dict) -> None:
+        self.sink.emit(iteration, kind, step, payload, self.now())
+
+
+def resolve_shell(shell: list[str] | None,
+                  shell_kind: str | None,
+                  shell_label: str | None) -> tuple[list[str], str, str]:
+    """Resolve the shell triple, defaulting to host shell detection.
+
+    Shared by the loop engine and the agent runner (goal 13): when the
+    caller passes no shell, :func:`tools.run_command.detect_shell` picks
+    the host shell; explicit values are normalised to non-empty strings.
+    """
+    if shell is None:
+        from tools.run_command import detect_shell
+
+        shell, shell_kind, shell_label = detect_shell()
+    return list(shell), shell_kind or "posix", shell_label or " ".join(shell)

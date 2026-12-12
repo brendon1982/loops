@@ -1,30 +1,42 @@
 # Progress
 
-## Goal: Split tools/goal_tools.py — COMPLETE
+## Goal: Split ralphman/loop/engine.py — DONE
 
-- Read `tools/goal_tools.py` (745 lines) and inventoried its contents:
-  constants, six TOOL_SPECs, goal-db helpers, formatting helpers, and
-  the six tool implementations.
-- Split into three modules (following the `tools/core/` re-export
-  convention):
-  - `tools/goal_specs.py` (289 lines) — constants + TOOL_SPECs +
-    `GOAL_CORE_TOOL_SPECS`.
-  - `tools/goal_support.py` (186 lines) — goal-db helpers
-    (`read_goal_text`, `write_goal_text`) and formatting helpers
-    (`_fmt_time`, `_fmt_goal_line`, `_fmt_goal_record`, `_fmt_history_rows`,
-    `_fmt_link_rows`, `_fmt_comment_rows`, `_fmt_blocked_by`, `_error`,
-    `_positive_int`).
-  - `tools/goal_tools.py` (328 lines) — the six tool implementations
-    (`goal_list`, `goal_read`, `goal_create`, `goal_update`,
-    `goal_delete`, `goal_move`, `_resolve_goal`) plus re-exports of all
-    names from the two new modules, so every existing
-    `from tools.goal_tools import ...` keeps working unchanged.
-- No importers needed changes (`tools/core/board_dispatch.py`,
-  `tools/chat_registry.py`, `tools/board_insight.py`,
-  `tools/board_search.py`, and the tests all import from
-  `tools.goal_tools`, which re-exports everything).
-- Removed `tools/goal_tools.py` from the ALLOWLIST in
+`ralphman/loop/engine.py` (714 lines) was split into focused modules,
+all under 500 lines:
+
+- `ralphman/loop/engine.py` (244 lines) — run-level orchestrator:
+  `LoopResult`, `STATUS_*`, `_make_default_chat`, `run_loop`, `_stopped`.
+- `ralphman/loop/state.py` (93 lines) — `_RunState` dataclass and
+  `resolve_shell` (shared with the agent runner).
+- `ralphman/loop/steps.py` (340 lines) — iteration step loop
+  (`run_iteration`), tool-call executor (`execute_calls`), truncated
+  XML tool-call helpers.
+- `ralphman/loop/notes.py` (80 lines) — stuck/blocked progress-record
+  note writers and section-text builders.
+
+Import updates:
+
+- `ralphman/agent/runner.py` now imports `resolve_shell` from
+  `ralphman.loop.state`.
+- `ralphman/loop/__init__.py` unchanged (still re-exports
+  `LoopResult`, `run_loop` from `.engine`); public entry points
+  unchanged.
+- `ralphman/loop/tests/test_engine_steps.py` board-path spy now patches
+  `ralphman.loop.steps.execute_tool` (the module that binds the name);
+  comment updated accordingly.
+
+Guardrail:
+
+- Removed `ralphman/loop/engine.py` from the ALLOWLIST in
   `tests/test_file_size_guardrail.py`.
-- Verified: `python -m unittest discover -s tools` (547 tests OK),
-  `python -m unittest discover -s tests` (38 tests OK). No module
-  exceeds 500 lines.
+
+Verification:
+
+- `ralphman/loop/tests/` — 75 tests OK.
+- `tests/` (incl. file-size guardrail) — 38 tests OK.
+- Full suite via `run_tests.py` — 106 modules, 1556 tests, 0 failures
+  (one earlier `test_board_sse` failure was a flake; the module passes
+  in isolation and the full re-run is green).
+
+Pure refactor: no behavior or API changes.

@@ -41,7 +41,6 @@ EXCLUDED_DIRS = {
 ALLOWLIST = {
     "ralphman/agent/tests/test_runner.py",
     "ralphman/events_log.py",
-    "ralphman/loop/engine.py",
     "ralphman/migrations/board_migrations.py",
     "ralphman/migrations/registry.py",
     "ralphman/scheduler_service.py",
