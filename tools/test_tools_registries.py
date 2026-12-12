@@ -56,11 +56,15 @@ class RegistrySplitTests(unittest.TestCase):
         )
 
     def test_loop_registry_exposes_core_tools(self):
+        """The loop registry is the core tools + the six code_* tools
+        (goal 43): the agent building code needs them."""
         names = [spec["function"]["name"] for spec in LOOP_TOOLS]
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
-             "search_file"]
+             "search_file",
+             "code_outline", "code_symbol_at", "code_find_def",
+             "code_find_node", "code_edit_node", "code_wrap_node"]
         )
 
     def test_review_registry_exposes_exactly_the_core_tools(self):

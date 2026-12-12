@@ -14,6 +14,7 @@ from tools.board_support import get_board_store, resolve_board_path
 from tools.chat_rename import chat_rename
 from tools.compact import compact
 from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
+from tools.core.code_dispatch import _code_dispatch
 from tools.core.board_dispatch import _FEATURE_DISPATCH
 from tools.core.board_dispatch import _board_dispatch_with_limits
 from tools.core.outcome import ToolOutcome
@@ -74,6 +75,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         search_context_lines: int = None,
         search_max_matches: int = None,
         search_line_max_chars: int = None,
+        code_outline_max_entries: int | None = None,
+        code_outline_max_file_size: int | None = None,
+        code_find_def_max_results: int | None = None,
+        code_find_def_max_bytes: int | None = None,
+        code_find_node_max_results: int | None = None,
+        code_edit_node_max_replacement_lines: int | None = None,
+        code_dry_run_default: bool | None = None,
         query_limit: int = None,
         search_limit: int = None,
         board_path: str | None = None,
@@ -103,6 +111,15 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         (the model's per-call arguments still win), and the per-line
         truncation threshold. ``None`` keeps the values the tool module
         hard-codes, so direct callers and tests are unaffected.
+
+        The ``code_*`` keyword arguments (goal 41) carry the code-tool
+        settings (``codeOutlineMaxEntries``, ``codeFindDefMaxResults``,
+        ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
+        into the ``code_*`` tool branches; each defaults to ``None``,
+        which keeps the tool module's hard-coded default, so direct
+        callers and tests are unaffected. ``None`` is never forwarded as
+        a ``default_*`` value (that would override the module default
+        with ``None``); the branches substitute the module constant.
 
         ``board_path`` (optional) is the Kanban board database the board
         tools operate on. It is forwarded to the board tool dispatch
@@ -211,6 +228,22 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 command=f"search_file {pattern}",
                 metadata={"tool": name, "pattern": pattern, "path": path},
             )
+
+        code_outcome = _code_dispatch(
+            name,
+            arguments,
+            workspace=workspace,
+            code_outline_max_entries=code_outline_max_entries,
+            code_outline_max_file_size=code_outline_max_file_size,
+            code_find_def_max_results=code_find_def_max_results,
+            code_find_def_max_bytes=code_find_def_max_bytes,
+            code_find_node_max_results=code_find_node_max_results,
+            code_edit_node_max_replacement_lines=(
+                code_edit_node_max_replacement_lines),
+            code_dry_run_default=code_dry_run_default,
+        )
+        if code_outcome is not None:
+            return code_outcome
 
         if name == "write_file":
             path = str(arguments.get("path", ""))

@@ -70,6 +70,8 @@ from tools.core.metadata import make_tool_metadata
 from tools.core.outcome import ToolOutcome
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import CHAT_RENAME_TOOL_SPEC
+from tools.core.registry_names import CODE_TOOL_SPECS
+from tools.core.registry_names import CODE_TOOLS
 from tools.core.registry_names import CORE_TOOL_SPECS
 from tools.core.registry_names import FEATURE_CARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
@@ -79,6 +81,8 @@ from tools.core.registry_names import PROGRESS_UPDATE_TOOL_SPEC
 __all__ = [
     "BOARD_TOOLS",
     "CHAT_RENAME_TOOL_SPEC",
+    "CODE_TOOL_SPECS",
+    "CODE_TOOLS",
     "CORE_TOOL_SPECS",
     "FEATURE_CARD_TOOLS",
     "FEATURE_TOOLS",

@@ -12,6 +12,12 @@ frozensets here. The names are listed so the intent signatures in
 from __future__ import annotations
 
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
+from tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
+from tools.code_find_def import TOOL_SPEC as CODE_FIND_DEF_SPEC
+from tools.code_find_node import TOOL_SPEC as CODE_FIND_NODE_SPEC
+from tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
+from tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
+from tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
@@ -23,6 +29,19 @@ from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 #: ``search_file``).
 CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
                    EDIT_FILE_SPEC, SEARCH_FILE_SPEC]
+
+#: The Tree-sitter code tools (goal 41). Registered in the loop
+#: registries (``tools/loop_registry.py``, ``tools/loop_registry_v2.py``)
+#: only — the agent building code needs them; the chat, review, and
+#: consolidation registries must never see them. ``ralph/`` (v1) imports
+#: ``tools/loop_registry.py``, so the v1 loop sees them too.
+CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
+                   CODE_FIND_DEF_SPEC, CODE_FIND_NODE_SPEC,
+                   CODE_EDIT_NODE_SPEC, CODE_WRAP_NODE_SPEC]
+
+#: The code tool names, for dispatch/metadata routing and so the intent
+#: signatures in ``tools/intent.py`` stay in sync.
+CODE_TOOLS = frozenset(spec["function"]["name"] for spec in CODE_TOOL_SPECS)
 
 #: The v2 loop's extra tool: the progress record lives in the goal
 #: database and is updated through this tool (goal C). Registered in

@@ -16,6 +16,7 @@ sees.
 from __future__ import annotations
 
 from tools.core import (
+    CODE_TOOL_SPECS,
     CORE_TOOL_SPECS,
     PROGRESS_UPDATE_TOOL_SPEC,
     ToolOutcome,
@@ -23,8 +24,10 @@ from tools.core import (
     make_tool_metadata,
 )
 
-#: The tools the v2 loop offers to the model.
-TOOLS = list(CORE_TOOL_SPECS) + [PROGRESS_UPDATE_TOOL_SPEC]
+#: The tools the v2 loop offers to the model: the core tools, the
+#: Tree-sitter code tools (goal 41), and ``progress_update``.
+TOOLS = list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
+    PROGRESS_UPDATE_TOOL_SPEC]
 
 execute_tool = make_execute_tool(TOOLS)
 tool_metadata = make_tool_metadata(TOOLS)

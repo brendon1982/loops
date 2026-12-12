@@ -74,6 +74,49 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["path"] = path
             metadata["hunks"] = len(edits)
             metadata["label"] = f"edit_file {path} ({len(edits)} hunk(s))"
+        elif name == "code_outline" and name in registered:
+            path = str(arguments.get("path", ""))
+            metadata["path"] = path
+            metadata["label"] = f"code_outline {path}"
+        elif name == "code_symbol_at" and name in registered:
+            path = str(arguments.get("path", ""))
+            line = arguments.get("line")
+            metadata["path"] = path
+            metadata["line"] = line
+            metadata["label"] = f"code_symbol_at {path}:{line}"
+        elif name == "code_find_def" and name in registered:
+            symbol = str(arguments.get("name", ""))
+            path = str(arguments.get("path") or "")
+            metadata["name"] = symbol
+            metadata["path"] = path
+            label = f"code_find_def {symbol}"
+            if path:
+                label += f" in {path}"
+            metadata["label"] = label
+        elif name == "code_find_node" and name in registered:
+            kind = str(arguments.get("kind", ""))
+            path = str(arguments.get("path") or "")
+            metadata["kind"] = kind
+            metadata["path"] = path
+            label = f"code_find_node {kind}"
+            if path:
+                label += f" in {path}"
+            metadata["label"] = label
+        elif name == "code_edit_node" and name in registered:
+            path = str(arguments.get("path", ""))
+            qualified_name = str(arguments.get("qualified_name", ""))
+            metadata["path"] = path
+            metadata["qualified_name"] = qualified_name
+            metadata["label"] = f"code_edit_node {path} {qualified_name}"
+        elif name == "code_wrap_node" and name in registered:
+            path = str(arguments.get("path", ""))
+            qualified_name = str(arguments.get("qualified_name", ""))
+            transform = str(arguments.get("transform", ""))
+            metadata["path"] = path
+            metadata["qualified_name"] = qualified_name
+            metadata["transform"] = transform
+            metadata["label"] = (
+                f"code_wrap_node {path} {qualified_name} ({transform})")
         elif name == "propose_goal" and name in registered:
             title = str(arguments.get("title") or "").strip()
             metadata["title"] = title

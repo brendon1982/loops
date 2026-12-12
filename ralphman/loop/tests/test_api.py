@@ -53,14 +53,18 @@ class ChatBindingTests(unittest.TestCase):
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["tools"], TOOLS)
 
-    def test_v2_tool_list_is_core_plus_progress_update(self):
-        """The v2 registry is the four core tools + progress_update only:
-        no board tools (create_card, move_card, ...) leak in."""
+    def test_v2_tool_list_is_core_plus_code_plus_progress_update(self):
+        """The v2 registry is the core tools + the six code_* tools +
+        progress_update only: no board tools (create_card, move_card,
+        ...) leak in."""
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertEqual(
             sorted(names),
             sorted(["run_command", "read_file", "write_file", "edit_file",
-                    "search_file", "progress_update"]),
+                    "search_file",
+                    "code_outline", "code_symbol_at", "code_find_def",
+                    "code_find_node", "code_edit_node", "code_wrap_node",
+                    "progress_update"]),
         )
 
     def test_binding_reexports_shared_names(self):
