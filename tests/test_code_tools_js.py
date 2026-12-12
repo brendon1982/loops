@@ -100,6 +100,36 @@ class FindDefTests(unittest.TestCase):
 
 
 class FindNodeTests(unittest.TestCase):
+    def test_find_node_long_function_finds_py_and_js(self):
+        result = code_find_node("long_function", FIXTURES, path=".")
+        # The 62-line JS function matches at the default threshold;
+        # the 9-line JS decoy does not.
+        self.assertIn("longFunction", result)
+        self.assertIn("62 lines", result)
+        self.assertNotIn("shortFunction", result)
+        # The Python fixture still matches too.
+        self.assertIn("queries_sample.py", result)
+
+    def test_find_node_todo_comment_finds_py_and_js(self):
+        result = code_find_node("todo_comment", FIXTURES, path=".")
+        self.assertIn("// TODO: fix this later", result)
+        self.assertIn("// FIXME: this is broken", result)
+        self.assertIn("# TODO: fix this later", result)
+        self.assertIn("# FIXME: this is broken", result)
+
+    def test_find_node_kind_without_query_for_extension_is_skipped(
+        self,
+    ):
+        # ``.py`` files have no ``bare_except`` query in a hypothetical
+        # JS-only kind; simulate by checking the query lookup returns
+        # None for an unregistered extension and the tool skips it.
+        from tools.code.ts_queries import query_for
+        self.assertIsNone(query_for("bare_except", ".rb"))
+        self.assertIsNone(query_for("no_such_kind", ".py"))
+        # The tool itself never errors on unsupported extensions.
+        result = code_find_node("todo_comment", FIXTURES, path="queries_sample.js")
+        self.assertIn("queries_sample.js", result)
+
     def test_find_node_iterates_py_and_js(self):
         result = code_find_node("class_inheriting", FIXTURES, path=".",
                                 base="Base")

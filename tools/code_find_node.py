@@ -49,7 +49,7 @@ from tools.code.ts_languages import LANGUAGES, spec_for_path
 from tools.code.ts_queries import (
     KINDS,
     TODO_MARKERS,
-    queries_for,
+    query_for,
     valid_kinds_text,
 )
 
@@ -207,9 +207,14 @@ def _search_file(path: Path, kind: str, base: str | None,
     if parse_errors(tree):
         return [], True
 
+    query = query_for(kind, spec.extension)
+    if query is None:
+        # This language has no query for this kind: skip silently.
+        return [], False
+
     definition_types = spec.definition_types
     matches = []
-    for _, captures in query_nodes(tree, queries_for(spec)[kind]):
+    for _, captures in query_nodes(tree, query):
         if kind == "long_function":
             name_node = captures["name"][0]
             body_node = captures["body"][0]

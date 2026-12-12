@@ -1,130 +1,119 @@
-# Goal 54: Enable JavaScript in the code-tools foundation
+# Goal 55: Per-language query sets for `code_find_node`
 
-The code tools (`code_outline`, `code_symbol_at`, `code_find_def`,
-`code_find_node`, `code_edit_node`, `code_wrap_node`) currently only
-support `.py` files. This goal adds JavaScript (`.js`) support to the
-foundation layer and fixes hardcoded Python assumptions in the tool
-modules so that all tools work on `.js` files.
+The `code_find_node` tool currently has four curated query kinds
+(`long_function`, `bare_except`, `class_inheriting`, `todo_comment`)
+with Python-specific Tree-sitter S-expression queries. This goal
+refactors the query system to support per-language query sets while
+keeping the same kind names visible to the model (option 2 from the
+design discussion: unified kinds, language-specific S-expressions).
 
-## What to do
+## Design
 
-### 1. Add `tree-sitter-javascript` to requirements
+The model calls `code_find_node(kind="long_function", path="...")` and
+gets results regardless of whether the file is Python or JavaScript.
+The tool internally selects the correct S-expression query based on
+the file's language.
 
-- Add `tree-sitter-javascript==0.25.0` to `requirements.txt` (pinned,
-  same style as the existing `tree-sitter-python==0.25.0` entry).
-- Verify it installs and imports cleanly:
-  `python -c "import tree_sitter_javascript; print('ok')"`.
+### Query structure change
 
-### 2. Register `.js` in the language registry
-
-In `tools/code/ts_languages.py`, add a `.js` entry to the `LANGUAGES`
-dict:
+In `tools/code/ts_queries.py`, change `QUERIES` from a flat
+`{kind: query_string}` dict to a nested
+`{kind: {extension: query_string}}` dict:
 
 ```python
-".js": LanguageSpec(
-    extension=".js",
-    package="tree_sitter_javascript",
-    language_fn="language",
-    definition_types=(
-        "function_declaration",
-        "class_declaration",
-        "method_definition",
-        "arrow_function",
-    ),
-),
+QUERIES = {
+    "long_function": {
+        ".py": "(function_definition name: (identifier) @name body: (block) @body)",
+        ".js": "(function_declaration name: (identifier) @name body: (statement_block) @body)",
+    },
+    "bare_except": {
+        ".py": "(except_clause) @exc",
+        ".js": "(catch_clause) @exc",
+    },
+    "class_inheriting": {
+        ".py": "(class_definition name: (identifier) @name superclasses: (argument_list (identifier) @base))",
+        ".js": "(class_declaration name: (identifier) @name (class_heritage (extends_clause (identifier) @base)))",
+    },
+    "todo_comment": {
+        ".py": "(comment) @comment",
+        ".js": "(comment) @comment",
+    },
+}
 ```
 
-These are the Tree-sitter JS node types that represent definitions
-(verified against tree-sitter-javascript 0.25.0). Note: JS has no
-`decorated_definition` equivalent — decorators don't exist in JS.
+**Important**: The JS S-expressions above are starting points. You must
+verify each one against the actual tree-sitter-javascript 0.25.0 grammar
+by parsing test code and checking that the query matches. The node types
+and field names may differ from what's shown here. Specifically:
 
-### 3. Fix hardcoded `.py` file iteration in `code_find_def` and `code_find_node`
+- `long_function` in JS: `function_declaration` has a `statement_block`
+  body (not `block`). Also consider whether `arrow_function` should be
+  included (it has an `expression_body` or `statement_block`).
+- `bare_except` in JS: `catch_clause` — verify the field name for the
+  capture node.
+- `class_inheriting` in JS: `class_declaration` with `class_heritage`
+  containing an `extends_clause`. Verify the exact nesting.
+- `todo_comment`: `comment` node type is the same in JS.
 
-Both `tools/code_find_def.py` and `tools/code_find_node.py` have a
-`_iter_python_files(root)` function that uses `rglob("*.py")`. This
-must become language-aware:
+### Tool dispatch change
 
-- Replace `_iter_python_files` with a function that iterates all
-  registered extensions from `LANGUAGES` (e.g. `rglob` for each
-  extension in `LANGUAGES.keys()`).
-- The function should still respect the existing exclusion list
-  (`.git`, `__pycache__`, `node_modules`, `.ralph` — same as
-  `searchSkipDirs` in settings).
-- Both tools currently hardcode `language_for_path(Path("x.py"))` to
-  get `definition_types` for workspace-wide searches. This must change:
-  when searching a workspace, the tool should use the definition types
-  appropriate to each file's language, or iterate per-language. The
-  simplest correct approach: for workspace-wide searches, group files
-  by extension and use the corresponding `LanguageSpec.definition_types`
-  for each group.
+In `tools/code_find_node.py`:
 
-### 4. Fix `Path("x.py")` dummy in `code_edit_node`
+- The tool currently uses a single query per kind. Change it to look up
+  the query by `(kind, file_extension)`.
+- For workspace-wide searches, the tool already iterates files (after
+  goal 54's fix). For each file, use the query matching that file's
+  extension.
+- If a kind has no query for a file's extension, skip that file
+  silently (don't error — the model shouldn't need to know which
+  languages support which kinds).
+- The `KINDS` tuple stays the same (the model sees the same kind names
+  regardless of language).
 
-In `tools/code_edit_node.py`, the helper functions `_all_handles` and
-`_resolve` use `language_for_path(Path("x.py"))` as a dummy to get
-`definition_types`. This is a latent bug — it works only because the
-only registered language is Python. Change these helpers to accept
-`definition_types` as a parameter (or the `LanguageSpec` directly) so
-they work for any language. The caller already has the correct spec
-from `language_for_path(target)`.
+### Post-processing changes
 
-### 5. Update `code_wrap_node`'s Python-specific validation gate
+Some kinds have Python-specific post-processing logic in
+`code_find_node.py`:
 
-In `tools/code_wrap_node.py`, the `ast.parse` validation is already
-gated on `target.suffix.lower() == ".py"`. This is correct — JS files
-don't need stdlib AST validation (Tree-sitter's JS parser is strict
-enough). No change needed here, but verify the gate works correctly
-for `.js` files (i.e. the `ast.parse` block is skipped).
+- `bare_except`: the caller checks whether the except clause has no
+  exception type (Python) or no catch parameter (JS). Verify the JS
+  `catch_clause` grammar — in JS, `catch { }` (no parameter) is valid
+  ES2019+. The "bare" check should look for the absence of a parameter
+  node.
+- `class_inheriting`: the caller filters by base name. The JS query
+  captures `@base` from the extends clause — verify this works.
+- `long_function`: the caller filters by body length. The JS body node
+  is `statement_block` (not `block`) — the line-counting logic should
+  work the same since it uses byte ranges.
 
-### 6. Add JS fixture files
+### Update `valid_kinds_text()`
 
-Create `tests/fixtures/code_tools/sample.js` with a structure that
-mirrors `sample.py`:
+The error message helper should still list the same kind names. No
+change needed unless you want to add language info to the error (not
+required).
 
-```javascript
-/** Sample JavaScript file for the code-tools tests. */
+## Tests
 
-class SchedulerService {
-    /** Schedules things. */
-    run(job) {
-        return job.execute();
-    }
-
-    _cleanup() {
-        // Private helper.
-    }
-}
-
-function helper(x) {
-    return x + 1;
-}
-
-const decorated = () => {
-    return null;
-};
-
-const MESSAGE = "héllo — wörld ✓ 日本語";
-```
-
-Also create `tests/fixtures/code_tools/queries_sample.js` for the
-find_node query tests (goal 55 will use this — create it here so the
-fixture exists, but the query tests themselves are goal 55's scope).
-
-### 7. Add tests
-
-- Test that `language_for_path("foo.js")` returns the JS spec.
-- Test that `code_outline` works on `sample.js` (returns the expected
-  definitions).
-- Test that `code_symbol_at` works on `sample.js`.
-- Test that `code_find_def` finds a symbol in a `.js` file.
-- Test that `code_edit_node` can resolve a handle in a `.js` file.
-- Test that workspace-wide `code_find_def` / `code_find_node` iterate
+- Test that `code_find_node(kind="long_function")` finds functions in
   both `.py` and `.js` files.
+- Test that `code_find_node(kind="bare_except")` finds bare excepts in
+  `.py` and bare catches in `.js`.
+- Test that `code_find_node(kind="class_inheriting")` finds classes
+  with inheritance in both languages.
+- Test that `code_find_node(kind="todo_comment")` finds TODO/FIXME
+  comments in both languages.
+- Test that a kind with no query for a given extension is skipped
+  gracefully (e.g. if you add a Python-only kind later).
+- Use the fixture files from goal 54 (`sample.js`, `queries_sample.js`)
+  plus any additional fixtures needed.
 
 ## Constraints
 
-- This goal is additive: do not change the behavior of existing Python
-  file handling. All existing Python tests must pass unchanged.
+- The model-facing API does not change: same tool name, same kind
+  names, same parameters. The model never specifies a language.
+- Do not add raw query passthrough (still curated-only).
+- This goal is additive: existing Python query behavior must not
+  change. All existing tests must pass.
 - Do not add entries to the file-size allowlist.
 - No new Python file may exceed 500 lines (AGENTS.md).
 - Run the full test suite before completing.
