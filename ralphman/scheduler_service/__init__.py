@@ -1,0 +1,83 @@
+"""Scheduler wiring (in-server thread, goal 03).
+
+Section extracted from ``server.py`` (goal 11 refactor): the loop
+settings builder, the production card-loop runner, the lazily built
+scheduler/log-exporter threads, and the scheduler start/stop/status
+helpers. Path/store access goes through ``paths``.
+
+Split into focused submodules (file-size guardrail):
+
+* :mod:`scheduler_service.loop_runner` — loop instruction resolution,
+  the settings builder, the card-loop runner, shell detection;
+* :mod:`scheduler_service.services` — the lazily built service threads
+  (scheduler, coordinator, consumers, log exporter) and hook wiring;
+* :mod:`scheduler_service.status` — the status API serialisers;
+* :mod:`scheduler_service.lifecycle` — start/stop/status control.
+
+This package re-exports every public entry point, so
+``import scheduler_service`` keeps working unchanged.
+"""
+
+from .loop_runner import (
+    _build_loop_settings,
+    _detect_chat_shell,
+    _run_card_loop,
+    resolve_loop_instructions,
+)
+from .services import (
+    _start_chat_consumer,
+    _start_pipeline_consumer,
+    _start_watch_dispatcher,
+    _stop_current_loop,
+    _wire_coordinator_hooks,
+    get_chat_consumer,
+    get_coordinator,
+    get_log_exporter,
+    get_pipeline_consumer,
+    get_scheduler,
+    get_watch_dispatcher,
+)
+from .status import (
+    _blocked_cards_payload,
+    coordinator_status_payload,
+    scheduler_status,
+)
+from .lifecycle import (
+    coordinator_start,
+    coordinator_stop,
+    scheduler_start,
+    scheduler_stop,
+    scheduler_stop_current,
+    system_start,
+    system_status,
+    system_stop,
+)
+
+__all__ = [
+    "resolve_loop_instructions",
+    "_build_loop_settings",
+    "_run_card_loop",
+    "_detect_chat_shell",
+    "get_scheduler",
+    "get_coordinator",
+    "get_pipeline_consumer",
+    "get_chat_consumer",
+    "get_watch_dispatcher",
+    "get_log_exporter",
+    "_start_pipeline_consumer",
+    "_start_chat_consumer",
+    "_start_watch_dispatcher",
+    "_wire_coordinator_hooks",
+    "_stop_current_loop",
+    "scheduler_status",
+    "coordinator_status_payload",
+    "_blocked_cards_payload",
+    "scheduler_start",
+    "scheduler_stop",
+    "scheduler_stop_current",
+    "coordinator_start",
+    "coordinator_stop",
+    "system_start",
+    "system_stop",
+    "system_status",
+]

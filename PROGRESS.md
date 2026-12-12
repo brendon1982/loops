@@ -1,30 +1,39 @@
 # Progress
 
-## Goal: Split ralphman/settings.py (596 lines) — COMPLETE
+## Goal: Split ralphman/scheduler_service.py — DONE
 
-### Done
-- Split `ralphman/settings.py` into a `ralphman/settings/` package:
-  - `defaults.py` (286 lines): `DEFAULTS`, `DATA_DIR`, `SETTINGS_FILE`,
-    `instance_suffix`, `settings_path`, `LOOP_PROMPT_MAX`,
-    `LEGACY_LOOP_PROMPT`, `default_settings`.
-  - `validation.py` (242 lines): `validate_settings`,
-    `validate_review_pipeline`, `resolve_review_pipeline`.
-  - `store.py` (68 lines): `SettingsStore`.
-  - `args.py` (43 lines): `build_ralph_args`.
-  - `__init__.py` (49 lines): re-exports the full public API with
-    `__all__`; no import-site changes needed anywhere in the repo.
-- Removed `"ralphman/settings.py"` from ALLOWLIST in
-  `tests/test_file_size_guardrail.py` (guardrail passes; all package
-  files are < 500 lines).
+`ralphman/scheduler_service.py` (549 lines) was split into a
+`ralphman/scheduler_service/` package. The old module file is deleted;
+the package re-exports every public entry point from `__init__.py`, so
+`import scheduler_service` and all attribute access are unchanged.
+
+### New layout
+
+- `scheduler_service/__init__.py` (83 lines) — re-exports + `__all__`.
+- `scheduler_service/loop_runner.py` (147 lines) —
+  `resolve_loop_instructions`, `_build_loop_settings`, `_run_card_loop`,
+  `_detect_chat_shell`.
+- `scheduler_service/services.py` (194 lines) — lazy service singletons
+  (`get_scheduler`, `get_coordinator`, `get_pipeline_consumer`,
+  `get_chat_consumer`, `get_watch_dispatcher`, `get_log_exporter`),
+  start helpers, `_wire_coordinator_hooks`, `_stop_current_loop`.
+- `scheduler_service/status.py` (65 lines) — `scheduler_status`,
+  `coordinator_status_payload`, `_blocked_cards_payload`.
+- `scheduler_service/lifecycle.py` (191 lines) — `scheduler_start/stop/
+  stop_current`, `coordinator_start/stop`, `system_start/stop/status`.
+
+No module exceeds 500 lines; no import sites needed changes (the
+package keeps the same import name).
 
 ### Verification
-- `python -m unittest` on all six settings test modules: 84 tests OK.
-- `test_ralph_feeder`, `shared/tests/test_prompt_files`,
-  `ralphman/tests/test_board_seed`: OK.
-- Full suite (`run_tests.py`): 1556 tests, only pre-existing failure is
-  `tools/test_tools_helpers` ("NO TESTS RAN"), which fails identically on
-  the unmodified HEAD (verified via `git stash`).
 
-### Notes
-- `tools/test_tools_helpers` "NO TESTS RAN" is a pre-existing condition
-  unrelated to this goal (reproducible on clean HEAD).
+- `tests.test_scheduler_service`, `tests.test_module_split`,
+  `tests.test_scheduler`, `tests.test_board_sse`,
+  `tests.test_coordinator_api`, `tests.test_consumer_shutdown_paths`:
+  58 tests, all pass.
+- `tests/test_file_size_guardrail.py`: removed
+  `ralphman/scheduler_service.py` from ALLOWLIST; guardrail passes.
+- Full suite (`python run_tests.py`): 1556 tests, only failure is
+  `tools/test_tools_helpers` ("NO TESTS RAN"), which fails identically
+  on the pre-change tree (verified via `git stash`) — pre-existing,
+  unrelated to this refactor.
