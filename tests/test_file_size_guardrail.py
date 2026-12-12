@@ -51,7 +51,6 @@ ALLOWLIST = {
     "ralphman/tests/test_consumer_shutdown.py",
     "ralphman/tests/test_migrations.py",
     "ralphman/tests/test_server.py",
-    "ralphman/tests/test_settings.py",
     "tools/board_insight.py",
     "tools/goal_tools.py",
     "tools/intent.py",

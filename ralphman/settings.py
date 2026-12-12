@@ -22,7 +22,7 @@ Channel ownership (one source of truth per value):
 
 Every key here must have a matching field in ``ralphman/loop/settings.py`` and a
 matching CLI flag/env var in ``ralph/cli.py``;
-``ralphman/tests/test_settings.py::ChannelParityTest`` fails loudly when a
+``ralphman/tests/test_settings_parity.py::ChannelParityTest`` fails loudly when a
 key is missing from any channel.
 """
 
@@ -97,7 +97,7 @@ DEFAULTS = {
     # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
     # cuts the record to this limit; the v1 loop reads PROGRESS.md and
     # has no counterpart — see ChannelParityTest in
-    # ralphman/tests/test_settings.py).
+    # ralphman/tests/test_settings_parity.py).
     "progressPromptLimit": 20000,
     # Prompt-file injection (goal 11): workspace-relative files whose
     # contents are injected into the loop/chat prompts as guidance
@@ -113,12 +113,12 @@ DEFAULTS = {
     ),
     # Chat-only board tool row limits (board_query / board_search are
     # never registered for the loops, so these have no CLI/loop
-    # counterpart; see ChannelParityTest in ralphman/tests/test_settings.py).
+    # counterpart; see ChannelParityTest in ralphman/tests/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
     # Review pipeline (server-side only: consumed by the review
     # coordinator, never passed to the loop CLI — see ChannelParityTest
-    # in ralphman/tests/test_settings.py). ``reviewPipeline`` is an
+    # in ralphman/tests/test_settings_parity.py). ``reviewPipeline`` is an
     # ordered list of review steps; each step has a required ``name``
     # and ``systemPrompt``, an optional ``model``, and optional
     # ``maxIterations``/``maxSteps`` caps. ``maxPipelineRounds`` bounds
