@@ -196,6 +196,89 @@ class TestReplace(ProgressStoreTestBase):
         self.assertEqual(store.read(), "")
 
 
+class TestRounds(ProgressStoreTestBase):
+    """Round-scoped reads and writes.
+
+    ``round=None`` keeps the compatibility contract: the concatenated
+    view of all rounds under ``## Round N`` headers, byte-identical to
+    the pre-round-dimension blob for a lone round-1 record.
+    """
+
+    def test_append_round2_does_not_touch_round1(self):
+        store = self.store()
+        store.append("round one section")
+        store.append("round two section", round=2)
+        self.assertEqual(store.read(round=1), "round one section\n")
+        self.assertEqual(store.read(round=2), "round two section\n")
+
+    def test_read_round_returns_only_that_round(self):
+        store = self.store()
+        store.append("alpha")
+        store.append("beta", round=2)
+        store.append("gamma", round=3)
+        self.assertEqual(store.read(round=2), "beta\n")
+        self.assertNotIn("alpha", store.read(round=2))
+        self.assertNotIn("gamma", store.read(round=2))
+
+    def test_read_none_returns_concatenated_view_with_headers(self):
+        store = self.store()
+        store.append("alpha")
+        store.append("beta", round=2)
+        view = store.read()
+        self.assertIn("## Round 1", view)
+        self.assertIn("alpha", view)
+        self.assertIn("## Round 2", view)
+        self.assertIn("beta", view)
+        self.assertLess(view.index("## Round 1"), view.index("## Round 2"))
+
+    def test_lone_round1_record_renders_bare(self):
+        """The compatibility contract: a no-round record reads back
+        byte-identically, without a ``## Round 1`` header of its own."""
+        store = self.store()
+        store.append("plain section")
+        self.assertEqual(store.read(), "plain section\n")
+        self.assertNotIn("## Round", store.read())
+
+    def test_replace_round2_rewrites_only_round2(self):
+        store = self.store()
+        store.append("round one section")
+        store.append("round two section", round=2)
+        store.replace("rewritten two", round=2)
+        self.assertEqual(store.read(round=1), "round one section\n")
+        self.assertEqual(store.read(round=2), "rewritten two")
+
+    def test_append_none_lands_in_default_round(self):
+        store = self.store()
+        store.append("two", round=2)
+        store.append("one")  # no round: the default round
+        self.assertEqual(store.read(round=1), "one\n")
+        self.assertEqual(store.read(round=2), "two\n")
+
+    def test_read_for_prompt_truncation_keeps_head_tail_contract(self):
+        """A multi-round record over the limit keeps the head+tail cut
+        on the concatenated view; the head cut snaps to a round
+        boundary (``## Round N`` headers are ``## `` sections)."""
+        store = self.store()
+        store.append("## Round 1\n\n" + "A" * 3000)
+        store.append("## Round 2\n\n" + "B" * 3000, round=2)
+        text = store.read_for_prompt(limit=1000)
+        self.assertIn("A", text)
+        self.assertIn("B", text)
+        self.assertIn("characters omitted", text)  # marker present
+        self.assertLessEqual(len(text), 1000)
+        # The head cut snapped to a ``## `` boundary: the head part
+        # starts with a round header, not a sliced heading.
+        head = text.split(truncation_marker(0))[0]
+        self.assertTrue(head.startswith("## Round 1"))
+
+    def test_append_note_goes_to_default_round(self):
+        store = self.store()
+        store.append("two", round=2)
+        store.append_note("a diagnostic note")
+        self.assertEqual(store.read(round=1), "a diagnostic note\n")
+        self.assertEqual(store.read(round=2), "two\n")
+
+
 class TestConcurrency(ProgressStoreTestBase):
     def test_concurrent_appends_are_serialised(self):
         """Two threads appending at once must not lose a section.

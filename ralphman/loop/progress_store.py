@@ -25,6 +25,14 @@ Design
   by an actionable marker that tells the model how to recover the
   omitted middle (``progress_update`` mode ``read`` + ``replace`` with
   a condensed version). An empty record yields a placeholder.
+* The record is round-scoped: the ``progress`` table carries
+  a ``round`` column (migration 7) and each round's text lives in its
+  own row. Every API method takes an optional ``round``; ``round=None``
+  means "the concatenated view of all rounds, under ``## Round N``
+  headers" — the compatibility contract that keeps every existing
+  (no-round) caller, including the loop engine, seeing exactly the
+  text it saw before the round dimension existed. The loop's record
+  simply lives in round 1.
 """
 
 from __future__ import annotations
@@ -82,6 +90,42 @@ EMPTY_PLACEHOLDER = "(progress record is empty)"
 #: The single-row id of the progress record.
 ROW_ID = 1
 
+#: The round a no-round write lands in (the loop's record lives here).
+DEFAULT_ROUND = 1
+
+
+def _round_header(round_number: int) -> str:
+    """The ``## Round N`` header for a round's section in the view."""
+    return "## Round %d" % round_number
+
+
+def _strip_round_header(text: str, round_number: int) -> str:
+    """Strip a leading ``## Round N`` header (for this round) from text.
+
+    The concatenated view renders each round under its ``## Round N``
+    header; when a round's stored text already begins with that exact
+    header (the coordinator appends one before the round's steps run),
+    the view would otherwise show it twice. Stripping the duplicate
+    keeps the view byte-identical to the pre-round-dimension blob.
+    """
+    header = _round_header(round_number)
+    if text.startswith(header):
+        return text[len(header):].lstrip("\n")
+    return text
+
+
+def _is_bare_round1(text: str) -> bool:
+    """Whether a round-1 row renders bare in the concatenated view.
+
+    The compatibility contract: a record that only ever used the
+    no-round API (the loop's record — plain sections, no ``## Round N``
+    headers of its own) must read back byte-identically, so a lone
+    round-1 row with no header of its own renders without the
+    ``## Round 1`` header. Once a second round exists, the view is
+    explicitly multi-round and every round renders under its header.
+    """
+    return not text.strip().startswith(_round_header(DEFAULT_ROUND))
+
 
 class ProgressStore:
     """The loop's progress record in a goal database.
@@ -110,22 +154,38 @@ class ProgressStore:
 
     # -- reads ---------------------------------------------------------------
 
-    def read(self) -> str:
-        """The current progress text (``""`` when unset)."""
+    def read(self, round: int | None = None) -> str:
+        """The current progress text (``""`` when unset).
+
+        ``round`` (optional) scopes the read to one round's row;
+        ``None`` returns the concatenated view of all rounds, each
+        under a ``## Round N`` header (the compatibility contract:
+        the no-round caller sees exactly the text it saw before the
+        round dimension existed).
+        """
         conn = sqlite_conn.connect(self.db_path, mode="reader")
         try:
+            if round is None:
+                rows = conn.execute(
+                    "SELECT round, text FROM progress "
+                    "WHERE id = ? ORDER BY round", (ROW_ID,)
+                ).fetchall()
+                return _concat_rounds(rows)
             row = conn.execute(
-                "SELECT text FROM progress WHERE id = ?", (ROW_ID,)
+                "SELECT text FROM progress "
+                "WHERE id = ? AND round = ?", (ROW_ID, round)
             ).fetchone()
         finally:
             conn.close()
         return str(row[0]) if row and row[0] is not None else ""
 
-    def read_for_prompt(self, limit: int | None = None) -> str:
+    def read_for_prompt(self, limit: int | None = None,
+                        round: int | None = None) -> str:
         """The prompt-ready text: capped head+tail, placeholder when empty.
 
         ``limit`` (optional) is the character cap; ``None`` keeps
-        :data:`PROMPT_LIMIT`. Text over the limit is cut to roughly the
+        :data:`PROMPT_LIMIT`; ``round`` scopes the read like
+        :func:`read`. Text over the limit is cut to roughly the
         first :data:`HEAD_FRACTION` and the last ``1 - HEAD_FRACTION``
         of the limit (minus the marker), preferring a ``## `` section
         boundary for the head cut so headings are not sliced; the two
@@ -135,7 +195,7 @@ class ProgressStore:
         """
         if limit is None:
             limit = PROMPT_LIMIT
-        text = self.read()
+        text = self.read(round=round)
         if not text.strip():
             return EMPTY_PLACEHOLDER
         if len(text) <= limit:
@@ -149,39 +209,50 @@ class ProgressStore:
 
     # -- writes ----------------------------------------------------------------
 
-    def append(self, section: str) -> None:
+    def append(self, section: str, round: int | None = None) -> None:
         """Append ``section``, blank-line-joined with the existing text.
 
         Mirrors ``ralph/progress_notes.append_progress_section``: the
         existing text is right-stripped, a blank line separates it from
         the new section, and the section is right-stripped plus a
-        trailing newline.
+        trailing newline. ``round`` (optional) scopes the append to one
+        round's row; ``None`` appends to the default round
+        (:data:`DEFAULT_ROUND`).
         """
         section = section.strip()
         if not section:
             return
-        self._mutate(lambda text: _join_sections(text, section))
+        self._mutate(lambda text: _join_sections(text, section),
+                     round=round)
 
-    def replace(self, text: str) -> None:
-        """Rewrite the record wholesale with ``text``."""
-        self._mutate(lambda _current: text)
+    def replace(self, text: str, round: int | None = None) -> None:
+        """Rewrite the record wholesale with ``text``.
+
+        ``round`` (optional) scopes the rewrite to one round's row;
+        ``None`` rewrites the default round (:data:`DEFAULT_ROUND`).
+        """
+        self._mutate(lambda _current: text, round=round)
 
     def append_note(self, section: str) -> None:
         """Append an engine diagnostic note (stuck/blocked).
 
         Same append semantics as :func:`append`; a separate method so
-        the engine's write path is explicit at the call site.
+        the engine's write path is explicit at the call site. Notes go
+        to the default round (the loop's record lives in round 1).
         """
         self.append(section)
 
-    def _mutate(self, transform) -> None:
-        """Read-modify-write in one ``BEGIN IMMEDIATE`` transaction.
+    def _mutate(self, transform, round: int | None = None) -> None:
+        """Round-scoped read-modify-write in one ``BEGIN IMMEDIATE``.
 
         The connection is opened per write (WAL + synchronous=NORMAL,
         set by the ``tools/sqlite_conn`` factory) and closed after the
         commit, matching the event sink's discipline. ``transform``
-        receives the current text and returns the new text.
+        receives the target round's current text and returns the new
+        text; ``round`` (optional) selects the target row, ``None``
+        meaning the default round (:data:`DEFAULT_ROUND`).
         """
+        target_round = DEFAULT_ROUND if round is None else round
         # A generous busy timeout: under contention the writers serialise
         # on the write lock and must wait it out rather than fail with
         # "database is locked" (the default 30s is for interactive use;
@@ -202,21 +273,22 @@ class ProgressStore:
                 conn = sqlite_conn.connect(self.db_path, timeout=60)
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute(
-                    "SELECT text FROM progress WHERE id = ?", (ROW_ID,)
+                    "SELECT text FROM progress WHERE id = ? AND round = ?",
+                    (ROW_ID, target_round),
                 ).fetchone()
                 current = str(row[0]) if row and row[0] is not None else ""
                 new_text = transform(current)
                 if row is None:
                     conn.execute(
-                        "INSERT INTO progress (id, text, updated) "
-                        "VALUES (?, ?, ?)",
-                        (ROW_ID, new_text, time.time()),
+                        "INSERT INTO progress (id, round, text, updated) "
+                        "VALUES (?, ?, ?, ?)",
+                        (ROW_ID, target_round, new_text, time.time()),
                     )
                 else:
                     conn.execute(
                         "UPDATE progress SET text = ?, updated = ? "
-                        "WHERE id = ?",
-                        (new_text, time.time(), ROW_ID),
+                        "WHERE id = ? AND round = ?",
+                        (new_text, time.time(), ROW_ID, target_round),
                     )
                 conn.execute("COMMIT")
                 break
@@ -287,6 +359,33 @@ def _head_cut(text: str, budget: int) -> int:
     if heading != -1:
         return heading + 1
     return cut
+
+
+def _concat_rounds(rows) -> str:
+    """The concatenated view of ``(round, text)`` rows.
+
+    Each round's text is rendered under a ``## Round N`` header,
+    blank-line-joined in round order. A round whose stored text
+    already begins with its own ``## Round N`` header has the
+    duplicate stripped (see :func:`_strip_round_header`), so the view
+    stays byte-identical to the pre-round-dimension blob. A single
+    round-1 row with no header of its own renders bare — the exact
+    text the no-round caller saw before the round dimension existed.
+    """
+    parts = []
+    for round_number, text in rows:
+        body = _strip_round_header(str(text or ""), int(round_number))
+        if not body.strip():
+            continue
+        if len(rows) == 1 and int(round_number) == DEFAULT_ROUND \
+                and _is_bare_round1(str(text or "")):
+            # The lone default-round row renders bare (compatibility):
+            # the stored text passes through byte-identically.
+            return text
+        parts.append(_round_header(int(round_number)) + "\n\n" + body)
+    if not parts:
+        return ""
+    return "\n\n".join(parts) + "\n"
 
 
 def _join_sections(existing: str, section: str) -> str:

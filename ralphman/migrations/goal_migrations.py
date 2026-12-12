@@ -197,6 +197,33 @@ def _drop_goal_prompt_column(conn):
         conn.execute("ALTER TABLE goal DROP COLUMN prompt")
 
 
+@migrations.migration(7, "add round column to progress table")
+def _add_progress_round_column(conn):
+    # The progress record gains a ``round`` dimension: one
+    # row per review round instead of one ever-growing blob. The table
+    # is rebuilt as ``progress(id, round, text, updated)`` with
+    # ``(id, round)`` as the primary key — ``id`` alone can no longer
+    # be the rowid alias once multiple rounds share one record. The
+    # rebuild is lossless: existing rows default to round 1 and keep
+    # their text verbatim; splitting blobs by ``## Round N`` headers
+    # is explicitly out of scope.
+    conn.execute(
+        """CREATE TABLE progress_new (
+               id INTEGER NOT NULL,
+               round INTEGER NOT NULL DEFAULT 1,
+               text TEXT NOT NULL DEFAULT '',
+               updated REAL,
+               PRIMARY KEY (id, round)
+           )"""
+    )
+    conn.execute(
+        """INSERT INTO progress_new (id, round, text, updated)
+           SELECT id, 1, text, updated FROM progress"""
+    )
+    conn.execute("DROP TABLE progress")
+    conn.execute("ALTER TABLE progress_new RENAME TO progress")
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
@@ -205,6 +232,7 @@ GOAL_SCHEMA = migrations.Schema("goal", [
     _create_exported_table,
     _create_progress_table,
     _drop_goal_prompt_column,
+    _add_progress_round_column,
 ])
 
 migrations.register(GOAL_SCHEMA)
