@@ -1,27 +1,38 @@
-# Progress
+# Goal 74: Server error-logging foundation — COMPLETE
 
-## Goal
-Drop the summary echo from the compact tool's result (`tools/compact.py`).
+## What was done
 
-## Status: COMPLETE
+1. **`ralphman/paths.py`** — added `SERVER_LOG = os.path.join(DATA_DIR, "server.log")`
+   next to `FEEDER_LOG`, and `configure()` now recomputes it with the
+   instance suffix (`server%s.log`), like the other data-dir files.
 
-- `tools/compact.py`: success return is now
-  `compacted N tool result(s) (~X characters saved)` — the
-  `summary: {summary}` line is removed; error paths untouched.
-- `tools/test_compact.py`: expectations updated — happy-path and
-  dispatch tests assert the count + "saved" note and assert the
-  summary text is NOT echoed.
-- `ralphman/tests/test_chat_engine_compaction.py`: renamed
-  `test_compact_tool_records_compaction_and_echoes_summary` to
-  `..._without_echoing_summary`; assertions require the count and
-  "saved" note and assert the summary text is absent (stored result
-  and next turn's API view). File trimmed to 499 lines (removed a
-  duplicated assertion and condensed comments) so the 500-line
-  guardrail passes.
+2. **`ralphman/logging_setup.py`** (new) — `setup_logging(level=logging.INFO)`:
+   - `RotatingFileHandler` (5 MB x 3 backups) writing timestamped,
+     levelled, logger-named records to `paths.SERVER_LOG` (resolved at
+     call time so `paths.configure()` is honoured).
+   - WARNING+ mirrored to stderr via a `StreamHandler`.
+   - Idempotent via a module-level `_configured` flag.
+   - Nothing configured at import time; only `main()` calls it.
+   - `reset_logging()` test-only seam to remove handlers / clear the flag.
+   - Decision: the structured log writes to the same `data/server.log`
+     file that previously held only the stdout redirect line; the
+     `print()` calls were converted to logging, so there is one output
+     channel (documented in the module docstring).
+
+3. **`ralphman/server.py`** — `main()` calls `logging_setup.setup_logging()`
+   right after `paths.configure()` and before any subsystem starts; the
+   two `print()` calls became `log.info(...)` on the `ralphman.server`
+   logger.
+
+4. **`ralphman/tests/test_logging_setup.py`** (new) — 5 tests: record
+   reaches the log file (tmp data dir via `paths.configure`), idempotent
+   double-call, WARNING reaches stderr, INFO does not reach stderr (but
+   does reach the file), and `SERVER_LOG` follows `configure()`.
 
 ## Verification
-- `python -m unittest tools.test_compact ralphman.tests.test_chat_engine_compaction`: 35 tests OK.
-- `python -m unittest tests.test_file_size_guardrail`: OK.
-- `python run_tests.py`: VERDICT PASS — 141 modules, 1865 tests, 0 failures; js 18 files, 0 failed.
 
-Committed with message "Drop summary echo from compact tool result".
+- `python -m unittest tests.test_logging_setup` — 5/5 OK.
+- Smoke test: server started with `--data-dir <tmp>`; serving line
+  landed in `<tmp>/data/server.log` as a structured record.
+- Full suite `python run_tests.py` — VERDICT: PASS
+  (python: 143 modules, 1878 tests, 0 failures; js: 18 files, 0 failed).

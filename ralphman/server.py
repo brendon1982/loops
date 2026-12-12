@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import logging
 import os
 import signal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +40,7 @@ import board_api
 import chat_api
 import goals_api
 import index_render
+import logging_setup
 import paths
 import processes
 import scheduler_service
@@ -329,6 +331,12 @@ def main():
     args = parser.parse_args()
     paths.configure(root=args.root, instance=args.instance,
                     data_dir=args.data_dir)
+    # Error logging foundation (goal 74): configure the root logger to
+    # write timestamped records to paths.SERVER_LOG (WARNING+ mirrored
+    # to stderr) before any subsystem starts, so a background thread
+    # crash is never unrecorded again.
+    logging_setup.setup_logging()
+    log = logging.getLogger("ralphman.server")
 
     goals_api.ensure_goals_dir()
     # Crash recovery: any card left in wip died with the previous server
@@ -354,11 +362,11 @@ def main():
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()
-    print("RalphMan serving on http://%s:%d" % (args.host, args.port), flush=True)
+    log.info("RalphMan serving on http://%s:%d", args.host, args.port)
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
-        print("RalphMan shutting down.", flush=True)
+        log.info("RalphMan shutting down.")
     finally:
         processes.shutdown_all()
 

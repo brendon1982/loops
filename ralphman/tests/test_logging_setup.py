@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Tests for the server logging setup (goal 74).
+
+Covers:
+* ``setup_logging()`` writes a record to ``paths.SERVER_LOG``.
+* Calling it twice does not duplicate handlers.
+* WARNING+ records also reach stderr.
+
+Run with:  python -m unittest ralphman.tests.test_logging_setup -v
+"""
+
+import io
+import logging
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))))
+
+import logging_setup  # noqa: E402
+import paths  # noqa: E402
+
+
+class SetupLoggingTest(unittest.TestCase):
+    def setUp(self):
+        # Fresh temp data dir per test; restore the real paths and the
+        # root logger afterwards so no test leaks state into another.
+        self.tmpdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
+        saved = {name: getattr(paths, name) for name in
+                 ("DATA_DIR", "SERVER_LOG", "FEEDER_LOG", "FEEDER_PID_FILE",
+                  "LOOP_PID_FILE", "CHAT_DB_FILE", "BOARD_DB_FILE",
+                  "chat_store", "board_store", "settings_store")}
+        saved_handlers = list(logging.getLogger().handlers)
+        saved_level = logging.getLogger().level
+        saved_flag = logging_setup._configured
+
+        def restore():
+            # Close handlers installed by setup_logging first so the
+            # temp-dir log file is released before the dir is removed.
+            for handler in list(logging.getLogger().handlers):
+                if handler not in saved_handlers:
+                    try:
+                        handler.close()
+                    except Exception:  # noqa: BLE001 - best effort
+                        pass
+            for name, value in saved.items():
+                setattr(paths, name, value)
+            root = logging.getLogger()
+            for handler in list(root.handlers):
+                root.removeHandler(handler)
+            for handler in saved_handlers:
+                root.addHandler(handler)
+            root.setLevel(saved_level)
+            logging_setup._configured = saved_flag
+        self.addCleanup(restore)
+
+        paths.configure(root=self.tmpdir,
+                        data_dir=os.path.join(self.tmpdir, "data"),
+                        journal_mode="OFF")
+        logging_setup.reset_logging()
+
+    def test_setup_writes_record_to_server_log(self):
+        logging_setup.setup_logging()
+        logging.getLogger("test.goal74").info("hello from goal 74")
+        for handler in logging.getLogger().handlers:
+            handler.flush()
+        with open(paths.SERVER_LOG, encoding="utf-8") as fh:
+            content = fh.read()
+        self.assertIn("hello from goal 74", content)
+        # The record carries timestamp, level and logger name.
+        self.assertIn("INFO", content)
+        self.assertIn("test.goal74", content)
+
+    def test_setup_is_idempotent(self):
+        logging_setup.setup_logging()
+        handlers_after_first = len(logging.getLogger().handlers)
+        logging_setup.setup_logging()
+        self.assertEqual(len(logging.getLogger().handlers),
+                         handlers_after_first)
+
+    def test_warning_reaches_stderr(self):
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "stderr", stderr):
+            logging_setup.setup_logging()
+            logging.getLogger("test.goal74.warn").warning("careful")
+            for handler in logging.getLogger().handlers:
+                handler.flush()
+        self.assertIn("careful", stderr.getvalue())
+
+    def test_info_does_not_reach_stderr(self):
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "stderr", stderr):
+            logging_setup.setup_logging()
+            logging.getLogger("test.goal74.info").info("quiet on console")
+            for handler in logging.getLogger().handlers:
+                handler.flush()
+        self.assertNotIn("quiet on console", stderr.getvalue())
+        # ... but it still reaches the file.
+        with open(paths.SERVER_LOG, encoding="utf-8") as fh:
+            self.assertIn("quiet on console", fh.read())
+
+    def test_server_log_path_follows_configure(self):
+        self.assertEqual(
+            paths.SERVER_LOG,
+            os.path.join(paths.DATA_DIR, "server.log"))
+
+
+if __name__ == "__main__":
+    unittest.main()

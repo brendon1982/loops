@@ -40,6 +40,10 @@ DATA_DIR = os.path.join(APP_DIR, "data")
 FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
 FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
 LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
+# The server's structured log file (goal 74): written by the
+# RotatingFileHandler installed in ``logging_setup.setup_logging()``.
+# ``configure()`` recomputes it alongside the other data-dir files.
+SERVER_LOG = os.path.join(DATA_DIR, "server.log")
 
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
@@ -186,6 +190,7 @@ def configure(root=None, instance=None, data_dir=None,
     global DATA_DIR
     global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
     global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
+    global SERVER_LOG
     global CHAT_DB_FILE, chat_store
     global settings_store
     global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
@@ -201,6 +206,7 @@ def configure(root=None, instance=None, data_dir=None,
     FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
     FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
     LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
+    SERVER_LOG = os.path.join(DATA_DIR, "server%s.log" % suffix)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     # Close the previous store's cached per-chat connections before
     # replacing it, so reconfiguring does not leak SQLite handles.
