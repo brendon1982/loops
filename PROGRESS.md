@@ -1,52 +1,43 @@
-# Progress — feature_rerun_pipeline chat tool
+# Progress
 
 ## Done
 
-- **New tool module** `tools/feature_rerun_tools.py` (~160 lines):
-  - `TOOL_NAME_RERUN = "feature_rerun_pipeline"`, `TOOL_SPEC`
-    (`feature_id` string, required, `additionalProperties: False`),
-    `FEATURE_RERUN_TOOL_SPECS`.
-  - `feature_rerun_pipeline(store, feature_id) -> str`: validates the
-    feature exists; refuses when the latest pipeline run is `running`
-    (error names the run id); accepts `reviewing` or `attention`
-    (refuses any other status); on success publishes
-    `events_log.publish(FEATURE_REVIEWABLE_TOPIC, ...)` with
-    `contract.make_feature_reviewable(feature_id, first_card_id_or_None)`
-    (same contract as the rollup hook in
-    `ralphman/coordinator/publishing.py`), clears `needs_attention=0`,
-    strips the trailing `[attention] ...` note from the description,
-    and returns a confirmation string. All errors are `error:` strings.
-- **Wiring**:
-  - `tools/chat_registry.py`: `FEATURE_RERUN_TOOL_SPECS` appended to
-    `TOOLS` (chat-only; never in the loop registries).
-  - `tools/core/registry_names.py`: name added to `FEATURE_TOOLS` and
-    `FEATURE_CARD_TOOLS` (mirroring `feature_update`).
-  - `tools/core/board_dispatch.py`: dispatch entry mirroring the
-    `feature_update` lambda.
-  - `tools/intent/cards.py`: name added to `FEATURE_CARD_TOOLS` (the
-    module documents it stays in sync with registry_names).
-- **Tests** `tools/test_feature_rerun_tools.py` (12 tests): happy path
-  (durable `feature.reviewable` row asserted via the
-  `events_log.set_default_log` seam on the test's board db, cardId
-  first-card/None, flag + note cleared), in-flight refusal, draft /
-  complete / running refusals, attention-with-flag acceptance, missing
-  / unknown feature errors, chat-registry dispatch, loop-registry
-  blindness.
-- **Existing test updates** (registry membership assertions only):
-  `tools/test_tools_dispatch.py`, `tools/test_tools_registries.py`
-  (tool-name lists), `ralphman/tests/test_chat_engine_tools.py`
-  (TOOLS count 36 -> 37).
+1. **Log record added** (`ralphman/coordinator/publishing.py`):
+   - Added `import logging` and `logger = logging.getLogger("ralphman.coordinator")`
+     (the logger name the sibling modules `core.py` / `feature_state.py` already use).
+   - `publish_reviewable`: kept the swallow and control flow; added
+     `logger.warning(..., exc_info=True)` naming the feature id and card id.
+   - `publish_pipeline`: added `logger.debug(..., exc_info=True)` naming the
+     feature id and event type (deliberate best-effort fallback → debug per AGENTS.md).
+   - `publish_interrupted` (same bare-swallow pattern in the module): added a
+     debug record naming the feature id.
+2. **Docstring corrected**: `publish_reviewable` no longer claims the
+   housekeeping sweep / crash recovery let the user re-trigger the round.
+   It now states plainly that a failed publish strands the feature in
+   `reviewing` with no pipeline queued, that the failure is logged at
+   warning level, and that re-triggering is a deliberate operator action
+   (the `feature_rerun_pipeline` chat tool, once it exists) — never
+   automatic. Sibling docstrings did not repeat the false claim.
+3. **Tests** (`ralphman/tests/test_coordinator_publishing.py`, new, 115 lines):
+   - `test_publish_reviewable_logs_warning_on_failure` — breaks the durable
+     publish (throwaway log whose `publish` raises), asserts no raise and a
+     WARNING record on `ralphman.coordinator` mentioning the feature id.
+   - `test_publish_pipeline_logs_debug_on_failure` /
+     `test_publish_event_row_logs_debug_on_failure` — same for the sibling
+     helpers at DEBUG level.
+   - The break covers every `events_log` module twin (package-qualified vs
+     top-level) and both `board_api` shapes (package vs flat module), so the
+     test passes under both the sequential and parallel runner conventions.
 
 ## Verification
 
-- `python -m unittest tools.test_feature_rerun_tools` — 12/12 OK.
-- `python -m unittest tools.test_feature_tools tools.test_feature_watch`
-  — 72/72 OK.
-- `python run_tests_parallel.py` — VERDICT: PASS (155 modules, 1980
-  tests, 0 failures).
+- `python -m unittest tests.test_coordinator_publishing` (from `ralphman/`): OK
+- `python -m unittest discover -s ralphman/tests -t ralphman/tests -p test_coordinator_publishing.py` (parallel-runner convention): OK
+- Existing coordinator tests (recovery/rollup/api/scheduling): 39 tests OK
+- Full suite `python run_tests_parallel.py`: PASS — 156 modules, 1983 tests, 0 failures
+- File sizes: publishing.py 125 lines, test file 115 lines (both < 500)
 
-## Constraints honored
+## Notes
 
-No HTTP endpoint, no board UI changes, no automatic re-triggering
-(housekeeping sweep untouched), no behavior changes to existing tools
-or the coordinator. New files under 500 lines.
+- No changes to recovery, housekeeping, or re-trigger logic — logging and
+  documentation only, per the goal constraints.

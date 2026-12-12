@@ -9,6 +9,8 @@ and the scheduler hooks must never raise into the scheduler thread.
 
 from __future__ import annotations
 
+import logging
+
 try:
     from ralphman import board_api as board_api_module
     from ralphman import events_log
@@ -19,6 +21,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     from events_log import contract
 
 from .constants import PIPELINE_INTERRUPTED_EVENT, RECOVERY_ERROR
+
+logger = logging.getLogger("ralphman.coordinator")
 
 
 def publish_pipeline(feature_id: str, event_type: str,
@@ -33,7 +37,10 @@ def publish_pipeline(feature_id: str, event_type: str,
         board_api_module._publish_pipeline(feature_id, event_type,
                                            payload)
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        pass
+        logger.debug(
+            "coordinator: pipeline publish failed for feature %s "
+            "(event %s)",
+            feature_id, event_type, exc_info=True)
 
 
 def publish_event_row(feature_id: str, run_id: int,
@@ -61,11 +68,14 @@ def publish_reviewable(feature_id: str, card: dict) -> None:
     """Publish the ``feature.reviewable`` handoff event.
 
     Best-effort: the durable publish is the handoff to the
-    pipeline consumer; when it fails the feature stays
-    ``reviewing`` and the user can re-trigger the round (the
-    housekeeping sweep and crash recovery both see a stale
-    ``reviewing`` feature). The hook must never raise into the
-    scheduler.
+    pipeline consumer, and the hook must never raise into the
+    scheduler. When the publish fails the feature is stranded in
+    ``reviewing`` with no pipeline queued; the failure is logged
+    at warning level (with the feature id) so it is diagnosable.
+    Re-triggering the round is a deliberate operator action
+    (e.g. the ``feature_rerun_pipeline`` chat tool, once it
+    exists); it is never automatic — neither the housekeeping
+    sweep nor crash recovery re-triggers anything.
     """
     try:
         # The payload shape comes from the contract module.
@@ -75,7 +85,11 @@ def publish_reviewable(feature_id: str, card: dict) -> None:
             contract.make_feature_reviewable(feature_id,
                                              card.get("id")))
     except Exception:  # noqa: BLE001 - the hook must not raise
-        pass
+        logger.warning(
+            "coordinator: feature.reviewable publish failed for "
+            "feature %s (card %s); the feature stays reviewing with "
+            "no pipeline queued",
+            feature_id, card.get("id"), exc_info=True)
 
 
 def publish_interrupted(feature_id: str, run: dict) -> None:
@@ -107,4 +121,6 @@ def publish_interrupted(feature_id: str, run: dict) -> None:
         events_log.publish(
             events_log.BOARD_CHANNEL, PIPELINE_INTERRUPTED_EVENT, mirror)
     except Exception:  # noqa: BLE001 - recovery never dies here
-        pass
+        logger.debug(
+            "coordinator: pipeline.interrupted publish failed for "
+            "feature %s", feature_id, exc_info=True)
