@@ -1,48 +1,46 @@
 # Progress
 
-## Goal: Split ralphman/loop/engine.py — DONE
+## Goal: Split ralphman/tests/test_consumer_shutdown.py — DONE
 
-`ralphman/loop/engine.py` (714 lines) was split into focused modules,
-all under 500 lines:
+`ralphman/tests/test_consumer_shutdown.py` (712 lines) was split into
+per-area test modules plus a shared helper module, all under 500 lines:
 
-- `ralphman/loop/engine.py` (244 lines) — run-level orchestrator:
-  `LoopResult`, `STATUS_*`, `_make_default_chat`, `run_loop`, `_stopped`.
-- `ralphman/loop/state.py` (93 lines) — `_RunState` dataclass and
-  `resolve_shell` (shared with the agent runner).
-- `ralphman/loop/steps.py` (340 lines) — iteration step loop
-  (`run_iteration`), tool-call executor (`execute_calls`), truncated
-  XML tool-call helpers.
-- `ralphman/loop/notes.py` (80 lines) — stuck/blocked progress-record
-  note writers and section-text builders.
+- `ralphman/tests/consumer_shutdown_helpers.py` (192 lines) — shared
+  fixtures: the module aliases (`coord_events_log`,
+  `pipeline_events_log`, `dispatcher_events_log`,
+  `chat_consumer_classifier`, `chat_consumer_events_log`),
+  `_PATH_ATTRS`, `_wait_until`, and the `ConsumerShutdownTestBase`
+  test base class (setUp/tearDown wiring of the event log, chat
+  store, dispatcher, coordinator, pipeline consumer and chat
+  consumer, plus the `make_chat`/`make_card`/`make_feature`/
+  `subscribe`/`subscription`/`wait_for` helpers).
+- `ralphman/tests/test_consumer_shutdown_dispatcher.py` (115 lines) —
+  `DispatcherDrainTest`: shutdown with a pending notification leaves
+  a recoverable subscription; in-flight delivery exits bounded.
+- `ralphman/tests/test_consumer_shutdown_pipeline.py` (237 lines) —
+  `PipelineCancelTest` (shutdown cancels the in-flight agent run,
+  kills the subprocess, leaves the run `running` for recovery) and
+  `ClassificationDrainTest` (mid-flight classification stays
+  retryable; queued job leaves the event un-acked).
+- `ralphman/tests/test_consumer_shutdown_paths.py` (267 lines) —
+  `OrderingTest` (consumers drain before the stores close),
+  `IdempotencyTest` (`shutdown_all()` twice drains each consumer
+  exactly once) and `IntegrationShutdownTest` (full shutdown with all
+  consumers active exits cleanly within budget).
 
-Import updates:
-
-- `ralphman/agent/runner.py` now imports `resolve_shell` from
-  `ralphman.loop.state`.
-- `ralphman/loop/__init__.py` unchanged (still re-exports
-  `LoopResult`, `run_loop` from `.engine`); public entry points
-  unchanged.
-- `ralphman/loop/tests/test_engine_steps.py` board-path spy now patches
-  `ralphman.loop.steps.execute_tool` (the module that binds the name);
-  comment updated accordingly.
-
-Guardrail:
-
-- Removed `ralphman/loop/engine.py` from the ALLOWLIST in
-  `tests/test_file_size_guardrail.py`.
+The original `ralphman/tests/test_consumer_shutdown.py` was deleted.
+Test names, class names and assertions are unchanged (pure refactor).
 
 Verification:
 
-- `ralphman/loop/tests/` — 75 tests OK.
-- `tests/` (incl. file-size guardrail) — 38 tests OK.
-- Full suite via `run_tests.py` — 106 modules, 1556 tests, 0 failures
-  (one earlier `test_board_sse` failure was a flake; the module passes
-  in isolation and the full re-run is green).
-
-Pure refactor: no behavior or API changes.
-
-## Next step
-
-None — the goal is fully achieved and verified, and the work is
-committed (4372b2a). The next iteration should verify the commit is
-present and output `<promise>COMPLETE</promise>`.
+- `python -m unittest discover -s tests -t tests -p "test_consumer_shutdown_*.py"`
+  (from `ralphman/`): 8 tests, all pass — same count as the original
+  file's baseline run.
+- `python -m unittest tests.test_file_size_guardrail`: both tests
+  pass; `ralphman/tests/test_consumer_shutdown.py` was removed from
+  the ALLOWLIST (the stale-entry check confirms no dangling entries).
+- Full `ralphman/` suite: 804 tests, one failure
+  (`test_coordinator_recovery.PipelineEventPublishTest.test_sink_events_publish_on_feature_and_board_channels`)
+  — verified pre-existing by stashing all changes and re-running the
+  test on the clean tree (it fails there too); unrelated to this
+  refactor.
