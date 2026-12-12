@@ -233,6 +233,42 @@ class ValidateSettingsTest(unittest.TestCase):
                                              "systemPrompt": "y",
                                              field: bad}]})
 
+    def test_review_pipeline_step_progress_steps_must_be_ints(self):
+        for bad in ("5", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"reviewPipeline": [{"name": "x",
+                                         "systemPrompt": "y",
+                                         "progressSteps": bad}]})
+
+    def test_review_pipeline_step_progress_steps_must_be_non_negative(self):
+        with self.assertRaises(ValueError) as ctx:
+            loop_settings.validate_settings(
+                {"reviewPipeline": [{"name": "x",
+                                     "systemPrompt": "y",
+                                     "progressSteps": -1}]})
+        self.assertIn("progressSteps", str(ctx.exception))
+
+    def test_review_pipeline_step_progress_steps_zero_allowed(self):
+        result = loop_settings.validate_settings(
+            {"reviewPipeline": [{"name": "x", "systemPrompt": "y",
+                                 "progressSteps": 0}]})
+        self.assertEqual(result["reviewPipeline"][0]["progressSteps"], 0)
+
+    def test_review_pipeline_step_progress_steps_must_be_below_max_steps(self):
+        with self.assertRaises(ValueError) as ctx:
+            loop_settings.validate_settings(
+                {"reviewPipeline": [{"name": "x", "systemPrompt": "y",
+                                     "maxSteps": 10,
+                                     "progressSteps": 10}]})
+        self.assertIn("maxSteps", str(ctx.exception))
+        # One below maxSteps is fine.
+        result = loop_settings.validate_settings(
+            {"reviewPipeline": [{"name": "x", "systemPrompt": "y",
+                                 "maxSteps": 10,
+                                 "progressSteps": 9}]})
+        self.assertEqual(result["reviewPipeline"][0]["progressSteps"], 9)
+
     def test_review_pipeline_is_normalised_on_save(self):
         result = loop_settings.validate_settings({"reviewPipeline": [
             {"name": "  code  ", "systemPrompt": "  be terse  ",

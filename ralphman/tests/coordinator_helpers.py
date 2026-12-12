@@ -87,8 +87,8 @@ class FakeAgentRunner:
 
     def __call__(self, goal_text, instructions, sink, settings,
                  cancel_event, *, model=None, max_iterations=None,
-                 max_steps=None, registry=None, proposal_context=None,
-                 workspace=None):
+                 max_steps=None, progress_steps=None, registry=None,
+                 proposal_context=None, workspace=None):
         with self._lock:
             call = {
                 "goal_text": goal_text,
@@ -99,6 +99,7 @@ class FakeAgentRunner:
                 "model": model,
                 "max_iterations": max_iterations,
                 "max_steps": max_steps,
+                "progress_steps": progress_steps,
                 "registry": registry,
                 "proposal_context": proposal_context,
                 "workspace": workspace,

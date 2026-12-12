@@ -1,30 +1,48 @@
-# Progress
+# Progress: per-step progress-phase settings for the review pipeline
 
-## Goal: Read-only Tree-sitter code tools for the review registry — DONE
+## Status: COMPLETE
 
-- `tools/review_registry.py`: `TOOLS` is now `[run_command, read_file,
-  search_file] + READONLY_CODE_TOOL_SPECS` (code_outline, code_symbol_at,
-  code_find_def, code_find_node). `write_file`/`edit_file` removed;
-  `code_edit_node`/`code_wrap_node` excluded. Module docstring updated.
-- `tools/core/registry_names.py`: added `READONLY_CODE_TOOL_SPECS` (the
-  four read tools); updated the `CODE_TOOL_SPECS` comment so the boundary
-  is explicit (write tools stay excluded from review/consolidation).
-- `tools/core/__init__.py`: re-exports `READONLY_CODE_TOOL_SPECS`.
-- `tools/consolidation_registry.py`: inherits the change via
-  `REVIEW_TOOLS` (confirmed intended); docstring/comment updated.
-- Dispatch/metadata routing in `tools/core/` needed no changes (the
-  `code_*` branches are registry-agnostic; `registered` gating keeps
-  unregistered tools unknown). `tools/intent/signature.py` needs no
-  changes: code tools fall through to the canonical-args hash in
-  `operation_key` (same as the loop registries already do).
-- Tests in `tools/test_tools_registries.py`: exact tool-name set for
-  review (read-only set), exact set for consolidation (review +
-  propose_goal), write tools unknown in review registry, and a dispatch
-  smoke test running all four read-only code tools through the review
-  registry's `execute_tool`.
+All goal items landed and verified with the full suite
+(`python run_tests.py`: 156 modules, 1991 tests, 0 failures; JS: 19
+files, 0 failed).
 
-## Verification
+## What landed
 
-- `python -m unittest tools.test_tools_registries` — 14 tests OK.
-- `python run_tests.py --python-only` — full suite PASS (156 modules,
-  1986 tests, 0 failures).
+1. **Settings schema** (`ralphman/settings/validation.py`,
+   `ralphman/settings/defaults.py`):
+   - Per-step optional `progressSteps`: non-negative int (0 disables
+     the phase), must be < the step's `maxSteps` when both are set.
+   - Both default pipeline steps carry `"progressSteps":
+     DEFAULT_PROGRESS_STEPS` (= 5, from `shared.constants`).
+   - No new global cap: the reviewer record reuses the loop's
+     `progressPromptLimit` (20000) — the goal said "if needed".
+2. **Flow-through** (`ralphman/coordinator/pipeline.py`,
+   `ralphman/coordinator/defaults.py`):
+   - `_run_step` passes `progress_steps=step.get("progressSteps")`;
+     `_run_consolidation` passes `progress_steps=None`.
+   - `_invoke_agent` accepts `progress_steps` and forwards it to the
+     runner; `_default_agent_runner` accepts and forwards it to
+     `run_agent`.
+3. **Runner acceptance** (`ralphman/agent/runner.py`):
+   - `run_agent` accepts `progress_steps: int | None = None` and stores
+     it on `_AgentState` (new field, documented as ignored for now —
+     phase logic is a later goal).
+4. **Tests**:
+   - `test_settings_validation.py`: bad types, negative, zero allowed,
+     `>= maxSteps` rejection, `maxSteps - 1` accepted.
+   - `test_settings_defaults.py`: default steps carry
+     `progressSteps == 5`.
+   - `test_coordinator_rollup.py::StepProgressStepsTest`: step's
+     `progressSteps` reaches `FakeAgentRunner.calls[i]["progress_steps"]`
+     (docs step and consolidation get `None`).
+   - `ralphman/agent/tests/test_runner_caps.py`:
+     `progress_steps=3` accepted, behavior unchanged.
+   - `coordinator_helpers.py::FakeAgentRunner` records `progress_steps`.
+   - Parity test: no change needed — `reviewPipeline` is server-side
+     only and not covered by `ChannelParityTest`; suite passes.
+5. **UI parity**: not included — the goal text does not mention the UI.
+
+## Notes
+
+- `nul` untracked file in the workspace is a stray Windows artifact,
+  not part of this change; left alone.

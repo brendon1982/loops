@@ -53,6 +53,16 @@ class TestCaps(RunnerTestBase):
         self.assertEqual(result.iterations, 2)
         self.assertIn("max_iterations", sink.kinds(0))
 
+    def test_progress_steps_accepted_and_ignored_for_now(self):
+        # The per-step progress-phase reservation is plumbing only for
+        # now (the phase logic is a later goal): passing it must not
+        # change the run's behaviour.
+        chat = FakeChat([{"content": "done", "tool_calls": []}])
+        result = self.run_agent(chat, progress_steps=3)
+
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.iterations, 1)
+
     def test_caps_fall_back_to_settings(self):
         chat = FakeChat([
             {"content": "", "tool_calls": [

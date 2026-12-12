@@ -226,6 +226,7 @@ class PipelineMixin:
             model=step.get("model") or None,
             max_iterations=step.get("maxIterations"),
             max_steps=step.get("maxSteps"),
+            progress_steps=step.get("progressSteps"),
             registry=_review_registry(),
             proposal_context=None,
         )
@@ -262,6 +263,7 @@ class PipelineMixin:
                 model=None,
                 max_iterations=None,
                 max_steps=None,
+                progress_steps=None,
                 registry=_consolidation_registry(),
                 proposal_context=self._proposal_context,
             )
@@ -281,7 +283,7 @@ class PipelineMixin:
 
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
                       settings: dict, model, max_iterations, max_steps,
-                      registry, proposal_context):
+                      progress_steps, registry, proposal_context):
         """One agent run through the injected runner (or the default)."""
         from ralphman.loop.settings import Settings as LoopSettings
 
@@ -293,7 +295,8 @@ class PipelineMixin:
         return self._agent_runner(
             goal_text, instructions, sink, loop_settings, cancel_event,
             model=model, max_iterations=max_iterations,
-            max_steps=max_steps, registry=registry,
+            max_steps=max_steps, progress_steps=progress_steps,
+            registry=registry,
             proposal_context=proposal_context, workspace=workspace)
 
     # -- materialization -------------------------------------------------------

@@ -20,13 +20,14 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 def _default_agent_runner(goal_text, instructions, sink, settings,
                           cancel_event, *, model=None, max_iterations=None,
-                          max_steps=None, registry=None,
+                          max_steps=None, progress_steps=None, registry=None,
                           proposal_context=None, workspace=None):
     """The production agent runner: :func:`ralphman.agent.runner.run_agent`."""
     return run_agent(
         goal_text, instructions, sink, settings, cancel_event,
         workspace=workspace if workspace is not None else _default_workspace(),
         model=model, max_iterations=max_iterations, max_steps=max_steps,
+        progress_steps=progress_steps,
         registry=registry, proposal_context=proposal_context)
 
 

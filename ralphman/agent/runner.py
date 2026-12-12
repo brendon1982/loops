@@ -92,6 +92,11 @@ class _AgentState:
     tool_metadata: object = None
     tool_specs: list = field(default_factory=list)
     proposal_context: object = None
+    #: Per-step end-of-iteration progress phase size (steps reserved
+    #: at the end of each iteration for updating the progress record).
+    #: ``None`` means no progress phase; the phase logic itself is a
+    #: later goal — the runner currently ignores this value.
+    progress_steps: int | None = None
 
     def now(self) -> float:
         return time.time()
@@ -142,6 +147,7 @@ def run_agent(
     shell_label: str | None = None,
     max_iterations: int | None = None,
     max_steps: int | None = None,
+    progress_steps: int | None = None,
     model: str | None = None,
     registry=None,
     proposal_context=None,
@@ -203,6 +209,7 @@ def run_agent(
                            else settings.max_iterations),
         max_steps=max(1, max_steps if max_steps is not None
                       else settings.max_steps),
+        progress_steps=progress_steps,
         execute_tool=registry.execute_tool,
         tool_metadata=registry.tool_metadata,
         tool_specs=list(registry.TOOLS),

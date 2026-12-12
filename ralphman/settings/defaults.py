@@ -38,6 +38,11 @@ from __future__ import annotations
 import copy
 import os
 
+try:  # package-qualified import (tests, server)
+    from shared.constants import DEFAULT_PROGRESS_STEPS
+except ImportError:  # running with ralphman/ itself on sys.path
+    from constants import DEFAULT_PROGRESS_STEPS
+
 #: Directory holding per-instance settings files (``ralphman/data``).
 DATA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"
@@ -149,9 +154,14 @@ DEFAULTS = {
     # coordinator, never passed to the loop CLI — see ChannelParityTest
     # in ralphman/tests/test_settings_parity.py). ``reviewPipeline`` is an
     # ordered list of review steps; each step has a required ``name``
-    # and ``systemPrompt``, an optional ``model``, and optional
-    # ``maxIterations``/``maxSteps`` caps. ``maxPipelineRounds`` bounds
-    # how many times the whole pipeline may run per review.
+    # and ``systemPrompt``, an optional ``model``, optional
+    # ``maxIterations``/``maxSteps`` caps, and an optional
+    # ``progressSteps`` reservation (steps at the end of each iteration
+    # reserved for updating the progress record instead of doing work;
+    # defaults to the loop's ``DEFAULT_PROGRESS_STEPS``). The reviewer
+    # record's prompt cap reuses the loop's ``progressPromptLimit``
+    # (no separate setting). ``maxPipelineRounds`` bounds how many
+    # times the whole pipeline may run per review.
     "reviewPipeline": [
         {
             "name": "architecture",
@@ -165,6 +175,7 @@ DEFAULTS = {
             "model": "",
             "maxIterations": 20,
             "maxSteps": 50,
+            "progressSteps": DEFAULT_PROGRESS_STEPS,
         },
         {
             "name": "code",
@@ -177,6 +188,7 @@ DEFAULTS = {
             "model": "",
             "maxIterations": 20,
             "maxSteps": 50,
+            "progressSteps": DEFAULT_PROGRESS_STEPS,
         },
     ],
     "maxPipelineRounds": 5,

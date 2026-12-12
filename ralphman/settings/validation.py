@@ -13,6 +13,11 @@ from urllib.parse import urlparse
 
 from .defaults import DEFAULTS, LOOP_PROMPT_MAX, default_settings
 
+try:  # package-qualified import (tests, server)
+    from shared.constants import DEFAULT_PROGRESS_STEPS
+except ImportError:  # running with ralphman/ itself on sys.path
+    from constants import DEFAULT_PROGRESS_STEPS
+
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
@@ -27,6 +32,10 @@ _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
 
 #: Optional per-step integer caps in a review pipeline step.
 _PIPELINE_STEP_INT_FIELDS = ("maxIterations", "maxSteps")
+#: Optional per-step progress-phase reservation (steps at the end of
+#: each iteration reserved for updating the progress record instead of
+#: doing work). ``None`` means "no progress phase".
+_PIPELINE_STEP_PROGRESS_FIELD = "progressSteps"
 
 
 def _validate_pipeline_step(step, index):
@@ -64,6 +73,26 @@ def _validate_pipeline_step(step, index):
             raise ValueError("%s '%s': %s must be at least 1."
                              % (where, name.strip(), field))
         clean[field] = value
+    # The per-step progress-phase reservation: a non-negative integer
+    # (0 disables the phase for the step); when the step also sets
+    # ``maxSteps`` it must leave at least one work step.
+    if _PIPELINE_STEP_PROGRESS_FIELD in step:
+        value = step[_PIPELINE_STEP_PROGRESS_FIELD]
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("%s '%s': %s must be an integer."
+                             % (where, name.strip(),
+                                _PIPELINE_STEP_PROGRESS_FIELD))
+        if value < 0:
+            raise ValueError("%s '%s': %s must be at least 0."
+                             % (where, name.strip(),
+                                _PIPELINE_STEP_PROGRESS_FIELD))
+        max_steps = clean.get("maxSteps")
+        if max_steps is not None and value >= max_steps:
+            raise ValueError("%s '%s': %s must be less than maxSteps "
+                             "(%d) so the work phase is not empty."
+                             % (where, name.strip(),
+                                _PIPELINE_STEP_PROGRESS_FIELD, max_steps))
+        clean[_PIPELINE_STEP_PROGRESS_FIELD] = value
     return clean
 
 

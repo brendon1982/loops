@@ -91,6 +91,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertIn("code", names)
         for step in pipeline:
             self.assertTrue(step["systemPrompt"].strip())
+            self.assertEqual(step["progressSteps"], 5)
 
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()

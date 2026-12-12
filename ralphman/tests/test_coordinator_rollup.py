@@ -299,6 +299,32 @@ class PipelineStepTokenTest(CoordinatorTestBase):
         self.assertTrue(all(s["tokens"] is None for s in steps))
 
 
+class StepProgressStepsTest(CoordinatorTestBase):
+    """A step's ``progressSteps`` reaches the injected agent runner."""
+
+    def test_step_progress_steps_reach_the_runner(self):
+        self.settings["reviewPipeline"] = [
+            {"name": "lint", "systemPrompt": "Check the lint.",
+             "progressSteps": 3},
+            {"name": "docs", "systemPrompt": "Check the docs."},
+        ]
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        runner = FakeAgentRunner()
+        self.coordinator._agent_runner = runner
+        self.start_handoff()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertTrue(self.wait_for(
+            lambda: len(self.store.list_pipeline_runs(feature["id"])) == 1
+            and self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+        # lint carries progressSteps=3; docs has none (None = no phase);
+        # consolidation has no step config (None).
+        self.assertEqual([c["progress_steps"] for c in runner.calls],
+                         [3, None, None])
+
+
 class RoundCapTest(CoordinatorTestBase):
     def test_round_cap_with_findings_goes_to_attention(self):
         feature = self.make_feature()
