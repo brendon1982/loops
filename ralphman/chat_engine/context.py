@@ -23,17 +23,19 @@ if _WORKSPACE_ROOT not in sys.path:
 
 from shared.prompt_files import guidance_sections  # noqa: E402
 
-CHAT_SYSTEM_PROMPT = (
-    "You are a helpful assistant in the RalphMan chat. You have tools "
-    "for running commands, reading and editing files, searching files "
-    "for patterns, managing the shared task board, and inspecting loop "
-    "runs. Use them when they help answer the user. For locating code, "
-    "prefer the file-search tool with context lines instead of grep/sed "
-    "chains; after 2-3 searches for the same concept, stop searching and "
-    "read the likely region directly. The current chat's title is "
-    "provided in the system context; use the chat_rename tool to rename "
-    "it when the user asks."
-)
+# Single source of the default chat system prompt: ``defaults.py`` owns
+# the text (where every other default lives, and where
+# ``validate_settings`` guarantees it for file-backed settings); this
+# module aliases it as a safety net for hand-built settings dicts that
+# skip ``validate_settings`` (tests, the classifier's trimmed-history
+# path). Same dual-import pattern as ``events_log`` / ``chat_classifier``:
+# prefer the package-qualified module, fall back to the plain import.
+try:
+    from ralphman.settings.defaults import DEFAULTS as _DEFAULTS
+except ImportError:
+    from settings.defaults import DEFAULTS as _DEFAULTS
+
+CHAT_SYSTEM_PROMPT = _DEFAULTS["chatSystemPrompt"]
 
 #: The compact-tool note (goal F4), appended to the system prompt after
 #: the configured/default prompt so the model always knows the compact

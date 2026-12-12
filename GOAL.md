@@ -1,80 +1,66 @@
-# Test isolation: no test may touch the real data directory
+# Consolidate the chat system prompt default to a single source
 
-The test suite must never read or write the production data directory
-(`ralphman/data/`: `chats.db`, `board.db`, `settings.json`, pid/log
-files). Several leaks exist today, and at least one explains a
-production incident: a test run interfering with the running server
-(SQLite I/O errors on the shared database files, consumer threads
-killed, chat renames silently lost).
+The chat system prompt default text is duplicated in two places:
 
-## 1. Bare `paths.configure()` in tests
+- `ralphman/settings/defaults.py` — `DEFAULTS["chatSystemPrompt"]`
+- `ralphman/chat_engine/context.py` — the `CHAT_SYSTEM_PROMPT` constant
 
-`test_server_configure.py` calls `paths.configure()` with no arguments
-in several tests (`test_defaults_point_at_server_parent_directory`,
-`test_configure_restores_defaults_without_arguments`,
-`test_no_flags_keeps_defaults`). `configure()` with no arguments
-restores the production defaults: `DATA_DIR` becomes the real
-`ralphman/data/`, and it **constructs a real `ChatStore` and
-`BoardStore` over the production databases** (opening them, running
-migrations, creating WAL files). The assertions are about path
-values, but the side effects are real.
+The two copies are byte-identical today, and the resolution chain is:
+settings file (`chatSystemPrompt`) -> `DEFAULTS` (via `validate_settings`,
+which starts from `default_settings()` and only overrides keys the file
+provides) -> `CHAT_SYSTEM_PROMPT` (the `or` fallback in
+`chat_system_prompt()`, which fires only when the resolved setting is
+empty/whitespace).
 
-Fix: make the default-path assertions run against a sandbox. Options:
-(a) monkeypatch `paths.APP_DIR` to a temp dir before the bare
-`configure()` so "defaults" resolve inside the sandbox; (b) assert on
-the path *strings* without calling `configure()` (compute the expected
-values from `APP_DIR` directly); or (c) add a test-only seam to
-`configure()` that skips store construction. Prefer (a) or (b); the
-seam in (c) must not weaken production behavior.
+The `context.py` constant exists as a safety net for hand-built settings
+dicts that skip `validate_settings` (tests, the classifier's
+trimmed-history path). The duplication means any prompt change must be
+made in two places and kept in sync.
 
-## 2. `_PATH_ATTRS` snapshot gaps
+## 1. One canonical copy
 
-The per-module `_PATH_ATTRS` tuples differ and several omit attributes
-that `paths.configure()` mutates: `BOARD_DB_FILE`, `board_store`,
-`coordinator`, `log_exporter`, `pipeline_consumer`, `watch_dispatcher`,
-`chat_consumer`, `SERVER_LOG`. A test that calls `configure()` and
-restores only its snapshot leaves the un-snapshotted globals pointing
-at the temp dir (or, worse, a later test's `configure()` stops a
-consumer that a previous test wired). Consolidate: one shared
-snapshot helper that captures **every** mutable `paths` attribute
-(derive the list from `configure()`'s `global` declarations, or a
-single canonical tuple in one helpers module), used by every test
-class.
+Make one module the single source of the default text and have the other
+import it. Preferred direction: `defaults.py` owns the text (it is where
+every other default lives and where `validate_settings` guarantees it
+for file-backed settings); `context.py` imports it:
 
-## 3. Default-log leaks
+```python
+from ralphman.settings.defaults import DEFAULTS  # or the plain import
+CHAT_SYSTEM_PROMPT = DEFAULTS["chatSystemPrompt"]
+```
 
-`events_log.get_default_log()` lazily constructs an `EventLog` over
-`paths.BOARD_DB_FILE` — the real `board.db` when no test has called
-`set_default_log`. Tests that publish without `set_default_log`
-(`test_chat_rename.py`, `test_chat_classifier_logging.py`, the
-`test_chat_endpoints_*` modules, `test_server_*` modules that exercise
-turn completion) write durable rows into the production board
-database. Fix: a shared test base (or an autouse fixture in the
-helpers) that calls `set_default_log(EventLog(tmpdir board.db))` in
-`setUp` and restores/clears it in `tearDown`, for every module that
-can reach a publish. Audit with a grep for `publish(` /
-`maybe_classify` / `send_chat_message` against the modules that lack
-`set_default_log`.
+Respect the dual-import pattern the codebase already uses for
+`events_log` / `chat_classifier` (try the package-qualified import, fall
+back to the plain one) so both import styles keep working. If the import
+direction causes a cycle, reverse it (context owns the text, defaults
+imports) — but document the chosen direction in both modules.
 
-## 4. Guardrail test
+## 2. Keep the empty-string safety net
 
-Add an enforcement test that fails when any test module writes to the
-real data directory: e.g. a suite-wide check that snapshots
-`paths.DATA_DIR` before/after each test class, or a filesystem
-watchdog on `ralphman/data/` during the test run (the file-size
-guardrail test is the precedent for this pattern). Wire it into
-`run_tests.py` / `run_tests_parallel.py` so it runs with the suite.
+`chat_system_prompt()` must keep its `or CHAT_SYSTEM_PROMPT` fallback:
+a settings file with `chatSystemPrompt: ""` (or whitespace) still gets
+the default text rather than an empty system message. The constant is
+now an alias of the canonical copy, so the behavior is unchanged.
+
+## 3. No behavior change
+
+This is a pure refactor: the resolved prompt for every existing
+configuration (file-backed, missing key, empty string, hand-built dict)
+must be byte-identical before and after. Test count unchanged; all
+existing tests pass.
 
 ## Tests
 
-- The guardrail test itself (fails when a leak is reintroduced).
-- The bare-`configure()` tests keep their assertions but no longer
-  touch production paths (assert `paths.DATA_DIR` stays inside the
-  sandbox after the test).
-- The shared snapshot helper restores every mutable attribute (a test
-  that mutates an un-snapshotted attribute and asserts restoration).
+- A test asserting `CHAT_SYSTEM_PROMPT is DEFAULTS["chatSystemPrompt"]`
+  (or equal, if the import makes them distinct objects) — the
+  single-source guarantee.
+- The existing empty-string fallback test (if none exists, add one:
+  `chat_system_prompt({"chatSystemPrompt": ""})` returns the default
+  text).
+- The existing `test_settings_defaults.py` assertion on
+  `chatSystemPrompt` keeps passing.
 
 ## Dependencies
 
-None. Independent of the consumer-durability goals, but it is the
-root-cause fix for the incident that motivated them.
+None. This is a prerequisite for the prompt-rewording goal (the reword
+should edit one place, not two).

@@ -43,6 +43,15 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         # The rename sentence names chat_rename and nothing else.
         self.assertIn("chat_rename", prompt)
 
+    def test_default_prompt_is_single_sourced_from_settings_defaults(self):
+        # ``defaults.py`` owns the default chat system prompt text; the
+        # chat-engine constant is an alias of it (single source, goal:
+        # consolidate the chat system prompt default).
+        from settings.defaults import DEFAULTS
+        self.assertEqual(
+            chat_engine.CHAT_SYSTEM_PROMPT,
+            DEFAULTS["chatSystemPrompt"])
+
     def test_system_prompt_points_at_chat_rename(self):
         # The default prompt tells the agent the current chat's
         # title is in the system context and points at chat_rename.
