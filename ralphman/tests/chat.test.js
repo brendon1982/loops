@@ -940,6 +940,60 @@ describe("Chat view", () => {
       (c) => c.hasClass("chat-message-compacted-marker"))).toBeFalsy();
   });
 
+  it("marks compacted tool results in place on compaction_recorded", async () => {
+    // Goal 69: the compaction_recorded event flags the matching
+    // tool-result bubbles in place (no full re-render) and updates the
+    // retained transcript, so a later full render stays consistent.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "list files" },
+          { seq: 2, role: "tool", tool_call_id: "call_1",
+            content: "total 0" },
+          { seq: 3, role: "tool", tool_call_id: "call_2",
+            content: "# Goal" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(3);
+    expect(messages[1].hasClass("chat-message-compacted")).toBeFalsy();
+    // The event arrives: the marker lands on the right bubble only.
+    streamStub.emit("compaction_recorded", {
+      chatId: "c1", toolCallIds: ["call_1"],
+    });
+    const marked = messages[1];
+    expect(marked.hasClass("chat-message-compacted")).toBeTruthy();
+    const markers = Array.from(marked.children).filter(
+      (c) => c.hasClass("chat-message-compacted-marker"));
+    expect(markers).toHaveLength(1);
+    expect(markers[0].textContent).toBe("compacted");
+    // The unflagged bubble is untouched.
+    expect(messages[2].hasClass("chat-message-compacted")).toBeFalsy();
+    // The local cache is updated: a later full re-render (reconnect /
+    // reconcile / chat open) renders the marker consistently.
+    const cached = chat.state.allMessages.find(
+      (m) => m.tool_call_id === "call_1");
+    expect(cached.compacted).toBe(true);
+    // Idempotent: a repeated delivery adds no second marker.
+    streamStub.emit("compaction_recorded", {
+      chatId: "c1", toolCallIds: ["call_1"],
+    });
+    const again = Array.from(marked.children).filter(
+      (c) => c.hasClass("chat-message-compacted-marker"));
+    expect(again).toHaveLength(1);
+    // Events for other chats are ignored.
+    streamStub.emit("compaction_recorded", {
+      chatId: "c2", toolCallIds: ["call_2"],
+    });
+    expect(messages[2].hasClass("chat-message-compacted")).toBeFalsy();
+  });
+
   it("labels an assistant message with multiple tool calls only once", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },

@@ -1,14 +1,12 @@
-# Goal 68: Publish a compaction_recorded event from the chat engine
+# Goal 69: Mark compacted bubbles in place on the client
 
-Bug context: after the compact tool runs, tool-result bubbles in the
-currently-open chat do not show the "compacted" marker until the user
-switches away from the chat and back. Root cause: the `compacted`
-display flag is only applied on full chat fetches
-(`ralphman/chat_api.py::get_chat` -> `_mark_compacted_messages`), while
-live SSE `message` events (`ralphman/chat_engine.py::_add`) emit raw
-stored messages with no `compacted` field. This goal is the server half
-of the fix: publish an event the moment a compaction is recorded so
-every connected tab can update in place. Goal 69 does the client half.
+Depends on goal 68 (the `compaction_recorded` event). Bug context:
+after the compact tool runs, tool-result bubbles in the currently-open
+chat do not show the "compacted" marker until the user switches away
+and back, because the flag is only applied on full chat fetches while
+live SSE `message` events carry raw stored messages. This goal is the
+client half: handle the new event and update the existing bubbles in
+place — no full re-render.
 
 ## Budget
 
@@ -17,47 +15,53 @@ well-scoped change; do not spend iterations beyond the steps below.
 
 ## Current behavior (read this first)
 
-- `ralphman/chat_engine.py::_make_compact_fn` (~line 382) builds the
-  `compact(summary)` callable for one chat turn. It collects every
-  eligible tool-result id and calls `store.record_compaction(chat_id,
-  ids, summary)` (~line 430). Nothing is published to the stream at
-  that moment.
-- `ralphman/chat_engine.py::_add` (~line 507) persists each message and
-  emits a `message` event via the turn's `emit` callable.
-- The engine already publishes chat-level events through the shared
-  bus: see the `chat_updated` publish via `events_module.bus.publish`
-  (~line 370). Use the same mechanism so the event reaches every tab,
-  not just the one that initiated the turn.
-- `ralphman/chat_api.py::_mark_compacted_messages` (~line 67) is the
-  full-fetch flagging path; it stays as-is (source of truth on refetch).
+- `ralphman/static/js/events.js` — owns the SSE stream; `KNOWN_EVENTS`
+  lists the chat-stream event types. On (re)connect it refetches the
+  chat and dispatches a `reconnect` event.
+- `ralphman/static/js/chat-stream.js` — `wireStream()` subscribes to
+  stream events; every `message` event is appended via `appendMessage`
+  (deduped by seq). The `reconnect` handler calls `renderMessages`
+  (full rebuild).
+- `ralphman/static/js/chat-messages.js` — `appendMessage` renders tool
+  results as collapsible bubbles; when `message.compacted` is true it
+  adds the class `chat-message-compacted` and appends a
+  `chat-message-compacted-marker` div with text "compacted"
+  (~lines 121-130). `renderMessages` clears the thread and re-appends
+  everything (full rebuild, resets the seq tracker).
+- `ralphman/static/css/chat.css` (~line 179) styles the marker.
 
 ## What to do
 
-1. After `store.record_compaction` succeeds in `_make_compact_fn`
-   (or at the call site where the compact tool result is produced),
-   publish an event named `compaction_recorded` on the chat's stream
-   channel with payload `{"chatId": <id>, "toolCallIds": [<ids
-   recorded>]}`.
-2. Publish through the shared event bus (same path as `chat_updated`),
-   so a second tab receives it even though it did not start the turn.
-3. Register `compaction_recorded` wherever the server declares known
-   chat-stream event names (check how `message` / `chat_updated` are
-   registered for the SSE stream).
-4. Publish immediately after the successful `record_compaction` call —
-   before any downstream validation of the compact tool result.
+1. Add `compaction_recorded` to `KNOWN_EVENTS` in events.js.
+2. Subscribe in `chat-stream.js::wireStream`: guard on
+   `state.selected === payload.chatId`.
+3. For each `toolCallId` in the payload, find the corresponding
+   rendered bubble and apply the same DOM treatment as the full-fetch
+   path in chat-messages.js (~lines 121-130): add class
+   `chat-message-compacted`, append a `chat-message-compacted-marker`
+   div with text "compacted". Idempotent: never add a second marker.
+4. You need a tool_call_id -> DOM node mapping. Check how
+   `appendMessage`/`buildCollapsibleBubble` build tool bubbles; if the
+   node carries no identifying data, add a `data-tool-call-id`
+   attribute when rendering tool messages.
+5. Also update the local message cache (the messages array backing the
+   open chat) by setting `compacted = true` on the matching messages,
+   so a later full re-render (reconnect / reconcile / chat open)
+   renders them consistently.
+6. Do NOT call `renderMessages` for this event — the whole point is
+   in-place updating without the clear-and-rebuild churn.
 
 ## Tests
 
-- Add a Python test (ralphman/tests/test_chat_engine.py or
-  test_chat_endpoints.py) that runs a turn containing a compact tool
-  call and asserts a `compaction_recorded` event is published with the
-  correct `chatId` and `toolCallIds`.
-- Run the full Python test suite before completing.
+- Extend `ralphman/tests/chat.test.js` (see the existing compacted-
+  marker test at ~line 907) with a case that dispatches a
+  `compaction_recorded` event and asserts: the marker appears on the
+  right bubble exactly once, and the local cache is updated.
+- Run the JS test suite before completing.
 
 ## Definition of done
 
-- The event fires exactly once per successful compaction, with the
-  recorded ids in chronological order.
-- No behavior change to the stored transcript or the full-fetch
-  flagging path.
+- Markers appear live on the open chat the moment the event arrives.
+- No full re-render is triggered by the event; no duplicate markers on
+  repeated delivery.
 - Full test suite green; commit with a concise message.

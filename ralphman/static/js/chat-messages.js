@@ -83,6 +83,20 @@ function createChatMessagesModule(deps) {
     return div;
   }
 
+  // Apply the compacted treatment to one tool-result bubble: the
+  // marker class plus a one-line "compacted" label (goal F3: the result
+  // was stripped from the API view, the model sees a summary instead;
+  // the transcript stays whole). Idempotent (goal 69): a repeated
+  // delivery never adds a second marker.
+  function markCompacted(div) {
+    if (div.classList.contains("chat-message-compacted")) return;
+    div.classList.add("chat-message-compacted");
+    const marker = document.createElement("div");
+    marker.className = "chat-message-compacted-marker";
+    marker.textContent = "compacted";
+    div.appendChild(marker);
+  }
+
   // Build the message body element. Assistant prose is rendered as
   // Markdown: renderMarkdown() (markdown.js) parses with marked and
   // sanitizes with DOMPurify, so assigning its output to innerHTML is
@@ -127,15 +141,13 @@ function createChatMessagesModule(deps) {
       div = buildCollapsibleBubble(
         message, "tool result", toolResultSummary(message.content),
         message.content || "");
+      // Goal 69: the wrapper carries the tool_call_id so the
+      // compaction_recorded handler can find this bubble in place.
+      if (message.tool_call_id !== undefined) {
+        div.dataset.toolCallId = message.tool_call_id;
+      }
       if (message.compacted) {
-        // Goal F3: this result was stripped from the API view (the
-        // model sees a summary instead). The transcript stays whole;
-        // a one-line marker tells the user why.
-        div.classList.add("chat-message-compacted");
-        const marker = document.createElement("div");
-        marker.className = "chat-message-compacted-marker";
-        marker.textContent = "compacted";
-        div.appendChild(marker);
+        markCompacted(div);
       }
     } else {
       div = h("div", { class: "chat-message chat-message-" + message.role },
@@ -195,5 +207,27 @@ function createChatMessagesModule(deps) {
     windowModule.attach();
   }
 
-  return { appendMessage, renderMessages, buildMessageNode };
+  // Mark the tool results of one compaction in place (goal 69): flag
+  // the matching messages in the retained transcript (state.allMessages)
+  // so a later full re-render (reconnect / reconcile / chat open) stays
+  // consistent, and apply the marker DOM treatment to the rendered
+  // bubbles via their data-tool-call-id attribute. No re-render: the
+  // bubbles update where they are. Idempotent on both paths.
+  function markCompactedToolCalls(toolCallIds) {
+    const ids = new Set(toolCallIds || []);
+    if (ids.size === 0) return;
+    for (const message of state.allMessages) {
+      if (message.role === "tool" && ids.has(message.tool_call_id)) {
+        message.compacted = true;
+      }
+    }
+    for (const child of el.chatMessages.children) {
+      if (child.dataset && ids.has(child.dataset.toolCallId)) {
+        markCompacted(child);
+      }
+    }
+  }
+
+  return { appendMessage, renderMessages, buildMessageNode,
+    markCompactedToolCalls };
 }

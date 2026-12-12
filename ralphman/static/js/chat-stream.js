@@ -23,7 +23,9 @@
 //   callbacks — the chat.js functions the stream handlers drive:
 //               appendMessage, setTurnRunning, setMessage,
 //               renderContextMeter (the parameterised global from
-//               chat-helpers.js), renderMessages, renderList, refresh.
+//               chat-helpers.js), renderMessages, renderList, refresh,
+//               markCompactedToolCalls (chat-messages.js: in-place
+//               compacted markers, goal 69).
 //   updateListItemTitle — the chat-list module's in-place title patch
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
@@ -34,7 +36,8 @@
 function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
-          renderMessages, renderList, refresh, updateListItemTitle } = callbacks;
+          renderMessages, renderList, refresh, updateListItemTitle,
+          markCompactedToolCalls } = callbacks;
 
   // -- event-stream wiring ------------------------------------------------
   // The stream is attached to the selected chat; every `message` event is
@@ -123,6 +126,16 @@ function createChatStreamModule(deps) {
       chat.position = position;
       sortChats(state.chats);
       renderList();
+    });
+    // Compaction propagation (goal 69): the compact tool recorded a
+    // compaction and the server published the recorded tool_call_ids.
+    // Flag the matching tool-result bubbles in place (marker class +
+    // label, idempotent) and the retained transcript, so the marker
+    // shows the moment the event arrives — no full re-render, no
+    // clear-and-rebuild churn.
+    stream.subscribe("compaction_recorded", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      markCompactedToolCalls(payload.toolCallIds || []);
     });
     // Reconnect reconciliation: the stream refetched the chat after an
     // SSE (re)connect. Re-render the messages (deduped by seq) and

@@ -1,32 +1,37 @@
-# Progress — Goal 68: compaction_recorded event
+# Goal 69: Mark compacted bubbles in place on the client — COMPLETE
 
-## Done
+## Changes
 
-- `ralphman/chat_engine/tools_fn.py::_make_compact_fn`: after a successful
-  `store.record_compaction`, publishes `compaction_recorded` on the chat's
-  bus channel via `events.bus.publish` (same shared-bus path as
-  `chat_updated`), payload `{"chatId": <id>, "toolCallIds": [<ids>]}`.
-  Publish is wrapped in try/except so a bus failure never breaks the turn;
-  it fires immediately after the record, before any downstream validation.
-- `ralphman/static/js/events.js`: added `compaction_recorded` to
-  `KNOWN_EVENTS` (the server-declared chat-stream event registry the SSE
-  client wires listeners from).
-- `ralphman/tests/events.test.js`: extended the "registers a listener for
-  every known chat event type" regression test with `compaction_recorded`.
-- `ralphman/tests/test_chat_engine_compaction.py`: two new tests —
-  - `test_compaction_recorded_event_published_on_success`: runs a turn
-    with a compact tool call over two seeded tool results; subscribes to
-    the chat's bus channel before the turn and asserts exactly one
-    `compaction_recorded` event with the correct `chatId` and
-    `toolCallIds == ["call1", "call2"]` (chronological order).
-  - `test_compaction_recorded_event_not_published_on_refusal`: a refused
-    compact (nothing compactable) publishes no event.
+- `ralphman/static/js/events.js` — `compaction_recorded` already in
+  `KNOWN_EVENTS` (done in a prior iteration).
+- `ralphman/static/js/chat-messages.js`:
+  - New `markCompacted(div)` helper: adds `chat-message-compacted` +
+    appends the `chat-message-compacted-marker` div; idempotent (never
+    adds a second marker). `buildMessageNode`'s tool branch now uses it.
+  - Tool bubbles carry `dataset.toolCallId` (the tool_call_id) so the
+    handler can find them in place.
+  - New exported `markCompactedToolCalls(toolCallIds)`: sets
+    `compacted = true` on matching messages in `state.allMessages`
+    (local cache) and applies the marker DOM treatment to the rendered
+    bubbles. No re-render.
+- `ralphman/static/js/chat.js` — passes `markCompactedToolCalls`
+  through to the stream module's callbacks.
+- `ralphman/static/js/chat-stream.js` — subscribes to
+  `compaction_recorded`, guards on `state.selected === payload.chatId`,
+  calls `markCompactedToolCalls(payload.toolCallIds)`. No
+  `renderMessages` call.
 
-## Verification
+## Tests
 
-- `python run_tests.py --python-only ralphman`: PASS (897 tests, 85
-  modules; test_chat_engine_compaction now 14 tests).
-- `node ralphman/tests/run-all.js`: 18/18 JS test files passed.
+- `ralphman/tests/chat.test.js`: new test
+  "marks compacted tool results in place on compaction_recorded" —
+  asserts the marker appears on the right bubble exactly once, the
+  local cache (`state.allMessages`) is updated, repeated delivery adds
+  no duplicate marker, and other chats' events are ignored.
+- JS suite: 18/18 files passed, 0 failed.
 
-No behavior change to the stored transcript or the full-fetch flagging
-path (`chat_api._mark_compacted_messages` untouched).
+## Notes
+
+- The DOM shim's `querySelector` only supports tag selectors, so the
+  lookup iterates `el.chatMessages.children` by `dataset.toolCallId`
+  (matches the existing `dataset.runId` pattern in runs.js).

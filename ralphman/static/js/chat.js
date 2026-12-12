@@ -83,6 +83,7 @@ function createChatModule(deps) {
   });
   const appendMessage = messages.appendMessage;
   const renderMessages = messages.renderMessages;
+  const markCompactedToolCalls = messages.markCompactedToolCalls;
 
   // The context meter (goal 49) is rendered by renderContextMeter in
   // chat-helpers.js (loaded before this file).
@@ -168,7 +169,7 @@ function createChatModule(deps) {
     el, state, api, stream,
     callbacks: {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
-      renderMessages, renderList, refresh,
+      renderMessages, renderList, refresh, markCompactedToolCalls,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
     },
   });
