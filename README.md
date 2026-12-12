@@ -115,7 +115,11 @@ The thresholds are `DUPLICATE_WARN_AT`, `DUPLICATE_BLOCK_AT`, and
 | `RALPH_COMMAND_TIMEOUT` | `120` | Seconds before a command is killed |
 | `RALPH_MAX_OUTPUT` | `8000` | Output bytes returned to the model |
 | `RALPH_INTERVAL` | `1` | Seconds between iterations |
-| `RALPH_SHELL` | Git Bash on Windows, `bash`/`sh` elsewhere | Shell executable |
+| `RALPH_SHELL` | Git Bash on Windows, PowerShell, then cmd.exe; `bash`/`sh` elsewhere | Shell executable |
+
+On Windows, the shell is auto-detected in this order: Git Bash, then
+PowerShell (`pwsh` or `powershell` on `PATH`), then cmd.exe. `RALPH_SHELL`
+overrides the choice.
 
 Equivalent flags exist for most settings; see `python -m ralph --help`.
 

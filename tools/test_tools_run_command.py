@@ -7,7 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.run_command import run_command, shell_argv
+from unittest import mock
+
+from tools.run_command import detect_shell, run_command, shell_argv
 from tools.tools_helpers import detect_test_shell
 
 
@@ -70,6 +72,84 @@ class RunCommandTests(unittest.TestCase):
             shell_argv(["cmd.exe"], "cmd", "dir"),
             ["cmd.exe", "/d", "/s", "/c", "dir"],
         )
+
+    def test_shell_argv_powershell(self):
+        self.assertEqual(
+            shell_argv(["pwsh"], "powershell", "dir"),
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "dir"],
+        )
+
+
+class DetectShellTests(unittest.TestCase):
+    def test_override_pwsh_classifies_powershell(self):
+        with mock.patch.dict("os.environ", {"RALPH_SHELL": "pwsh"}), \
+                mock.patch("tools.run_command.shutil.which",
+                           return_value="/fake/pwsh"):
+            shell, kind, label = detect_shell()
+        self.assertEqual(shell, ["/fake/pwsh"])
+        self.assertEqual(kind, "powershell")
+        self.assertEqual(label, "/fake/pwsh")
+
+    def test_override_powershell_classifies_powershell(self):
+        with mock.patch.dict("os.environ", {"RALPH_SHELL": "powershell"}), \
+                mock.patch("tools.run_command.shutil.which",
+                           return_value="/fake/powershell"):
+            shell, kind, label = detect_shell()
+        self.assertEqual(shell, ["/fake/powershell"])
+        self.assertEqual(kind, "powershell")
+
+    def test_override_cmd_classifies_cmd(self):
+        with mock.patch.dict("os.environ", {"RALPH_SHELL": "cmd.exe"}), \
+                mock.patch("tools.run_command.shutil.which",
+                           return_value="C:\\Windows\\cmd.exe"):
+            shell, kind, label = detect_shell()
+        self.assertEqual(kind, "cmd")
+
+    def test_override_bash_classifies_posix(self):
+        with mock.patch.dict("os.environ", {"RALPH_SHELL": "bash"}), \
+                mock.patch("tools.run_command.shutil.which",
+                           return_value="/bin/bash"):
+            shell, kind, label = detect_shell()
+        self.assertEqual(kind, "posix")
+
+    def test_windows_detects_powershell_when_git_bash_absent(self):
+        def fake_which(name):
+            if name == "pwsh":
+                return "C:\\Program Files\\PowerShell\\pwsh.exe"
+            return None
+
+        with mock.patch("tools.run_command.os.name", "nt"), \
+                mock.patch("tools.run_command.Path.is_file", return_value=False), \
+                mock.patch("tools.run_command.shutil.which", side_effect=fake_which), \
+                mock.patch.dict("os.environ", {}, clear=True):
+            shell, kind, label = detect_shell()
+        self.assertEqual(shell, ["C:\\Program Files\\PowerShell\\pwsh.exe"])
+        self.assertEqual(kind, "powershell")
+        self.assertEqual(label, "PowerShell")
+
+    def test_windows_falls_back_to_cmd(self):
+        with mock.patch("tools.run_command.os.name", "nt"), \
+                mock.patch("tools.run_command.Path.is_file", return_value=False), \
+                mock.patch("tools.run_command.shutil.which", return_value=None), \
+                mock.patch.dict("os.environ", {"COMSPEC": "C:\\Windows\\cmd.exe"},
+                                clear=True):
+            shell, kind, label = detect_shell()
+        self.assertEqual(shell, ["C:\\Windows\\cmd.exe"])
+        self.assertEqual(kind, "cmd")
+
+    def test_windows_prefers_git_bash_over_powershell(self):
+        def fake_which(name):
+            if name == "pwsh":
+                return "C:\\pwsh.exe"
+            return None
+
+        with mock.patch("tools.run_command.os.name", "nt"), \
+                mock.patch("tools.run_command.Path.is_file", return_value=True), \
+                mock.patch("tools.run_command.shutil.which", side_effect=fake_which), \
+                mock.patch.dict("os.environ", {}, clear=True):
+            shell, kind, label = detect_shell()
+        self.assertEqual(kind, "posix")
+        self.assertEqual(label, "Git Bash")
 
 
 if __name__ == "__main__":

@@ -50,7 +50,13 @@ def detect_shell() -> tuple[list[str], str, str]:
         executable = shutil.which(override) or override
         if not Path(executable).is_file() and shutil.which(executable) is None:
             raise SystemExit(f"RALPH_SHELL not found: {override}")
-        kind = "cmd" if Path(executable).name.lower().startswith("cmd") else "posix"
+        name = Path(executable).name.lower()
+        if name.startswith("cmd"):
+            kind = "cmd"
+        elif "pwsh" in name or "powershell" in name:
+            kind = "powershell"
+        else:
+            kind = "posix"
         return [executable], kind, str(executable)
 
     if os.name == "nt":
@@ -64,6 +70,12 @@ def detect_shell() -> tuple[list[str], str, str]:
         for candidate in candidates:
             if candidate.is_file():
                 return [str(candidate)], "posix", "Git Bash"
+        pwsh = shutil.which("pwsh")
+        if pwsh:
+            return [pwsh], "powershell", "PowerShell"
+        powershell = shutil.which("powershell")
+        if powershell:
+            return [powershell], "powershell", "PowerShell"
         comspec = os.environ.get("COMSPEC", "cmd.exe")
         return [comspec], "cmd", "cmd.exe"
 
@@ -76,6 +88,8 @@ def detect_shell() -> tuple[list[str], str, str]:
 def shell_argv(shell: list[str], kind: str, command: str) -> list[str]:
     if kind == "cmd":
         return [*shell, "/d", "/s", "/c", command]
+    if kind == "powershell":
+        return [*shell, "-NoProfile", "-NonInteractive", "-Command", command]
     return [*shell, "-c", command]
 
 
