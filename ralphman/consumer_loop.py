@@ -62,6 +62,15 @@ def consume_rows(log, consumer: str, rows: list, handler) -> int:
     the dead-letter store and acked past (warning logged with the
     consumer, seq, and channel).
 
+    Bookkeeping durability: a raising ``log.ack`` or ``log.dead_letter``
+    (e.g. a transient ``sqlite3.OperationalError``) is a pass-level
+    failure, never a thread killer — it is logged at error with the
+    consumer, seq, and channel, the row counts as failed (the cursor
+    has not advanced past it, so the next pass re-reads it;
+    at-least-once is the documented contract and every handler is
+    idempotent by design), and the remaining rows of the same pass
+    still run.
+
     Returns the number of rows acked (acked past, including dead
     letters).
     """
@@ -69,28 +78,62 @@ def consume_rows(log, consumer: str, rows: list, handler) -> int:
     failures = _failures
     acked = 0
     for row in rows:
+        # The row shape is the log's own (read_events returns dicts);
+        # ``row.get`` cannot raise on it. The whole per-row body is
+        # guarded anyway: one bad row (handler or bookkeeping) must
+        # never abort the remaining rows of the same pass.
         seq = row.get("seq")
+        channel = row.get("channel")
         try:
-            outcome = handler(row)
+            try:
+                outcome = handler(row)
+            except Exception:
+                # The per-item swallow stays (a poisoned row must not
+                # wedge the consumer) but is logged with the full
+                # traceback (logging discipline); the row counts as
+                # failed.
+                logger.error("%s: handler for seq %s raised", consumer, seq,
+                             exc_info=True)
+                outcome = FAILED
+            if outcome != FAILED:
+                try:
+                    log.ack(consumer, seq)
+                except Exception:
+                    # A transient ack failure is a pass-level failure,
+                    # not a thread killer: the cursor has not advanced
+                    # past the row, so the next pass re-reads it and
+                    # re-acks (at-least-once; handlers are idempotent).
+                    logger.error("%s: ack for seq %s on channel %s failed",
+                                 consumer, seq, channel, exc_info=True)
+                    outcome = FAILED
+                if outcome != FAILED:
+                    failures.pop((consumer, seq), None)
+                    acked += 1
+                    continue
+            count = failures.get((consumer, seq), 0) + 1
+            failures[(consumer, seq)] = count
+            if count >= MAX_FAILURES:
+                try:
+                    _dead_letter(log, logger, consumer, row, count)
+                    log.ack(consumer, seq)
+                except Exception:
+                    # The dead-letter write (or its follow-up ack)
+                    # failed: the row stays un-acked and un-parked, the
+                    # failure budget stays, and the next pass retries
+                    # the row — the dead letter lands when the store
+                    # recovers. Nothing is lost: the cursor has not
+                    # advanced past it.
+                    logger.error("%s: dead-letter bookkeeping for seq %s "
+                                 "on channel %s failed",
+                                 consumer, seq, channel, exc_info=True)
+                    continue
+                failures.pop((consumer, seq), None)
+                acked += 1
         except Exception:
-            # The per-item swallow stays (a poisoned row must not wedge
-            # the consumer) but is logged with the full traceback
-            # (logging discipline); the row counts as failed.
-            logger.error("%s: handler for seq %s raised", consumer, seq,
-                         exc_info=True)
-            outcome = FAILED
-        if outcome != FAILED:
-            log.ack(consumer, seq)
-            failures.pop((consumer, seq), None)
-            acked += 1
-            continue
-        count = failures.get((consumer, seq), 0) + 1
-        failures[(consumer, seq)] = count
-        if count >= MAX_FAILURES:
-            _dead_letter(log, logger, consumer, row, count)
-            log.ack(consumer, seq)
-            failures.pop((consumer, seq), None)
-            acked += 1
+            # Belt-and-braces: nothing in the per-row body may abort
+            # the remaining rows of the same pass.
+            logger.error("%s: bookkeeping for seq %s on channel %s "
+                         "failed", consumer, seq, channel, exc_info=True)
     return acked
 
 

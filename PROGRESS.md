@@ -1,46 +1,52 @@
-# Progress
+# Consumer loop durability — COMPLETE
 
-## Goal: End-of-iteration progress phase in the agent runner — DONE
+## What was done
 
-### What landed
+### 1. `consume_rows` bookkeeping hardened (`ralphman/consumer_loop.py`)
+- `log.ack` on handled/ignored rows is wrapped: a raising ack is logged
+  at error with consumer, seq, and channel (`exc_info=True`), the row
+  counts as failed (cursor has not advanced; next pass re-reads and
+  re-acks — at-least-once, handlers idempotent), and the remaining rows
+  of the same pass still run.
+- Dead-letter write failure: `_dead_letter` still logs and re-raises
+  (pass fails loudly), but the raise is caught at the `consume_rows`
+  level — the row stays un-acked and un-parked, the failure budget
+  stays, and the next pass retries; the dead letter lands when the
+  store recovers. Nothing is lost.
+- Belt-and-braces outer `except Exception` per row: no single bad
+  bookkeeping call can abort the remaining rows of a pass.
 
-- `ralphman/agent/steps.py` `_run_iteration`: phase logic mirroring the
-  loop engine — `work_steps = max(1, max_steps - progress_steps)` when
-  the run has a progress store and `progress_steps > 0`; at
-  `step > work_steps` the phase message (`shared/prompts.py`
-  `progress_message`, reused as-is — its wording fits the review runner)
-  is appended and a `progress_phase` event is emitted. A text reply
-  during the phase emits `complete_ignored` and does NOT complete the
-  run; the run completes on a text reply outside the phase. Like the
-  loop, nothing ends the phase early. Documented in the docstring: the
-  record is model-written only (no engine diagnostic notes / stuck
-  ladder for pipeline runs).
-- `ralphman/agent/runner.py`: `progress_steps`/`progress_store` wired
-  into `_AgentState`; phase disabled when either is absent.
-- `ralphman/loop/tests/fakes.py` `FakeChat`: added `user_snapshots`
-  (per-call snapshot of user-message contents) — `calls` records the
-  live message list, so later appends mutated earlier entries and made
-  conversation-position assertions unreliable.
-- `ralphman/agent/tests/test_runner_progress_phase.py`: 4 tests —
-  phase boundary (message + event at step 4, work phase ends at
-  `work_steps`), completion-ignored-during-phase, phase-disabled
-  (None/0), and the end-to-end handover proof (iteration 1's phase
-  `progress_update` lands in the store; iteration 2's system prompt
-  carries the sentinel).
-- `ralphman/agent/tests/test_runner_caps.py`: the old
-  "accepted and ignored for now" test replaced with
-  "without store keeps current behaviour".
+### 2. `ThreadedService._run` survival policy (`ralphman/threaded_service.py`)
+- Chose policy (a): catch `BaseException` per pass — log critical, keep
+  looping; the thread only dies on stop. The docstring documents the
+  policy so the contract matches the code.
 
-### Verification
+### 3. Handler escape-path audit
+- `watch_dispatcher/core.py::_evaluate_event`: the `row.get("channel")`
+  read now sits inside the guarded region (documented).
+- `chat_consumer.py` / `pipeline_consumer.py::_handle_event`: decode is
+  guarded (`ContractError` → ignored), the work call is guarded
+  (`Exception` → failed); nothing else in the handlers can raise
+  outside a protected region.
+- `consume_rows`: the whole per-row body is guarded.
 
-- `python -m unittest ralphman.agent.tests.test_runner_progress_phase`
-  — 4/4 OK.
-- `python -m unittest ralphman.agent.tests.test_runner_caps
-  ralphman.loop.tests.test_engine_steps` — 15/15 OK.
-- Full suite: 1005 tests, 2 failures — both in
-  `test_run_tests_parallel.py`, confirmed pre-existing at HEAD via
-  `git stash` (unrelated to this goal).
+## Tests
+- New `ralphman/tests/test_consumer_bookkeeping_durability.py` (9
+  tests): ack failure (row not lost, next pass re-acks, remaining rows
+  unaffected, error log with consumer/seq/channel), dead-letter failure
+  (retry, park lands on recovery, follow-up ack failure also retries),
+  BaseException escape (thread survives, critical log, stop still ends
+  the thread, end-to-end chat consumer thread survival).
+- Fixed two bugs in the new test file this iteration: pass 2 never
+  cleared `fail_ack_on` (and the expected ack order was wrong — rows
+  process in order, so `[2, 1, 2]`), and the end-to-end test's db was
+  missing the schema migration before `publish`.
+- Verified: durability suite 9/9 OK; existing consumer suites
+  (ack_contract, threaded_service_lifecycle, watch_dispatcher,
+  consumer_shutdown_dispatcher/paths/pipeline) 37/37 OK, unchanged.
 
-### Cleanup
-
-- Removed stray empty `nul` file (Windows artifact).
+## Verification commands
+```
+cd ralphman && python -m unittest tests.test_consumer_bookkeeping_durability
+cd ralphman && python -m unittest tests.test_consumer_ack_contract tests.test_threaded_service_lifecycle tests.test_watch_dispatcher tests.test_consumer_shutdown_dispatcher tests.test_consumer_shutdown_paths tests.test_consumer_shutdown_pipeline
+```

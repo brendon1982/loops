@@ -225,8 +225,13 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
         event type comes from the durable row's ``type``;
         the payload stamp is the fallback for pre-migration rows.
         """
-        channel = row.get("channel")
+        # ``row.get`` cannot raise on the log's own row shape, but the
+        # read stays inside the guarded region anyway: nothing in the
+        # handler may raise outside a protected region (the consumer
+        # loop turns any escape into a retry, but a guarded handler is
+        # the contract).
         try:
+            channel = row.get("channel")
             if channel == events_log.BOARD_CHANNEL:
                 # Decode through the contract — a shape
                 # violation raises (logged with the row's ids) and the

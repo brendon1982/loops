@@ -121,14 +121,16 @@ class ThreadedService:
     def _run(self) -> None:
         """The service thread body: work, sleep, repeat.
 
-        Survival policy: the loop survives a single bad work
-        pass — the per-pass ``except`` below is the existing contract
-        (a poisoned event must not wedge the consumer). What changed:
-        the swallow is no longer silent. A raising pass is logged at
-        error level with the subsystem name and traceback, and a
-        non-``Exception`` crash (``BaseException``) kills the thread
-        after a critical record naming the subsystem — the excepthook
-        then records it globally too.
+        Survival policy (the thread only dies on stop): the loop
+        survives a single bad work pass — the per-pass ``except``
+        below is the existing contract (a poisoned event must not wedge
+        the consumer) and the swallow is never silent: a raising pass
+        is logged at error level with the subsystem name and traceback.
+        A ``BaseException`` escape from a pass (e.g. a handler that
+        raises ``KeyboardInterrupt``-like) is logged at critical level
+        and the loop keeps going — the thread exits only when the stop
+        event is set. Nothing outside the stop path can kill the
+        consumer thread, so the cursor can never freeze silently.
         """
         # Strip the "ralphman-" thread-name prefix so the logger name
         # matches the module loggers ("ralphman.chat-consumer", ...).
@@ -136,18 +138,20 @@ class ThreadedService:
         if subsystem.startswith("ralphman-"):
             subsystem = subsystem[len("ralphman-"):]
         logger = logging.getLogger("ralphman.%s" % subsystem)
-        try:
-            while not self._stop_event.is_set():
-                try:
-                    self._work_once()
-                except Exception:
-                    logger.error("%s: work pass raised",
-                                 self._abandon_log or self._thread_name,
-                                 exc_info=True)
-                if self._stop_event.wait(self._poll_interval):
-                    break
-        except BaseException:
-            logger.critical("%s thread died",
-                            self._abandon_log or self._thread_name,
-                            exc_info=True)
-            raise
+        while not self._stop_event.is_set():
+            try:
+                self._work_once()
+            except Exception:
+                logger.error("%s: work pass raised",
+                             self._abandon_log or self._thread_name,
+                             exc_info=True)
+            except BaseException:
+                # Policy (a): a BaseException escape is a pass-level
+                # failure too — log critical, keep looping. The thread
+                # only dies on stop, so a poisoned pass can never
+                # freeze the cursor silently.
+                logger.critical("%s: work pass raised BaseException",
+                                self._abandon_log or self._thread_name,
+                                exc_info=True)
+            if self._stop_event.wait(self._poll_interval):
+                break
