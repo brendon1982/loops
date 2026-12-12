@@ -38,6 +38,7 @@ from urllib.parse import urlparse
 
 import board_api
 import chat_api
+import events_api
 import goals_api
 import index_render
 import logging_setup
@@ -128,6 +129,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_error_json(str(exc), 500)
         if path == "/api/events":
             return self._serve_sse()
+        if path == "/api/events/queue" or path == "/api/events/dead-letter":
+            return events_api.handle_events_get(self, path, parsed)
         if path == "/api/board" or path == "/api/board/history" \
                 or path.startswith("/api/board/cards/") \
                 or path == "/api/board/features" \

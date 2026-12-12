@@ -274,6 +274,63 @@ class EventLog:
         finally:
             conn.close()
 
+    # -- read-only views (goal 86: the Events screen) -----------------------
+
+    def recent_rows(self, limit: int = 500, channel: str = None,
+                    after_seq: int = None) -> list[dict]:
+        """Recent durable-log rows, newest last (read-only, goal 86).
+
+        Same row shape as :meth:`read_events` (``seq``, ``channel``,
+        ``type``, decoded ``payload``, ``created``) but with no consumer
+        cursor involved: ``after_seq`` filters directly (``None`` reads
+        from the start of the surviving window) and the rows come back
+        oldest first (newest last). ``limit`` caps the newest rows
+        returned (the query orders by ``seq DESC`` and the result is
+        reversed, so a small limit still returns the newest rows).
+        """
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
+        try:
+            sql = "SELECT seq, channel, type, payload, created " \
+                "FROM events_log "
+            params: list = []
+            clauses = []
+            if channel is not None:
+                clauses.append("channel = ?")
+                params.append(channel)
+            if after_seq is not None:
+                clauses.append("seq > ?")
+                params.append(int(after_seq))
+            if clauses:
+                sql += "WHERE " + " AND ".join(clauses) + " "
+            sql += "ORDER BY seq DESC LIMIT ?"
+            params.append(int(limit))
+            rows = conn.execute(sql, params).fetchall()
+            rows.reverse()  # newest last, matching read_events ordering
+            events = []
+            for r in rows:
+                payload = json.loads(r["payload"])
+                events.append({
+                    "seq": r["seq"], "channel": r["channel"],
+                    "type": r["type"] or payload.get("type"),
+                    "payload": payload,
+                    "created": r["created"]})
+            return events
+        finally:
+            conn.close()
+
+    def cursors(self) -> dict:
+        """Every consumer cursor as ``{consumer: last_seq}`` (read-only)."""
+        conn = sqlite_conn.connect(self.db_path, mode="reader",
+                                   journal_mode=self.journal_mode)
+        try:
+            rows = conn.execute(
+                "SELECT consumer, last_seq FROM event_cursors "
+                "ORDER BY consumer").fetchall()
+            return {str(r["consumer"]): int(r["last_seq"]) for r in rows}
+        finally:
+            conn.close()
+
     def _get_cursor(self, conn, consumer: str) -> int:
         row = conn.execute(
             "SELECT last_seq FROM event_cursors WHERE consumer = ?",
