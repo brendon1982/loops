@@ -99,6 +99,13 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
                         events_log.BOARD_CHANNEL, queue_)
         return queue_
 
+    def subscribe_topic(self, topic: str):
+        """Subscribe to a durable topic channel (e.g. ``goal.transition``)
+        so scheduler publishes are observable on the bus."""
+        queue_ = event_bus_module.bus.subscribe(topic)
+        self.addCleanup(event_bus_module.bus.unsubscribe, topic, queue_)
+        return queue_
+
     def collect_board_events(self, queue_, timeout: float = 5.0) -> list:
         """Collect board events until the timeout hits."""
         events = []

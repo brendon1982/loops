@@ -443,6 +443,35 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.resume_calls, [chat_id])
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
+    # -- the scheduler hook path (goal 83) -----------------------------------------
+
+    def test_scheduler_done_move_fires_subscription_via_hook_path(self):
+        # End to end: a real scheduler drives a card to done; its
+        # lifecycle publish (board card_moved + goal.transition) fires
+        # the pending subscription through the hook path — no sweep.
+        from scheduler import Scheduler
+        from scheduler_helpers import FakeResult, FakeRunner
+
+        chat_id = self.make_chat()
+        card = self.make_card()
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+
+        scheduler = Scheduler(self.store, FakeRunner([FakeResult("complete")]),
+                              poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "done"))
+        finally:
+            scheduler.stop()
+
+        self.assertGreaterEqual(self.consume(), 1)
+        self.assertEqual(self.subscription(sub_id)["status"],
+                         watch_support.STATUS_FIRED)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertEqual(self.resume_calls, [chat_id])
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+
     # -- the consumer thread (hook path end to end) ------------------------------------
 
     def test_consumer_thread_fires_without_manual_consume(self):

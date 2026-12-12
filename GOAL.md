@@ -1,87 +1,68 @@
-# Goal 82 — Watch dispatcher: board-channel events never match (payload has no `type`)
+# Goal 83 — Scheduler lifecycle moves publish the goal.transition topic
 
 ## Context
 
-The watch dispatcher (`ralphman/watch_dispatcher/`) consumes the durable
-event log and fires watch subscriptions when a goal or feature reaches a
-watched state. Its board-channel branch is dead code:
+The watch dispatcher's fast hook path is the durable topic events
+(`goal.transition`, `feature.transition`, `pipeline.finished`): the
+dispatcher matches them by channel name and evaluates immediately.
 
-```python
-# ralphman/watch_dispatcher/core.py, _evaluate_event
-if channel == events_log.BOARD_CHANNEL:
-    event_type = payload.get("type") or ""
-    if event_type in _CARD_EVENTS:
-        ...
-```
+User-driven moves get this treatment — `ralphman/board_api/cards.py`
+publishes the board-channel event **and** `_publish_goal_transition`
+publishes `goal.transition` alongside it.
 
-No producer ever puts a `type` field in a board-channel payload:
-
-- `ralphman/board_api/cards.py` publishes `{"card": card}` /
-  `{"cardId": ...}` / `{"feature": feature}`.
-- `ralphman/scheduler.py` `publish_card_moved` publishes `{"card": card}`.
-- `events_log.EventLog.publish(channel, event_type, payload)` passes the
-  event type as a **separate argument**: it is used for the in-memory SSE
-  bus fan-out only. The durable row stores `(channel, payload)` — the
-  type is never persisted.
-
-So `payload.get("type")` is always `""`, the branch matches nothing, and
-every board-channel event is silently ignored. This has been broken since
-the dispatcher was created (goal 29, commit `5c72b0c`); it was masked by
-the `_CARD_EVENTS` NameError (fixed in commit `4cd7772`), which crashed
-the consumer before this branch ever mattered.
-
-Note: the SSE multiplexing work (commit `af727d1`) is **not** related —
-`sse.py` consumes the in-memory bus event, where the type is a
-first-class field, and that path works.
+Scheduler-driven moves do not. `ralphman/scheduler.py`
+`publish_card_moved` (used by every lifecycle move: wip, done,
+stopped/failed, loop-failed, recovery) publishes only the board-channel
+`card_moved` event. Combined with goal 82's payload-shape bug, that
+event is ignored by the dispatcher — so a scheduler-driven goal
+completion (the normal case) never reaches the watch hook path at all.
+The only remaining trigger is the coordinator's periodic housekeeping
+sweep, which fires late and makes watch notifications (and everything
+downstream: feature review, the pipeline, the one-shot agent runs)
+appear broken.
 
 ## What to do
 
-### 1. Stamp the event type into the payload at the producers
+### 1. Publish the transition topic from the scheduler
 
-- `ralphman/board_api/_common.py` `_publish_board(event_type, payload)`:
-  publish a payload that includes `"type": event_type` (shallow-copy the
-  payload and set the key; do not mutate the caller's dict).
-- `ralphman/scheduler.py` `publish_card_moved`: same — include
-  `"type": "card_moved"` in the published payload.
-- Keep the existing payload shapes otherwise intact (`{"card": ...}`,
-  `{"cardId": ...}`, `{"feature": ...}`) — the dispatcher and the SSE
-  clients read those keys.
+- In `ralphman/scheduler.py`, extend `publish_card_moved` (or add a
+  sibling helper called from the same lifecycle sites) to also publish
+  `events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+  {"cardId": card_id})` after the board-channel publish.
+- Keep the same best-effort discipline as the existing publish: a
+  transition-publish failure must never kill the scheduler loop, and
+  per goal 77 it must be logged (debug is fine — the sweep backstop
+  covers a lost publish).
+- One publish per lifecycle move; do not double-publish where a
+  transition topic is already emitted (check the call sites:
+  `_run_card`, the outer guard, recovery).
 
-### 2. Verify the consumer side needs no change
+### 2. Tests
 
-`_evaluate_event` already reads `payload.get("type")` and then
-`payload.get("card")` / `payload.get("feature")` — with the producers
-stamping `type`, the branch works as written. Do not restructure the
-consumer.
-
-### 3. Regression test
-
-Add a test to `ralphman/tests/test_watch_dispatcher.py` that exercises
-the board-channel hook path end to end:
-
-- Create a chat, a card, and a subscription (`goal` / `done`).
-- Move the card to `done` in the store (the dispatcher re-reads
-  authoritative state, so the DB must reflect the move).
-- Publish a board-channel `card_moved` event through the same producer
-  path the server uses (or `events_log.publish` with the stamped
-  payload shape).
-- Run `dispatcher.consume_once()` and assert the subscription fired and
-  the resume entry point was called for the chat.
-
-The test must fail against the current code (empty `type`) and pass
-after the fix.
+- Extend `ralphman/tests/test_scheduler.py` (the existing lifecycle /
+  recovery publish assertions live there): assert that a lifecycle move
+  publishes both the board-channel `card_moved` event and a
+  `goal.transition` row carrying the card id.
+- Add one end-to-end test in `ralphman/tests/test_watch_dispatcher.py`
+  (or the scheduler test, whichever fits the existing harness): a
+  scheduler-driven move to `done` fires a pending `goal`/`done`
+  subscription through the hook path without waiting for the sweep.
 
 ## Constraints
 
-- Pure additive change to payloads; no consumer restructuring.
+- The sweep backstop stays — this goal adds the fast path, it does not
+  remove the backstop.
 - Do not delete or weaken existing tests.
-- Keep touched files under the 500-line limit (AGENTS.md).
-- Follow the failure-logging discipline (goal 77): any new swallow must
-  log.
+- Keep touched files under the 500-line limit (AGENTS.md);
+  `scheduler.py` is close to the limit — if the change pushes it over,
+  extract the publish helpers into a cohesive module rather than
+  squeezing.
+- Follow the failure-logging discipline (goal 77).
 
 ## Done when
 
-- A board-channel `card_moved` event published by either producer fires
-  a matching pending subscription through the hook path.
-- The new regression test passes; the full suite is green.
-- Commit with a concise message naming the payload-shape mismatch.
+- Every scheduler lifecycle move publishes a `goal.transition` topic
+  event for the card.
+- A scheduler-driven completion fires a matching watch subscription
+  through the hook path in tests.
+- Full suite green; commit with a concise message.

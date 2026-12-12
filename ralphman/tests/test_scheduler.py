@@ -17,6 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase  # noqa: E402
+import events_log  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
 
 
@@ -173,15 +174,17 @@ class LifecycleTest(SchedulerTestBase):
         self.assertEqual(self.store.get_card(first["id"])["exit_status"],
                          "failed")
 
-    def test_lifecycle_moves_publish_card_moved_on_board_channel(self):
+    def test_lifecycle_moves_publish_card_moved_and_goal_transition(self):
         # One card per lifecycle outcome: complete -> done, stopped ->
         # failed, failed -> failed. Every scheduler move must publish
         # card_moved on the board channel with the API-layer payload
-        # shape ({"card": ...}).
+        # shape ({"card": ...}) AND a goal.transition topic row (goal
+        # 83) so the watch dispatcher's fast hook path fires.
         done_card = self.make_todo("done card", position=1.0)
         stopped_card = self.make_todo("stopped card", position=2.0)
         failed_card = self.make_todo("failed card", position=3.0)
         queue_ = self.subscribe_board()
+        topic_queue = self.subscribe_topic(events_log.GOAL_TRANSITION_TOPIC)
         runner = FakeRunner([FakeResult("complete"), FakeResult("stopped"),
                              FakeResult("failed", error="boom")])
         scheduler = Scheduler(self.store, runner, poll_interval=0.01)
@@ -211,6 +214,13 @@ class LifecycleTest(SchedulerTestBase):
             self.assertEqual(columns, ["failed", "wip"]
                              if card_id != done_card["id"]
                              else ["done", "wip"])
+        # Goal 83: every lifecycle move also publishes the durable
+        # goal.transition topic (wip + terminal per card).
+        transitions = self.collect_board_events(topic_queue)
+        self.assertEqual(
+            sorted(e["payload"]["cardId"] for e in transitions),
+            sorted([done_card["id"], stopped_card["id"], failed_card["id"]]
+                   * 2))
 
     def test_runner_exception_is_reported_as_failure(self):
         card = self.make_todo("explodes")

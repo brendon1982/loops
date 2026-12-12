@@ -15,7 +15,14 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 
 def publish_card_moved(store, card_id: str) -> None:
-    """Publish ``card_moved`` on the board channel for one lifecycle move.
+    """Publish the lifecycle-move events for one scheduler move.
+
+    Two publishes per lifecycle move, both best-effort:
+
+    * ``card_moved`` on the board channel (client UI), and
+    * ``goal.transition`` on the durable topic (goal 83) so the watch
+      dispatcher's fast hook path evaluates the card immediately,
+      without waiting for the coordinator's sweep backstop.
 
     Every scheduler lifecycle move goes through this helper so no call
     site can forget the publish. The payload shape matches the API
@@ -43,3 +50,23 @@ def publish_card_moved(store, card_id: str) -> None:
         from scheduler import logger
         logger.warning("card_moved publish failed for card %s",
                        card_id, exc_info=True)
+    _publish_goal_transition(card_id)
+
+
+def _publish_goal_transition(card_id: str) -> None:
+    """Publish the durable ``goal.transition`` topic for one card.
+
+    Mirrors ``board_api._common._publish_goal_transition``: best-effort,
+    logged at debug (goal 77). The watch dispatcher's sweep backstop
+    re-evaluates pending subscriptions periodically, so a failed publish
+    never loses a notification — the hook path is just faster.
+    """
+    if events_log is None:
+        return
+    try:
+        events_log.publish_transition(
+            events_log.GOAL_TRANSITION_TOPIC, {"cardId": card_id})
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        from scheduler import logger
+        logger.debug("goal transition publish failed for card %s",
+                     card_id, exc_info=True)
