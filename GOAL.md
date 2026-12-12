@@ -1,71 +1,44 @@
-# Goal 52: Remove the dead per-card `prompt` column — full vertical
+# Goal 53: Goal dialog — always open read-only; Edit is explicit
 
-The per-card `goal.prompt` column is dead code end to end, and the UI
-built around it ("Show system prompt" in the goal dialog) actively
-misleads users into thinking it maps onto one of the goal fields.
-Remove it through the **full vertical**: UI, API, loop runner, and the
-goal DB schema.
+Currently the goal dialog auto-opens in edit mode for backlog cards
+(`open()` sets `state.editingGoal = card.column === "backlog"`), so the
+user sees three text boxes and a Save button before clicking anything.
+The agreed policy: **every goal opens read-only**, and editing is an
+explicit action via the Edit button (backlog cards only — the server
+already refuses edits to non-backlog cards with 409, and
+`toggleEdit()` already guards on `card.column !== "backlog"`).
 
-## Background (why removal is safe)
+## Changes
 
-- The writer always stores `''` (`_write_goal_text` in
-  `ralphman/board_api/goal_db.py` inserts `''`), so the column can
-  never hold anything.
-- The loop never uses it meaningfully: `loop_runner.py` selects
-  `title, body, prompt` but the prompt part is always empty. The real
-  system prompt is assembled by `build_system_prompt`
-  (`ralphman/loop/context.py`) from the instructions (`loop_config` /
-  `loopPrompt` setting), project guidance, the goal text and the
-  progress record.
-- The column was a reserved slot for a possible per-card instructions
-  override (goal 18's design record: "deliberately not used here —
-  out of scope until actually wanted"). That feature was never built
-  and is not wanted now; if it is ever needed, the column can be
-  re-added by a new migration. The board is not yet in dev testing, so
-  no goal DB holds data worth preserving.
+- `open()` in `ralphman/static/js/board-goal-dialog.js`: set
+  `state.editingGoal = false` unconditionally.
+- The Edit button stays visible only for backlog cards (hide it for
+  other columns, or keep it and let the existing guard no-op — prefer
+  hiding it so the UI is honest about what is editable).
+- While editing, the button should read "Cancel" (or similar) so the
+  toggle is self-explanatory; clicking it closes the form and
+  discards unsaved changes. Save remains the only way to commit.
+- After a successful save, the form closes (current behaviour) and the
+  read-only view refreshes from the updated card.
 
-## Remove
+## Interaction with goals 50 and 51
 
-1. **UI**: the `<details id="goal-detail-prompt">` element in
-   `ralphman/static/partials/view-board.html`; `renderGoalPrompt` and
-   its call in `renderGoalDetail`, the `goalDetailPrompt` /
-   `goalDetailPromptText` entries in the element map in
-   `ralphman/static/js/board.js`, the reset line in `sync()`
-   (`el.goalDetailPromptText.textContent = ""`), the fixture entries
-   in `ralphman/tests/board-fixtures.js`, and any `.board-goal-prompt`
-   rules in `ralphman/static/css/board.css`.
-2. **API**: drop `prompt` from `_read_goal_text` (return only
-   `{title, body}`) and from `_write_goal_text`'s INSERT (the goal
-   table write becomes `title, body`). Update the docstrings in
-   `ralphman/board_api/goal_db.py` and `ralphman/board_api/cards.py`
-   (the "title/body/prompt columns" comment).
-3. **Loop runner**: `loop_runner.py`'s `SELECT title, body, prompt`
-   becomes `SELECT title, body`; the join logic stays (it already
-   filters empty parts).
-4. **Schema**: add a new goal-DB migration in
-   `ralphman/migrations/goal_migrations.py` that drops the column
-   (`ALTER TABLE goal DROP COLUMN prompt` — SQLite supports this since
-   3.35; guard for older SQLite if the project's tests suggest it).
-   Do NOT edit existing migrations — the log is append-only. Update
-   the module docstring's schema description (the "three columns"
-   note) to match.
-
-## Keep (do NOT touch)
-
-- The loop's system-prompt assembly (`ralphman/loop/context.py`) and
-  the instructions resolution (`resolve_loop_instructions`) —
-  untouched.
-- The `loop_config` table and its `prompt` column — that is the
-  instructions layer, a different thing entirely.
+This goal depends on goal 50 (edit-form bugfix) and goal 51 (labelled
+read-only blocks) being complete — the read-only view must be coherent
+before it becomes the default. If either is not done, write the blocker
+to PROGRESS.md and output `<promise>BLOCKED</promise>`.
 
 ## Tests
 
-- Remove any test asserting the prompt block or the API's `prompt` key
-  (search `ralphman/tests/board-goal-dialog.test.js` and the Python
-  board tests for `prompt` — fixture goal objects may keep the key
-  only if the API still returns it; after this goal it must not).
-- Add/adjust a migration test if the project's migration tests cover
-  schema shape.
+Update `ralphman/tests/board-goal-dialog.test.js`:
+
+- "opening a backlog goal shows the edit form with its values" must
+  change: opening a backlog goal now shows the **read-only** view; the
+  edit form is hidden until Edit is clicked.
+- Add a test: click Edit on a backlog goal → form appears populated
+  (title, description, goal body); click Cancel/Edit again → form
+  hides.
+- Keep the save-path test working (it may need to click Edit first).
 - Run the JS board tests and the full suite (Python + JS via the
   project runner) before completing.
 - No new Python file may exceed 500 lines (AGENTS.md).

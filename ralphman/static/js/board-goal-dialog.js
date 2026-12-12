@@ -555,6 +555,10 @@ function createGoalDialogModule(deps) {
       clear(el.goalDetailTags);
       clear(el.goalDetailLinks);
       clear(el.goalDetailComments);
+      // Goal 53: the Edit button is hidden again until a backlog card
+      // is opened (renderGoalEditButton owns its visibility/label).
+      setHidden(el.btnGoalEdit, true);
+      el.btnGoalEdit.textContent = "Edit";
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;
@@ -567,13 +571,16 @@ function createGoalDialogModule(deps) {
   }
 
   // Open a goal's dialog: fetch the card (goal text included), replay
-  // its events, and attach the `card-<id>` SSE channel. Backlog cards
-  // open in edit mode; every other column is read-only.
+  // its events, and attach the `card-<id>` SSE channel. Every goal
+  // opens read-only (goal 53): editing is an explicit action via the
+  // Edit button, which only backlog cards get (the server refuses
+  // edits to other columns with 409).
   async function open(cardId) {
     try {
       const card = await api.getCard(cardId);
       shared.setSelectedGoal(cardId);
-      state.editingGoal = card.column === "backlog";
+      // Goal 53: always open read-only, whatever the column.
+      state.editingGoal = false;
       state.expandedSeqs.clear();
       // Events-tab state (goal 43): the iteration rail loads in
       // parallel with the event replay; the selection defaults to the
@@ -621,6 +628,16 @@ function createGoalDialogModule(deps) {
     // body alone and the server stores it as the goal row's body.
     const goal = card.goal || {};
     el.goalEditGoal.value = goal.body || "";
+    renderGoalEditButton(card);
+  }
+
+  // The Edit button (goal 53): visible only for backlog cards (the
+  // server refuses edits to other columns with 409), and while the
+  // form is open it reads "Cancel" so the toggle is self-explanatory.
+  function renderGoalEditButton(card) {
+    const editable = card.column === "backlog";
+    setHidden(el.btnGoalEdit, !editable);
+    el.btnGoalEdit.textContent = state.editingGoal ? "Cancel" : "Edit";
   }
 
   async function saveEdit() {
@@ -636,6 +653,8 @@ function createGoalDialogModule(deps) {
         description: el.goalEditDescription.value,
         goal: el.goalEditGoal.value,
       });
+      // Goal 53: the form closes after a successful save and the
+      // read-only view refreshes from the updated card.
       state.editingGoal = false;
       el.goalDialogTitle.textContent = title;
       setMessage("");
@@ -654,6 +673,8 @@ function createGoalDialogModule(deps) {
     const card = state.goalDetailCard;
     if (!card || card.column !== "backlog") return;
     state.editingGoal = !state.editingGoal;
+    // renderGoalEditForm repopulates the fields from the cached card,
+    // so cancelling discards unsaved changes.
     renderGoalEditForm(card);
   }
 
