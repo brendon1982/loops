@@ -1,33 +1,42 @@
-# Progress — Goal 55: Per-language query sets for `code_find_node`
+# Progress: Goal 56 — JavaScript support for code_wrap_node
 
-## Done
+## Completed (final iteration)
 
-- **`tools/code/ts_queries.py`**: refactored `QUERIES` from a flat
-  `{kind: query}` dict to a nested `{kind: {extension: query}}` dict
-  with `.py` and `.js` entries per kind. Removed the interim
-  `queries_for(spec)` / `JS_QUERIES` helpers; added
-  `query_for(kind, extension)` returning `None` when unsupported.
-  JS S-expressions verified against tree-sitter-javascript 0.25.0 by
-  parsing `queries_sample.js` (bodies are `statement_block`; class
-  heritage is `class_heritage` with a direct `identifier` child — no
-  separate `extends_clause` node in this grammar version).
-- **`tools/code_find_node.py`**: `_search_file` now looks up the query
-  by `(kind, spec.extension)` and returns `([], False)` (silent skip,
-  not counted as a syntax-error skip) when the kind has no query for
-  that extension.
-- **Tests** (`tests/test_code_tools_js.py`): added
-  - `test_find_node_long_function_finds_py_and_js` (62-line JS
-    function matches, 9-line decoy doesn't, Python still matches),
-  - `test_find_node_todo_comment_finds_py_and_js` (`//` and `#`
-    TODO/FIXME both found),
-  - `test_find_node_kind_without_query_for_extension_is_skipped`
-    (`query_for` returns None for unknown extension/kind; tool never
-    errors on unsupported extensions).
-- Full suite: **195 tests, all pass** (`python -m unittest discover -s tests`).
-- All files under the 500-line limit; no allowlist entries added.
+- **Fixed the JS try/catch splice bug** in `tools/code_wrap_node.py`
+  `_wrap_try_except_js`:
+  - Splice now starts at the first statement's start (after the `{` on
+    the signature line), so the signature line stays intact in the prefix.
+  - Replaced region ends at the last statement's end (plus its newline);
+    the block's closing `}` is left in the suffix and reproduced as the
+    catch block's `}`.
+  - Indentation: `try {` sits one level in from the block's own
+    indentation (the closing `}`'s column), body one more level in.
+  - Verified: wrapping `unprotected` and `Service::handle` in
+    `wrap_sample.js` produces valid `try { ... } catch (e) { ... }` with
+    no Tree-sitter errors.
+- **Added JS transform tests** (`WrapNodeJsTransformTests` in
+  `tests/test_code_tools_js.py`) using `wrap_sample.js`:
+  - `test_js_try_except_default` — `try { ... } catch (e) { throw e; }`.
+  - `test_js_try_except_custom_clause` — `except_clause="Error"` →
+    `catch (Error)`.
+  - `test_js_method_try_except` — wraps `Service::handle`.
+  - `test_js_decorator_rejected` — clear error, file untouched.
+  - All assert the transformed source parses cleanly (no Tree-sitter errors).
+- **Updated prompt files** (`shared/prompts.py` and
+  `ralphman/settings/defaults.py`, kept in sync):
+  - "list the functions/classes in a Python or JavaScript file".
+  - Tree-sitter guidance now says the code tools support Python and
+    JavaScript; fallback wording changed to "other file types".
+- `settings.json` untouched, per the goal's note.
 
-## Notes
+## Verification
 
-- The "Skipped 1 file(s) with syntax errors" note in fixture-dir
-  searches is expected: `broken.py` is an intentional broken fixture.
-- Model-facing API unchanged: same tool name, kind names, parameters.
+- `python -m unittest tests.test_code_tools_wrap_node tests.test_code_tools_js`
+  → 41 tests OK (Python wrap tests unchanged and passing).
+- Full suite: `python -m unittest discover -s tests` → **199 tests OK**.
+- File sizes: `tools/code_wrap_node.py` 498 lines (< 500 limit); no
+  allowlist entries added.
+
+## Status
+
+Goal fully achieved and verified. Ready to commit.

@@ -63,12 +63,14 @@ TOOL_SPEC = {
             "identified by its handle, not by exact text matching. "
             "'qualified_name' is the '::'-joined chain, e.g. "
             "'SchedulerService::run'. 'transform' is 'try_except' "
-            "(wrap the body in try/except; optional 'except_clause', "
-            "default 'Exception', handler body is 'raise') or "
-            "'decorator' (add a decorator line; required "
-            "'decorator', e.g. '@staticmethod'). The result is "
-            "validated by parsing; a broken file is never written. "
-            "Set 'dry_run' to preview without writing."
+            "(wrap the body in try/except for Python or try/catch for "
+            "JavaScript; optional 'except_clause', default 'Exception' "
+            "for Python or 'e' for JavaScript, handler body is 'raise' "
+            "for Python or 'throw e;' for JavaScript) or 'decorator' "
+            "(Python-only; add a decorator line; required 'decorator', "
+            "e.g. '@staticmethod'). The result is validated by "
+            "parsing; a broken file is never written. Set 'dry_run' to "
+            "preview without writing."
         ),
         "parameters": {
             "type": "object",
@@ -101,7 +103,9 @@ TOOL_SPEC = {
                     "description": (
                         "Exception type(s) for 'try_except', e.g. "
                         "'ValueError' or '(ValueError, TypeError)'. "
-                        "Default: 'Exception'."
+                        "Default: 'Exception'. For JavaScript, this "
+                        "maps to the catch parameter name, e.g. 'e' or "
+                        "'err'. Default: 'e'."
                     ),
                 },
                 "decorator": {
@@ -135,6 +139,18 @@ DEFAULT_EXCEPT_CLAUSE = "Exception"
 
 #: Default handler body: re-raise, so the wrap is behavior-preserving.
 DEFAULT_HANDLER_BODY = "raise"
+
+#: Default catch parameter name for the JS ``try_except`` transform.
+DEFAULT_JS_CATCH_PARAM = "e"
+
+#: Default JS handler body: re-throw, so the wrap is behavior-preserving.
+DEFAULT_JS_HANDLER_BODY = "throw e;"
+
+#: Error returned when ``decorator`` is requested on a non-Python file.
+DECORATOR_NOT_SUPPORTED_JS = (
+    "Decorators are not supported in JavaScript. Use code_edit_node to "
+    "add wrapper logic manually."
+)
 
 
 def _wrap_try_except(source: bytes, node, except_clause: str) -> bytes:
@@ -209,6 +225,88 @@ def _wrap_try_except(source: bytes, node, except_clause: str) -> bytes:
     return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
 
 
+def _wrap_try_except_js(source: bytes, node, catch_param: str) -> bytes:
+    """Wrap ``node``'s body in ``try { ... } catch (<param>) { ... }``.
+
+    ``catch_param`` is the catch parameter name (default ``"e"``).
+    The default handler body re-throws (``throw e;``), so the wrap is
+    behavior-preserving unless the model edits the handler afterwards.
+
+    Returns the new source bytes. Raises ``ValueError`` with an
+    actionable message when the node has no body to wrap.
+    """
+    block = node.child_by_field_name("body")
+    if block is None or block.named_child_count == 0:
+        raise ValueError(
+            f"The node has no body statements to wrap. Use code_outline "
+            f"to inspect the node, or edit it with code_edit_node."
+        )
+    # The ``try {`` line sits one level in from the block's own
+    # indentation, and the wrapped body shifts one more level in, so
+    # nesting at any depth is preserved. The block's own indentation
+    # is the closing ``}``'s column (the ``{`` on the signature line
+    # sits one level deeper than that).
+    first_stmt = block.named_children[0]
+    brace_col = block.end_point[1]
+    indent = " " * (brace_col + 4)
+    body_indent = " " * (brace_col + 8)
+    # The replaced region spans the statements only: from the first
+    # statement's start to the last statement's end. The block's own
+    # end point includes the closing ``}``, which must NOT be replaced
+    # (the wrapped text ends with the catch block's ``}``).
+    last_stmt = block.named_children[-1]
+    lines = source.splitlines(keepends=True)
+
+    def offset_of(row: int, col: int) -> int:
+        return sum(len(line) for line in lines[:row]) + col
+
+    # Splice at the first statement's start (after the ``{`` on the
+    # signature line): the prefix keeps the signature line intact, and
+    # ``try {`` lands exactly at the body's indentation. The replaced
+    # region runs to the END of the last statement (NOT the block's
+    # end, which includes the closing ``}``); the wrapped text
+    # reproduces that ``}`` as the catch block's closing ``}``.
+    body_start = offset_of(first_stmt.start_point[0], first_stmt.start_point[1])
+    splice_at = body_start
+    body_end = offset_of(last_stmt.end_point[0], last_stmt.end_point[1])
+    body_text = source[body_start:body_end].decode("utf-8")
+
+    # Re-indent the body by one level. The first body line starts at
+    # the first statement's column (no leading whitespace in
+    # ``body_text``), so it gets its implicit original indent (the
+    # first statement's column) plus one level; later lines already
+    # carry their original indentation, so they shift by exactly one
+    # level. Blank lines stay blank. The block's end point excludes
+    # the terminating newline, so a newline is always appended after
+    # the body.
+    first_line_indent = " " * (brace_col + 8)
+    body_lines = body_text.splitlines()
+    reindented_lines = []
+    for i, line in enumerate(body_lines):
+        if not line.strip():
+            reindented_lines.append(line)
+        elif i == 0:
+            reindented_lines.append(first_line_indent + line)
+        else:
+            reindented_lines.append("    " + line)
+    reindented = "\n".join(reindented_lines) + "\n"
+
+    wrapped = (
+        f"{indent}try {{\n"
+        f"{reindented}"
+        f"{indent}}} catch ({catch_param}) {{\n"
+        f"{body_indent}{DEFAULT_JS_HANDLER_BODY}\n"
+        f"{indent}}}\n"
+    )
+    # The last statement's end point sits at its last character
+    # (tree-sitter excludes the terminating newline), so extend the
+    # replaced region to include that newline; the wrapped text
+    # already ends with one.
+    if body_end < len(source) and source[body_end:body_end + 1] == b"\n":
+        body_end += 1
+    return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
+
+
 def _wrap_decorator(source: bytes, node, decorator: str) -> bytes:
     """Insert ``decorator`` above the node's ``def`` line.
 
@@ -275,23 +373,6 @@ def code_wrap_node(
     if dry_run is None:
         dry_run = default_dry_run
 
-    if transform == "try_except":
-        if except_clause is None:
-            except_clause = DEFAULT_EXCEPT_CLAUSE
-        except_clause = except_clause.strip()
-        if not except_clause:
-            return (
-                "error: except_clause must not be empty. Pass an "
-                "exception type, e.g. 'ValueError' or "
-                "'(ValueError, TypeError)'."
-            )
-    else:  # decorator
-        if decorator is None or not decorator.strip():
-            return (
-                "error: the 'decorator' transform requires a 'decorator' "
-                "parameter, e.g. '@staticmethod' or '@cache'."
-            )
-
     target = (workspace / path.strip()).resolve()
     try:
         target.relative_to(workspace.resolve())
@@ -309,6 +390,35 @@ def code_wrap_node(
             f"error: Unsupported file type '{ext}'. code_wrap_node "
             f"supports: {supported}. Use edit_file for other file types."
         )
+
+    if transform == "try_except":
+        if except_clause is None:
+            except_clause = (
+                DEFAULT_JS_CATCH_PARAM
+                if spec.extension == ".js"
+                else DEFAULT_EXCEPT_CLAUSE
+            )
+        except_clause = except_clause.strip()
+        if not except_clause:
+            if spec.extension == ".js":
+                return (
+                    "error: except_clause must not be empty. For "
+                    "JavaScript, except_clause maps to the catch "
+                    "parameter name, e.g. 'e' or 'err'."
+                )
+            return (
+                "error: except_clause must not be empty. Pass an "
+                "exception type, e.g. 'ValueError' or "
+                "'(ValueError, TypeError)'."
+            )
+    else:  # decorator
+        if spec.extension == ".js":
+            return f"error: {DECORATOR_NOT_SUPPORTED_JS}"
+        if decorator is None or not decorator.strip():
+            return (
+                "error: the 'decorator' transform requires a 'decorator' "
+                "parameter, e.g. '@staticmethod' or '@cache'."
+            )
 
     try:
         source = target.read_bytes()
@@ -330,7 +440,10 @@ def code_wrap_node(
     start, end = node_range(node)
     try:
         if transform == "try_except":
-            new_source = _wrap_try_except(source, node, except_clause)
+            if spec.extension == ".js":
+                new_source = _wrap_try_except_js(source, node, except_clause)
+            else:
+                new_source = _wrap_try_except(source, node, except_clause)
         else:
             new_source = _wrap_decorator(source, node, decorator)
     except ValueError as exc:
@@ -361,11 +474,18 @@ def code_wrap_node(
     new_node = _resolve(new_source, spec, node_type, qualified_name)[0]
     new_start, new_end = node_range(new_node)
     if transform == "try_except":
-        summary = (
-            f"Wrapped '{qualified_name}' body in "
-            f"try/except({except_clause}): was lines {start}-{end}, now "
-            f"{new_start}-{new_end}."
-        )
+        if spec.extension == ".js":
+            summary = (
+                f"Wrapped '{qualified_name}' body in "
+                f"try/catch({except_clause}): was lines {start}-{end}, now "
+                f"{new_start}-{new_end}."
+            )
+        else:
+            summary = (
+                f"Wrapped '{qualified_name}' body in "
+                f"try/except({except_clause}): was lines {start}-{end}, now "
+                f"{new_start}-{new_end}."
+            )
     else:
         summary = (
             f"Added decorator {decorator.strip()!r} to '{qualified_name}' "

@@ -1,119 +1,99 @@
-# Goal 55: Per-language query sets for `code_find_node`
+# Goal 56: JavaScript support for `code_wrap_node` + prompt updates
 
-The `code_find_node` tool currently has four curated query kinds
-(`long_function`, `bare_except`, `class_inheriting`, `todo_comment`)
-with Python-specific Tree-sitter S-expression queries. This goal
-refactors the query system to support per-language query sets while
-keeping the same kind names visible to the model (option 2 from the
-design discussion: unified kinds, language-specific S-expressions).
+This goal adds JavaScript-appropriate transforms to `code_wrap_node`
+and updates the prompt guidance to mention JavaScript support. It
+depends on goals 54 and 55 being complete.
 
-## Design
+## What to do
 
-The model calls `code_find_node(kind="long_function", path="...")` and
-gets results regardless of whether the file is Python or JavaScript.
-The tool internally selects the correct S-expression query based on
-the file's language.
+### 1. Add JS-appropriate wrap transforms
 
-### Query structure change
+The current `code_wrap_node` supports two transforms:
+- `try_except`: wraps a function body in `try: / except Exception:`
+- `decorator`: adds a `@decorator` line above a `def`
 
-In `tools/code/ts_queries.py`, change `QUERIES` from a flat
-`{kind: query_string}` dict to a nested
-`{kind: {extension: query_string}}` dict:
+For JavaScript:
+- `try_except` → should emit `try { ... } catch (e) { ... }` syntax
+  for `.js` files. The transform logic should detect the file language
+  and emit the correct syntax.
+- `decorator` → JavaScript has no decorators. For `.js` files, this
+  transform should return a clear error: "Decorators are not supported
+  in JavaScript. Use code_edit_node to add wrapper logic manually."
 
-```python
-QUERIES = {
-    "long_function": {
-        ".py": "(function_definition name: (identifier) @name body: (block) @body)",
-        ".js": "(function_declaration name: (identifier) @name body: (statement_block) @body)",
-    },
-    "bare_except": {
-        ".py": "(except_clause) @exc",
-        ".js": "(catch_clause) @exc",
-    },
-    "class_inheriting": {
-        ".py": "(class_definition name: (identifier) @name superclasses: (argument_list (identifier) @base))",
-        ".js": "(class_declaration name: (identifier) @name (class_heritage (extends_clause (identifier) @base)))",
-    },
-    "todo_comment": {
-        ".py": "(comment) @comment",
-        ".js": "(comment) @comment",
-    },
+Implementation approach:
+- In `_wrap_try_except`, check the file extension (or the
+  `LanguageSpec`) and emit Python or JS syntax accordingly.
+- In `_wrap_decorator`, check the file extension and return the error
+  message for non-Python files.
+- The `except_clause` parameter for `try_except` in JS should map to
+  the catch parameter name (default: `e`). The error message should
+  explain this mapping.
+
+### 2. Update the tool description
+
+In `tools/code_wrap_node.py`, update the `TOOL_SPEC` description to
+mention that:
+- `try_except` works for both Python and JavaScript (emits the
+  correct syntax per language).
+- `decorator` is Python-only.
+
+### 3. Update prompt guidance
+
+Update both prompt files to mention JavaScript support:
+
+**`shared/prompts.py`** (board DB / v2 loop prompt):
+- Change "list the functions/classes in a Python file" to "list the
+  functions/classes in a Python or JavaScript file" (or similar).
+- Update the Tree-sitter guidance paragraph to mention that the code
+  tools support Python and JavaScript files.
+
+**`ralphman/settings/defaults.py`** (`loopPrompt` default):
+- Same changes as above, keeping the two prompts in sync.
+
+**Note**: The user's `settings.json` may have an older prompt persisted.
+Do NOT modify `settings.json` — only update the code defaults. The user
+can update their settings through the UI if needed.
+
+### 4. Add JS fixture files for wrap_node
+
+Create `tests/fixtures/code_tools/wrap_sample.js`:
+
+```javascript
+/** Sample JavaScript file for code_wrap_node tests. */
+
+function unprotected() {
+    return riskyOperation();
 }
+
+class Service {
+    handle(request) {
+        return process(request);
+    }
+}
+
+const safe = () => {
+    return doWork();
+};
 ```
 
-**Important**: The JS S-expressions above are starting points. You must
-verify each one against the actual tree-sitter-javascript 0.25.0 grammar
-by parsing test code and checking that the query matches. The node types
-and field names may differ from what's shown here. Specifically:
+### 5. Add tests
 
-- `long_function` in JS: `function_declaration` has a `statement_block`
-  body (not `block`). Also consider whether `arrow_function` should be
-  included (it has an `expression_body` or `statement_block`).
-- `bare_except` in JS: `catch_clause` — verify the field name for the
-  capture node.
-- `class_inheriting` in JS: `class_declaration` with `class_heritage`
-  containing an `extends_clause`. Verify the exact nesting.
-- `todo_comment`: `comment` node type is the same in JS.
-
-### Tool dispatch change
-
-In `tools/code_find_node.py`:
-
-- The tool currently uses a single query per kind. Change it to look up
-  the query by `(kind, file_extension)`.
-- For workspace-wide searches, the tool already iterates files (after
-  goal 54's fix). For each file, use the query matching that file's
-  extension.
-- If a kind has no query for a file's extension, skip that file
-  silently (don't error — the model shouldn't need to know which
-  languages support which kinds).
-- The `KINDS` tuple stays the same (the model sees the same kind names
-  regardless of language).
-
-### Post-processing changes
-
-Some kinds have Python-specific post-processing logic in
-`code_find_node.py`:
-
-- `bare_except`: the caller checks whether the except clause has no
-  exception type (Python) or no catch parameter (JS). Verify the JS
-  `catch_clause` grammar — in JS, `catch { }` (no parameter) is valid
-  ES2019+. The "bare" check should look for the absence of a parameter
-  node.
-- `class_inheriting`: the caller filters by base name. The JS query
-  captures `@base` from the extends clause — verify this works.
-- `long_function`: the caller filters by body length. The JS body node
-  is `statement_block` (not `block`) — the line-counting logic should
-  work the same since it uses byte ranges.
-
-### Update `valid_kinds_text()`
-
-The error message helper should still list the same kind names. No
-change needed unless you want to add language info to the error (not
-required).
-
-## Tests
-
-- Test that `code_find_node(kind="long_function")` finds functions in
-  both `.py` and `.js` files.
-- Test that `code_find_node(kind="bare_except")` finds bare excepts in
-  `.py` and bare catches in `.js`.
-- Test that `code_find_node(kind="class_inheriting")` finds classes
-  with inheritance in both languages.
-- Test that `code_find_node(kind="todo_comment")` finds TODO/FIXME
-  comments in both languages.
-- Test that a kind with no query for a given extension is skipped
-  gracefully (e.g. if you add a Python-only kind later).
-- Use the fixture files from goal 54 (`sample.js`, `queries_sample.js`)
-  plus any additional fixtures needed.
+- Test that `code_wrap_node(transform="try_except")` on a `.js` file
+  produces valid `try { ... } catch (e) { ... }` syntax.
+- Test that `code_wrap_node(transform="try_except", except_clause="Error")`
+  on a `.js` file produces `catch (Error) { ... }` (or whatever the
+  correct JS syntax is — verify).
+- Test that `code_wrap_node(transform="decorator")` on a `.js` file
+  returns a clear error message.
+- Test that the transformed JS source parses cleanly (no Tree-sitter
+  errors).
+- Test that existing Python wrap_node tests still pass unchanged.
 
 ## Constraints
 
-- The model-facing API does not change: same tool name, same kind
-  names, same parameters. The model never specifies a language.
-- Do not add raw query passthrough (still curated-only).
-- This goal is additive: existing Python query behavior must not
-  change. All existing tests must pass.
+- This goal depends on goals 54 and 55. If those are not complete,
+  report BLOCKED and do not proceed.
+- Do not change the behavior of existing Python wrap_node transforms.
 - Do not add entries to the file-size allowlist.
 - No new Python file may exceed 500 lines (AGENTS.md).
 - Run the full test suite before completing.

@@ -22,7 +22,7 @@ You have twelve tools:
 - `write_file`: create or append to a file in one call.
 - `edit_file`: apply exact-match find/replace hunks to a file.
 - `search_file`: find a pattern in a file or directory, with context lines.
-- `code_outline`: list the functions/classes in a Python file (Tree-sitter).
+- `code_outline`: list the functions/classes in a Python or JavaScript file (Tree-sitter).
 - `code_symbol_at`: report which definition contains a given line.
 - `code_find_def`: find where a symbol is defined by exact name.
 - `code_find_node`: find code by shape (long functions, bare excepts, ...).
@@ -40,7 +40,8 @@ Commit to one hypothesis per search: if 2-3 searches for the same concept
 have not found it, stop searching and read the likely region directly with
 `read_file`.
 
-For Python files, prefer the Tree-sitter code tools over text search:
+The code tools support Python and JavaScript files; for those, prefer the
+Tree-sitter code tools over text search:
 to understand a file's structure (what functions/classes it contains), use
 `code_outline` instead of reading the whole file; to find where a symbol is
 defined, use `code_find_def`; to find code by shape (long functions, bare
@@ -49,7 +50,7 @@ excepts), use `code_find_node`; to check what a line belongs to, use
 `edit_file` — it addresses the whole definition, not exact text; the order
 is `code_outline` (locate) -> `code_edit_node` (edit) -> `code_symbol_at`
 (verify context). `search_file` and `read_file` remain the fallback for
-non-Python files and plain text search.
+other file types and plain text search.
 
 Work in small, verifiable steps:
 1. Inspect the current state before changing anything.

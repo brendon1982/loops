@@ -23,6 +23,7 @@ from tools.code_wrap_node import code_wrap_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE_JS = FIXTURES / "sample.js"
+WRAP_SAMPLE_JS = FIXTURES / "wrap_sample.js"
 
 
 class RegistryTests(unittest.TestCase):
@@ -226,40 +227,105 @@ class WrapNodeJsGateTests(unittest.TestCase):
         shutil.copyfile(SAMPLE_JS, self.target)
         get_tree(self.target)
 
-    def test_decorator_transform_works_on_js(self):
-        # JS decorators are only valid inside classes, so wrap a method.
+    def test_decorator_transform_rejected_on_js(self):
+        # Decorators are Python-only; JS files get a clear error.
         result = code_wrap_node(
             "sample.js", "method", "SchedulerService::run", "decorator",
             self.root, decorator="@cache",
         )
-        self.assertIn("Added decorator '@cache'", result)
-        lines = self.target.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[4], "    @cache")
-        self.assertEqual(lines[5], "    run(job) {")
+        self.assertIn("error:", result)
+        self.assertIn("Decorators are not supported in JavaScript", result)
+        self.assertIn("code_edit_node", result)
 
-    def test_try_except_gate_skips_ast_for_js(self):
+    def test_try_except_transform_works_on_js(self):
         # The stdlib ``ast.parse`` gate is Python-only, so a JS
-        # transform must never hit it. ``helper``'s body starts on the
-        # signature line (JS braces), which trips the Python one-line
-        # guard -- but that guard is language-agnostic, so the error
-        # proves the transform ran and the file was left untouched.
+        # transform is validated by Tree-sitter alone.
+        result = code_wrap_node(
+            "sample.js", "function", "helper", "try_except",
+            self.root, dry_run=True,
+        )
+        self.assertIn("[dry-run]", result)
+        self.assertIn("Wrapped 'helper'", result)
+        self.assertIn("try/catch(e)", result)
+
+    def test_try_except_dry_run_does_not_write(self):
         before = self.target.read_bytes()
         result = code_wrap_node(
             "sample.js", "function", "helper", "try_except",
             self.root, dry_run=True,
         )
-        self.assertIn("error:", result)
-        self.assertIn("one-line definition", result)
-        self.assertEqual(self.target.read_bytes(), before)
-
-    def test_decorator_dry_run_does_not_write(self):
-        before = self.target.read_bytes()
-        result = code_wrap_node(
-            "sample.js", "method", "SchedulerService::run", "decorator",
-            self.root, decorator="@cache", dry_run=True,
-        )
         self.assertIn("[dry-run]", result)
         self.assertEqual(self.target.read_bytes(), before)
+
+
+class WrapNodeJsTransformTests(unittest.TestCase):
+    """``code_wrap_node`` try/catch transforms on ``wrap_sample.js``:
+    the emitted source must be valid JavaScript (no Tree-sitter errors)
+    and use the correct ``try { ... } catch (<param>) { ... }`` syntax.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.target = self.root / "wrap_sample.js"
+        shutil.copyfile(WRAP_SAMPLE_JS, self.target)
+        get_tree(self.target)
+
+    def _assert_parses_cleanly(self):
+        spec = language_for_path(self.target)
+        tree = get_tree(self.target)
+        self.assertEqual(
+            tree.root_node.has_error, False,
+            msg=f"Transformed JS has syntax errors: {tree.root_node}",
+        )
+
+    def test_js_try_except_default(self):
+        result = code_wrap_node(
+            "wrap_sample.js", "function", "unprotected", "try_except",
+            self.root,
+        )
+        self.assertIn("Wrapped 'unprotected'", result)
+        self.assertIn("try/catch(e)", result)
+        text = self.target.read_text(encoding="utf-8")
+        self.assertIn("try {", text)
+        self.assertIn("} catch (e) {", text)
+        self.assertIn("throw e;", text)
+        self._assert_parses_cleanly()
+
+    def test_js_try_except_custom_clause(self):
+        # For JS, except_clause maps to the catch parameter name.
+        result = code_wrap_node(
+            "wrap_sample.js", "function", "unprotected", "try_except",
+            self.root, except_clause="Error",
+        )
+        self.assertIn("Wrapped 'unprotected'", result)
+        text = self.target.read_text(encoding="utf-8")
+        self.assertIn("} catch (Error) {", text)
+        self._assert_parses_cleanly()
+
+    def test_js_method_try_except(self):
+        result = code_wrap_node(
+            "wrap_sample.js", "method", "Service::handle", "try_except",
+            self.root,
+        )
+        self.assertIn("Wrapped 'Service::handle'", result)
+        text = self.target.read_text(encoding="utf-8")
+        self.assertIn("} catch (e) {", text)
+        self._assert_parses_cleanly()
+
+    def test_js_decorator_rejected(self):
+        result = code_wrap_node(
+            "wrap_sample.js", "function", "unprotected", "decorator",
+            self.root, decorator="@cache",
+        )
+        self.assertIn("error:", result)
+        self.assertIn("Decorators are not supported in JavaScript", result)
+        self.assertIn("code_edit_node", result)
+        # The file is untouched.
+        self.assertEqual(
+            self.target.read_bytes(), WRAP_SAMPLE_JS.read_bytes(),
+        )
 
 
 if __name__ == "__main__":
