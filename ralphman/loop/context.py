@@ -84,8 +84,8 @@ def build_system_prompt(
         "# Run context",
         f"Workspace: {workspace}",
         f"Shell: {shell_label}",
-        "## GOAL.md",
-        (goal or "(GOAL.md is missing or empty)").strip(),
+        "## Goal",
+        (goal or "(goal is missing or empty)").strip(),
         "## Progress record",
         (progress or "(progress record is empty)").strip(),
     ])

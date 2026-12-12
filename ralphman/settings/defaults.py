@@ -250,7 +250,7 @@ DEFAULTS = {
         "\n"
         "Work in small, verifiable steps:\n"
         "1. Inspect the current state before changing anything.\n"
-        "2. Pick the smallest next action that advances GOAL.md.\n"
+        "2. Pick the smallest next action that advances the goal.\n"
         "3. Call `run_command` with one command.\n"
         "4. Read the result. If it failed, diagnose it before retrying.\n"
         "\n"

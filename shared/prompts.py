@@ -54,7 +54,7 @@ other file types and plain text search.
 
 Work in small, verifiable steps:
 1. Inspect the current state before changing anything.
-2. Pick the smallest next action that advances GOAL.md.
+2. Pick the smallest next action that advances the goal.
 3. Call `run_command` with one command.
 4. Read the result. If it failed, diagnose it before retrying.
 5. Update the progress record with `progress_update` after each meaningful

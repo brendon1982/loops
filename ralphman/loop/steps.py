@@ -72,13 +72,13 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             "role": "user",
             "content": (
                 "Begin this iteration. Inspect the current workspace, then take "
-                "the next step toward GOAL.md. Use the tools for every action."
+                "the next step toward the goal. Use the tools for every action."
             ),
         },
     ]
 
     # The last `progress_steps` turns form the dedicated end-of-iteration
-    # phase: the model updates PROGRESS.md there instead of doing work.
+    # phase: the model updates the progress record there instead of doing work.
     work_steps = max(1, settings.max_steps - settings.progress_steps)
     progress_phase = False
     truncated_retries = 0
