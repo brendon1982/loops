@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the chat reordering endpoint in ralphman/server.py.
 
-Covers ``POST /api/chats/<id>/position`` (goal 70) and the ``chat_reordered``
-bus event (goal 78).
+Covers ``POST /api/chats/<id>/position`` and the ``chat_reordered``
+bus event.
 
 Split out of the former ``test_chat_endpoints.py``; shared fixtures live
 in ``chat_endpoints_helpers.py``.
@@ -46,16 +46,16 @@ class ChatReorderEndpointsTest(ChatEndpointsTest):
                          [a["id"], b["id"], c["id"]])
         self.assertEqual([ch["position"] for ch in listed["chats"]],
                          [1.0, 2.5, 3.0])
-        # The global "chats" channel carried a chat_reordered event
-        # (goal 78): any tab can listen there, not just the reordered
-        # chat's own channel.
+        # The global "chats" channel carried a chat_reordered event:
+        # any tab can listen there, not just the reordered chat's own
+        # channel.
         reordered = [e for e in events if e["type"] == "chat_reordered"]
         self.assertEqual(len(reordered), 1)
         self.assertEqual(reordered[0]["payload"],
                          {"chatId": b["id"], "position": 2.5})
 
     def test_reorder_publishes_only_on_the_global_chats_channel(self):
-        # Documented decision (goal 78): the per-chat publish was
+        # Documented decision: the per-chat publish was
         # dropped — the client listens on the global "chats" channel,
         # so the reordered chat's own channel must stay silent.
         _, created = _request(self.base + "/api/chats", "POST",

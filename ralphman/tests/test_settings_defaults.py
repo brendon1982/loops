@@ -43,7 +43,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["progressPromptLimit"], 20000)
 
     def test_context_window_default(self):
-        """Goal 48: the context window defaults to 128000 tokens."""
+        """The context window defaults to 128000 tokens."""
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["contextWindow"], 128000)
 
@@ -72,7 +72,7 @@ class DefaultSettingsTest(unittest.TestCase):
             self.assertEqual(result["compactAtPercent"], good)
 
     def test_search_setting_defaults(self):
-        """Goal 54: the search knobs default to the tool constants."""
+        """The search knobs default to the tool constants."""
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["searchSkipDirs"],
                          [".git", "__pycache__", "node_modules", ".ralph"])

@@ -82,7 +82,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertEqual(body["title"], "T")
         self.assertEqual(body["description"], "D")
         # The goal row's title follows the card title; the goal text is
-        # the body, stored verbatim (goal 50).
+        # the body, stored verbatim.
         self.assertEqual(body["goal"]["title"], "T")
         self.assertEqual(body["goal"]["body"], "First line\nSecond line")
 
@@ -111,7 +111,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["title"], "New")
         self.assertEqual(body["description"], "new desc")
-        # The goal text is the body alone (goal 50): stored verbatim,
+        # The goal text is the body alone: stored verbatim,
         # the title comes from the Title input.
         self.assertEqual(body["goal"]["title"], "New")
         self.assertEqual(body["goal"]["body"], "New goal body")

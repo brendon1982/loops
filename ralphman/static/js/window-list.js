@@ -1,15 +1,15 @@
 "use strict";
 
 // window-list.js — generic lazy windowed rendering for scrollable lists
-// (extracted from chat-window.js, goal 87).
+// (extracted from chat-window.js).
 //
 // The full row set stays in memory (state.allItems), but only the most
 // recent WINDOW rows are rendered initially; older chunks are rendered
 // on demand as the user scrolls up ("reversed infinite scroll"). The
 // window only grows — DOM trimming is out of scope.
 //
-// The chat thread (goal 67) was the first consumer; the Events screen
-// (goal 87) reuses the same logic over a static, load-once list. The
+// The chat thread was the first consumer; the Events screen
+// reuses the same logic over a static, load-once list. The
 // chat-specific pieces (the CHAT_WINDOW_SIZE / CHAT_PREPEND_MARGIN_PX
 // constants, the chatMessages element, the message node builder) are
 // injected by the caller, so this module stays generic.

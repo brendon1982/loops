@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Failure-logging tests for the chat classifier (goal 84).
+"""Failure-logging tests for the chat classifier.
 
-Goal 84 converted the three ``print(..., file=sys.stderr)`` sites in
-``chat_classifier`` to module-logger records (the server does not
-capture stderr, so the errors vanished from ``server.log``). These
-tests use the goal 77 handler-capture pattern (see
+The three ``print(..., file=sys.stderr)`` sites in ``chat_classifier``
+were converted to module-logger records (the server does not capture
+stderr, so the errors vanished from ``server.log``). These tests use
+the handler-capture pattern (see
 ``test_chat_classifier.test_vanished_chat_logs_debug_and_returns_false``)
 to assert each site emits the right record — and that the control flow
 is unchanged: same return values, same retry behaviour, same claim
@@ -44,7 +44,7 @@ _PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
 def _capture_records(fn):
     """Run ``fn`` with a handler attached; return ``(result, records)``.
 
-    Goal 77/84 pattern: the module logger's effective level would filter
+    The module logger's effective level would filter
     DEBUG before the handler sees it, so drop it to DEBUG for the
     duration and restore afterwards.
     """
@@ -89,7 +89,7 @@ class ChatClassifierLoggingTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_classification_failure_logs_error_with_traceback(self):
-        """Goal 84: a failing ``chat_fn`` produces an ERROR record with
+        """A failing ``chat_fn`` produces an ERROR record with
         the chat id and traceback; ``classify_chat`` still returns False."""
         store = paths.get_chat_store()
         chat = store.create_chat()
@@ -108,14 +108,14 @@ class ChatClassifierLoggingTest(unittest.TestCase):
         errors = [r for r in records if r.levelno == logging.ERROR]
         self.assertEqual(len(errors), 1)
         self.assertIn(chat_id, errors[0].getMessage())
-        # The full traceback must reach the log (goal 84: this is the
+        # The full traceback must reach the log (this is the
         # site that was hiding the real cause).
         self.assertIsNotNone(errors[0].exc_info)
         self.assertTrue(
             "model exploded" in logging.Formatter().format(errors[0]))
 
     def test_empty_title_logs_warning_and_returns_false(self):
-        """Goal 84: an empty-title reply produces a WARNING record and
+        """An empty-title reply produces a WARNING record and
         returns False (the consumer retries, so not error-level)."""
         store = paths.get_chat_store()
         chat = store.create_chat()
@@ -137,8 +137,8 @@ class ChatClassifierLoggingTest(unittest.TestCase):
         self.assertIn("empty title", warnings[0].getMessage())
 
     def test_failing_claim_release_logs_debug(self):
-        """Goal 84: a failing claim release produces a DEBUG record
-        (deliberate best-effort fallback, goal 77 discipline)."""
+        """A failing claim release produces a DEBUG record
+        (deliberate best-effort fallback, logging discipline)."""
         class _BrokenStore:
             def _catalogue(self):
                 raise RuntimeError("catalogue gone")

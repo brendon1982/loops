@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Crash-stamp tests for the scheduler's top-level guard (goal 78).
+"""Crash-stamp tests for the scheduler's top-level guard.
 
 When the scheduler thread dies while a card is in flight, the guard
 stamps the card with the real error (one-line summary, ``failed``
@@ -59,7 +59,7 @@ class _RaisingRunner:
     ``KeyboardInterrupt`` is a ``BaseException``: the scheduler's
     worker deliberately captures ``Exception``s into the failed
     result (existing behavior), so only a BaseException escapes
-    ``_run_card`` and reaches the goal 78 crash guard.
+    ``_run_card`` and reaches the top-level crash guard.
     """
 
     def __init__(self):

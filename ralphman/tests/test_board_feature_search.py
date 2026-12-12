@@ -124,7 +124,7 @@ class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
             conn.close()
         self.assertEqual(count, 1)
 
-    # -- pipeline indexing (goal 26) ------------------------------------------
+    # -- pipeline indexing ---------------------------------------------------
 
     def _seed_pipeline(self, feature, *, error=None, proposal=None):
         """Create a run (+ optional failed step and proposal) for feature."""

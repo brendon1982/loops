@@ -79,7 +79,7 @@ class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(messages[0]["tool_call_id"], "c1")
 
     def test_usage_round_trips_through_add_and_list(self):
-        """Goal 47: a usage dict written via add_message comes back as a dict."""
+        """A usage dict written via add_message comes back as a dict."""
         chat = self.store.create_chat()
         usage = {"prompt_tokens": 100, "completion_tokens": 20,
                  "total_tokens": 120}
@@ -92,7 +92,7 @@ class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(stored["usage"], usage)
 
     def test_message_without_usage_has_no_usage_key(self):
-        """Goal 47: no usage written means no usage key (not an empty dict)."""
+        """No usage written means no usage key (not an empty dict)."""
         chat = self.store.create_chat()
         self.store.add_message(chat["id"], "assistant", "hi")
         messages = self.store.list_messages(chat["id"])
@@ -115,7 +115,7 @@ class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(self.store.get_chat(chat["id"])["title"], "Keep")
 
     def test_flush_timer_logs_and_survives_a_failing_flush(self):
-        """Goal 77: a failing flush is logged and the timer keeps retrying."""
+        """A failing flush is logged and the timer keeps retrying."""
         import threading
 
         store = ChatStore(self.catalogue,

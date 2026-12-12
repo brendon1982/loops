@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the Goal 30 chat-engine pieces.
+"""Tests for the chat-engine resume pieces.
 
 Two behaviours are covered:
 
@@ -119,12 +119,12 @@ class EngineResumeTest(unittest.TestCase):
             "id": call_id,
             "type": "function",
             "function": {"name": "goal_watch",
-                         "arguments": '{"goal_id": "goal-1", "until": "done"}'},
+                         "arguments": '{"goal_id": "g1", "until": "done"}'},
         }]
         self.store.add_message(self.chat["id"], "assistant", "",
                                tool_calls=tool_calls)
         self.store.add_message(self.chat["id"], "tool",
-                               "Watch fired: goal goal-1 reached 'done'.",
+                               "Watch fired: goal g1 reached 'done'.",
                                tool_call_id=call_id)
 
         chat_fn, calls = fake_chat_fn([{"content": "The goal is done."}])
@@ -174,7 +174,7 @@ class ApiResumeTest(unittest.TestCase):
             "id": call_id,
             "type": "function",
             "function": {"name": "goal_watch",
-                         "arguments": '{"goal_id": "goal-9", "until": "any"}'},
+                         "arguments": '{"goal_id": "g9", "until": "any"}'},
         }]
         store.add_message(chat_id, "assistant", "", tool_calls=tool_calls)
         store.add_message(chat_id, "tool", "Watch fired.", tool_call_id=call_id)

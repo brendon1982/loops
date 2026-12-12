@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the shared DB-template test harness (goal 05).
+"""Unit tests for the shared DB-template test harness.
 
 Covers the harness contract itself: the template is built once per
 class, each test gets an isolated copy, cleanup removes everything,

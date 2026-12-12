@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Code-tools settings tests (goal 42).
+"""Code-tools settings tests.
 
 Verifies the eight ``code*`` settings exist in all three channels with
 the correct types and defaults, that the ``Settings`` dataclass has

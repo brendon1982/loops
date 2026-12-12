@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Crash-visibility tests for the long-running subsystem threads (goal 76).
+"""Crash-visibility tests for the long-running subsystem threads.
 
 Covers:
 * ``Scheduler._run``: a raising ``_run_card`` kills the thread and logs
@@ -70,7 +70,7 @@ class _RaisingRunner:
     ``KeyboardInterrupt`` is used because it is a ``BaseException``:
     the scheduler's worker deliberately captures ``Exception``s into
     the failed result (existing behavior), so only a BaseException
-    escapes ``_run_card`` and kills the thread under the goal 76
+    escapes ``_run_card`` and kills the thread under the
     log-and-reraise policy.
     """
 
@@ -120,7 +120,7 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
         finally:
             scheduler.stop()
         self.assertEqual(runner.calls, [card["id"]])
-        # Goal 78: the crash guard stamps the in-flight card instead of
+        # The crash guard stamps the in-flight card instead of
         # leaving it stranded in wip — it lands in failed with the
         # one-line error summary (the full traceback stays in the log).
         stamped = self.store.get_card(card["id"])
@@ -151,7 +151,8 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_loop_runner_exception_is_logged_with_card_id(self):
         # The runner's exception is captured into the failed result
-        # (existing behavior), but goal 76 requires the error text to
+        # (existing behavior), but the crash-visibility policy requires
+        # the error text to
         # reach the log too — not just the card row.
         card = self.make_todo("bad loop")
         runner = _RaisingRunner()

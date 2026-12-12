@@ -12,8 +12,8 @@
 //               target and the keyed list container).
 //   state     — the chat module's state object, passed by reference.
 //               state.chats is the catalogue; state.dragging is the
-//               in-flight drag record ({ id } while a drag is live,
-//               goal 71) and state.selected drives the item highlight.
+//               in-flight drag record ({ id } while a drag is live)
+//               and state.selected drives the item highlight.
 //               The fields are NOT duplicated here.
 //   api       — for reorderChat (api.reorderChat).
 //   refresh   — the chat module's refresh(): called on reorder failure
@@ -43,7 +43,7 @@ const domRenderList = renderList;
 function createChatListModule(deps) {
   const { el, state, api, refresh, setMessage, renderList, open, remove } = deps;
 
-  // -- drag and drop (goal 71) ---------------------------------------------
+  // -- drag and drop -------------------------------------------------------
   // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
   // a module-level in-flight drag record, preventDefault on dragover,
   // and the reorder API fired exactly once on drop (never mid-drag).
@@ -127,8 +127,8 @@ function createChatListModule(deps) {
   }
 
   // Fire the reorder exactly once (on drop). On success the dragging tab
-  // applies the new position optimistically (goal 77): the `chat_reordered`
-  // event is published on the global "chats" channel (goal 78), which the
+  // applies the new position optimistically: the `chat_reordered`
+  // event is published on the global "chats" channel, which the
   // single-EventSource client is not subscribed to while the stream is
   // attached to a chat or a board channel, so the local update must not
   // depend on event delivery. Applying the same position twice is
@@ -190,7 +190,7 @@ function createChatListModule(deps) {
         remove(li.dataset.chatId);
       } },
     });
-    // Every chat item is draggable (goal 71); the dragstart handler
+    // Every chat item is draggable; the dragstart handler
     // reads the id from the node's dataset, so a reused item keeps
     // working across keyed re-renders.
     const li = h("li", {
@@ -231,7 +231,7 @@ function createChatListModule(deps) {
     else titleSpan.textContent = title || "Chat";
   }
 
-  // Drag-and-drop wiring (goal 71): the list is the drop target; the
+  // Drag-and-drop wiring: the list is the drop target; the
   // per-item handlers live on the <li>s built by buildChatItem. Called
   // from chat.js's wire().
   function wireList() {

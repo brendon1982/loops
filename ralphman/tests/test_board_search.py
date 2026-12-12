@@ -122,7 +122,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     def test_refresh_of_unknown_card_is_noop(self):
         self.store.refresh_card_search("nope")  # must not raise
 
-    # -- comment indexing (goal 26) ------------------------------------------
+    # -- comment indexing ----------------------------------------------------
 
     def test_add_comment_indexes_comment_row(self):
         card = self.store.create_card("Alpha", description="about alpha")

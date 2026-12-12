@@ -104,7 +104,7 @@ function buildUsageReadout(usage) {
 
 // Build the role-label line: the label on the left, and — when the
 // message carries usage — a right-aligned token readout on the same
-// line (goal 55). The line is a flex row so the readout sits flush
+// line. The line is a flex row so the readout sits flush
 // right without disturbing the label's own styling.
 function buildRoleLine(message, label) {
   return h("div", { class: "chat-message-role-line" },
@@ -112,7 +112,7 @@ function buildRoleLine(message, label) {
     buildUsageReadout(message.usage));
 }
 
-// -- context meter (goal 49) -------------------------------------------
+// -- context meter ------------------------------------------------------
 // A compact "Context: 42k / 128k (33%)" readout in the chat header.
 // The meter is hidden whenever usage is unknown (new chat, endpoint
 // that omits usage): never zeros, never "0%".
@@ -124,7 +124,7 @@ const CONTEXT_DANGER_AT = 0.85;
 
 // Render the meter from a usage record: {promptTokens, contextWindow,
 // percent} — the shape of both the live `context_usage` event and the
-// `contextUsage` field on the chat record (goal 49 reconciliation).
+// `contextUsage` field on the chat record (reconciliation).
 // The percent is recomputed from the counts when absent so a record
 // without one still renders correctly.
 function renderContextMeter(meter, usage) {

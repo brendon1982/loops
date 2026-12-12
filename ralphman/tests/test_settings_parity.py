@@ -140,14 +140,14 @@ class ChannelParityTest(unittest.TestCase):
         # (DEFAULTS + validation) and the engine ``Settings`` field.
         "progress_limit",
         # ``prompt_files`` / ``prompt_file_limit`` / ``project_guidance_hint``
-        # (goal 11) are prompt-injection knobs consumed by the v2 engine
-        # path via ``shared/prompt_files.py`` (wiring is goal 12),
+        # are prompt-injection knobs consumed by the v2 engine
+        # path via ``shared/prompt_files.py``,
         # following the ``progress_limit`` precedent: no CLI flag/env var
         # is added; the parity check covers them in
         # ``ralphman/settings.py`` (DEFAULTS + validation) and the engine
         # ``Settings`` fields.
         "prompt_files", "prompt_file_limit", "project_guidance_hint",
-        # ``codeToolsWorkspaceLanguages`` (goal 61) is a v2-only knob:
+        # ``codeToolsWorkspaceLanguages`` is a v2-only knob:
         # per-workspace language plugin scoping, no v1 CLI counterpart.
         "code_workspace_languages",
     }

@@ -85,7 +85,7 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         self.assertIs(body["turnRunning"], False)
 
     def test_get_chat_includes_latest_context_usage(self):
-        # Goal 49: the chat record carries the latest stored usage plus
+        # The chat record carries the latest stored usage plus
         # the configured context window, so the UI's context meter is
         # correct after a refresh or an SSE reconnect.
         _, created = _request(self.base + "/api/chats", "POST",

@@ -79,7 +79,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             self.assertEqual(_columns(conn, "goal_proposals"), [
                 "id", "feature_id", "run_id", "title", "body",
                 "rationale", "status", "created", "materialized_card_id"])
-            # Goal 85: the durable event row carries the event type in
+            # The durable event row carries the event type in
             # its own column, and the dead-letter table exists.
             self.assertEqual(_columns(conn, "events_log"), [
                 "seq", "channel", "payload", "created", "type"])

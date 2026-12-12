@@ -62,7 +62,7 @@ const api = {
   featureHistory(id) {
     return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/history");
   },
-  // Pipeline (goal 16): the feature's runs with steps + proposals, and
+  // Pipeline: the feature's runs with steps + proposals, and
   // one step's paged event transcript (same shape as the goal events).
   featurePipeline(id) {
     return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/pipeline");
@@ -99,12 +99,12 @@ const api = {
   cardHistory(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/history");
   },
-  // Goal dialog Events tab (goal 43): the goal DB's iterations table
+  // Goal dialog Events tab: the goal DB's iterations table
   // (number, status, started, finished, steps, tokens), oldest first.
   cardIterations(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/iterations");
   },
-  // Goal dialog "Goal" tab (goal 42): tags, links and comments.
+  // Goal dialog "Goal" tab: tags, links and comments.
   cardTags(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/tags");
   },
@@ -136,7 +136,7 @@ const api = {
   // UI never reasons about which component is running.
   systemStart() { return api.request("POST", "/api/system/start", {}); },
   systemStop() { return api.request("DELETE", "/api/system/stop", {}); },
-  // Events screen (goal 87): the durable queue read API (goal 86).
+  // Events screen: the durable queue read API.
   eventsQueue() { return api.request("GET", "/api/events/queue"); },
   eventsDeadLetter() { return api.request("GET", "/api/events/dead-letter"); },
   listRuns() { return api.request("GET", "/api/runs"); },

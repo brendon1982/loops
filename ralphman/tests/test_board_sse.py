@@ -104,7 +104,7 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         # opened over a copy of the template.
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=os.path.join(self.tmpdir, "data"))
-        # Point the durable event log (goal 27) at this test's board db
+        # Point the durable event log at this test's board db
         # so publishes write durable rows into the throwaway database
         # instead of the real data/board.db. This module keeps the WAL
         # default (``template_journal_mode = None``), so the log does
@@ -196,7 +196,7 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
             event_bus_module.bus.subscriber_count("board"), 0)
 
     def test_chats_channel_is_valid(self):
-        # Goal 78: the global "chats" channel (chat-list events such as
+        # The global "chats" channel (chat-list events such as
         # chat_reordered) must be accepted like "board".
         handler = FakeHandler("/api/events?channel=chats")
         thread = self._run_handler(handler)

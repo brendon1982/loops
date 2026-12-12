@@ -18,8 +18,8 @@ const KNOWN_EVENTS = [
   "context_usage", "compaction_recorded",
 ];
 
-// Event types the server publishes on the global "chats" channel
-// (goal 78): chat-list-level events that must reach every tab, not just
+// Event types the server publishes on the global "chats" channel:
+// chat-list-level events that must reach every tab, not just
 // the one attached to the reordered chat's own channel. The chat view
 // attaches the single EventSource to "chats" whenever no chat is
 // selected, so these are registered on channel streams too.
@@ -33,7 +33,7 @@ const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 // Event types the server publishes on board-scoped channels: card
 // lifecycle and scheduler status on "board", goal-DB event rows
 // ("card_event") on "card-<id>", and the pipeline run/step/proposal
-// events (goal 16) on "feature-<id>" (mirrored on "board" wrapped as
+// events on "feature-<id>" (mirrored on "board" wrapped as
 // {type, data} so the board view reconciles without a second channel).
 // The server multiplexes the board base layer onto card-/feature-
 // connections: each board event arrives wrapped as
@@ -88,9 +88,9 @@ function createEventStream(deps) {
           chatId: chat.id,
           messages: chat.messages,
           turnRunning: Boolean(chat.turnRunning),
-          // The refetched record carries the latest stored context usage
-          // (goal 49), so the UI can reconcile the context meter after a
-          // dropped SSE connection instead of keeping a stale value.
+          // The refetched record carries the latest stored context usage,
+          // so the UI can reconcile the context meter after a dropped SSE
+          // connection instead of keeping a stale value.
           contextUsage: chat.contextUsage || null,
         });
       })
@@ -177,7 +177,7 @@ function createEventStream(deps) {
     state.source = new EventSource(url);
     state.kind = "channel";
     // Board channels carry the board event set; the global "chats"
-    // channel carries the chat-list events (goal 78). Both dispatch
+    // channel carries the chat-list events. Both dispatch
     // through the same handler registry, so the chat view's
     // chat_reordered subscriber fires whichever channel is live.
     // Board base-layer events on card-/feature- streams arrive wrapped

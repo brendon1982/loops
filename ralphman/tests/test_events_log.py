@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the durable event queue (goal 27, ``events_log.py``).
+"""Tests for the durable event queue (``events_log.py``).
 
 Covers:
 
@@ -67,7 +67,7 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("event_cursors", _tables(conn))
             cols = [r[1] for r in conn.execute(
                 "PRAGMA table_info(events_log)")]
-            # Goal 85: the durable row carries the event type.
+            # The durable row carries the event type.
             self.assertEqual(cols, ["seq", "channel", "payload",
                                     "created", "type"])
             cols = [r[1] for r in conn.execute(
@@ -134,7 +134,7 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["seq"], 1)
         self.assertEqual(rows[0]["channel"], "board")
-        # Goal 85 parity: the durable row carries the event type in its
+        # Parity: the durable row carries the event type in its
         # own column — no payload inspection needed.
         self.assertEqual(rows[0]["type"], "card_moved")
         self.assertIsInstance(rows[0]["created"], float)
@@ -151,7 +151,7 @@ class EventLogTests(unittest.TestCase):
                                     {"goalId": "g1"}, bus=bus)
         rows = self.log.read_events("consumer-a")
         self.assertEqual(rows[0]["channel"], "goal.transition")
-        # Goal 85: the type column carries it; the payload stamp stays.
+        # The type column carries it; the payload stamp stays.
         self.assertEqual(rows[0]["type"], "goal.transition")
         self.assertEqual(rows[0]["payload"]["type"], "goal.transition")
         self.assertEqual(rows[0]["payload"]["goalId"], "g1")
@@ -230,7 +230,7 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual([r["seq"] for r in rows], [3])
 
     def test_reset_lagging_cursors_resets_per_policy(self):
-        # Goal 33 cursor hygiene: the startup validation resets every
+        # Cursor hygiene: the startup validation resets every
         # cursor behind the pruned window per the documented rule
         # (clamp to the oldest surviving seq minus one); cursors inside
         # the window are left untouched.
@@ -311,7 +311,7 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         board_api._publish_board("card_moved", {"cardId": "c1"})
         rows = events_log.read_events("consumer-a", channel="board")
         self.assertEqual(len(rows), 1)
-        # Goal 82: producers stamp the event type into the payload so the
+        # Producers stamp the event type into the payload so the
         # durable row carries it (the watch dispatcher reads payload["type"]).
         self.assertEqual(rows[0]["payload"],
                          {"cardId": "c1", "type": "card_moved"})

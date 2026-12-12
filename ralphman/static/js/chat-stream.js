@@ -25,7 +25,7 @@
 //               renderContextMeter (the parameterised global from
 //               chat-helpers.js), renderMessages, renderList, refresh,
 //               markCompactedToolCalls (chat-messages.js: in-place
-//               compacted markers, goal 69).
+//               compacted markers).
 //   updateListItemTitle — the chat-list module's in-place title patch
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
@@ -89,7 +89,7 @@ function createChatStreamModule(deps) {
         refresh();
       });
     }
-    // Context meter (goal 49): the engine publishes the token usage of
+    // Context meter: the engine publishes the token usage of
     // every model call as `context_usage`. Update the header meter in
     // place (same discipline as the chat_updated rename handling: no
     // full re-render, no scroll jump). Events for other chats are
@@ -113,7 +113,7 @@ function createChatStreamModule(deps) {
         el.chatTitle.textContent = title;
       }
     });
-    // Reorder propagation (goal 71): another tab/window moved this chat.
+    // Reorder propagation: another tab/window moved this chat.
     // Re-sort the local catalogue by position and re-render so the list
     // reconciles without a full refetch (same in-place discipline as the
     // chat_updated rename handling, but the order itself changed).
@@ -127,7 +127,7 @@ function createChatStreamModule(deps) {
       sortChats(state.chats);
       renderList();
     });
-    // Compaction propagation (goal 69): the compact tool recorded a
+    // Compaction propagation: the compact tool recorded a
     // compaction and the server published the recorded tool_call_ids.
     // Flag the matching tool-result bubbles in place (marker class +
     // label, idempotent) and the retained transcript, so the marker
@@ -147,7 +147,7 @@ function createChatStreamModule(deps) {
       renderMessages(payload.messages || []);
       setTurnRunning(Boolean(payload.turnRunning));
       if (!payload.turnRunning) setMessage("");
-      // Reconcile the context meter from the refetched record (goal 49):
+      // Reconcile the context meter from the refetched record:
       // without this the meter keeps its stale value until the user
       // switches chats and back. Same discipline as the chat-open path;
       // live `context_usage` events override it afterwards.

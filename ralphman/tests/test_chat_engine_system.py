@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """System-message and chat-context tests for the chat engine
-(ralphman/chat_engine.py): prompt content rules (goal 5), the chat
-title/id context line, rename reflection, and the chat_rename tool
-wiring (goal 3).
+(ralphman/chat_engine.py): prompt content rules, the chat title/id
+context line, rename reflection, and the chat_rename tool wiring.
 
 Split out of the former ``test_chat_engine.py`` (goal: split by area).
 Shared fixtures live in ``chat_engine_helpers.py``.
@@ -33,7 +32,7 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         # parameter, not the prompt: the default prompt must mention
         # tool *classes* but never specific tool names or counts
         # (enumerating names goes stale as the registry grows). The one
-        # exception is ``chat_rename``: goal 5's rename sentence must
+        # exception is ``chat_rename``: the rename sentence must
         # point the agent at the sanctioned rename path.
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
         for name in ("run_command", "read_file", "write_file", "edit_file",
@@ -45,14 +44,14 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         self.assertIn("chat_rename", prompt)
 
     def test_system_prompt_points_at_chat_rename(self):
-        # Goal 5: the default prompt tells the agent the current chat's
+        # The default prompt tells the agent the current chat's
         # title is in the system context and points at chat_rename.
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
         self.assertIn("current chat's title", prompt.lower())
         self.assertIn("chat_rename", prompt)
 
     def test_system_message_contains_chat_title_and_id(self):
-        # Goal 5: every turn's system message carries the current chat's
+        # Every turn's system message carries the current chat's
         # title and id, resolved from the store, so the agent knows its
         # own name without any tool call.
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
@@ -77,7 +76,7 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         self.assertIn('Current chat: "Renamed Chat"', system)
 
     def test_vanished_chat_omits_context_line_without_crashing(self):
-        # Goal 5: when the title lookup fails (chat vanished mid-turn),
+        # When the title lookup fails (chat vanished mid-turn),
         # the injected line is omitted and the turn still runs.
         class VanishingStore:
             def __init__(self, inner):
@@ -110,7 +109,7 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
     def test_chat_rename_tool_renames_the_current_chat(self):
         # The engine wires chat_id + the rename callable into every
         # execute_tool call, so a chat_rename tool call renames the chat
-        # the turn is running in (goal 3).
+        # the turn is running in.
         responses = [
             {"content": "", "tool_calls": [{
                 "id": "call1",
@@ -132,7 +131,7 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
 
 
 class ChatEngineGuidanceSectionTest(ChatEngineTestCase):
-    """Goal 12: the ``## Project guidance`` section on the system message.
+    """The ``## Project guidance`` section on the system message.
 
     The section is built from the ``promptFiles`` / ``projectGuidanceHint``
     settings, appended after ``COMPACT_TOOL_NOTE`` (so it survives a
@@ -186,7 +185,7 @@ class ChatEngineGuidanceSectionTest(ChatEngineTestCase):
 
     def test_guidance_section_survives_custom_chat_system_prompt(self):
         # A user-configured chatSystemPrompt replaces the default prompt
-        # but the guidance section still rides along (goal 12).
+        # but the guidance section still rides along.
         self._write_agents()
         settings = dict(SETTINGS, chatSystemPrompt="Custom prompt body.",
                         promptFiles=["AGENTS.md"])

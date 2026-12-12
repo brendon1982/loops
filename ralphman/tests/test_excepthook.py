@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the global thread excepthook (goal 75).
+"""Tests for the global thread excepthook.
 
 Covers:
 * A thread whose target raises produces a CRITICAL log record that

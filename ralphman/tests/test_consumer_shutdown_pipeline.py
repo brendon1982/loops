@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pipeline cancel and classification drain tests (goal 35).
+"""Pipeline cancel and classification drain tests.
 
 Shutdown during an in-flight pipeline run cancels the agent run
 (status ``stopped``), kills the tool subprocess, leaves the run
@@ -58,7 +58,7 @@ class PipelineCancelTest(ConsumerShutdownTestBase):
         # Kick off the pipeline: the feature moves to ``reviewing`` and
         # the consumer picks the event up and starts the run.
         self.coordinator.set_feature_status(feature["id"], "reviewing")
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.FEATURE_REVIEWABLE_TOPIC,
                            events_log.FEATURE_REVIEWABLE_TOPIC,
                            events_log.contract.make_feature_reviewable(
@@ -80,13 +80,13 @@ class PipelineCancelTest(ConsumerShutdownTestBase):
         # The tool subprocess was killed: the sleep never finished.
         self.assertFalse(self.child_finished.is_set())
         # The run row is left ``running`` and the feature untouched:
-        # goal 33's startup recovery owns the outcome.
+        # startup recovery owns the outcome.
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["status"], "running")
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
                          "reviewing")
-        # Recovery (goal 33) picks the stale run up from here.
+        # Recovery picks the stale run up from here.
         recovered = self.coordinator.recover()
         self.assertEqual(recovered, [feature["id"]])
         runs = self.store.list_pipeline_runs(feature["id"])
@@ -171,7 +171,7 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
             self.chat_consumer.start()
             self.assertTrue(self.wait_for(
                 lambda: self.chat_consumer.is_running))
-            # Goal 91: the payload shape comes from the contract module.
+            # The payload shape comes from the contract module.
             events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                                events_log.CHAT_CLASSIFY_TOPIC,
                                events_log.contract.make_chat_classify(
@@ -220,7 +220,7 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
         # event stays un-acked, so a restart re-reads it (at-least-once).
         chat_id = self.make_chat()
         self.chat_store.add_message(chat_id, "user", "hello")
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.contract.make_chat_classify(chat_id))

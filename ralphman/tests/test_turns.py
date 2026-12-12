@@ -235,11 +235,11 @@ class TurnManagerTest(unittest.TestCase):
         self.manager.wait_all(timeout=5)
         self.assertEqual(errors, [])
 
-    # -- goal 77: swallowed failures are logged ---------------------------
+    # -- swallowed failures are logged ------------------------------------
 
     def test_failing_completion_callback_is_logged(self):
         # A broken on_complete callback must not crash the worker, but
-        # the failure is logged with the chat id (goal 77).
+        # the failure is logged with the chat id.
         def boom_callback(chat_id, turn):
             raise RuntimeError("callback exploded")
 
@@ -255,7 +255,7 @@ class TurnManagerTest(unittest.TestCase):
 
     def test_worker_crash_is_logged_with_traceback(self):
         # The worker keeps its state/error behavior, but the crash is
-        # logged at ERROR with the full traceback (goal 77).
+        # logged at ERROR with the full traceback.
         def boom(*args, **kwargs):
             raise RuntimeError("model exploded")
 
@@ -270,7 +270,7 @@ class TurnManagerTest(unittest.TestCase):
 
     def test_failing_on_error_publisher_is_logged(self):
         # A broken on_error publisher must not crash the worker, but
-        # the failure is logged with the chat id (goal 77).
+        # the failure is logged with the chat id.
         def boom(*args, **kwargs):
             raise RuntimeError("worker exploded")
 

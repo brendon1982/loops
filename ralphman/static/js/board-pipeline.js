@@ -1,6 +1,6 @@
 "use strict";
 
-// The feature dialog's pipeline section (goal 59): everything the
+// The feature dialog's pipeline section: everything the
 // section renders and mutates — the rich pipeline view (rounds with
 // per-step feedback and expandable chat-style transcripts, proposals
 // with links to materialized goals, the attention state with its
@@ -44,7 +44,7 @@ function createPipelineModule(deps) {
     complete: "Complete", attention: "Attention",
   };
 
-  // Section-local state (goal 59): the loaded pipeline payload, the
+  // Section-local state: the loaded pipeline payload, the
   // per-step transcript state (loaded flag, dedupe by seq, expanded
   // seqs), and the expanded run ids. `selectedFeature` and the tab
   // stay shared with board.js and are read through the `shared`
@@ -84,7 +84,7 @@ function createPipelineModule(deps) {
     }
   }
 
-  // -- feature dialog: pipeline section (goal 16) ---------------------------
+  // -- feature dialog: pipeline section -------------------------------------
   //
   // The rich pipeline view: rounds (newest first) with per-step
   // feedback and expandable chat-style transcripts, the proposals
@@ -341,7 +341,7 @@ function createPipelineModule(deps) {
     container.appendChild(div);
   }
 
-  // -- live pipeline updates (goal 16) ---------------------------------------
+  // -- live pipeline updates ------------------------------------------------
   //
   // The ``feature-<id>`` channel carries the pipeline run/step/proposal
   // events. Run/step status changes update the rendered rows in place;

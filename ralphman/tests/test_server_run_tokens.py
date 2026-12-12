@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Unit tests for ``goals_api.read_run`` per-iteration token totals
-(goal 68), as exercised from the server test suite.
+"""Unit tests for ``goals_api.read_run`` per-iteration token totals,
+as exercised from the server test suite.
 
 Split out of the former ``test_server.py``. The shared harness lives in
 ``server_helpers.py``.
@@ -21,7 +21,7 @@ from server_helpers import (  # noqa: F401
 
 
 class ReadRunTokensTest(unittest.TestCase):
-    """goals_api.read_run exposes per-iteration token totals (goal 68).
+    """goals_api.read_run exposes per-iteration token totals.
 
     The totals are completion-only (goal T3): summed from the exported
     assistant events' usage through the shared token_usage helper, so

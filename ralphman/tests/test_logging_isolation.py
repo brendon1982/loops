@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for test-suite logging isolation (goal 90).
+"""Tests for test-suite logging isolation.
 
 The production log (``data/server.log``) must never receive records
 emitted by the test suite. Mechanism chosen: **redirect, don't
@@ -39,7 +39,7 @@ import logging_setup  # noqa: E402
 import paths  # noqa: E402
 
 #: The production log path, captured at import time before any test
-#: reconfigures ``paths``. This is the file goal 90 protects.
+#: reconfigures ``paths``. This is the file the isolation protects.
 PRODUCTION_SERVER_LOG = paths.SERVER_LOG
 
 
@@ -90,7 +90,7 @@ class ProductionLogUntouchedTest(_LoggingStateMixin, unittest.TestCase):
         if os.path.exists(PRODUCTION_SERVER_LOG):
             with open(PRODUCTION_SERVER_LOG, "rb") as fh:
                 before = fh.read()
-        # Redirect logging into a temp data dir (the goal-90 mechanism):
+        # Redirect logging into a temp data dir (the isolation mechanism):
         # even if a test configures logging, the file handler lands in
         # the throwaway dir, never the production one.
         paths.configure(root=self.tmpdir,
@@ -100,7 +100,7 @@ class ProductionLogUntouchedTest(_LoggingStateMixin, unittest.TestCase):
         logging_setup.setup_logging()
         # A deliberate crash injection, exactly like the ones in
         # test_subsystem_crash_logging.py / test_turns.py.
-        logger = logging.getLogger("ralphman.test.goal90.boom")
+        logger = logging.getLogger("ralphman.test.isolation.boom")
         try:
             raise RuntimeError("worker exploded")
         except RuntimeError:
@@ -126,7 +126,7 @@ class ProductionLogUntouchedTest(_LoggingStateMixin, unittest.TestCase):
             with open(PRODUCTION_SERVER_LOG, "rb") as fh:
                 before = fh.read()
         logging_setup.reset_logging()
-        logging.getLogger("ralphman.test.goal90.unconfigured").error(
+        logging.getLogger("ralphman.test.isolation.unconfigured").error(
             "deliberate crash injection")
         if before is None:
             self.assertFalse(os.path.exists(PRODUCTION_SERVER_LOG))
@@ -146,7 +146,7 @@ class LastResortVisibilityTest(_LoggingStateMixin, unittest.TestCase):
         self.assertEqual(logging.getLogger().handlers, [])
         stderr = io.StringIO()
         with mock.patch.object(sys, "stderr", stderr):
-            logging.getLogger("ralphman.test.goal90.lastresort").error(
+            logging.getLogger("ralphman.test.isolation.lastresort").error(
                 "hard crash")
         self.assertIn("hard crash", stderr.getvalue())
 
@@ -157,7 +157,7 @@ class LastResortVisibilityTest(_LoggingStateMixin, unittest.TestCase):
         logging_setup.reset_logging()
         stderr = io.StringIO()
         with mock.patch.object(sys, "stderr", stderr):
-            logging.getLogger("ralphman.test.goal90.quiet").info(
+            logging.getLogger("ralphman.test.isolation.quiet").info(
                 "quiet info record")
         self.assertNotIn("quiet info record", stderr.getvalue())
 

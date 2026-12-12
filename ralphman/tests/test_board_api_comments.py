@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Card comment endpoint tests for the board API (``board_api/tags.py``
-route bodies): comment reads and the goal 41 add endpoint.
+route bodies): comment reads and the add endpoint.
 
 Split out of the former ``test_board_api.py`` (goal: split by route
 group, mirroring the ``ralphman/board_api/`` package layout). The shared
@@ -47,7 +47,7 @@ class BoardApiCommentsTest(BoardApiTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["comments"], [])
 
-    # -- POST /api/board/cards/<id>/comments (goal 41) -----------------------
+    # -- POST /api/board/cards/<id>/comments ---------------------------------
 
     def test_post_comment_happy_path(self):
         card = self._create_card()
@@ -58,7 +58,7 @@ class BoardApiCommentsTest(BoardApiTestCase):
         self.assertEqual(body["card_id"], card["id"])
         self.assertEqual(body["text"], "looks good")
         self.assertEqual(body["author"], "alice")
-        # The comment shows up in the Goal 40 comments endpoint.
+        # The comment shows up in the comments endpoint.
         status, body = _request(
             self.base + "/api/board/cards/%s/comments" % card["id"])
         self.assertEqual(status, 200)

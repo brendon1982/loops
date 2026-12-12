@@ -38,7 +38,7 @@ class RollupTest(CoordinatorTestBase):
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
         # The feature moved to reviewing; the pipeline ran on the
-        # consumer thread (goal 32) and the clean round completed it.
+        # consumer thread and the clean round completed it.
         self.assertTrue(self.wait_for(
             lambda: self.store.get_feature(feature["id"])["status"]
             == "complete"))
@@ -153,7 +153,7 @@ class RollupTest(CoordinatorTestBase):
         runs = self.store.list_pipeline_runs(feature["id"])
         self.assertEqual(runs[0]["status"], "failed")
         self.assertIn("docs", runs[0]["outcome"])
-        # Goal 24: the failed run sends the feature to attention with
+        # The failed run sends the feature to attention with
         # the flag set and an explanatory note — never complete, never
         # left sitting in reviewing.
         feature_row = self.store.get_feature(feature["id"])
@@ -163,7 +163,7 @@ class RollupTest(CoordinatorTestBase):
         self.assertIn("docs", feature_row["description"])
 
     def test_stopped_step_sends_feature_to_attention(self):
-        # Goal 24: a user-stopped step follows the same rule as a
+        # A user-stopped step follows the same rule as a
         # failed one — attention, not complete.
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="wip")
@@ -188,7 +188,7 @@ class RollupTest(CoordinatorTestBase):
         self.assertIn("[attention]", feature_row["description"])
 
     def test_failed_run_then_rollup_reevaluation_does_not_complete(self):
-        # Goal 24 regression: the observed sequence — a failed run
+        # Regression: the observed sequence — a failed run
         # leaves the feature in attention, then a rollup re-evaluation
         # (a re-fired on_card_done) must not complete it.
         feature = self.make_feature()
@@ -222,7 +222,7 @@ class RollupTest(CoordinatorTestBase):
                          "attention")
 
     def test_refresh_attention_keeps_flag_after_failed_run(self):
-        # Goal 24: the housekeeping refresh must not clear the flag
+        # The housekeeping refresh must not clear the flag
         # while the latest pipeline run is failed/stopped/running, even
         # when no goal card is failed.
         feature = self.make_feature()
@@ -244,7 +244,7 @@ class RollupTest(CoordinatorTestBase):
 
 
 class PipelineStepTokenTest(CoordinatorTestBase):
-    """Goal 65 regression: a step's ``tokens`` is tokens, not iterations.
+    """Regression: a step's ``tokens`` is tokens, not iterations.
 
     The coordinator used to pass ``tokens=result.iterations`` into
     ``finish_pipeline_step``, so every pipeline step line in the Runs UI
@@ -339,7 +339,7 @@ class RoundCapTest(CoordinatorTestBase):
 
 
 class HookLoggingTest(CoordinatorTestBase):
-    """Goal 77: scheduler-hook store failures are logged, not swallowed."""
+    """Scheduler-hook store failures are logged, not swallowed."""
 
     def test_on_card_done_missing_feature_logs_warning(self):
         # A card whose feature is gone must not crash the hook, but the

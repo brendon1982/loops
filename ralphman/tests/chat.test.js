@@ -17,7 +17,7 @@ const CHATS = [
 ];
 
 // Fresh copies per response: the client stores the fetched array by
-// reference in state.chats, and the optimistic reorder (goal 77) mutates
+// reference in state.chats, and the optimistic reorder mutates
 // chat positions in place. Returning the shared fixture objects would let
 // one test's reorder corrupt the catalogue seen by later tests.
 function chatsFixture() {
@@ -712,7 +712,7 @@ describe("Chat view", () => {
   });
 
   it("reconciles the context meter on the reconnect event", async () => {
-    // Goal 56: after a dropped SSE connection the meter must reconcile
+    // After a dropped SSE connection the meter must reconcile
     // from the refetched record instead of keeping a stale value.
     setup();
     await chat.refresh();
@@ -941,7 +941,7 @@ describe("Chat view", () => {
   });
 
   it("marks compacted tool results in place on compaction_recorded", async () => {
-    // Goal 69: the compaction_recorded event flags the matching
+    // The compaction_recorded event flags the matching
     // tool-result bubbles in place (no full re-render) and updates the
     // retained transcript, so a later full render stays consistent.
     setup([
@@ -995,7 +995,7 @@ describe("Chat view", () => {
   });
 
   it("ignores compaction_recorded while no chat is selected", async () => {
-    // Goal 70 edge case: the event arrives before any chat is opened
+    // Edge case: the event arrives before any chat is opened
     // (state.selected is null). The guard must return cleanly — no
     // crash — and the cache must stay untouched.
     setup([
@@ -1010,7 +1010,7 @@ describe("Chat view", () => {
   });
 
   it("ignores compaction_recorded for a chat that is not selected", async () => {
-    // Goal 70 edge case: c1 is open, but the event names c2. The guard
+    // Edge case: c1 is open, but the event names c2. The guard
     // filters by chatId only; the open chat's cache stays untouched.
     setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
@@ -1036,7 +1036,7 @@ describe("Chat view", () => {
   });
 
   it("marks a tool bubble that renders after compaction_recorded", async () => {
-    // Goal 70 edge case: the event arrives BEFORE the tool bubble is
+    // Edge case: the event arrives BEFORE the tool bubble is
     // rendered (the message is still in flight). The cache flag is set
     // now, and the bubble carries the marker when it is appended later.
     setup([
@@ -1100,7 +1100,7 @@ describe("Chat view", () => {
     const messages = messageDivs();
     expect(messages).toHaveLength(3);
     // The wrapper carries the "assistant" role label exactly once.
-    // The label sits inside the role line (goal 55), so search the
+    // The label sits inside the role line, so search the
     // whole subtree rather than only the direct children.
     const wrapper = messages[0];
     const wrapperRoles = wrapper.findAll(
@@ -1445,7 +1445,7 @@ describe("Chat view", () => {
     setup();
     await chat.refresh();
     // syncPanels() moves the stream to the global "chats" channel when
-    // the selection is cleared (goal 78); a later refresh with no
+    // the selection is cleared; a later refresh with no
     // selection must not re-attach the chat stream.
     streamStub.attached.length = 0;
     await chat.refresh();
@@ -1656,7 +1656,7 @@ describe("Chat view", () => {
     expect(chat.state.chats[0].title).toBe("First");
   });
 
-  // -- context meter (goal 49) -------------------------------------------
+  // -- context meter ------------------------------------------------------
 
   function contextMeter() {
     return dom.getElementById("chat-context-meter");
@@ -1699,7 +1699,7 @@ describe("Chat view", () => {
   });
 
   it("updates the meter from a context_usage frame through the real event stream", async () => {
-    // Regression (goal 56): the meter tests above emit via streamStub
+    // Regression: the meter tests above emit via streamStub
     // directly, bypassing events.js — which is why the missing
     // context_usage listener in KNOWN_EVENTS was never caught. This test
     // wires the REAL createEventStream (with a fake EventSource) to the
@@ -1744,7 +1744,7 @@ describe("Chat view", () => {
     chat.wire();
     await chat.refresh();
     // No chat selected yet: the stream attached to the global "chats"
-    // channel (goal 78), so one EventSource already exists.
+    // channel, so one EventSource already exists.
     expect(sources).toHaveLength(1);
     expect(sources[0].url).toBe("/api/events?channel=chats");
     dom.getElementById("chat-list").children[0].children[0].click();
@@ -1860,7 +1860,7 @@ describe("Chat view", () => {
     expect(contextMeter().textContent).toBe("");
   });
 
-  // -- per-message token readout (goal 55) -------------------------------
+  // -- per-message token readout ------------------------------------------
 
   function usageReadouts() {
     const out = [];
@@ -1986,7 +1986,7 @@ describe("Chat view", () => {
       .toContain("Chat not found");
   });
 
-  // -- drag-and-drop reordering (goal 71) ----------------------------------
+  // -- drag-and-drop reordering --------------------------------------------
 
   function chatItems() {
     return [...dom.getElementById("chat-list").children];
@@ -2151,7 +2151,7 @@ describe("Chat view", () => {
     expect(listCalls).toBe(2);
   });
 
-  // -- optimistic in-place reorder on drop (goal 77) ------------------------
+  // -- optimistic in-place reorder on drop ---------------------------------
 
   it("a successful drop reorders the list optimistically without a refetch", async () => {
     let listCalls = 0;
@@ -2219,8 +2219,8 @@ describe("Chat view", () => {
     await flush();
     expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
     // The server's chat_reordered event arrives with the same position
-    // (goal 78 makes it deliver cross-tab): applying it again must not
-    // corrupt the order.
+    // (the global channel delivers it cross-tab): applying it again
+    // must not corrupt the order.
     streamStub.emit("chat_reordered", { chatId: "c1", position: 3 });
     const items = chatItems();
     expect(items).toHaveLength(2);
@@ -2268,14 +2268,14 @@ describe("Chat view", () => {
     expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
   });
 
-  // -- cross-tab delivery via the global "chats" channel (goal 78) ----------
+  // -- cross-tab delivery via the global "chats" channel -------------------
 
   it("attaches the global chats channel when no chat is selected", async () => {
     setup();
     await chat.refresh();
     // No chat selected: the single EventSource must be attached to the
     // global "chats" channel so chat_reordered events from other tabs
-    // reach the list (goal 78). attach(null) would leave it closed.
+    // reach the list. attach(null) would leave it closed.
     expect(streamStub.attachedChannels).toContain("chats");
     expect(streamStub.attached).not.toContain(null);
   });
@@ -2430,7 +2430,7 @@ describe("Chat view", () => {
     expect(body.find((n) => n.tagName === "STRONG")).toBeTruthy();
   });
 
-  // -- lazy windowed rendering (goal 67) -----------------------------------
+  // -- lazy windowed rendering --------------------------------------------
   //
   // The full transcript stays in state.allMessages, but only the last
   // CHAT_WINDOW_SIZE (100) messages are rendered initially; older

@@ -22,7 +22,7 @@
 //               (stick-to-bottom, 40px threshold) and are called
 //               directly.
 //
-// Lazy windowing (goal 67): renderMessages keeps the full transcript in
+// Lazy windowing: renderMessages keeps the full transcript in
 // state.allMessages but renders only the last CHAT_WINDOW_SIZE messages
 // (chat-window.js); older chunks are prepended on scroll-up by the
 // chat-window module, which reuses buildMessageNode below so a prepended
@@ -86,7 +86,7 @@ function createChatMessagesModule(deps) {
   // Apply the compacted treatment to one tool-result bubble: the
   // marker class plus a one-line "compacted" label (goal F3: the result
   // was stripped from the API view, the model sees a summary instead;
-  // the transcript stays whole). Idempotent (goal 69): a repeated
+  // the transcript stays whole). Idempotent: a repeated
   // delivery never adds a second marker.
   function markCompacted(div) {
     if (div.classList.contains("chat-message-compacted")) return;
@@ -141,7 +141,7 @@ function createChatMessagesModule(deps) {
       div = buildCollapsibleBubble(
         message, "tool result", toolResultSummary(message.content),
         message.content || "");
-      // Goal 69: the wrapper carries the tool_call_id so the
+      // The wrapper carries the tool_call_id so the
       // compaction_recorded handler can find this bubble in place.
       if (message.tool_call_id !== undefined) {
         div.dataset.toolCallId = message.tool_call_id;
@@ -164,7 +164,7 @@ function createChatMessagesModule(deps) {
   // at the end and renderedFrom stays valid.
   function appendMessage(message) {
     if (!state.seqTracker.shouldProcess(message)) return;
-    // Goal 70: a compaction recorded before this tool bubble rendered
+    // A compaction recorded before this tool bubble rendered
     // is remembered in pendingCompactedIds; flag the message now so
     // buildMessageNode renders the marker with the bubble.
     if (message.role === "tool" && message.tool_call_id !== undefined
@@ -196,7 +196,7 @@ function createChatMessagesModule(deps) {
     // refetch reuses the open() fetch), and live appends push onto this
     // array — mutating the caller's array would corrupt it.
     state.allMessages = messages.slice();
-    // Goal 70: the fetched record carries the authoritative ``compacted``
+    // The fetched record carries the authoritative ``compacted``
     // flags, so the pre-render pending set is no longer needed.
     pendingCompactedIds.clear();
     const start = Math.max(0, messages.length - CHAT_WINDOW_SIZE);
@@ -218,7 +218,8 @@ function createChatMessagesModule(deps) {
   }
 
   // Tool results compacted while their bubble had not rendered yet
-  // (goal 70): the compaction_recorded event can arrive before the
+  // (compaction-before-render): the compaction_recorded event can
+  // arrive before the
   // tool message is appended (the message event is still in flight).
   // The ids are remembered here so appendMessage can flag the message
   // before it builds the node; the marker then renders with the bubble.
@@ -226,7 +227,7 @@ function createChatMessagesModule(deps) {
   // ``compacted`` flag is authoritative from then on).
   const pendingCompactedIds = new Set();
 
-  // Mark the tool results of one compaction in place (goal 69): flag
+  // Mark the tool results of one compaction in place: flag
   // the matching messages in the retained transcript (state.allMessages)
   // so a later full re-render (reconnect / reconcile / chat open) stays
   // consistent, and apply the marker DOM treatment to the rendered

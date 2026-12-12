@@ -52,7 +52,7 @@ class EligibilityTest(CoordinatorTestBase):
         self.assertFalse(self.coordinator.card_eligible(other_card))
 
     def test_needs_attention_flag_blocks_the_whole_queue(self):
-        # Goal 21: a failed goal keeps the feature ``running`` but sets
+        # A failed goal keeps the feature ``running`` but sets
         # the ``needs_attention`` flag; the flag blocks the whole queue
         # (same feature and other features), like the status block.
         feature = self.make_feature()
@@ -160,13 +160,13 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         self.assertEqual(runs[0]["outcome"], "clean")
 
     def test_failed_goal_halts_queue_until_flag_clears(self):
-        # Goal 21: goal 1 of a feature fails; goal 2 of the same
+        # The first card of a feature fails; the second card of the same
         # feature must NOT start while the ``needs_attention`` flag is
         # set. Once the user resolves the failed card (the flag then
         # clears automatically), the halt lifts and the queue drains.
         feature = self.make_feature()
-        card1 = self.make_card(feature["id"], title="goal 1")
-        card2 = self.make_card(feature["id"], title="goal 2")
+        card1 = self.make_card(feature["id"], title="first card")
+        card2 = self.make_card(feature["id"], title="second card")
         self.start_coordinator()
         calls = []
 
@@ -184,31 +184,32 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             on_card_failed=self.coordinator.on_card_failed)
         scheduler.start()
         try:
-            # Goal 1 fails; the flag is set and the queue halts.
+            # The first card fails; the flag is set and the queue halts.
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(card1["id"])["column"]
                 == "failed"))
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_feature(feature["id"])
                 ["needs_attention"] == 1))
-            # Goal 2 does not start while the flag is set.
+            # The second card does not start while the flag is set.
             time.sleep(0.2)
             self.assertEqual(calls, [card1["id"]])
             self.assertEqual(self.store.get_card(card2["id"])["column"],
                              "todo")
             # The user resolves the failed goal: the flag clears and
-            # the halt lifts; the queue drains (goal 2 runs — the
-            # resolved card is re-queued at the end of the column, so
-            # goal 2's lower position wins the FIFO pick).
+            # the halt lifts; the queue drains (the second card runs —
+            # the resolved card is re-queued at the end of the column,
+            # so its lower position wins the FIFO pick).
             self.store.move_card(card1["id"], "todo", reason="user")
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(card2["id"])["column"]
                 == "done"))
         finally:
             scheduler.stop()
-        # Goal 2 ran only after the halt lifted (goal 1 first, then
-        # goal 2 — the resolved card is re-queued at the end of the
-        # column, so goal 2's lower position wins the FIFO pick). The
+        # The second card ran only after the halt lifted (the first
+        # card first, then the second — the resolved card is re-queued
+        # at the end of the column, so its lower position wins the FIFO
+        # pick). The
         # resolved card1 may be re-picked after the assertion window;
         # only the first two calls are asserted.
         self.assertEqual(calls[:2], [card1["id"], card2["id"]])

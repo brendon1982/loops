@@ -1,12 +1,12 @@
 "use strict";
 
-// Lazy windowed rendering for the chat thread (goal 67): the full
+// Lazy windowed rendering for the chat thread: the full
 // transcript stays in memory (state.allMessages), but only the most
 // recent WINDOW messages are rendered initially; older chunks are
 // rendered on demand as the user scrolls up ("reversed infinite
 // scroll"). The window only grows — DOM trimming is out of scope.
 //
-// The generic scroll-up prepend logic lives in window-list.js (goal 87
+// The generic scroll-up prepend logic lives in window-list.js (shared
 // extraction); this file is the chat's thin adapter: it binds the chat
 // element map, state and message node builder to the shared factory and
 // keeps the chat-specific constants.

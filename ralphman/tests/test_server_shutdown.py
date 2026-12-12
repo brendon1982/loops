@@ -120,7 +120,7 @@ class ChatStoreShutdownTest(unittest.TestCase):
             conn.execute("SELECT 1")
 
     def test_shutdown_all_twice_is_safe(self):
-        # Goal 06: shutdown_all() is idempotent — the signal path, the
+        # shutdown_all() is idempotent — the signal path, the
         # finally block and the atexit backstop can all reach it; the
         # second call must be a no-op that raises nothing.
         store, chat_id = self._make_store_with_open_connection()

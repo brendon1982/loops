@@ -37,11 +37,11 @@ function createChatModule(deps) {
     // bubbles the user had expanded; opening a different chat starts
     // fresh (all collapsed) because the set is cleared on chat switch.
     expandedSeqs: new Set(),
-    // { id } while a chat-list drag is in flight (goal 71). The chat
+    // { id } while a chat-list drag is in flight. The chat
     // list has no columns, so no `from` field is needed (board.js's
     // state.dragging carries one because cards move between columns).
     dragging: null,
-    // Lazy windowed rendering (goal 67): the full transcript of the
+    // Lazy windowed rendering: the full transcript of the
     // open chat, and the index of the oldest currently-rendered
     // message (0 = everything rendered). renderMessages sets both;
     // syncPanels/open reset them on chat switch.
@@ -66,7 +66,7 @@ function createChatModule(deps) {
     }
   }
 
-  // Lazy windowed rendering (goal 67): the scroll-up prepend logic
+  // Lazy windowed rendering: the scroll-up prepend logic
   // lives in chat-window.js (loaded before chat-messages.js). It is
   // constructed here with the shared state object and the node builder
   // from chat-messages.js, so prepended messages render identically to
@@ -85,7 +85,7 @@ function createChatModule(deps) {
   const renderMessages = messages.renderMessages;
   const markCompactedToolCalls = messages.markCompactedToolCalls;
 
-  // The context meter (goal 49) is rendered by renderContextMeter in
+  // The context meter is rendered by renderContextMeter in
   // chat-helpers.js (loaded before this file).
 
   // Show either the "Select a chat" empty state or the open chat thread.
@@ -111,14 +111,14 @@ function createChatModule(deps) {
     setPanelVisible(false);
     state.seqTracker.reset();
     state.expandedSeqs.clear();
-    // Lazy windowing (goal 67): drop the retained transcript and the
+    // Lazy windowing: drop the retained transcript and the
     // window bookkeeping, and stop the scroll-up prepend listener so a
     // stale chat can never prepend into the empty thread.
     state.allMessages = [];
     state.renderedFrom = 0;
     windowModule.detach();
     // No chat selected: attach the single EventSource to the global
-    // "chats" channel (goal 78) so chat_reordered events from other
+    // "chats" channel so chat_reordered events from other
     // tabs still reach the list. attach(null) would leave the stream
     // closed and the list deaf to reorders.
     if (stream) stream.attachChannel("chats");
@@ -146,7 +146,7 @@ function createChatModule(deps) {
     // re-attach the chat would stay deaf to its events until the user
     // switched chats and back. attach() is a no-op when the chat stream
     // is already live. With no chat selected, syncPanels() has already
-    // attached the global "chats" channel (goal 78), so nothing to do
+    // attached the global "chats" channel, so nothing to do
     // here.
     if (stream && state.selected) stream.attach(state.selected);
   }
@@ -213,7 +213,7 @@ function createChatModule(deps) {
         // Opening a chat (even the same one again) starts with all tool
         // bubbles collapsed: expansion state never leaks across opens.
         state.expandedSeqs.clear();
-        // Lazy windowing (goal 67): the transcript/window bookkeeping is
+        // Lazy windowing: the transcript/window bookkeeping is
         // reset here too, so a failed render can never leave the previous
         // chat's window state behind (renderMessages sets both from the
         // fetched record).
@@ -221,7 +221,7 @@ function createChatModule(deps) {
         state.renderedFrom = 0;
         state.selected = id;
         el.chatTitle.textContent = chat.title || "Chat";
-        // Reconcile the context meter from the refetched record (goal 49):
+        // Reconcile the context meter from the refetched record:
         // the server carries the latest stored usage plus the configured
         // window, so the meter is correct after a refresh or reconnect.
         // Live `context_usage` events override it afterwards.
@@ -307,7 +307,7 @@ function createChatModule(deps) {
         send();
       }
     });
-    // Drag-and-drop wiring (goal 71): the list is the drop target; the
+    // Drag-and-drop wiring: the list is the drop target; the
     // per-item handlers live on the <li>s built by chat-list.js.
     list.wireList();
     streamModule.wireStream();

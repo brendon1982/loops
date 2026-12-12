@@ -1,6 +1,6 @@
 "use strict";
 
-// Events screen (goal 87): the durable events queue (left) and the
+// Events screen: the durable events queue (left) and the
 // dead-letter store (right), side by side.
 //
 // Load-once + manual Refresh by design (explicit user requirement): the
@@ -17,7 +17,7 @@
 // Dead-letter rows additionally show consumer + error summary.
 //
 // Both lists use the shared lazy windowing (window-list.js, extracted
-// from the chat's chat-window.js, goal 67): the full row set stays in
+// from the chat's chat-window.js): the full row set stays in
 // memory, only the newest EVENTS_WINDOW_SIZE rows render initially, and
 // older chunks are prepended on scroll-up.
 
@@ -187,7 +187,7 @@ function createEventsViewModule(deps) {
 
 // Registration (registry.js): the screen loads once when first shown
 // (onShow) and re-fetches only on the Refresh button — no intervals, no
-// subscriptions (explicit user requirement, goal 87). The boot-time
+// subscriptions (explicit user requirement). The boot-time
 // refresh is the same load-once call (guarded by state.loaded), so the
 // first show never double-fetches.
 registerView("events", createEventsViewModule, {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for the goal-11 module split of ``server.py``.
+"""Smoke test for the module split of ``server.py``.
 
 Imports every module the monolith was split into and asserts the public
 names each one owns still exist, so a bad split (a moved function that

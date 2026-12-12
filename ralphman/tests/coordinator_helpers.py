@@ -33,7 +33,7 @@ import coordinator as coordinator_module  # noqa: E402
 # the top-level ``events_log`` and the coordinator's module can be two
 # distinct module objects with separate ``_default_log`` globals.
 # Alias the coordinator's object so ``set_default_log`` below reaches
-# the coordinator's publishes (goal 32 handoff included).
+# the coordinator's publishes (handoff included).
 events_log = coordinator_module.events_log  # noqa: E402
 # ``coordinator/publishing.py``'s try-branch succeeds in tests (the
 # parent dir is importable), so it binds the package-qualified
@@ -41,7 +41,7 @@ events_log = coordinator_module.events_log  # noqa: E402
 # ``events_log`` alias (``coordinator_module.events_log``) and
 # ``board_api._common`` bind the *top-level* ``events_log`` object.
 # The two objects have separate ``_default_log`` globals, so the test
-# base must set the default on both (goal 70).
+# base must set the default on both.
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
@@ -63,7 +63,7 @@ class FakeResult:
         self.error = error
         self.iterations = 1
         self.steps = 1
-        #: The run's summed token usage (goal 65); distinct from
+        #: The run's summed token usage; distinct from
         #: ``iterations``.
         self.tokens = tokens
 
@@ -126,13 +126,13 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        # Point the durable event log (goal 27) at this test's board db
+        # Point the durable event log at this test's board db
         # so the coordinator's pipeline publishes write durable rows
         # into the throwaway database instead of the real data/board.db.
         # This module keeps the WAL default, so the log does too.
         self.log = events_log.EventLog(self.board_path)
         events_log.set_default_log(self.log)
-        # Goal 70: the package-qualified twin module (bound by
+        # The package-qualified twin module (bound by
         # ``coordinator/publishing.py``) needs the same default log,
         # otherwise its publishes land in the real data/board.db and
         # the consumer never sees them.
@@ -153,7 +153,7 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
             workspace=self.tmpdir,
             refresh_interval=0.02,
         )
-        # Goal 32: the pipeline consumer is the handoff thread — it
+        # The pipeline consumer is the handoff thread — it
         # reads ``feature.reviewable`` events off the durable queue and
         # runs the pipelines. Tests start it explicitly (like the
         # coordinator's housekeeping thread) so the rollup hook itself
@@ -194,7 +194,7 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: self.coordinator.is_running))
 
     def start_consumer(self):
-        """Start the goal 32 pipeline consumer (idempotent helper)."""
+        """Start the pipeline consumer (idempotent helper)."""
         self.consumer.start()
         self.assertTrue(self.wait_for(lambda: self.consumer.is_running))
 

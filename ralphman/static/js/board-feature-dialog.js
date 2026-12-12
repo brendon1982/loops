@@ -1,6 +1,6 @@
 "use strict";
 
-// The feature dialog (goal 60): everything the dialog renders and
+// The feature dialog: everything the dialog renders and
 // mutates — the title/description blocks, the inline edit form, the
 // goal list (one row per goal with Open/Move actions) and the dialog
 // buttons (close / edit / save / stop). Extracted from board.js so the
@@ -8,7 +8,7 @@
 // wiring and the system controls.
 //
 // The pipeline section, the history tab and the tab switcher live in
-// board-pipeline.js (goal 59); this module delegates to it through the
+// board-pipeline.js; this module delegates to it through the
 // `pipeline` facade board.js hands in, so the pipeline rendering is
 // never duplicated.
 //
@@ -38,7 +38,7 @@
 function createFeatureDialogModule(deps) {
   const { api, el, shared, pipeline } = deps;
 
-  // Dialog-local state (goal 60): the edit-form flag. `selectedFeature`
+  // Dialog-local state: the edit-form flag. `selectedFeature`
   // stays shared with board.js and is read through the `shared`
   // accessor.
   const state = {

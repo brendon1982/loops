@@ -38,7 +38,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertEqual(messages[1]["content"], "hi there")
 
     def test_usage_is_stored_on_assistant_messages(self):
-        """Goal 47: usage from the model call is persisted on the message."""
+        """Usage from the model call is persisted on the message."""
         usage = {"prompt_tokens": 50, "completion_tokens": 10,
                  "total_tokens": 60}
         responses = [
@@ -58,7 +58,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             self.assertEqual(message["usage"], usage)
 
     def test_missing_usage_stores_nothing(self):
-        """Goal 47: a fake without usage stores no usage key at all."""
+        """A fake without usage stores no usage key at all."""
         chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
         self._turn(chat_fn)
         messages = self.store.list_messages(self.chat["id"])
@@ -66,7 +66,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertNotIn("usage", assistant)
 
     def test_context_usage_event_after_each_model_call(self):
-        """Goal 48: every model call with usage publishes context_usage."""
+        """Every model call with usage publishes context_usage."""
         usage = {"prompt_tokens": 42133, "completion_tokens": 512,
                  "total_tokens": 42645}
         responses = [
@@ -95,7 +95,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             })
 
     def test_context_usage_uses_the_settings_window(self):
-        """Goal 48: the window comes from the settings dict."""
+        """The window comes from the settings dict."""
         usage = {"prompt_tokens": 1000, "completion_tokens": 10}
         chat_fn, _ = fake_chat_fn([{"content": "ok", "usage": usage}])
         events = []
@@ -110,7 +110,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertEqual(usage_events[0]["percent"], 50)
 
     def test_no_context_usage_event_without_usage(self):
-        """Goal 48: a fake without usage publishes nothing."""
+        """A fake without usage publishes nothing."""
         chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
         events = []
         self._turn(chat_fn,
@@ -140,7 +140,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             chat_fn=chat_fn,
         )
         self.assertEqual(calls["messages"][0]["role"], "system")
-        # The configured prompt leads; the chat context line (goal 5)
+        # The configured prompt leads; the chat context line
         # is appended after it.
         self.assertTrue(calls["messages"][0]["content"].startswith(
             "You are a pirate."))
@@ -200,7 +200,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             max_output=102400,
             chat_fn=chat_fn,
         )
-        # The configured prompt leads; the chat context line (goal 5)
+        # The configured prompt leads; the chat context line
         # is appended after it.
         self.assertTrue(calls["messages"][0]["content"].startswith(
             "Answer in French."))

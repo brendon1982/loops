@@ -1,21 +1,18 @@
-# Goal 93 — Remove goal-number references from ralphman/ core modules
+# Goal 94 — Remove goal-number references from ralphman/ tests and static JS
 
 ## Context
 
 ~800 comments and docstrings across the repo reference historical goal
 numbers that no longer map to anything (see goal 92 for the convention
-this cleanup follows). This goal covers the `ralphman/` production
-packages and modules — roughly 300 references — excluding `ralphman/
-tests/` and `ralphman/static/` (goals 94/95) and docs (goal 96).
+this cleanup follows). This goal covers two areas owned by no other
+cleanup goal:
 
-Densest areas (from a fresh scan; re-verify with the grep below):
-`ralphman/coordinator/` (~46), `ralphman/migrations/` (~38),
-`ralphman/board_api/` (~29), `ralphman/events_log/` (~22),
-`ralphman/watch_dispatcher/` (~21), `ralphman/scheduler.py` (~21),
-`ralphman/scheduler_service.py` (~18), `ralphman/chat_engine.py` (~18),
-`ralphman/chat_classifier.py` (~17), `ralphman/chat_api.py` (~17),
-`ralphman/chat_consumer.py` (~16), plus a long tail (agent/, loop/,
-board/, paths.py, server.py, settings/, turns.py, sse.py, etc.).
+- `ralphman/tests/` — ~226 references, the largest concentration.
+  Mostly 1-3 per file across many test modules, plus the JS test
+  harnesses (`chat.test.js` ~18, `board-goal-dialog.test.js` ~10).
+- `ralphman/static/js/` — ~96 references in the UI code
+  (`board.js` ~18, `board-goal-dialog.js` ~18, `chat.js` ~10,
+  `chat-messages.js`, `events.js`, `api.js`, ...).
 
 ## What to do
 
@@ -23,54 +20,48 @@ board/, paths.py, server.py, settings/, turns.py, sse.py, etc.).
 
 Run (from the repo root):
 
-    grep -rniE "goal[ _-]?[0-9]{1,3}\b" --include="*.py" ralphman/ \
-      | grep -v __pycache__ | grep -v "^ralphman/tests/" | grep -v "^ralphman/static/"
+    grep -rniE "goal[ _-]?[0-9]{1,3}\b" --include="*.py" --include="*.js" \
+      ralphman/tests/ ralphman/static/
 
-Also catch hyphenated and padded variants the regex above may miss
-(`goal-01`, `goal 13/14`, `goal 28+`, `pre-goal-18`) by eyeballing the
-results and doing a second pass with a looser pattern
+Also catch hyphenated/padded/compound variants (`goal-01`,
+`goal 13/14`, `goal 28+`) with a looser second pass
 (`goal[- _]?[0-9]`).
 
 ### 2. Rewrite, do not strip
 
-For each reference, read the surrounding comment and choose:
+Same discipline as goal 93:
 
-- **Pure provenance** ("Section extracted from server.py (goal 11
-  refactor)") — delete the number parenthetical; keep the meaningful
-  part ("extracted from the server monolith").
-- **Informational** — the number carries real content and must be
-  rewritten to describe the behavior without it. Known examples:
-  - `ralphman/board/cards.py`: "the verbatim pre-goal-18 default
-    prompt" — a behavioral marker for a migration edge case. Rewrite
-    to describe the prompt version/era without the number.
-  - "goal 27 taxonomy" (watch topics in `board_api/`) — rewrite to
-    name the convention ("internal watch topics") without the number.
-  - Any comment where the number is the *only* content — delete the
-    whole comment if it adds nothing, or rewrite it to state the fact.
-
-Never leave a comment that is now meaningless ("(goal )", "the goal
-refactor"), and never invent a replacement number.
+- **Pure provenance** — delete the number parenthetical, keep the
+  meaningful part.
+- **Informational** — rewrite to describe the behavior without the
+  number. In tests, comments like "Regression (goal 23): the runner
+  must resolve the shell triple" should keep the regression
+  description and lose the number ("Regression: the runner must
+  resolve the shell triple").
+- **Test names/docstrings**: if a test's docstring cites a goal number
+  as its origin, rewrite the docstring to describe the scenario. Never
+  change a test's name, assertions, or skip status.
+- Cosmetic filenames like `"goal-1.db"` used as temp paths in tests
+  may stay or be renamed to something neutral (e.g. `"test-goal.db"`)
+  — your call, but be consistent and note it in the commit message.
 
 ### 3. Verify
 
-- The grep from step 1 returns zero matches for `ralphman/` (excluding
-  tests/ and static/).
-- Full suite green via `run_tests.py` / `run_tests_parallel.py`.
-- Test count unchanged; no test was edited except to remove a goal
-  number from a comment/docstring inside it (assertions untouched).
+- Both greps from step 1 return zero matches.
+- Full suite green via `run_tests.py` / `run_tests_parallel.py`,
+  including the JS test harness if it runs in the suite.
+- Test count unchanged; no assertion, test name, or skip was altered.
 
 ## Constraints
 
-- Pure comment/docstring hygiene: no behavior changes, no API changes.
-- Do not touch `ralphman/tests/`, `ralphman/static/`, `tools/`,
-  `shared/`, or docs — other goals own those.
-- Do not delete or weaken any test or assertion.
+- Pure comment/docstring hygiene: no behavior changes.
+- Do not touch `ralphman/` production modules, `tools/`, `shared/`, or
+  docs — other goals own those.
+- Never delete, skip, or fold a test; never weaken an assertion.
 - Keep touched files under the 500-line limit (AGENTS.md).
 
 ## Done when
 
-- Zero goal-number references remain in `ralphman/` production code.
-- Informational references were rewritten with intent preserved, not
-  mechanically deleted.
-- Full suite green. Commit with a concise message naming the areas
-  covered.
+- Zero goal-number references remain in `ralphman/tests/` and
+  `ralphman/static/`.
+- Full suite green. Commit with a concise message naming both areas.

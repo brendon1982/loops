@@ -1,6 +1,6 @@
 "use strict";
 
-// Shared helpers for board.js (goal 57): small pure functions and DOM
+// Shared helpers for board.js: small pure functions and DOM
 // builders used by both the feature dialog's pipeline section and the
 // goal dialog. Plain browser script (no modules): loaded before board.js
 // in foot.html / tests/load.js, so its top-level function declarations

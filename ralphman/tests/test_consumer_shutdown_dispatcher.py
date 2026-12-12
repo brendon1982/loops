@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dispatcher drain tests (goal 35).
+"""Dispatcher drain tests.
 
 Shutdown with a pending notification leaves the subscription in a
 recoverable state and the process exits bounded.
@@ -40,7 +40,7 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         # blocked inside ``_evaluate_event`` (the subscription is
         # already ``fired`` but the notification pair has not been
         # appended yet) when shutdown lands. This is the exact
-        # mid-delivery window the goal 33 replay owns — no race with
+        # mid-delivery window the startup replay owns — no race with
         # the consumer thread's poll loop.
         entered = threading.Event()
         gate = threading.Event()
@@ -58,7 +58,7 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         # durable event is published, then shutdown lands before the
         # consumer thread evaluates it.
         self.store.move_card(card["id"], "done", reason="scheduler")
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.GOAL_TRANSITION_TOPIC,
                            "goal.transition",
                            events_log.contract.make_goal_transition(
@@ -69,7 +69,7 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         self.assertFalse(self.dispatcher.is_running)
         # The subscription is in a recoverable state: either still
         # ``pending`` (the consumer never evaluated it — a restart
-        # re-evaluates) or ``fired`` (the goal 33 replay delivers the
+        # re-evaluates) or ``fired`` (the startup replay delivers the
         # notification pair exactly once).
         sub = self.subscription(sub_id)
         self.assertIn(sub["status"], ("pending", "fired"))
@@ -100,7 +100,7 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         self.dispatcher.start()
         self.assertTrue(self.wait_for(lambda: self.dispatcher.is_running))
         self.store.move_card(card["id"], "done", reason="scheduler")
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.GOAL_TRANSITION_TOPIC,
                            "goal.transition",
                            events_log.contract.make_goal_transition(

@@ -214,7 +214,7 @@ describe("Event stream", () => {
   });
 
   it("dispatches chat_reordered events on the global chats channel", () => {
-    // Goal 78: chat_reordered is published on the global "chats"
+    // chat_reordered is published on the global "chats"
     // channel, so the channel stream must register a listener for it
     // and dispatch the parsed payload to subscribers (the chat view's
     // list re-sort depends on this).
@@ -291,7 +291,7 @@ describe("Event stream", () => {
   });
 
   it("registers a listener for every known chat event type", () => {
-    // Regression (goal 56): context_usage was missing from KNOWN_EVENTS,
+    // Regression: context_usage was missing from KNOWN_EVENTS,
     // so no listener was ever attached for it and the chat view's meter
     // subscriber was never fed — the browser silently dropped the frames.
     // Every type the server publishes on the chat stream must be wired.
@@ -312,7 +312,7 @@ describe("Event stream", () => {
   it("dispatches context_usage events on the chat stream", () => {
     // The engine publishes the token usage of every model call as
     // context_usage; the frame must reach subscribers through the real
-    // EventSource wiring (goal 56 regression).
+    // EventSource wiring (regression).
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });
     const seen = [];
@@ -329,7 +329,7 @@ describe("Event stream", () => {
   });
 
   it("reconnect payload carries contextUsage from the refetch", async () => {
-    // Goal 56: after a dropped SSE connection the meter must reconcile
+    // After a dropped SSE connection the meter must reconcile
     // from the refetched record, so the reconnect payload carries the
     // chat's stored contextUsage alongside messages and turnRunning.
     setup([

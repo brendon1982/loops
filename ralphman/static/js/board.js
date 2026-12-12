@@ -7,7 +7,7 @@
 // goal list, pipeline runs + proposals read-only, history) and the goal
 // dialog (the old side-pane card detail: events, history, editing).
 //
-// The goal dialog has three tabs (goal 42), in order:
+// The goal dialog has three tabs, in order:
 //   Goal    — the default tab: the full goal body, the latest progress
 //             record, tags (editable inline for backlog cards), links
 //             (clicking one opens the linked goal's dialog) and the
@@ -67,7 +67,7 @@ function createBoardModule(deps) {
     goalEditTitle: byId("goal-edit-title"),
     goalEditDescription: byId("goal-edit-description"),
     goalEditGoal: byId("goal-edit-goal"),
-    // Goal dialog: the "Goal" tab (goal 42) and its blocks.
+    // Goal dialog: the "Goal" tab and its blocks.
     goalDetail: byId("goal-detail"),
     goalDetailTitle: byId("goal-detail-title"),
     goalDetailDescription: byId("goal-detail-description"),
@@ -111,7 +111,7 @@ function createBoardModule(deps) {
     selectedFeature: null,
     // The goal (card) whose dialog is open (id), or null. The goal
     // dialog's own state (events, iterations, tabs, tags/links/comments,
-    // edit form) is private to board-goal-dialog.js (goal 58).
+    // edit form) is private to board-goal-dialog.js.
     selectedGoal: null,
     // System status: the combined scheduler + coordinator state.
     system: {
@@ -128,7 +128,7 @@ function createBoardModule(deps) {
     expandedSeqs: new Set(),
   };
 
-  // The feature dialog's pipeline section (goal 59): its own module
+  // The feature dialog's pipeline section: its own module
   // owns the pipeline payload, the per-step transcript state and the
   // expanded run ids; board.js keeps the selection
   // (`selectedFeature`), the tab state, the SSE wiring and the dialog
@@ -150,12 +150,12 @@ function createBoardModule(deps) {
     },
   });
 
-  // The feature dialog (goal 60): its own module owns the dialog's
+  // The feature dialog: its own module owns the dialog's
   // rendering and mutation (title/description, edit form, goal list,
   // dialog buttons); board.js keeps the selection
   // (`selectedFeature`), the tab state, the SSE wiring and the Stop
   // action, and delegates through this facade. The pipeline section
-  // and the tab switcher live in board-pipeline.js (goal 59) and are
+  // and the tab switcher live in board-pipeline.js and are
   // handed in as the `pipeline` facade. The shared builders it needs
   // (setMessage) live in board-helpers.js.
   const featureDialog = createFeatureDialogModule({
@@ -174,7 +174,7 @@ function createBoardModule(deps) {
     pipeline,
   });
 
-  // The goal dialog (goal 58): its own module owns the dialog's state
+  // The goal dialog: its own module owns the dialog's state
   // and rendering; board.js keeps the selection (`selectedGoal`), the
   // SSE wiring and the Stop button, and delegates through this facade.
   // The shared builders it needs (setMessage, buildEventNode,
@@ -273,7 +273,7 @@ function createBoardModule(deps) {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
       // Every feature card is draggable; the server refuses a move out
-      // of `running` while a goal loop is in flight (goal 11 policy).
+      // of `running` while a goal loop is in flight.
       draggable: true,
       on: {
         dragstart: (event) => {
@@ -484,7 +484,7 @@ function createBoardModule(deps) {
   }
 
   // Per-feature stop: stops the feature's running goal loop. After the
-  // stop lands the feature becomes movable again (goal 11 policy).
+  // stop lands the feature becomes movable again.
   async function stopFeature(featureId) {
     try {
       const result = await api.stopFeature(featureId);
@@ -495,17 +495,17 @@ function createBoardModule(deps) {
     }
   }
 
-  // -- feature dialog (goal 60) ----------------------------------------------
+  // -- feature dialog -------------------------------------------------------
   //
   // The feature dialog's rendering and mutation live in
   // board-feature-dialog.js; board.js delegates through the
   // `featureDialog` facade. What stays here is the selection
   // (`selectedFeature`), the SSE wiring and the Stop action.
 
-  // -- feature dialog: pipeline section (goal 16) ---------------------------
+  // -- feature dialog: pipeline section -------------------------------------
   //
   // The pipeline section, its history tab and the tab switcher live in
-  // board-pipeline.js (goal 59); board.js delegates through the
+  // board-pipeline.js; board.js delegates through the
   // `pipeline` facade. The shared history-row builder lives in
   // board-helpers.js (both dialogs use it). The duration formatter
   // lives in format.js.
@@ -532,7 +532,7 @@ function createBoardModule(deps) {
       if (type === "card_deleted" && data && data.cardId === state.selectedGoal) {
         goalDialog.close();
       }
-      // Pipeline events mirrored on the board channel (goal 16): the
+      // Pipeline events mirrored on the board channel: the
       // feature dialog reconciles them in place when it is open.
       if (type === "pipeline_run_started" || type === "pipeline_run_finished"
           || type === "pipeline_step_finished"
@@ -560,14 +560,14 @@ function createBoardModule(deps) {
       goalDialog.appendEvent(event);
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
-      // Keep the iteration rail current while the loop runs (goal 43):
+      // Keep the iteration rail current while the loop runs:
       // an iteration boundary changes the table's rows.
       if (event.kind === "iteration_start"
           || event.kind === "iteration_end") {
         goalDialog.loadGoalIterations(state.selectedGoal);
       }
     });
-    // Pipeline events (goal 16): the feature channel carries the
+    // Pipeline events: the feature channel carries the
     // run/step/proposal lifecycle events; the board channel mirrors
     // them wrapped as {type, data} (handled in the board handler).
     for (const eventType of ["pipeline_run_started",
@@ -588,7 +588,7 @@ function createBoardModule(deps) {
   // Attach the stream's channel for the current selection. The board
   // channel (feature/card lifecycle + system status) is the default;
   // the per-card channel follows the goal dialog and the per-feature
-  // pipeline channel (goal 16) follows the feature dialog. The most
+  // pipeline channel follows the feature dialog. The most
   // specific selection wins, but the channel is no longer exclusive:
   // the server multiplexes the board base layer onto card-/feature-
   // connections, so board-level events keep arriving (and keep
@@ -655,7 +655,7 @@ function createBoardModule(deps) {
       const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"
         && state.system.running));
-      // The refresh also keeps the iteration rail current (goal 43),
+      // The refresh also keeps the iteration rail current,
       // covering iteration boundaries the SSE channel may have missed.
       goalDialog.loadGoalIterations(state.selectedGoal);
     }
@@ -709,7 +709,7 @@ function createBoardModule(deps) {
     setFeatureTab: pipeline.setFeatureTab, setGoalTab: goalDialog.setGoalTab,
     state, wire, refreshSystem,
     // Exposed for tests and the live-update wiring (the pipeline
-    // section lives in board-pipeline.js, goal 59).
+    // section lives in board-pipeline.js).
     resolveAttention: pipeline.resolveAttention,
     onPipelineEvent: pipeline.onPipelineEvent,
     onPipelineEventRow: pipeline.onPipelineEventRow,

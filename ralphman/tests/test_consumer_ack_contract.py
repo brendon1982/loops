@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Goal 85 tests: message parity and the explicit ack contract.
+"""Tests for durable-queue message parity and the explicit ack contract.
 
 Covers:
 
 * **Parity** — a published event's type is readable from the durable
   row without inspecting the payload; a pre-migration row (``type``
   NULL, no payload stamp) falls back gracefully (``type`` is None, no
-  crash); a stamped payload (goal 82 / ``publish_transition``) still
+  crash); a stamped payload (``publish_transition``) still
   falls back to ``payload["type"]``.
 * **Ack contract** (``consumer_loop.consume_rows``) — a handler
   returning ``failed`` does not advance the cursor and the row is
@@ -104,7 +104,7 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(rows[0]["payload"], {"cardId": "c1"})
 
     def test_stamped_payload_falls_back_to_payload_type(self):
-        """A goal-82-style producer that stamps ``type`` into the
+        """A producer that stamps ``type`` into the
         payload but writes no column value still reads back typed."""
         conn = migrations.connect(self.db_path, journal_mode="OFF")
         try:
@@ -210,7 +210,7 @@ class ConsumeRowsTests(unittest.TestCase):
 
 
 class ChatConsumerAckContractTests(unittest.TestCase):
-    """End-to-end: the chat consumer under the goal-85 contract."""
+    """End-to-end: the chat consumer under the ack contract."""
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-ack-e2e-")
@@ -242,7 +242,7 @@ class ChatConsumerAckContractTests(unittest.TestCase):
             calls.append(chat_id)
             raise RuntimeError("classifier down")
 
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         self.log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                          events_log.CHAT_CLASSIFY_TOPIC,
                          events_log.contract.make_chat_classify("chat-1"),
@@ -303,7 +303,7 @@ class MigrationStepUpTests(unittest.TestCase):
         finally:
             conn.close()
 
-        # Step up with the full schema: the goal-85 migration runs.
+        # Step up with the full schema: the event-queue migration runs.
         conn = migrations.connect(self.db_path, journal_mode="OFF")
         try:
             schema.migrate(conn)

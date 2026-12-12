@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Endpoint tests for the events-queue read API (goal 86).
+"""Endpoint tests for the events-queue read API.
 
 Covers ``GET /api/events/queue`` (rows newest-last, limit cap, channel
 filter, ``after_seq``, cursors included) and ``GET /api/events/dead-letter``

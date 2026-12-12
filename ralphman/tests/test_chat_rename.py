@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the shared chat rename helper (ralphman/chat_api.py).
 
-The helper is the single rename path both the auto-classifier (goal 2)
-and the ``chat_rename`` tool (goal 3) go through: it renames the chat in
+The helper is the single rename path both the auto-classifier
+and the ``chat_rename`` tool go through: it renames the chat in
 the store AND publishes ``chat_updated`` on the chat's own SSE channel
 with the new title, so the UI can reconcile without an HTTP route.
 

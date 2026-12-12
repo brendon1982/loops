@@ -61,7 +61,7 @@ class SelectionTest(SchedulerTestBase):
 
 
 class HookLoggingTest(SchedulerTestBase):
-    """Goal 77: a raising scheduler hook is logged, not swallowed."""
+    """A raising scheduler hook is logged, not swallowed."""
 
     def test_raising_eligibility_hook_logs_warning_with_card_id(self):
         card = self.make_todo("hooked", position=1.0)
@@ -214,7 +214,7 @@ class LifecycleTest(SchedulerTestBase):
             self.assertEqual(columns, ["failed", "wip"]
                              if card_id != done_card["id"]
                              else ["done", "wip"])
-        # Goal 83: every lifecycle move also publishes the durable
+        # Every lifecycle move also publishes the durable
         # goal.transition topic (wip + terminal per card).
         transitions = self.collect_board_events(topic_queue)
         self.assertEqual(

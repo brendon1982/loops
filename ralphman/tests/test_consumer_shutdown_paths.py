@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shutdown-path tests (goal 35): ordering, idempotency and the full
+"""Shutdown-path tests: ordering, idempotency and the full
 integration shutdown.
 
 * Ordering: no consumer connection is open when the stores close.

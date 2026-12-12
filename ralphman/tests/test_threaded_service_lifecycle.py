@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gap-closing lifecycle tests for the threaded services (goal 66).
+"""Gap-closing lifecycle tests for the threaded services.
 
 Two branches of the shared thread-lifecycle machinery were untested
 before the base-class extraction:

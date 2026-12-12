@@ -165,7 +165,7 @@ class MainArgsTest(unittest.TestCase):
         self._orig_ensure = goals_api.ensure_goals_dir
         self._orig_shutdown = processes.shutdown_all
         self._orig_sigterm = signal.getsignal(signal.SIGTERM)
-        # Goal 90: server.main() calls setup_logging(), which would
+        # server.main() calls setup_logging(), which would
         # attach a RotatingFileHandler to the root logger pointing at
         # the *production* data/server.log. Snapshot the logging state
         # so nothing leaks into other tests (or the production log).
@@ -229,7 +229,7 @@ class MainArgsTest(unittest.TestCase):
         self.assertTrue(paths.LOOP_PID_FILE.endswith("loop-beta.pid"))
 
     def test_no_flags_keeps_defaults(self):
-        # Goal 90: with no --data-dir, paths.SERVER_LOG resolves to the
+        # With no --data-dir, paths.SERVER_LOG resolves to the
         # real ralphman/data/server.log. Neutralize setup_logging for
         # this test only so the default-path assertions run without
         # attaching the production log file handler; the assertions

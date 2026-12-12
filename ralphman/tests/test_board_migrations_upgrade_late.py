@@ -125,7 +125,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
 
             # Step up with the full schema: the event-queue migration
-            # (and the later goal-85 additions) run.
+            # (and the later event-queue additions) run.
             schema.migrate(conn)
             self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("events_log", _tables(conn))
@@ -179,7 +179,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
 
             # Step up with the full schema: the watch migration (and
-            # the later goal-85 additions) run.
+            # the later event-queue additions) run.
             schema.migrate(conn)
             self.assertEqual(schema.current_version(conn), 14)
             self.assertIn("watch_subscriptions", _tables(conn))

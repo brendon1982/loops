@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Recovery, lifecycle, handoff, and event-publish tests for the
 feature coordinator (ralphman/coordinator.py): stale-reviewing
-recovery (goal 33), the stopped/started coordinator gate, the
-scheduler-to-coordinator handoff via the durable queue (goal 32), and
-the sink's on_event publishing on the feature/board channels (goal 16).
+recovery, the stopped/started coordinator gate, the
+scheduler-to-coordinator handoff via the durable queue, and the sink's
+on_event publishing on the feature/board channels.
 
 Split out of the former ``test_coordinator.py`` (goal: split by area).
 Shared fixtures live in ``coordinator_helpers.py``.
@@ -56,7 +56,7 @@ class RecoveryTest(CoordinatorTestBase):
             )["status"], "running")
 
     def test_recovery_publishes_pipeline_interrupted_event(self):
-        # Goal 33 (Option A): the interrupted run is failed + flagged
+        # Option A: the interrupted run is failed + flagged
         # attention (the existing semantics) AND a durable
         # ``pipeline.interrupted`` event is published so the UI/agent
         # can see what happened and a re-run is one action away.
@@ -82,7 +82,7 @@ class RecoveryTest(CoordinatorTestBase):
             for r in board_rows))
 
     def test_recovery_resets_lagging_consumer_cursors(self):
-        # Goal 33 cursor hygiene: a cursor behind the pruned window is
+        # Cursor hygiene: a cursor behind the pruned window is
         # reset per the documented rule during recovery, so a restart
         # never strands a consumer.
         self.log.publish("board", "card_created", {"cardId": "c1"})
@@ -131,7 +131,7 @@ class StoppedCoordinatorTest(CoordinatorTestBase):
 
 
 class HandoffTest(CoordinatorTestBase):
-    """Goal 32: the scheduler-to-coordinator handoff via the queue."""
+    """The scheduler-to-coordinator handoff via the queue."""
 
     def test_rollup_publishes_reviewable_and_consumer_runs_pipeline(self):
         # The rollup hook publishes ``feature.reviewable`` and returns
@@ -178,7 +178,7 @@ class HandoffTest(CoordinatorTestBase):
                 channel=events_log.FEATURE_REVIEWABLE_TOPIC) == []))
 
     def test_two_rollups_for_same_feature_never_run_concurrently(self):
-        # Ordering decision (goal 32): queue, no coalescing. Two
+        # Ordering decision: queue, no coalescing. Two
         # ``feature.reviewable`` events for the same feature are
         # processed strictly one at a time — the consumer thread's
         # sequential loop is the primary ordering, ``_pipeline_lock``
@@ -228,7 +228,7 @@ class HandoffTest(CoordinatorTestBase):
 class PipelineEventPublishTest(CoordinatorTestBase):
     """The sink's on_event hook publishes raw rows on the feature channel.
 
-    Goal 16: the board UI appends live transcript events from the
+    The board UI appends live transcript events from the
     ``feature-<id>`` SSE channel, so every ``pipeline_events`` row the
     sink writes must also be published as a ``pipeline_event`` (and
     mirrored on the board channel wrapped as ``{type, data}``).

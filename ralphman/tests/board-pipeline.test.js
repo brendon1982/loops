@@ -1,6 +1,6 @@
 "use strict";
 
-// Tests for the feature dialog's pipeline section (goal 16):
+// Tests for the feature dialog's pipeline section:
 // static/js/board-pipeline.js — rounds, steps, transcripts, proposals,
 // and the pipeline SSE events. Split out of board.test.js.
 
@@ -31,7 +31,7 @@ describe("Board view: feature dialog pipeline section", () => {
     return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
-// -- feature dialog: pipeline section (goal 16) ---------------------------
+// -- feature dialog: pipeline section -------------------------------------
 
 // A rich /pipeline payload for f3: two rounds (newest first), each
 // with steps; round 2 carries a materialized proposal.
@@ -147,8 +147,8 @@ it("expanding a run line reveals its steps and proposals", async () => {
   expect(body.hidden).toBeFalsy();
   const steps = Array.from(body.children).filter((c) => c.hasClass("board-pipeline-step"));
   expect(steps).toHaveLength(2);
-  // The step's real token total (goal 65), formatted compactly like
-  // the chat meter (goal 49): 1234 -> "1.2k".
+  // The step's real token total, formatted compactly like
+  // the chat meter: 1234 -> "1.2k".
   expect(steps[0].children[0].textContent)
     .toContain("review \u00b7 complete \u00b7 30s \u00b7 1.2k tokens \u00b7 4 steps");
   // Sub-1000 totals stay raw; large totals round to whole k.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Shared fixtures for the consumer shutdown test modules (goal 35).
+"""Shared fixtures for the consumer shutdown test modules.
 
-The durable-queue consumers (watch dispatcher, goal 29; pipeline
-consumer, goal 32; chat consumer, goal 34) and the coordinator's
+The durable-queue consumers (watch dispatcher, pipeline consumer,
+chat consumer) and the coordinator's
 housekeeping loop must drain cleanly inside ``shutdown_all()``:
 
 * every consumer's ``stop()`` is bounded — a consumer that ignores its
@@ -10,10 +10,10 @@ housekeeping loop must drain cleanly inside ``shutdown_all()``:
 * the drain happens BEFORE the stores close, so no consumer is
   mid-transaction on board.db or a chat db when the connections close;
 * a pipeline run cancelled by shutdown leaves its run row ``running``
-  (goal 33's startup recovery owns the outcome — the shutdown path
+  (startup recovery owns the outcome — the shutdown path
   never writes a ``stopped`` result);
 * a subscription fired mid-shutdown stays in a recoverable state
-  (``fired`` with the goal 33 replay, or ``pending``);
+  (``fired`` with the startup replay, or ``pending``);
 * a classification job interrupted mid-flight stays retryable (the
   ``claim_classification`` guard prevents double-processing);
 * ``shutdown_all()`` is idempotent: the signal path and the atexit
@@ -103,7 +103,7 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        # The durable event log (goal 27) points at this test's board
+        # The durable event log points at this test's board
         # db, aliased into every module object the consumers use.
         self.log = events_log.EventLog(self.board_path)
         for module in (events_log, coord_events_log, pipeline_events_log,
@@ -112,7 +112,7 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         # A real chat store in the test's temp dir.
         self.chat_store = ChatStore(
             os.path.join(self.tmpdir, "chats.db"), journal_mode=None)
-        # The resume entry point (goal 30) is injected as a fake: every
+        # The resume entry point is injected as a fake: every
         # call is recorded; no engine, no network.
         self.resume_calls = []
         self.resume_lock = threading.Lock()

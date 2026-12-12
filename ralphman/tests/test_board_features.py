@@ -38,7 +38,7 @@ from board import (  # noqa: E402
 
 
 class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
-    """Feature CRUD, scoping, rollup, deletion policy, and FTS (goal 10)."""
+    """Feature CRUD, scoping, rollup, deletion policy, and FTS."""
 
     # -- CRUD ----------------------------------------------------------------
 

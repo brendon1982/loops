@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Goal 91 shape tests: every event kind, producer path -> decoder.
+"""Contract shape tests: every event kind, producer path -> decoder.
 
 For every event kind that crosses the durable queue, this test
 publishes a representative event through the *real producer path*
@@ -7,7 +7,7 @@ publishes a representative event through the *real producer path*
 :mod:`coordinator.publishing`, :mod:`chat_classifier`) and asserts the
 consumer-side decoder (:mod:`events_log.contract`) accepts it and reads
 the expected fields. This is the enforcement layer that would have
-caught the goal-82 board-channel bug on day one: the producer published
+caught the board-channel bug on day one: the producer published
 ``{"card": ...}`` with no ``type`` and the consumer looked for
 ``payload["type"]`` — a shape mismatch that is now impossible to
 express silently.
@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 import events_log  # noqa: E402
 from events_log import contract  # noqa: E402
 
-# The dual-import pattern (goal 33): the producers below prefer the
+# The dual-import pattern: the producers below prefer the
 # package-qualified ``ralphman.events_log`` whenever the parent dir is
 # importable, so the top-level ``events_log`` and the producers' module
 # can be two distinct module objects with separate ``_default_log``
@@ -221,7 +221,7 @@ class ContractShapeTests(unittest.TestCase):
             "f1")
 
     def test_pipeline_interrupted_round_trips(self):
-        """The crash-recovery event (goal 33) rides the feature channel
+        """The crash-recovery event rides the feature channel
         and the board mirror; both decode."""
         run = {"id": 7, "round": 2}
         coordinator_publishing.publish_interrupted("f1", run)
@@ -263,7 +263,7 @@ class DecoderRejectionTests(unittest.TestCase):
                 "type": event_type, "payload": payload, "created": 1.0}
 
     def test_missing_type_stamp_is_rejected(self):
-        """The goal-82 bug shape: a payload with no ``type`` is a
+        """The historical bug shape: a payload with no ``type`` is a
         contract violation, not a silent no-op."""
         row = self._row(1, events_log.BOARD_CHANNEL, {"card": CARD})
         with self.assertRaises(contract.ContractError):
@@ -293,7 +293,7 @@ class DecoderRejectionTests(unittest.TestCase):
             contract.decode_event(row)
 
     def test_rejection_is_logged_with_identifying_ids(self):
-        """Goal 77 discipline: the rejection log line names the row's
+        """Logging discipline: the rejection log line names the row's
         identifying ids before the raise."""
         import logging
         row = self._row(9, events_log.CHAT_CLASSIFY_TOPIC,
@@ -407,7 +407,7 @@ class ConsumerOutcomeTests(unittest.TestCase):
 
     def test_watch_dispatcher_dead_letters_a_malformed_board_row(self):
         """A board row whose type is a card event but carries no record
-        is a contract violation: the goal-85 loop retries it, then
+        is a contract violation: the retry loop retries it, then
         dead-letters it past the bound (loud, not silent)."""
         self.log.publish(events_log.BOARD_CHANNEL, "card_moved",
                          {"type": "card_moved"})

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Card tag endpoint tests for the board API (``board_api/tags.py``
-route bodies): tag reads and the goal 41 add/remove endpoint.
+route bodies): tag reads and the add/remove endpoint.
 
 Split out of the former ``test_board_api.py`` (goal: split by route
 group, mirroring the ``ralphman/board_api/`` package layout). The shared
@@ -46,7 +46,7 @@ class BoardApiTagsTest(BoardApiTestCase):
             self.base + "/api/board/cards/%s/tags" % UNKNOWN_ID)
         self.assertEqual(status, 404)
 
-    # -- POST /api/board/cards/<id>/tags (goal 41) ---------------------------
+    # -- POST /api/board/cards/<id>/tags -------------------------------------
 
     def test_post_tags_add(self):
         card = self._create_card()

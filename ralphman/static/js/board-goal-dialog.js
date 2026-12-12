@@ -1,6 +1,6 @@
 "use strict";
 
-// The goal dialog (goal 58): everything the dialog renders and mutates —
+// The goal dialog: everything the dialog renders and mutates —
 // the three tabs (Goal / Events / History), the iteration rail, the
 // event thread (replay + live SSE rows, deduped by seq), the tags /
 // links / comments blocks, and the inline edit form. Extracted from
@@ -31,7 +31,7 @@
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // Dialog-local state (goal 58): the event thread (replay/dedupe),
+  // Dialog-local state: the event thread (replay/dedupe),
   // the Events tab's iteration rail, the Goal tab's blocks, and the
   // edit form. `selectedGoal` stays shared with board.js and is read
   // through the `shared` accessor. `expandedSeqs` is shared too: the
@@ -41,7 +41,7 @@ function createGoalDialogModule(deps) {
     // Goal-dialog event state (replay/dedupe, per the old side pane).
     seqTracker: createSeqTracker(),
     expandedSeqs: deps.expandedSeqs,
-    // Goal-dialog Events tab (goal 43): the full event list (kept so
+    // Goal-dialog Events tab: the full event list (kept so
     // selection changes re-render without a refetch), the goal DB's
     // iterations rows, and the selected iteration (null = "All").
     goalEvents: [],
@@ -49,7 +49,7 @@ function createGoalDialogModule(deps) {
     goalIterationSelection: null,
     editingGoal: false,
     goalTab: "goal",
-    // Goal-tab state (goal 42): the card the tab was rendered from
+    // Goal-tab state: the card the tab was rendered from
     // (body/progress/prompt), the loaded tags/links/comments, and the
     // flag that tags/links/comments have been fetched for the open card.
     goalDetailCard: null,
@@ -135,7 +135,7 @@ function createGoalDialogModule(deps) {
       || (event.iteration || 0) === state.goalIterationSelection;
   }
 
-  // -- goal dialog: the iteration rail (goal 43) ------------------------------
+  // -- goal dialog: the iteration rail ---------------------------------------
   //
   // A slim horizontal list above the events thread: an "All" entry plus
   // one entry per iteration from the goal DB's iterations table
@@ -244,7 +244,7 @@ function createGoalDialogModule(deps) {
     }
   }
 
-  // The tab switcher (goal 42): wireTabs toggles the buttons and
+  // The tab switcher: wireTabs toggles the buttons and
   // panels; the side effects (history load / detail extras load) run
   // in onSelect.
   const applyGoalTab = wireTabs({
@@ -269,7 +269,7 @@ function createGoalDialogModule(deps) {
       : (tab === "goal" ? "goal" : "events"));
   }
 
-  // -- goal dialog: the "Goal" tab (goal 42) ----------------------------------
+  // -- goal dialog: the "Goal" tab -------------------------------------------
   //
   // Blocks, top to bottom: title, description, goal text (body),
   // latest progress, tags, links and comments. Title/description/
@@ -289,7 +289,7 @@ function createGoalDialogModule(deps) {
     renderGoalComments();
   }
 
-  // Block 1: the card title, read-only (goal 51). The dialog header
+  // Block 1: the card title, read-only. The dialog header
   // shows it too, but the labelled block keeps the three card fields
   // unambiguous.
   function renderGoalTitle(card) {
@@ -302,7 +302,7 @@ function createGoalDialogModule(deps) {
       card.title || ""));
   }
 
-  // Block 2: the card description, read-only (goal 51).
+  // Block 2: the card description, read-only.
   function renderGoalDescription(card) {
     clear(el.goalDetailDescription);
     el.goalDetailDescription.appendChild(h("div", {
@@ -578,7 +578,7 @@ function createGoalDialogModule(deps) {
       clear(el.goalDetailTags);
       clear(el.goalDetailLinks);
       clear(el.goalDetailComments);
-      // Goal 53: the Edit button is hidden again until a backlog card
+      // The Edit button is hidden again until a backlog card
       // is opened (renderGoalEditButton owns its visibility/label).
       setHidden(el.btnGoalEdit, true);
       el.btnGoalEdit.textContent = "Edit";
@@ -595,23 +595,23 @@ function createGoalDialogModule(deps) {
 
   // Open a goal's dialog: fetch the card (goal text included), replay
   // its events, and attach the `card-<id>` SSE channel. Every goal
-  // opens read-only (goal 53): editing is an explicit action via the
+  // opens read-only: editing is an explicit action via the
   // Edit button, which only backlog cards get (the server refuses
   // edits to other columns with 409).
   async function open(cardId) {
     try {
       const card = await api.getCard(cardId);
       shared.setSelectedGoal(cardId);
-      // Goal 53: always open read-only, whatever the column.
+      // Always open read-only, whatever the column.
       state.editingGoal = false;
       state.expandedSeqs.clear();
-      // Events-tab state (goal 43): the iteration rail loads in
+      // Events-tab state: the iteration rail loads in
       // parallel with the event replay; the selection defaults to the
       // latest iteration once the rows arrive.
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;
-      // Goal-tab state (goal 42): the card feeds body/progress/prompt;
+      // Goal-tab state: the card feeds body/progress/prompt;
       // tags/links/comments load on first activation of the tab.
       state.goalDetailCard = card;
       state.goalDetailTags = [];
@@ -647,7 +647,7 @@ function createGoalDialogModule(deps) {
     setHidden(el.goalEditForm, !(state.editingGoal && editable));
     el.goalEditTitle.value = card.title || "";
     el.goalEditDescription.value = card.description || "";
-    // One field per DB column (goal 50): the textarea holds only the
+    // One field per DB column: the textarea holds only the
     // goal body; the title lives in the Title input. Saving sends the
     // body alone and the server stores it as the goal row's body.
     const goal = card.goal || {};
@@ -655,7 +655,7 @@ function createGoalDialogModule(deps) {
     renderGoalEditButton(card);
   }
 
-  // The Edit button (goal 53): visible only for backlog cards (the
+  // The Edit button: visible only for backlog cards (the
   // server refuses edits to other columns with 409), and while the
   // form is open it reads "Cancel" so the toggle is self-explanatory.
   function renderGoalEditButton(card) {
@@ -672,7 +672,7 @@ function createGoalDialogModule(deps) {
       return;
     }
     try {
-      // Goal 53: the form closes after a successful save and the
+      // The form closes after a successful save and the
       // read-only view refreshes from the updated card. The server
       // returns the updated card (title/description/goal included):
       // cache it and re-render both the form (which hides itself when
@@ -701,7 +701,7 @@ function createGoalDialogModule(deps) {
     // Render from the full card open() fetched (title, description,
     // goal), not the board list card (title/description only): the
     // list card has no goal text, so re-opening the form from it
-    // would silently drop the body (goal 50).
+    // would silently drop the body.
     const card = state.goalDetailCard;
     if (!card || card.column !== "backlog") return;
     state.editingGoal = !state.editingGoal;

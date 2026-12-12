@@ -1,6 +1,6 @@
 "use strict";
 
-// Tests for the Events screen (goal 87): the nav button, the
+// Tests for the Events screen: the nav button, the
 // load-once + Refresh data flow, row rendering, the bounded lazy
 // windowing over a large row set, and the explicit no-subscription /
 // no-polling contract.
@@ -17,13 +17,13 @@ const { loadClientModules, assembleIndexHtml, STATIC_JS } = require("./load.js")
 
 const INDEX_HTML = assembleIndexHtml();
 
-// A queue row in the /api/events/queue shape (goal 86).
+// A queue row in the /api/events/queue shape.
 function queueRow(seq) {
   return { seq, channel: "board", type: "card_created",
     payload: { type: "card_created", n: seq }, created: 1000 + seq };
 }
 
-// A dead-letter row in the /api/events/dead-letter shape (goal 85/86).
+// A dead-letter row in the /api/events/dead-letter shape.
 function deadLetterRow(seq) {
   return { id: seq, consumer: "chat-consumer", seq, channel: "board",
     type: "card_created", payload: { type: "card_created", n: seq },

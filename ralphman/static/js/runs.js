@@ -111,7 +111,7 @@ function createRunsModule(deps) {
       () => api.getRun(id),
       (run) => {
         el.runConfig.textContent = JSON.stringify(run.config, null, 2);
-        // Per-iteration token totals (goal 68): the run detail carries an
+        // Per-iteration token totals: the run detail carries an
         // optional iteration_tokens map (number -> summed completion
         // tokens, or null for runs recorded before usage existed). Kept
         // in state so the iteration list items can render it.
@@ -140,7 +140,7 @@ function createRunsModule(deps) {
   // One iteration list item. Built once per iteration number; later
   // renders call `update` to mutate the node in place. The label carries
   // the iteration's summed completion tokens when the run detail
-  // recorded usage (goal 68, completion-only since goal T3); the tokens
+  // recorded usage (completion-only); the tokens
   // part is hidden for NULL/absent values (older runs).
   function buildIterationItem(it) {
     // A real <button> inside the <li> keeps the item keyboard-focusable
@@ -311,7 +311,7 @@ function createRunsModule(deps) {
   }
 
   // A non-collapsible bubble: label + body, styled by severity. When the
-  // event carries usage (assistant events, goal 63/65), a small usage
+  // event carries usage (assistant events), a small usage
   // line joins the head: "\u2191 12.4k / \u2193 512 tokens". Hidden when
   // usage is null/absent (older runs).
   function buildEventBubble(event, style, text) {
@@ -329,7 +329,7 @@ function createRunsModule(deps) {
 
   // The per-message usage readout for an event, or null when the event
   // carries no usable usage record. Compact (k) formatting, matching the
-  // chat meter (goal 49).
+  // chat meter.
   function buildUsageMeta(event) {
     const parsed = parseUsage(event.usage);
     if (!parsed) return null;

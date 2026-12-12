@@ -2,7 +2,7 @@
 
 // Tests for the board view's goal dialog (static/js/board-goal-dialog.js):
 // events, the iteration rail, history, editing, and the Goal tab
-// (goal 42) with tags, links and comments. Split out of board.test.js.
+// with tags, links and comments. Split out of board.test.js.
 
 const assert = require("assert");
 const { describe, it, expect, flush, run } = require("./harness.js");
@@ -54,7 +54,7 @@ it("opening a backlog goal shows the read-only view, not the edit form", async (
   expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
   expect(dom.getElementById("goal-dialog-title").textContent)
     .toBe("Backlog goal");
-  // Goal 53: every goal opens read-only; the edit form stays hidden
+  // Every goal opens read-only; the edit form stays hidden
   // until Edit is clicked.
   expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
   // The Edit button is visible for backlog cards and reads "Edit".
@@ -75,11 +75,11 @@ it("clicking Edit on a backlog goal shows the populated form; Cancel hides it", 
   expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
   expect(dom.getElementById("goal-edit-title").value).toBe("Backlog goal");
   expect(dom.getElementById("goal-edit-description").value).toBe("");
-  // The textarea holds the goal body alone (goal 50): one field per
+  // The textarea holds the goal body alone: one field per
   // DB column, no title line merged in.
   expect(dom.getElementById("goal-edit-goal").value)
     .toBe("Do the thing.");
-  // While editing, the button reads "Cancel" (goal 53).
+  // While editing, the button reads "Cancel".
   expect(dom.getElementById("btn-goal-edit").textContent).toBe("Cancel");
   // Cancel closes the form and discards unsaved changes.
   dom.getElementById("goal-edit-title").value = "Discarded";
@@ -96,7 +96,7 @@ it("re-opening the edit form keeps the full goal body", async () => {
   await board.openGoal("g1");
   // Open the form, cancel it, then re-open it: the form must render
   // from the full card open() fetched, not the board list card (which
-  // has no goal text), so the body survives the round trip (goal 50).
+  // has no goal text), so the body survives the round trip.
   dom.getElementById("btn-goal-edit").click();
   expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
   dom.getElementById("btn-goal-edit").click();
@@ -119,7 +119,7 @@ it("opening a non-backlog goal hides the edit form", async () => {
   await board.refresh();
   await board.openGoal("g3");
   expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
-  // Goal 53: the Edit button is hidden for non-backlog columns.
+  // The Edit button is hidden for non-backlog columns.
   expect(dom.getElementById("btn-goal-edit").hidden).toBeTruthy();
 });
 
@@ -132,7 +132,7 @@ it("saving the goal edit form calls PUT with the form values", async () => {
   ]);
   await board.refresh();
   await board.openGoal("g1");
-  // Goal 53: the dialog opens read-only, so open the form first.
+  // The dialog opens read-only, so open the form first.
   dom.getElementById("btn-goal-edit").click();
   dom.getElementById("goal-edit-title").value = "Renamed";
   dom.getElementById("goal-edit-description").value = "New desc";
@@ -140,7 +140,7 @@ it("saving the goal edit form calls PUT with the form values", async () => {
   await flush();
   const putCalls = calls("PUT", "/api/board/cards/g1");
   expect(putCalls).toHaveLength(1);
-  // The goal textarea carries the body alone (goal 50); the title is
+  // The goal textarea carries the body alone; the title is
   // the Title input's value.
   expect(JSON.parse(putCalls[0].options.body)).toEqual({
     title: "Renamed", description: "New desc",
@@ -420,7 +420,7 @@ it("closing the goal dialog hides it", async () => {
   expect(dom.getElementById("goal-dialog").hidden).toBeTruthy();
 });
 
-// -- the goal dialog's "Goal" tab (goal 42) --------------------------------
+// -- the goal dialog's "Goal" tab ------------------------------------------
 
 it("opening a goal shows the Goal tab by default with the full body", async () => {
   setup();
@@ -433,7 +433,7 @@ it("opening a goal shows the Goal tab by default with the full body", async () =
   expect(dom.getElementById("goal-tab-events").hasClass("active")).toBe(false);
   const body = dom.getElementById("goal-detail-body");
   expect(body.textContent).toContain("Do the thing.");
-  // Goal 51: every card field gets a labelled block. The Goal text
+  // Every card field gets a labelled block. The Goal text
   // heading sits above the body; the Description block renders with
   // its heading and the empty-state message (CARD_G1 has no
   // description).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the coordinator + system control endpoints (goal 14).
+"""Unit tests for the coordinator + system control endpoints.
 
 Exercises ``POST /api/coordinator/start``, ``DELETE
 /api/coordinator/stop``, ``POST /api/system/start``, ``POST
@@ -89,7 +89,7 @@ class CoordinatorApiTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
-        # Point the durable event log (goal 27) at this test's board db
+        # Point the durable event log at this test's board db
         # so publishes write durable rows into the throwaway database
         # instead of the real data/board.db.
         events_log.set_default_log(events_log.EventLog(

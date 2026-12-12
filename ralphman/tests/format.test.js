@@ -1,6 +1,6 @@
 "use strict";
 
-// Tests for the shared formatting helpers (static/js/format.js, goal 72).
+// Tests for the shared formatting helpers (static/js/format.js).
 // Pure functions only — no DOM needed, so no fake DOM is installed.
 
 const { describe, it, expect, run } = require("./harness.js");

@@ -46,13 +46,13 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        # The durable event log (goal 27) points at this test's board db.
+        # The durable event log points at this test's board db.
         self.log = events_log.EventLog(self.board_path)
         events_log.set_default_log(self.log)
         # A real chat store in the test's temp dir.
         self.chat_store = ChatStore(
             os.path.join(self.tmpdir, "chats.db"), journal_mode=None)
-        # The resume entry point (goal 30) is injected as a fake: every
+        # The resume entry point is injected as a fake: every
         # call is recorded; no engine, no network.
         self.resume_calls = []
         self.resume_lock = threading.Lock()
@@ -161,7 +161,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("done", tool["content"])
         self.assertIn(card["title"], tool["content"])
 
-        # A resume turn was requested for the chat (the Goal 30 entry
+        # A resume turn was requested for the chat (the resume entry
         # point); wait for the worker so the turn manager is clean.
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
         self.assertEqual(self.resume_calls, [chat_id])
@@ -188,7 +188,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
     # -- the idempotency test ---------------------------------------------------
 
     def test_restart_between_fire_and_delivery_delivers_exactly_once(self):
-        # Goal 33 notification replay: a restart between "condition
+        # Notification replay: a restart between "condition
         # satisfied" (the subscription fired) and "notification
         # delivered" (the message pair stored) still delivers exactly
         # once after the restart. The subscription row is durable, the
@@ -416,10 +416,10 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_EXPIRED)
 
-    # -- the board-channel hook path (goal 82) -----------------------------------------
+    # -- the board-channel hook path ---------------------------------------------
 
     def test_board_channel_card_moved_fires_subscription(self):
-        # Goal 82 regression: the board-channel producers stamp the
+        # Regression: the board-channel producers stamp the
         # event type into the payload (the durable row stores only
         # (channel, payload)), so the dispatcher's board-channel
         # branch matches. Published through the real producer path
@@ -443,7 +443,7 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.resume_calls, [chat_id])
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
-    # -- the scheduler hook path (goal 83) -----------------------------------------
+    # -- the scheduler hook path ------------------------------------------------
 
     def test_scheduler_done_move_fires_subscription_via_hook_path(self):
         # End to end: a real scheduler drives a card to done; its

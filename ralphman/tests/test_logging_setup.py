@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the server logging setup (goal 74).
+"""Tests for the server logging setup.
 
 Covers:
 * ``setup_logging()`` writes a record to ``paths.SERVER_LOG``.
@@ -67,15 +67,15 @@ class SetupLoggingTest(unittest.TestCase):
 
     def test_setup_writes_record_to_server_log(self):
         logging_setup.setup_logging()
-        logging.getLogger("test.goal74").info("hello from goal 74")
+        logging.getLogger("test.logging_setup").info("hello from logging setup")
         for handler in logging.getLogger().handlers:
             handler.flush()
         with open(paths.SERVER_LOG, encoding="utf-8") as fh:
             content = fh.read()
-        self.assertIn("hello from goal 74", content)
+        self.assertIn("hello from logging setup", content)
         # The record carries timestamp, level and logger name.
         self.assertIn("INFO", content)
-        self.assertIn("test.goal74", content)
+        self.assertIn("test.logging_setup", content)
 
     def test_setup_is_idempotent(self):
         logging_setup.setup_logging()
@@ -88,7 +88,7 @@ class SetupLoggingTest(unittest.TestCase):
         stderr = io.StringIO()
         with mock.patch.object(sys, "stderr", stderr):
             logging_setup.setup_logging()
-            logging.getLogger("test.goal74.warn").warning("careful")
+            logging.getLogger("test.logging_setup.warn").warning("careful")
             for handler in logging.getLogger().handlers:
                 handler.flush()
         self.assertIn("careful", stderr.getvalue())
@@ -97,7 +97,7 @@ class SetupLoggingTest(unittest.TestCase):
         stderr = io.StringIO()
         with mock.patch.object(sys, "stderr", stderr):
             logging_setup.setup_logging()
-            logging.getLogger("test.goal74.info").info("quiet on console")
+            logging.getLogger("test.logging_setup.info").info("quiet on console")
             for handler in logging.getLogger().handlers:
                 handler.flush()
         self.assertNotIn("quiet on console", stderr.getvalue())

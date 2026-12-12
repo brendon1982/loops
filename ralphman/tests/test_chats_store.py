@@ -66,7 +66,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         chats = self.store.list_chats()
         self.assertEqual([c["id"] for c in chats], [first["id"], second["id"]])
 
-    # -- position / ordering (goal 69) ---------------------------------------
+    # -- position / ordering -------------------------------------------------
 
     def test_create_chat_appends_with_increasing_positions(self):
         first = self.store.create_chat("A")
@@ -290,7 +290,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         """A catalogue created by the old bootstrap is stamped and migrated.
 
         Migration 0001 leaves the schema untouched; migration 0002 adds
-        the ``classified`` column (goal 2's auto-classifier guard) with a
+        the ``classified`` column (the auto-classifier guard) with a
         DEFAULT, so existing rows are backfilled and no data is lost.
         """
         self.store.close()
@@ -422,7 +422,7 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
                 # Migration 0002 added the nullable ``usage`` column
-                # (goal 47); the rest of the schema is unchanged.
+                # for usage); the rest of the schema is unchanged.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
                 # ALTER TABLE ADD COLUMN appends, so usage sits last.
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",

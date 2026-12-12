@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the pipeline API endpoints (goal 16).
+"""Unit tests for the pipeline API endpoints.
 
 Mirrors the ``test_features_api.py`` pattern: a real ThreadingHTTPServer
 on an ephemeral port with ``paths.configure()`` pointed at a temp dir.
@@ -143,7 +143,7 @@ class PipelineApiTest(PathsTemplateMixin, unittest.TestCase):
         # opened over a copy of the template.
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=os.path.join(self.tmpdir, "data"))
-        # Point the durable event log (goal 27) at this test's board db
+        # Point the durable event log at this test's board db
         # so publishes write durable rows into the throwaway database
         # instead of the real data/board.db.
         events_log.set_default_log(events_log.EventLog(

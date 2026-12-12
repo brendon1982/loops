@@ -103,7 +103,7 @@ class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
             conn.close()
 
     def test_legacy_default_row_is_replaced_on_seed(self):
-        # A row still holding the verbatim pre-goal-18 default is not
+        # A row still holding the verbatim original default is not
         # user-customised: reopening the board replaces it with the
         # current default.
         try:

@@ -57,7 +57,7 @@ class BoardApiGoalDbTest(BoardApiTestCase):
             self.base + "/api/board/cards/%s/events?after_seq=-1" % card["id"])
         self.assertEqual(status, 400)
 
-    # -- goal-detail read endpoints (goal 40) -------------------------------
+    # -- goal-detail read endpoints -----------------------------------------
 
     def test_card_iterations_happy_path(self):
         card = self._create_card()

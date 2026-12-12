@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the shared board_api helpers (``board_api/_common.py``).
 
-Covers the goal 77 logging discipline on the best-effort durable
+Covers the logging discipline on the best-effort durable
 publish helpers: a failing ``events_log.publish_transition`` must not
 propagate (the watch dispatcher's sweep backstop is the safety net),
 but it must leave a debug-level record so the failure is findable.
@@ -42,7 +42,7 @@ class PublishTransitionLoggingTest(unittest.TestCase):
         return records
 
     def test_goal_transition_publish_failure_logs_debug_and_swallows(self):
-        """Goal 77: a failing goal-transition publish stays best-effort
+        """A failing goal-transition publish stays best-effort
         (no exception escapes) but logs at debug with the card id."""
         records = self._collector("ralphman.board_api")
         with mock.patch.object(common.events_log, "publish_transition",
@@ -56,7 +56,7 @@ class PublishTransitionLoggingTest(unittest.TestCase):
                             for r in records))
 
     def test_feature_transition_publish_failure_logs_debug_and_swallows(self):
-        """Goal 77: same best-effort contract for the feature topic."""
+        """Same best-effort contract for the feature topic."""
         records = self._collector("ralphman.board_api")
         with mock.patch.object(common.events_log, "publish_transition",
                                side_effect=RuntimeError("publish exploded")):

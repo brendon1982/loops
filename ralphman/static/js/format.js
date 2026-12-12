@@ -1,6 +1,6 @@
 "use strict";
 
-// format.js — shared pure formatting helpers (goal 72).
+// format.js — shared pure formatting helpers.
 //
 // These helpers were duplicated verbatim across views (board.js,
 // board-pipeline.js, board-helpers.js, chat.js, runs.js, tool-bubble.js);

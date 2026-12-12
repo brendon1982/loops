@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compaction tests for the chat engine (ralphman/chat_engine.py): the
 context-pressure nudge (goal F4), the compact tool wiring (goals F2/C1),
-mid-turn compaction (goal F3), and the ``compaction_recorded`` event
-(goal 68).
+mid-turn compaction (goal F3), and the ``compaction_recorded``
+event.
 
 Split out of the former ``test_chat_engine.py`` (goal: split by area).
 Shared fixtures live in ``chat_engine_helpers.py``.
@@ -412,7 +412,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
             self.assertEqual(old.get("tool_call_id"),
                              new.get("tool_call_id"))
 
-    # -- Goal 68: the compaction_recorded event ---------------------------
+    # -- the compaction_recorded event ------------------------------------
 
     def _compact_turn_responses(self):
         """Turn-2 responses: one compact call over the seeded results."""
@@ -429,7 +429,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         ]
 
     def test_compaction_recorded_event_published_on_success(self):
-        # Goal 68: record_compaction success publishes compaction_recorded
+        # record_compaction success publishes compaction_recorded
         # on the chat's bus channel with the recorded ids in order, so
         # every connected tab can flag the stripped tool results in place.
         import events as event_bus_module
@@ -467,7 +467,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
                          ["call1", "call2"])
 
     def test_compaction_recorded_event_not_published_on_refusal(self):
-        # Goal 68: a refused compact (nothing compactable) records
+        # A refused compact (nothing compactable) records
         # nothing, so no event is published.
         import events as event_bus_module
         responses = [

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Shared DB-template test harness (goal 05).
+"""Shared DB-template test harness.
 
 Several test modules build a fresh, fully migrated database per test
 (``BoardStore``, ``ChatStore``, ``ProgressStore`` ...). The expensive
 part is the migration run (plus, for the board store, the FTS bootstrap
 and the ``loop_config`` seed) — not the file copy. This module
 extracts the pre-migrated-template pattern that first appeared in
-``test_board.py`` (goal 02) into one reusable mixin:
+``test_board.py`` into one reusable mixin:
 
 * **class level** — one template database is built per test class
   (``setUpClass``); the class temp dir holds the template plus one

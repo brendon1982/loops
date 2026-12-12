@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Tests for the chat auto-classifier (goal 2) and its queued job (goal 34).
+"""Tests for the chat auto-classifier and its queued job.
 
 Covers the trigger point (``chat_api.send_chat_message``'s worker calls
 ``chat_classifier.maybe_classify_chat`` after a successful turn, which
 publishes a ``chat.classify`` job on the durable queue), the
 once-per-chat guard (the ``classified`` DB column plus the
-default-title check), the rename path (goal 1's shared helper: store
-rename + ``chat_updated`` SSE event), the consumer's bounded retry
-(goal 34), the claim guard's idempotency (two consumers / a replayed
+default-title check), the rename path (the shared helper: store
+rename + ``chat_updated`` SSE event), the consumer's bounded retry,
+the claim guard's idempotency (two consumers / a replayed
 job never double-classify) and the failure behaviour (title unchanged,
 claim released so a later turn can re-enqueue).
 
@@ -78,7 +78,7 @@ class ChatClassifierTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                         data_dir=os.path.join(self.tmpdir, "data"),
                         journal_mode="OFF")
-        # The durable queue (goal 27/34) points at this test's board db.
+        # The durable queue points at this test's board db.
         # The board store is constructed first so the ``events_log``
         # table exists (the turn worker's publish goes through the
         # default log, which must find the schema).
@@ -144,7 +144,7 @@ class ChatClassifierTest(unittest.TestCase):
     # -- tests -------------------------------------------------------------
 
     def test_first_turn_enqueues_job_and_consumer_classifies(self):
-        """Goal 34 queue test: the turn enqueues; the consumer classifies."""
+        """Queue test: the turn enqueues; the consumer classifies."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -221,7 +221,7 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertEqual(store.get_chat(chat_id)["title"], "First Title")
 
     def test_failing_classification_retries_then_releases_claim(self):
-        """Goal 34 retry test: bounded attempts, then give up cleanly."""
+        """Retry test: bounded attempts, then give up cleanly."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -262,7 +262,7 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertEqual(len(calls), chat_consumer.MAX_ATTEMPTS + 1)
 
     def test_two_consumers_do_not_double_classify(self):
-        """Goal 34 idempotency test: the claim guard wins the race."""
+        """Idempotency test: the claim guard wins the race."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -275,7 +275,7 @@ class ChatClassifierTest(unittest.TestCase):
             return {"content": "Once Only"}
 
         chat_classifier._test_chat_fn = fake_chat
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.contract.make_chat_classify(chat_id))
@@ -298,7 +298,7 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertTrue(store.is_classified(chat_id))
 
     def test_replayed_job_after_restart_does_not_double_classify(self):
-        """Goal 34 idempotency test: a crash-before-ack replay is a no-op."""
+        """Idempotency test: a crash-before-ack replay is a no-op."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -311,7 +311,7 @@ class ChatClassifierTest(unittest.TestCase):
             return {"content": "Once Only"}
 
         chat_classifier._test_chat_fn = fake_chat
-        # Goal 91: the payload shape comes from the contract module.
+        # The payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.contract.make_chat_classify(chat_id))
@@ -331,7 +331,7 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertEqual(store.get_chat(chat_id)["title"], "Once Only")
 
     def test_classification_failure_never_touches_the_turn(self):
-        """Goal 34 isolation test: the completed turn is untouched."""
+        """Isolation test: the completed turn is untouched."""
         store = paths.get_chat_store()
         chat = store.create_chat()
         chat_id = chat["id"]
@@ -438,7 +438,7 @@ class ChatClassifierTest(unittest.TestCase):
         self.assertFalse(chat_classifier.is_default_title("Real Title"))
 
     def test_vanished_chat_logs_debug_and_returns_false(self):
-        """Goal 77: the vanished-chat swallow logs at debug and returns
+        """The vanished-chat swallow logs at debug and returns
         False — the control flow is unchanged, only a record is added."""
         store = paths.get_chat_store()
         records = []
