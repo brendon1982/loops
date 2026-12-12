@@ -23,10 +23,21 @@ const SUMMARY_MAX = 120;
 // line count when the result spans multiple lines.
 function toolResultSummary(content) {
   const text = String(content || "");
-  const lines = text.split("\n");
-  let summary = truncate(lines[0] || "(empty result)", SUMMARY_MAX);
-  if (lines.length > 1) {
-    summary += " (" + lines.length + " lines)";
+  // Avoid splitting the whole payload: one indexOf scan for the first
+  // line, and a cheap charCode count for the line total only when the
+  // result actually spans multiple lines.
+  const nl = text.indexOf("\n");
+  let summary;
+  if (nl === -1) {
+    summary = truncate(text || "(empty result)", SUMMARY_MAX);
+  } else {
+    const first = text.slice(0, nl);
+    summary = truncate(first || "(empty result)", SUMMARY_MAX);
+    let count = 1;
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10) count++;
+    }
+    summary += " (" + count + " lines)";
   }
   return "\u2713 " + summary;
 }

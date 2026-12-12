@@ -288,8 +288,15 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
-    expect(events[0].fullText).toContain("tool_call: run_command");
-    expect(events[0].fullText).toContain('"command": "ls -la"');
+    // The event is a list item whose chrome wraps a <tool-bubble>.
+    const bubble = events[0].find((c) => c.tagName === "TOOL-BUBBLE");
+    expect(bubble).toBeTruthy();
+    // The detail payload is hydrated lazily on first expansion, so the
+    // collapsed bubble's shadow text carries only the summary; the full
+    // payload is read from the element's detail property.
+    expect(bubble.fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+    expect(bubble.detail).toContain("tool_call: run_command");
+    expect(bubble.detail).toContain('"command": "ls -la"');
   });
 
   it("renders tool bubbles collapsed by default", async () => {

@@ -1,83 +1,90 @@
-# Goal 57: `content-visibility: auto` on chat messages
+# Goal 58: Lazy detail hydration for `<tool-bubble>`
 
-Chat threads can grow to thousands of messages after compaction cycles.
-The scroll/render lag comes from the browser laying out and painting
-every message element. This goal applies the native CSS containment
-technique `content-visibility: auto` to chat message elements so the
-browser skips layout, paint, and style recalc for off-screen messages
-entirely. No JavaScript changes; the DOM stays fully intact (all
-messages remain in the DOM and in the scroll area, per the product
-requirement).
+Tool-call and tool-result bubbles are the highest-quantity elements in
+a chat. Today `<tool-bubble>` (ralphman/static/js/tool-bubble.js)
+writes the full payload into a shadow-DOM `<pre>` at construction
+time, even though collapsed bubbles never show it. For large payloads
+(big `read_file` results, long command output) this retains the entire
+text in the DOM for the life of the view and pays serialization cost
+for every message on every render.
 
-## Background
+This goal makes detail population lazy: the payload string is held on
+the element as a JS property and written into the `<pre>` only on the
+first expansion. Subsequent toggles are free.
 
-`content-visibility: auto` makes the browser skip rendering work for
-elements that are far outside the viewport. Paired with
-`contain-intrinsic-size`, the element still occupies a plausible slice
-of scroll space, and the `auto` keyword makes the browser remember the
-last-rendered size of each element so scrollbars stay stable even with
-variable-height content (markdown, code blocks, tool bubbles).
+## Current behavior (read this first)
 
-Browser support: Chrome/Edge (long-standing), Firefox 125+, Safari 18+.
-Older browsers simply ignore the declarations — graceful degradation.
+- `tool-bubble.js`: the `detail` setter does
+  `this._detail.textContent = String(value)` immediately; the
+  `expanded` setter only flips `_detail.hidden`. The `detail` getter
+  reads `this._detail.textContent`.
+- Consumers (both must be updated or verified compatible):
+  - `ralphman/static/js/chat-messages.js` — `buildCollapsibleBubble`
+    sets `bubble.summary` then `bubble.detail`, then may set
+    `bubble.expanded = true` to restore expansion state from
+    `state.expandedSeqs`.
+  - `ralphman/static/js/runs.js` (~line 298) — same pattern for the
+    logs view; it listens for `toggle` to mirror chrome onto the list
+    item.
+- The `toggle` CustomEvent contract (bubbles: true, fires on every
+  expansion change including programmatic) must not change.
 
-## Change
+## Design
 
-In `ralphman/static/css/chat.css`, add to the `.chat-message` rule
-(the shared base class every message wrapper carries — see
-`buildCollapsibleBubble` and `appendMessage` in
-`ralphman/static/js/chat-messages.js`):
+1. **Store, don't write.** The `detail` setter stores the string on
+   the element (e.g. `this._detailText = String(value ?? "")`) and
+   leaves the `<pre>` empty. The `<pre>` starts empty in both states.
+2. **Hydrate on first expand.** In the `expanded` setter, when
+   expanding and `_detailText` is set but the `<pre>` has not been
+   hydrated yet, write the text into the `<pre>` first, then unhide.
+   Collapsing again does not clear the `<pre>` (re-expand stays free).
+3. **Getter contract.** The `detail` getter must keep returning the
+   payload string whether or not hydration has happened: return
+   `this._detailText` (the stored string) rather than reading
+   `_detail.textContent`. This keeps the public property contract
+   identical for both consumers.
+4. **Setting detail while expanded.** If `detail` is assigned after
+   the element is already expanded and hydrated, update the `<pre>`
+   too (or re-hydrate), so the visible content never goes stale.
+   Current call sites always set detail before expanded, but the
+   component should not silently break the invariant.
+5. **Summary is unchanged** — it is one short line and must stay
+   eagerly populated (it is the collapsed-state content).
 
-```css
-.chat-message {
-  /* existing declarations unchanged */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
-}
-```
+## Optional companion optimization (chat view only)
 
-Notes and constraints:
+`toolResultSummary` in `ralphman/static/js/chat-helpers.js` does
+`content.split("\n")` on every tool result. Replace with a
+single-`indexOf("\n")` scan (first line + line count via a counting
+loop or `match` only when needed) so the full split is avoided. Keep
+the output string byte-identical for all inputs, including empty
+content and single-line content. This is optional but cheap; if it
+proves fiddly, drop it and note why.
 
-- **Do not change any existing declarations** in the rule; this is
-  purely additive.
-- The `auto 200px` form is required (not a bare `200px`): the `auto`
-  keyword enables the browser's size caching, which keeps scroll
-  position and scrollbar length stable across re-renders. 200px is a
-  starting estimate; adjust only if manual testing shows scrollbar
-  jitter, and record the chosen value and rationale in the commit
-  message.
-- Consider whether the same treatment should apply to the runs/logs
-  view list items (`runs.js` renders event lists that can also grow
-  large). If the runs view has an analogous per-item class in
-  `ralphman/static/css/runs.css`, apply the same two declarations
-  there. If the structure makes that risky (e.g. items are measured
-  programmatically), skip it and note the decision in the commit
-  message — the chat view is the required scope.
-- Do NOT apply `content-visibility` to the scroll container itself
-  (`.chat-messages`) or to the assistant wrapper's inner bubbles in a
-  way that breaks the stick-to-bottom logic in `dom.js`
-  (`isAtBottom`/`scrollBottom` read `scrollHeight`/`scrollTop`). The
-  per-message application above is the safe scope.
+## Tests
 
-## Verification
+There is no JS test harness in this repo (tests/ is Python-only).
+Verify by:
 
-There is no JS test harness for CSS in this repo. Verify by:
-
-1. Manual check: open a chat with many messages (or synthesize one by
-   replaying a long chat), confirm scrolling is smooth and the
-   scrollbar does not jump when scrolling quickly through history.
-2. Confirm stick-to-bottom still works: with the view pinned to the
-   bottom, a new streamed message keeps the view pinned; scrolling up
-   during a stream is not interrupted.
-3. Confirm expansion state restore still works: expand a tool bubble,
-   trigger a full re-render (reopen the chat), confirm it is still
-   expanded.
-4. Run the full test suite (`run_tests.py`) before completing — the
-   change is CSS-only, but the suite must stay green.
+1. Manual: open a chat with tool calls and tool results. Confirm
+   collapsed bubbles show the one-line summary; expanding shows the
+   full payload; collapsing and re-expanding is instant.
+2. Manual: expansion-state restore — expand a bubble, reopen the chat
+   (full re-render path), confirm it comes back expanded with content.
+3. Manual: the runs/logs view (`view-logs`) behaves identically —
+   expand/collapse, chrome mirroring (▸/▾ glyph, collapsed class).
+4. Manual: a large tool result (e.g. a long command output) renders
+   collapsed without lag on chat open.
+5. Run the full Python test suite (`run_tests.py`) before completing;
+   it must stay green (no Python changes expected, but the suite is
+   the regression gate).
 
 ## Constraints
 
-- CSS-only change (plus possibly `runs.css`); no JS behavior changes.
-- No new files; no allowlist changes.
-- Commit only when verified; concise commit message describing the
-  technique and the chosen `contain-intrinsic-size` value.
+- The `toggle` event contract and the `summary`/`detail`/`expanded`
+  property names must not change.
+- Both consumers (chat-messages.js, runs.js) must be verified against
+  the new behavior; update them only if the contract change requires
+  it (the getter change in step 3 should make both work unchanged).
+- No new dependencies; no new files; no allowlist changes.
+- Commit only when verified; concise commit message.

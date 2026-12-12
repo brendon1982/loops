@@ -104,6 +104,12 @@ class ToolBubbleElement extends HTMLElement {
     this._button = button;
     this._detail = detail;
     this._expanded = false;
+    // Lazy detail hydration: the payload string is held here and only
+    // written into the <pre> on the first expansion (collapsed bubbles
+    // never show it, so large payloads stay out of the DOM until asked
+    // for). _hydrated tracks whether the <pre> holds the current text.
+    this._detailText = "";
+    this._hydrated = false;
   }
 
   get summary() { return this._button.textContent; }
@@ -111,14 +117,31 @@ class ToolBubbleElement extends HTMLElement {
     this._button.textContent = String(value == null ? "" : value);
   }
 
-  get detail() { return this._detail.textContent; }
+  get detail() { return this._detailText; }
   set detail(value) {
-    this._detail.textContent = String(value == null ? "" : value);
+    this._detailText = String(value == null ? "" : value);
+    // If the bubble is already expanded, keep the visible <pre> in sync
+    // so the content never goes stale (call sites normally set detail
+    // before expanded, but the invariant must hold either way). When
+    // collapsed, mark the <pre> stale so the next expansion re-hydrates.
+    if (this._expanded) {
+      this._detail.textContent = this._detailText;
+      this._hydrated = true;
+    } else {
+      this._hydrated = false;
+    }
   }
 
   get expanded() { return this._expanded; }
   set expanded(value) {
     this._expanded = Boolean(value);
+    // Hydrate on first expand: write the stored payload into the <pre>
+    // once, then unhide. Collapsing does not clear the <pre>, so
+    // re-expanding is free.
+    if (this._expanded && !this._hydrated) {
+      this._detail.textContent = this._detailText;
+      this._hydrated = true;
+    }
     this._detail.hidden = !this._expanded;
     this._button.setAttribute("aria-expanded", this._expanded ? "true" : "false");
     this.dispatchEvent(new CustomEvent("toggle", { bubbles: true }));
