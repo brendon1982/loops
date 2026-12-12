@@ -108,14 +108,14 @@ describe("main.js wiring", () => {
     expect(lookups).toEqual(["getElementById(entry.meta.viewId)"]);
   });
 
-  it("all six views register themselves with viewId and refresh", () => {
+  it("all seven views register themselves with viewId and refresh", () => {
     const { ctx } = boot();
     const registry = ctx.getViewRegistry();
     // Array.from (not registry.map) so the array is built in this realm:
     // registry.map would use the vm context's Array.prototype.map and
     // return a cross-realm array that deepStrictEqual rejects.
     const names = Array.from(registry, (e) => e.name).sort();
-    expect(names).toEqual(["board", "chat", "feeder", "goals", "logs", "settings"]);
+    expect(names).toEqual(["board", "chat", "events", "feeder", "goals", "logs", "settings"]);
     for (const entry of registry) {
       expect(typeof entry.factory).toBe("function");
       expect(typeof entry.meta.viewId).toBe("string");

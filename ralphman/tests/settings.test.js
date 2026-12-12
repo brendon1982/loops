@@ -1012,6 +1012,7 @@ describe("Settings view", () => {
       chat: dom.getElementById("chat-view"),
       board: dom.getElementById("board-view"),
       logs: dom.getElementById("logs-view"),
+      events: dom.getElementById("events-view"),
     };
     const navButtons = dom.querySelectorAll("nav.side-nav button");
     const nav = ctx.createNavModule({

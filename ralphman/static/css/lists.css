@@ -62,6 +62,46 @@
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
 
+/* Events screen rows (goal 87): one compact summary line per row plus a
+   click-toggled <pre> payload detail. The consumer cursors line sits
+   under the queue panel header. */
+.events-cursors {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.events-row {
+  display: block;
+  cursor: pointer;
+}
+
+.events-row-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.events-row-seq { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.events-row-channel { font-weight: 600; white-space: nowrap; }
+.events-row-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.events-row-consumer { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.events-row-error {
+  color: var(--danger);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.events-row-detail {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .run-detail-body {
   display: grid;
   grid-template-columns: 1fr 1fr;

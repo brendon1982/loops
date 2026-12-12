@@ -136,6 +136,9 @@ const api = {
   // UI never reasons about which component is running.
   systemStart() { return api.request("POST", "/api/system/start", {}); },
   systemStop() { return api.request("DELETE", "/api/system/stop", {}); },
+  // Events screen (goal 87): the durable queue read API (goal 86).
+  eventsQueue() { return api.request("GET", "/api/events/queue"); },
+  eventsDeadLetter() { return api.request("GET", "/api/events/dead-letter"); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

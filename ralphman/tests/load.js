@@ -99,12 +99,12 @@ function loadClientModules() {
   context.marked = vm.runInContext("marked", vendorCtx);
   context.DOMPurify = vm.runInContext("DOMPurify", vendorCtx);
   vm.createContext(context);
-  for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "confirm.js",
+  for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
                       "board.js",
-                      "feeder.js", "runs.js",
+                      "feeder.js", "runs.js", "events-view.js",
                       "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
@@ -116,8 +116,8 @@ function loadClientModules() {
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
-    "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createChatWindowModule, createChatMessagesModule, " +
-    "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
+    "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, " +
+    "createBoardModule, createFeederModule, createRunsModule, createEventsViewModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
     context);
   return Object.assign(context, context.__exports);

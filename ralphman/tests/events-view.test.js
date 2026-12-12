@@ -1,0 +1,331 @@
+"use strict";
+
+// Tests for the Events screen (goal 87): the nav button, the
+// load-once + Refresh data flow, row rendering, the bounded lazy
+// windowing over a large row set, and the explicit no-subscription /
+// no-polling contract.
+//
+// The module under test is static/js/events-view.js (registered as the
+// "events" view). The shared windowing logic it reuses lives in
+// static/js/window-list.js (extracted from chat-window.js); the chat's
+// own windowing behavior is covered by chat.test.js.
+
+const fs = require("fs");
+const path = require("path");
+const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
+const { loadClientModules, assembleIndexHtml, STATIC_JS } = require("./load.js");
+
+const INDEX_HTML = assembleIndexHtml();
+
+// A queue row in the /api/events/queue shape (goal 86).
+function queueRow(seq) {
+  return { seq, channel: "board", type: "card_created",
+    payload: { type: "card_created", n: seq }, created: 1000 + seq };
+}
+
+// A dead-letter row in the /api/events/dead-letter shape (goal 85/86).
+function deadLetterRow(seq) {
+  return { id: seq, consumer: "chat-consumer", seq, channel: "board",
+    type: "card_created", payload: { type: "card_created", n: seq },
+    attempts: 5, error: "handler failed 5 times", created: 2000 + seq };
+}
+
+function queueFixture(count) {
+  const rows = [];
+  for (let i = 1; i <= count; i++) rows.push(queueRow(i));
+  return { rows, cursors: { "watch-dispatcher": count, "chat-consumer": count } };
+}
+
+function deadLetterFixture(count) {
+  const rows = [];
+  for (let i = 1; i <= count; i++) rows.push(deadLetterRow(i));
+  return { rows, available: true };
+}
+
+describe("Events screen", () => {
+  let dom, ctx, mod, fetchCalls;
+
+  function setup(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchCalls = installFetch(routes || [
+      { method: "GET", url: "/api/events/queue", body: queueFixture(3) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(1) },
+    ]);
+    mod = ctx.createEventsViewModule({ api: ctx.api });
+    mod.wire();
+    // The fake DOM has no layout engine, so the scroll containers start
+    // with scrollHeight 0 and never grow on their own. Give each row a
+    // 60px height (the same stand-in chat.test.js uses) so the prepend
+    // path's scroll-position math is observable in tests.
+    for (const id of ["events-queue-list", "events-dead-letter-list"]) {
+      dom.getElementById(id)._childHeight = 60;
+    }
+  }
+
+  // The rendered <li> rows, skipping the empty/error placeholder <li>
+  // (class "empty") that renderEmptyItem puts in an empty list.
+  function queueRows() {
+    return [...dom.getElementById("events-queue-list").children]
+      .filter((li) => !li.hasClass("empty"));
+  }
+
+  function deadLetterRows() {
+    return [...dom.getElementById("events-dead-letter-list").children]
+      .filter((li) => !li.hasClass("empty"));
+  }
+
+  // The placeholder <li> renderEmptyItem puts in an empty list (the
+  // error / empty-state text lives there).
+  function placeholder(list) {
+    return [...list.children].find((li) => li.hasClass("empty")) || null;
+  }
+
+  // Fires a scroll event on a list container and lets the rAF-throttled
+  // handler run (the vm context's requestAnimationFrame is a setTimeout
+  // stand-in, so a real timer tick must elapse).
+  async function scrollList(list) {
+    list.dispatchEvent({ type: "scroll" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  // -- nav ------------------------------------------------------------------
+
+  it("the side menu has an Events button underneath Logs", () => {
+    setup();
+    const buttons = dom.querySelectorAll("nav.side-nav button");
+    const views = buttons.map((b) => b.dataset.view);
+    expect(views).toContain("events");
+    expect(views.indexOf("events")).toBe(views.indexOf("logs") + 1);
+  });
+
+  it("the nav registry includes the events view with its container id", () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    expect(entry).toBeTruthy();
+    expect(entry.meta.viewId).toBe("events-view");
+    // Load-once contract: the boot refresh is the same guarded load-once
+    // call as onShow (state.loaded makes it a no-op after the first
+    // fetch), and there are no intervals.
+    expect(typeof entry.meta.refresh).toBe("function");
+    expect(entry.meta.intervals).toBeUndefined();
+    expect(typeof entry.meta.onShow).toBe("function");
+  });
+
+  it("clicking the Events button shows the events view", () => {
+    setup();
+    // Wire the real nav over the assembled page (the registry supplies
+    // the view list, so the events view is navigable without a nav.js
+    // change).
+    const nav = ctx.createNavModule({
+      el: {
+        views: Object.fromEntries(ctx.getViewRegistry()
+          .map((entry) => [entry.name, dom.getElementById(entry.meta.viewId)])),
+        navButtons: dom.querySelectorAll("nav.side-nav button"),
+      },
+    });
+    nav.wire();
+    const eventsButton = dom.querySelectorAll("nav.side-nav button")
+      .find((b) => b.dataset.view === "events");
+    expect(eventsButton).toBeTruthy();
+    eventsButton.click();
+    expect(nav.active()).toBe("events");
+    expect(dom.getElementById("events-view").hidden).toBeFalsy();
+    expect(dom.getElementById("logs-view").hidden).toBeTruthy();
+  });
+
+  // -- load-once + refresh ---------------------------------------------------
+
+  it("refresh fetches both endpoints once and renders both lists", async () => {
+    setup();
+    await mod.refresh();
+    const urls = fetchCalls.calls.map((c) => c.url);
+    expect(urls).toContain("/api/events/queue");
+    expect(urls).toContain("/api/events/dead-letter");
+    expect(queueRows()).toHaveLength(3);
+    expect(deadLetterRows()).toHaveLength(1);
+  });
+
+  it("onShow loads once; a second show does not re-fetch", async () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(2);
+    entry.meta.onShow(mod);
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(2);
+  });
+
+  it("the Refresh button re-fetches both endpoints", async () => {
+    setup();
+    await mod.refresh();
+    expect(fetchCalls.calls).toHaveLength(2);
+    dom.getElementById("btn-refresh-events").click();
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(4);
+    expect(queueRows()).toHaveLength(3);
+  });
+
+  it("a failed queue fetch shows the error in the queue list", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", status: 500,
+        body: { error: "queue exploded" } },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(1) },
+    ]);
+    await mod.refresh();
+    expect(placeholder(dom.getElementById("events-queue-list")).textContent)
+      .toContain("queue exploded");
+    expect(deadLetterRows()).toHaveLength(1);
+  });
+
+  // -- row rendering ---------------------------------------------------------
+
+  it("queue rows show seq, channel, type and created", async () => {
+    setup();
+    await mod.refresh();
+    const text = queueRows()[0].textContent;
+    expect(text).toContain("#1");
+    expect(text).toContain("board");
+    expect(text).toContain("card_created");
+    // formatDate(1001) — the shared format.js helper.
+    expect(text).toContain(ctx.formatDate(1001));
+  });
+
+  it("clicking a queue row toggles the payload detail", async () => {
+    setup();
+    await mod.refresh();
+    const row = queueRows()[0];
+    const detail = row.children[1];
+    expect(detail.hidden).toBeTruthy();
+    expect(detail.textContent).toContain('"n": 1');
+    row.click();
+    expect(detail.hidden).toBeFalsy();
+    row.click();
+    expect(detail.hidden).toBeTruthy();
+  });
+
+  it("dead-letter rows show consumer and error summary", async () => {
+    setup();
+    await mod.refresh();
+    const text = deadLetterRows()[0].textContent;
+    expect(text).toContain("chat-consumer");
+    expect(text).toContain("handler failed 5 times");
+    expect(text).toContain("#1");
+  });
+
+  it("an unavailable dead-letter store degrades gracefully", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(1) },
+      { method: "GET", url: "/api/events/dead-letter",
+        body: { rows: [], available: false } },
+    ]);
+    await mod.refresh();
+    expect(placeholder(dom.getElementById("events-dead-letter-list")).textContent)
+      .toContain("Dead-letter store not available.");
+  });
+
+  it("the consumer cursors line lists every consumer", async () => {
+    setup();
+    await mod.refresh();
+    const cursors = dom.getElementById("events-cursors").textContent;
+    expect(cursors).toContain("watch-dispatcher @ 3");
+    expect(cursors).toContain("chat-consumer @ 3");
+  });
+
+  // -- bounded lazy windowing --------------------------------------------------
+
+  it("renders only the newest window of a large queue", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    await mod.refresh();
+    // Only the newest EVENTS_WINDOW_SIZE (100) rows are in the DOM; the
+    // full set is retained in state for the prepend path.
+    expect(queueRows()).toHaveLength(100);
+    expect(mod.state.queue.allItems).toHaveLength(250);
+    expect(mod.state.queue.renderedFrom).toBe(150);
+    // Oldest-to-newest within the window: seq 151..250.
+    expect(queueRows()[0].textContent).toContain("#151");
+    expect(queueRows()[99].textContent).toContain("#250");
+  });
+
+  it("prepends the previous chunk on scroll-up without moving the view", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    await mod.refresh();
+    const list = dom.getElementById("events-queue-list");
+    // Simulate a scrollable list: each row is 60px tall.
+    list._childHeight = 60;
+    list.clientHeight = 100;
+    // The user scrolled up near the top of the loaded window (inside
+    // the 600px prepend margin).
+    list.scrollTop = 300;
+    const prevHeight = list.scrollHeight;
+    await scrollList(list);
+    // The previous 100-row chunk was prepended in order.
+    expect(queueRows()).toHaveLength(200);
+    expect(queueRows()[0].textContent).toContain("#51");
+    expect(mod.state.queue.renderedFrom).toBe(50);
+    // The scroll position was restored by delta.
+    expect(list.scrollHeight).toBe(prevHeight + 100 * 60);
+    expect(list.scrollTop).toBe(300 + 100 * 60);
+  });
+
+  it("dead-letter rows are windowed too", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(0) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(150) },
+    ]);
+    await mod.refresh();
+    expect(deadLetterRows()).toHaveLength(100);
+    expect(mod.state.deadLetter.renderedFrom).toBe(50);
+    expect(deadLetterRows()[0].textContent).toContain("#51");
+  });
+
+  it("a refresh re-windows the lists from scratch", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    await mod.refresh();
+    const list = dom.getElementById("events-queue-list");
+    list._childHeight = 60;
+    list.scrollTop = 100;
+    await scrollList(list);
+    expect(queueRows()).toHaveLength(200);
+    // Refresh: the window resets to the newest 100 rows.
+    await mod.refresh();
+    expect(queueRows()).toHaveLength(100);
+    expect(mod.state.queue.renderedFrom).toBe(150);
+    expect(queueRows()[0].textContent).toContain("#151");
+  });
+
+  // -- no subscriptions, no polling -------------------------------------------
+
+  it("the module source sets up no EventSource, interval or timeout", () => {
+    const source = fs.readFileSync(path.join(STATIC_JS, "events-view.js"), "utf-8");
+    expect(source).not.toMatch(/EventSource/);
+    expect(source).not.toMatch(/setInterval/);
+    expect(source).not.toMatch(/setTimeout/);
+    // The shared SSE stream (events.js) is never touched.
+    expect(source).not.toMatch(/deps\.stream|stream\./);
+  });
+
+  it("booting the app with the events view registered creates no stream", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(1) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    // The default load.js EventSource throws on construction, so a stray
+    // subscription anywhere during boot would surface here.
+    await mod.refresh();
+    expect(queueRows()).toHaveLength(1);
+  });
+});
+
+run();

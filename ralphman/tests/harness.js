@@ -370,6 +370,12 @@ class FakeElement {
   get value() { return this._value; }
   set value(v) { this._value = String(v); }
   appendChild(child) {
+    // A DocumentFragment appends its children (in order) and ends up
+    // empty, like a real browser — the mirror of the insertBefore path.
+    if (child.tagName === "#FRAGMENT") {
+      for (const kid of child.children.slice()) this.appendChild(kid);
+      return child;
+    }
     child.parentNode = this;
     this._children.push(child);
     // Appending a child grows scrollHeight by the child's height, like a

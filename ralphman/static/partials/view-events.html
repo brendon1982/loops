@@ -1,0 +1,19 @@
+<!-- view-events.html — the Events view section (goal 87): the durable
+     event queue (left) and the dead-letter store (right), side by side.
+     Load-once + manual Refresh only: no SSE subscription, no polling. -->
+      <section id="events-view" class="view events-view" hidden>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Events</h2>
+            <button id="btn-refresh-events">Refresh</button>
+          </div>
+          <div id="events-cursors" class="events-cursors"></div>
+          <ul id="events-queue-list" class="item-list"></ul>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Dead letter</h2>
+          </div>
+          <ul id="events-dead-letter-list" class="item-list"></ul>
+        </div>
+      </section>

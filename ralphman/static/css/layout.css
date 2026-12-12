@@ -67,6 +67,12 @@ main {
 
 .view-single .panel { height: 100%; }
 
+/* Events screen (goal 87): the event queue and the dead-letter store
+   side by side, like the chat layout. */
+.events-view {
+  grid-template-columns: 1fr 1fr;
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
