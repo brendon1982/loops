@@ -40,3 +40,9 @@ Verification:
   in isolation and the full re-run is green).
 
 Pure refactor: no behavior or API changes.
+
+## Next step
+
+None — the goal is fully achieved and verified, and the work is
+committed (4372b2a). The next iteration should verify the commit is
+present and output `<promise>COMPLETE</promise>`.
