@@ -23,5 +23,5 @@ stick-to-bottom pair in `appendLog`. One trivial leftover: a raw
   would churn.
 
 ## Suggested goal slice
-Joins the dom.js consistency sweep (goal 1 in INDEX.md) — optional,
+Joins the dom.js consistency sweep (the first slice in INDEX.md) — optional,
 one line.

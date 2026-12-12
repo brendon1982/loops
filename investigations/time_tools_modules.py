@@ -2,7 +2,7 @@
 
 Usage: python investigations/time_tools_modules.py
 Runs each module in-process, sequentially, and prints per-module wall time.
-First-ever profile of the tools board-tool suite (goal 05).
+First-ever profile of the tools board-tool suite.
 """
 import io
 import os

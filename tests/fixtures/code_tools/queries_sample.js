@@ -1,5 +1,5 @@
 /**
- * Fixture for code_find_node tests (goal 55).
+ * Fixture for code_find_node tests.
  *
  * Contains: a 60-line function, a 10-line function, bare ``catch``
  * blocks, ``catch (ValueError)``-style typed catches, classes

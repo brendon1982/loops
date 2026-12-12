@@ -1,4 +1,4 @@
-"""Throwaway end-to-end harness for Goal 43 verification.
+"""Throwaway end-to-end harness for search_file acceptance verification.
 
 Runs the real loop engine against the live endpoint with a
 locate-and-show goal, using the refined DEFAULT_PROMPT as instructions.

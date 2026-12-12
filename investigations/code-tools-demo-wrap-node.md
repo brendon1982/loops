@@ -1,4 +1,4 @@
-# Demo: `code_wrap_node` structural wrapping transforms (goal 39)
+# Demo: `code_wrap_node` structural wrapping transforms
 
 Scratch demo: `tools/code_symbol_at.py` copied to a temp workspace;
 each transform applied to the `code_symbol_at` function. The result

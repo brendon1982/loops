@@ -49,6 +49,6 @@ needed (parent-side taskkill watchdogs proved unreliable on Windows).
 
 `runs.test.js` completes in ~0.2s under the same 512MB cap. 25/27 pass;
 the 2 failures are pre-existing WIP test/app mismatches in the
-uncommitted goal-03 work (`openRun` clears `iterationList` via
+uncommitted WIP work (`openRun` clears `iterationList` via
 `innerHTML = ""`, so node-identity assertions can't hold), unrelated
 to the harness fix.

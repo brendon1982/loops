@@ -150,11 +150,11 @@ Verified: runs.test.js completes in ~0.2s under the 512MB cap (was:
 OOM at test 7; 74s with 5s timeouts; 20-55GB uncapped). 25/27 pass.
 The 2 remaining failures ("re-render keeps the same iteration list item
 nodes", "adding and removing iterations reconciles the list by number")
-are PRE-EXISTING WIP test/app mismatches from the uncommitted goal-03
+are PRE-EXISTING WIP test/app mismatches from the uncommitted WIP
 work: `openRun` clears `iterationList` via `innerHTML = ""` (runs.js
 line 96), so node-identity assertions can never hold. With the keyed
 renderList that clear is redundant; removing it would make the WIP
-tests pass. Left alone per the goal-03 ownership boundary.
+tests pass. Left alone per the WIP ownership boundary.
 
 ### Suggested next steps (conservative) — SUPERSEDED by Part 2b
 
@@ -214,7 +214,7 @@ tests pass. Left alone per the goal-03 ownership boundary.
   truncated formatting (`formatForMessage`) is mandatory.
 - **When a fix lands, re-run the full suite under the same cap and check
   the failure list against the WIP boundary.** The 2 remaining failures
-  were pre-existing goal-03 WIP mismatches, not regressions — verifying
+  were pre-existing WIP mismatches, not regressions — verifying
   that (stash the fix, re-run, compare) kept the commit honest.
 
 ## Files touched
@@ -225,6 +225,6 @@ tests pass. Left alone per the goal-03 ownership boundary.
   chats.
 - `investigations/jsdiag/` — diagnostic artifacts: README, heap snapshot,
   OOM report + console output, bounded repro script.
-- Working tree still has unrelated modifications from goal 03 work
+- Working tree still has unrelated modifications from the WIP work
   (chat.js, goals.js, runs.js, settings.js, chat.test.js, runs.test.js,
   GOAL.md, PROGRESS.md, goals/*.md) — NOT part of this fix, left alone.

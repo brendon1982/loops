@@ -39,4 +39,4 @@ Effort: trivial.
 
 ## Suggested goal slice
 Group the `clear()` + `metaLine` cleanups with the dom.js consistency
-sweep (goal 1 in INDEX.md).
+sweep (the first slice in INDEX.md).

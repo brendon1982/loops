@@ -1,4 +1,4 @@
-# Code tools registration demo (goal 43)
+# Code tools registration demo
 
 ## Registered tools
 

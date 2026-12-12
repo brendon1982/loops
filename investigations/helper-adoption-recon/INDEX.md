@@ -37,7 +37,7 @@ for reuse of the extracted helpers (`format.js`, `dom.js`,
    mechanical; do it first so later goals don't re-touch the same lines.
 
 2. **Relocate generic helpers out of board scope** (small; prerequisite
-   for goal 3's loadGuarded adoption).
+   for the loadGuarded adoption below).
    Move `createSeqTracker` and `loadGuarded` from board-helpers.js to
    dom.js (dom.js loads first — load-order safe), update the board
    consumers' comments, then adopt `loadGuarded` in runs.js
@@ -54,7 +54,7 @@ for reuse of the extracted helpers (`format.js`, `dom.js`,
    Generalize dom.js `renderList` (or add a `containerOf` option) so
    board.js `renderBoard`'s ~40-line hand-rolled keyed reconcile across
    five columns goes away. Subtlest algorithm in the codebase — design
-   and test carefully; schedule after goal 1 so the `_domKey` contract
+   and test carefully; schedule after the first slice so the `_domKey` contract
    isn't edited mid-sweep.
 
 5. **Cosmetic h() sweep** (small-to-medium churn; do last).

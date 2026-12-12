@@ -1,9 +1,9 @@
 # search-file-e2e — `search_file` end-to-end verification harness
 
-Companion to the Goal 40–43 `search_file` work (commits `49a9609`
+Companion to the `search_file` work (commits `49a9609`
 registration, `66a3801` intent signature, `2233400` prompt tuning +
 verification). This folder holds the throwaway harness used to verify
-Goal 43's end-to-end acceptance criteria against the live model
+the end-to-end acceptance criteria against the live model
 endpoint.
 
 ## Why this exists
@@ -20,7 +20,7 @@ The fix was a `search_file` tool that fuses locate-and-show into one
 call: literal-by-default matching with a `regex` flag, `context_lines`
 around each match (so the model sees the whole function body, not just
 the signature line), `max_matches` truncation, and directory recursion.
-See `tools/search_file.py` and the Goal 40–43 goal files in git history.
+See `tools/search_file.py` and the corresponding goal files in git history.
 
 ## What the harness does
 
@@ -32,7 +32,7 @@ pattern that previously caused the 70-step drift. It:
 
 1. Records every tool call via a `RecordingSink` (which tool, which
    step, what arguments).
-2. Checks the three Goal 43 acceptance criteria:
+2. Checks the three acceptance criteria:
    - the model reaches for `search_file` instead of grep/sed chains;
    - results include context lines (the function body, not just the
      match line);
@@ -60,7 +60,7 @@ files; it only reads `board.js` and prints observations.
 
 ## Status
 
-Throwaway. Kept as a record of how Goal 43 was verified and as a
+Throwaway. Kept as a record of how the acceptance criteria were verified and as a
 potential smoke test for future prompt/tool changes. If it starts
 drifting out of date (e.g. `wireStream` moves), update the `GOAL`
 constant's target function or delete the folder.

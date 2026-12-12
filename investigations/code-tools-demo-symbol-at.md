@@ -1,6 +1,6 @@
 # Demo: `code_symbol_at` against `ralphman/scheduler.py`
 
-Ran the new tool (goal 35) against real lines from
+Ran the new tool against real lines from
 `ralphman/scheduler.py` — one module-level line, one class-header line,
 and two lines inside methods (including a nested local function).
 

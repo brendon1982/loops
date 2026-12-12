@@ -45,4 +45,4 @@ wrapper that is fine but worth noting. Effort: trivial.
 
 ## Suggested goal slice
 The `clear()` + run-line `metaLine` items join the dom.js consistency
-sweep (goal 1 in INDEX.md).
+sweep (the first slice in INDEX.md).

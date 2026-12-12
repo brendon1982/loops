@@ -146,7 +146,7 @@
 }
 
 /* The role-label line: label on the left, per-message token readout
-   (goal 55) right-aligned on the same line. The readout stays on one
+   right-aligned on the same line. The readout stays on one
    line in a narrow pane: it never wraps, and the label shrinks
    before it does. */
 .chat-message-role-line {
@@ -306,7 +306,7 @@
 .chat-message-line.error { color: var(--danger); }
 .chat-message-line.warning { color: var(--warn); }
 
-/* Context meter in the chat header (goal 49): a compact "Context: 42k /
+/* Context meter in the chat header: a compact "Context: 42k /
    128k (33%)" readout. Hidden while usage is unknown (the hidden
    attribute, not a class — see the panels' hidden-attribute rule). The
    severity classes recolour the text as the window fills; the thresholds

@@ -336,7 +336,7 @@
   color: var(--text);
 }
 
-/* The Events tab (goal 43): the iteration rail sits above the events
+/* The Events tab: the iteration rail sits above the events
    thread inside a shared wrapper; the wrapper takes the flex sizing the
    events thread used to own. */
 .board-events-wrap {
@@ -428,7 +428,7 @@
   word-break: break-word;
 }
 
-/* The goal dialog's "Goal" tab (goal 42): body, progress,
+/* The goal dialog's "Goal" tab: body, progress,
    tags, links and comments. The container is a .board-dialog-section;
    the blocks stack inside it. */
 

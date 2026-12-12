@@ -50,7 +50,7 @@
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
-/* Drag-and-drop reordering (goal 71): draggable items show a grab
+/* Drag-and-drop reordering: draggable items show a grab
    cursor (board.css's .board-card[draggable] is the precedent), and the
    hovered drop slot carries a 2px accent indicator line above or below
    the item while a drag is in flight. */
@@ -62,7 +62,7 @@
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
 
-/* Events screen rows (goal 87): one compact summary line per row plus a
+/* Events screen rows: one compact summary line per row plus a
    click-toggled <pre> payload detail. The consumer cursors line sits
    under the queue panel header. */
 .events-cursors {
