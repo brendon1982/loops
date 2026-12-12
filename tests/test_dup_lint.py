@@ -1,4 +1,4 @@
-"""Tests for duplication_scout.py (the repo-wide duplication fingerprinter).
+"""Tests for dup_lint.py (the repo-wide duplication linter).
 
 These tests fingerprint small fixture trees and assert the grouping
 behaviour: known duplicates are found, distinct code is not, and the
@@ -13,7 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-import duplication_scout as ds
+import dup_lint as ds
 
 
 DUP_A = '''

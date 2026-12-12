@@ -352,7 +352,7 @@ Each test file prints `N passed, M failed`; the run ends with
 
 ### Code analysis
 
-`duplication_scout.py` fingerprints every Python file in the repo for
+`dup_lint.py` fingerprints every Python file in the repo for
 duplicated code, using two deterministic passes: a tree-sitter
 concrete-syntax-tree skeleton hash (structural clones) and a stdlib
 `ast` normalized-dump hash (semantic near-misses that differ only in
@@ -360,15 +360,15 @@ local naming). Functions whose fingerprints match are reported as
 duplicate groups with file and line ranges.
 
 ```bash
-python duplication_scout.py              # scan the repo, write findings
-python duplication_scout.py --json       # print the summary to stdout
-python duplication_scout.py --out DIR    # choose the output directory
+python dup_lint.py              # scan the repo, write findings
+python dup_lint.py --json       # print the summary to stdout
+python dup_lint.py --out DIR    # choose the output directory
 ```
 
-Output lands in `investigations/duplication-scout/` (gitignored; created
-on demand): `summary.json` (stats plus the top groups — read this
-first), `findings.jsonl` (one JSON object per duplicate group, ordered
-by size), and `SUMMARY.md` (human-readable). Both JSON files carry a
+Output lands in `.dup-lint/` at the repo root (gitignored; created on
+demand): `summary.json` (stats plus the top groups — read this first),
+`findings.jsonl` (one JSON object per duplicate group, ordered by
+size), and `SUMMARY.md` (human-readable). Both JSON files carry a
 `schema_version` field, and output is deterministic: the same code
 always produces the same hashes and ordering.
 
@@ -400,7 +400,7 @@ The client code is split into small modules under `ralphman/static/js/`
 | `tools/intent.py` | Intent signatures for semantic duplicate detection |
 | `tools/test_intent.py` | Intent-signature unit tests |
 | `run_tests.py` | Test runner: runs every Python and JS suite, times each, exits non-zero on failure. Launchers: `run_tests.cmd`, `./run_tests.sh` |
-| `duplication_scout.py` | Duplication fingerprinter (tree-sitter CST + stdlib AST passes); writes gitignored findings to `investigations/duplication-scout/` |
+| `dup_lint.py` | Duplication linter (tree-sitter CST + stdlib AST passes); writes gitignored findings to `.dup-lint/` |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/`. Frozen disaster-recovery path |
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI: goals, chat, board + scheduler, feeder, settings, logs |

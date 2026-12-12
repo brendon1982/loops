@@ -1,4 +1,4 @@
 __pycache__/
 .ralph/
 ralphman/data/
-investigations/duplication-scout/
+.dup-lint/

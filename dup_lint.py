@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Duplication scout: fingerprint Python files for duplicated code.
+"""Duplication lint: fingerprint Python files for duplicated code.
 
 Two passes, both deterministic:
 
@@ -15,7 +15,7 @@ Two passes, both deterministic:
 
 Output contract (for humans and agents alike)
 ---------------------------------------------
-By default the script writes into ``investigations/duplication-scout/``
+By default the script writes into ``.dup-lint/`` at the repo root
 (gitignored; created on demand):
 
 * ``summary.json``   — stats plus the top groups inline. Read this first.
@@ -32,9 +32,9 @@ disk. Exit code is 0 by default (findings are data, not failure);
 ``--fail-on-findings`` flips that for CI-style use.
 
 Usage:
-  python duplication_scout.py [root] [--min-tokens N] [--min-members N]
-  python duplication_scout.py --json
-  python duplication_scout.py --out DIR
+  python dup_lint.py [root] [--min-tokens N] [--min-members N]
+  python dup_lint.py --json
+  python dup_lint.py --out DIR
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent
-DEFAULT_OUT = REPO_ROOT / "investigations" / "duplication-scout"
+DEFAULT_OUT = REPO_ROOT / ".dup-lint"
 
 SCHEMA_VERSION = 1
 KEYWORDS = frozenset(keyword.kwlist) | {"True", "False", "None"}
