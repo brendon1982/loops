@@ -164,6 +164,13 @@ function createChatMessagesModule(deps) {
   // at the end and renderedFrom stays valid.
   function appendMessage(message) {
     if (!state.seqTracker.shouldProcess(message)) return;
+    // Goal 70: a compaction recorded before this tool bubble rendered
+    // is remembered in pendingCompactedIds; flag the message now so
+    // buildMessageNode renders the marker with the bubble.
+    if (message.role === "tool" && message.tool_call_id !== undefined
+        && pendingCompactedIds.has(message.tool_call_id)) {
+      message.compacted = true;
+    }
     state.allMessages.push(message);
     const div = buildMessageNode(message);
     // Stick-to-bottom: decide whether to follow *before* appending. The
@@ -189,6 +196,9 @@ function createChatMessagesModule(deps) {
     // refetch reuses the open() fetch), and live appends push onto this
     // array — mutating the caller's array would corrupt it.
     state.allMessages = messages.slice();
+    // Goal 70: the fetched record carries the authoritative ``compacted``
+    // flags, so the pre-render pending set is no longer needed.
+    pendingCompactedIds.clear();
     const start = Math.max(0, messages.length - CHAT_WINDOW_SIZE);
     state.renderedFrom = start;
     // Render the window directly instead of via appendMessage: the
@@ -207,6 +217,15 @@ function createChatMessagesModule(deps) {
     windowModule.attach();
   }
 
+  // Tool results compacted while their bubble had not rendered yet
+  // (goal 70): the compaction_recorded event can arrive before the
+  // tool message is appended (the message event is still in flight).
+  // The ids are remembered here so appendMessage can flag the message
+  // before it builds the node; the marker then renders with the bubble.
+  // Cleared on every full render / chat switch (the server's
+  // ``compacted`` flag is authoritative from then on).
+  const pendingCompactedIds = new Set();
+
   // Mark the tool results of one compaction in place (goal 69): flag
   // the matching messages in the retained transcript (state.allMessages)
   // so a later full re-render (reconnect / reconcile / chat open) stays
@@ -216,6 +235,7 @@ function createChatMessagesModule(deps) {
   function markCompactedToolCalls(toolCallIds) {
     const ids = new Set(toolCallIds || []);
     if (ids.size === 0) return;
+    for (const id of ids) pendingCompactedIds.add(id);
     for (const message of state.allMessages) {
       if (message.role === "tool" && ids.has(message.tool_call_id)) {
         message.compacted = true;

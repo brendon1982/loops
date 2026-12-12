@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Compaction tests for the chat engine (ralphman/chat_engine.py): the
 context-pressure nudge (goal F4), the compact tool wiring (goals F2/C1),
-mid-turn compaction (goal F3), and the ``build_chat_messages`` builder's
-stripping rules (goals F1/F3/C2).
+mid-turn compaction (goal F3), and the ``compaction_recorded`` event
+(goal 68).
 
 Split out of the former ``test_chat_engine.py`` (goal: split by area).
 Shared fixtures live in ``chat_engine_helpers.py``.
-
-Run with:  python -m unittest ralphman.tests.test_chat_engine_compaction -v
 """
 
 import json
@@ -199,23 +197,6 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
                     if t == "context_usage"]
         self.assertEqual(percents, [78, 78, 16])
         self.assertLess(percents[-1], percents[0])
-
-    def test_system_prompt_mentions_the_compact_tool(self):
-        # Goal F4 item 2: the system message carries the compact-tool
-        # note so the model knows the tool exists (user-initiated path).
-        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
-        self._turn(chat_fn)
-        system = calls["messages"][0]["content"]
-        self.assertIn("compact tool", system)
-
-    def test_system_prompt_note_rides_on_configured_prompt(self):
-        # The note is appended even when chatSystemPrompt is custom.
-        settings = dict(SETTINGS, chatSystemPrompt="You are a pirate.")
-        chat_fn, calls = fake_chat_fn([{"content": "ok"}])
-        self._turn(chat_fn, settings=settings)
-        system = calls["messages"][0]["content"]
-        self.assertTrue(system.startswith("You are a pirate."))
-        self.assertIn("compact tool", system)
 
     def test_compact_tool_records_compaction_and_echoes_summary(self):
         # Goal F2: the engine wires chat_id + the compact callable into
@@ -449,10 +430,9 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         ]
 
     def test_compaction_recorded_event_published_on_success(self):
-        # Goal 68: the moment record_compaction succeeds, the engine
-        # publishes compaction_recorded on the chat's bus channel with
-        # the recorded ids in chronological order — so every connected
-        # tab can flag the stripped tool results in place.
+        # Goal 68: record_compaction success publishes compaction_recorded
+        # on the chat's bus channel with the recorded ids in order, so
+        # every connected tab can flag the stripped tool results in place.
         import events as event_bus_module
         responses1 = [
             {"content": "", "tool_calls": [

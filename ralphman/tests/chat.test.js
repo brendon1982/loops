@@ -994,6 +994,84 @@ describe("Chat view", () => {
     expect(messages[2].hasClass("chat-message-compacted")).toBeFalsy();
   });
 
+  it("ignores compaction_recorded while no chat is selected", async () => {
+    // Goal 70 edge case: the event arrives before any chat is opened
+    // (state.selected is null). The guard must return cleanly — no
+    // crash — and the cache must stay untouched.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    ]);
+    await chat.refresh();
+    expect(chat.state.selected).toBeFalsy();
+    streamStub.emit("compaction_recorded", {
+      chatId: "c1", toolCallIds: ["call_1"],
+    });
+    expect(chat.state.allMessages).toHaveLength(0);
+  });
+
+  it("ignores compaction_recorded for a chat that is not selected", async () => {
+    // Goal 70 edge case: c1 is open, but the event names c2. The guard
+    // filters by chatId only; the open chat's cache stays untouched.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "tool", tool_call_id: "call_1",
+            content: "total 0" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    streamStub.emit("compaction_recorded", {
+      chatId: "c2", toolCallIds: ["call_1"],
+    });
+    const cached = chat.state.allMessages.find(
+      (m) => m.tool_call_id === "call_1");
+    expect(cached.compacted).toBeUndefined();
+    expect(messageDivs()[0].hasClass("chat-message-compacted")).toBeFalsy();
+  });
+
+  it("marks a tool bubble that renders after compaction_recorded", async () => {
+    // Goal 70 edge case: the event arrives BEFORE the tool bubble is
+    // rendered (the message is still in flight). The cache flag is set
+    // now, and the bubble carries the marker when it is appended later.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "list files" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(messageDivs()).toHaveLength(1);
+    // The event lands first: no bubble to mark yet, but the retained
+    // transcript must record the compaction.
+    streamStub.emit("compaction_recorded", {
+      chatId: "c1", toolCallIds: ["call_1"],
+    });
+    // The tool result arrives afterwards and renders already marked.
+    streamStub.emit("message", {
+      chatId: "c1", seq: 2, role: "tool", tool_call_id: "call_1",
+      content: "total 0",
+    });
+    const messages = messageDivs();
+    expect(messages).toHaveLength(2);
+    const bubble = messages[1];
+    expect(bubble.hasClass("chat-message-compacted")).toBeTruthy();
+    const markers = Array.from(bubble.children).filter(
+      (c) => c.hasClass("chat-message-compacted-marker"));
+    expect(markers).toHaveLength(1);
+    expect(markers[0].textContent).toBe("compacted");
+  });
+
   it("labels an assistant message with multiple tool calls only once", async () => {
     setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },

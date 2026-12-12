@@ -35,6 +35,14 @@ import coordinator as coordinator_module  # noqa: E402
 # Alias the coordinator's object so ``set_default_log`` below reaches
 # the coordinator's publishes (goal 32 handoff included).
 events_log = coordinator_module.events_log  # noqa: E402
+# ``coordinator/publishing.py``'s try-branch succeeds in tests (the
+# parent dir is importable), so it binds the package-qualified
+# ``ralphman.events_log`` module object, while this helper's
+# ``events_log`` alias (``coordinator_module.events_log``) and
+# ``board_api._common`` bind the *top-level* ``events_log`` object.
+# The two objects have separate ``_default_log`` globals, so the test
+# base must set the default on both (goal 70).
+_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
@@ -124,6 +132,12 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         # This module keeps the WAL default, so the log does too.
         self.log = events_log.EventLog(self.board_path)
         events_log.set_default_log(self.log)
+        # Goal 70: the package-qualified twin module (bound by
+        # ``coordinator/publishing.py``) needs the same default log,
+        # otherwise its publishes land in the real data/board.db and
+        # the consumer never sees them.
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(self.log)
         self.settings = {
             "reviewPipeline": [
                 {"name": "lint", "systemPrompt": "Check the lint."},
@@ -150,6 +164,8 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
     def tearDown(self):
         self.consumer.stop()
         events_log.set_default_log(None)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(None)
         self.coordinator.stop()
         super().tearDown()
 

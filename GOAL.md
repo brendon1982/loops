@@ -1,67 +1,49 @@
-# Goal 69: Mark compacted bubbles in place on the client
+# Goal 70: Verify live compacted markers end-to-end
 
-Depends on goal 68 (the `compaction_recorded` event). Bug context:
-after the compact tool runs, tool-result bubbles in the currently-open
-chat do not show the "compacted" marker until the user switches away
-and back, because the flag is only applied on full chat fetches while
-live SSE `message` events carry raw stored messages. This goal is the
-client half: handle the new event and update the existing bubbles in
-place — no full re-render.
+Depends on goals 68 and 69 (server event + client in-place marking).
+Integration verification for the live compacted-marker feature:
+confirm the markers appear live, survive re-renders, reach a second
+tab, and nothing regressed.
 
 ## Budget
 
-Maximum 10 iterations, 50 steps per iteration. This is a small,
-well-scoped change; do not spend iterations beyond the steps below.
+Maximum 10 iterations, 50 steps per iteration. This is a verification
+goal; most iterations should be spent tracing and testing, not
+rewriting.
 
-## Current behavior (read this first)
+## Checklist
 
-- `ralphman/static/js/events.js` — owns the SSE stream; `KNOWN_EVENTS`
-  lists the chat-stream event types. On (re)connect it refetches the
-  chat and dispatches a `reconnect` event.
-- `ralphman/static/js/chat-stream.js` — `wireStream()` subscribes to
-  stream events; every `message` event is appended via `appendMessage`
-  (deduped by seq). The `reconnect` handler calls `renderMessages`
-  (full rebuild).
-- `ralphman/static/js/chat-messages.js` — `appendMessage` renders tool
-  results as collapsible bubbles; when `message.compacted` is true it
-  adds the class `chat-message-compacted` and appends a
-  `chat-message-compacted-marker` div with text "compacted"
-  (~lines 121-130). `renderMessages` clears the thread and re-appends
-  everything (full rebuild, resets the seq tracker).
-- `ralphman/static/css/chat.css` (~line 179) styles the marker.
-
-## What to do
-
-1. Add `compaction_recorded` to `KNOWN_EVENTS` in events.js.
-2. Subscribe in `chat-stream.js::wireStream`: guard on
-   `state.selected === payload.chatId`.
-3. For each `toolCallId` in the payload, find the corresponding
-   rendered bubble and apply the same DOM treatment as the full-fetch
-   path in chat-messages.js (~lines 121-130): add class
-   `chat-message-compacted`, append a `chat-message-compacted-marker`
-   div with text "compacted". Idempotent: never add a second marker.
-4. You need a tool_call_id -> DOM node mapping. Check how
-   `appendMessage`/`buildCollapsibleBubble` build tool bubbles; if the
-   node carries no identifying data, add a `data-tool-call-id`
-   attribute when rendering tool messages.
-5. Also update the local message cache (the messages array backing the
-   open chat) by setting `compacted = true` on the matching messages,
-   so a later full re-render (reconnect / reconcile / chat open)
-   renders them consistently.
-6. Do NOT call `renderMessages` for this event — the whole point is
-   in-place updating without the clear-and-rebuild churn.
-
-## Tests
-
-- Extend `ralphman/tests/chat.test.js` (see the existing compacted-
-  marker test at ~line 907) with a case that dispatches a
-  `compaction_recorded` event and asserts: the marker appears on the
-  right bubble exactly once, and the local cache is updated.
-- Run the JS test suite before completing.
+1. Run the full Python test suite (ralphman/tests/) and the JS test
+   suite (ralphman/tests/chat.test.js and any other JS tests). All
+   green.
+2. Trace the end-to-end flow in code: compact tool call ->
+   `record_compaction` -> `compaction_recorded` published -> client
+   marks bubbles in place -> local cache updated -> subsequent full
+   re-render (reconnect / reconcile / chat open) shows the same
+   markers with no duplication or flicker.
+3. Confirm the event reaches a second tab: the publish goes through
+   the shared bus (not a per-connection emit), and the client guard
+   only filters by chatId, not by which tab initiated the turn.
+4. Confirm no regression of the existing behaviours:
+   - `ralphman/tests/test_chat_endpoints.py` (~line 223): get_chat
+     marks compacted messages.
+   - `ralphman/tests/chat.test.js` (~line 907): marker rendering on
+     full fetch.
+   Both still pass unchanged.
+5. Edge cases:
+   - Compaction recorded while the chat is NOT the selected chat: no
+     crash, cache stays consistent.
+   - Duplicate `compaction_recorded` delivery: idempotent marking.
+   - Event arrives before the tool bubble is rendered: the cache
+     update must cover it so the marker appears when the bubble is
+     later rendered.
+6. Fix anything found. If a fix touches code owned by goal 68 or 69,
+   note it in a comment on the relevant card/commit message.
 
 ## Definition of done
 
-- Markers appear live on the open chat the moment the event arrives.
-- No full re-render is triggered by the event; no duplicate markers on
-  repeated delivery.
-- Full test suite green; commit with a concise message.
+- All suites green.
+- The trace in step 2 verified line-by-line against the code.
+- Edge cases in step 5 each have a test or a documented manual
+  verification.
+- Commit with a concise message describing what was verified/fixed.
