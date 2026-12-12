@@ -99,6 +99,17 @@ class Settings:
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
     #: head+tail-cuts the record to this limit.
     progress_limit: int = 20000
+    #: Workspace-relative prompt files injected into the prompt as
+    #: guidance sections (``promptFiles``; ``shared/prompt_files.py``).
+    prompt_files: list[str] | None = None
+    #: Character cap per injected prompt file (``promptFileLimit``).
+    prompt_file_limit: int = 8000
+    #: Preamble line injected above the prompt-file sections
+    #: (``projectGuidanceHint``).
+    project_guidance_hint: str = (
+        "The following files contain project conventions. Follow them "
+        "when writing or editing code."
+    )
     #: Kanban board database the board tools operate on. ``None`` means
     #: the board tools resolve their default under the workspace
     #: (``<workspace>/ralphman/data/board.db``); the scheduler passes the
@@ -108,3 +119,5 @@ class Settings:
     def __post_init__(self):
         if self.search_skip_dirs is None:
             self.search_skip_dirs = sorted(SKIP_DIRS)
+        if self.prompt_files is None:
+            self.prompt_files = ["AGENTS.md"]

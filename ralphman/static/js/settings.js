@@ -22,6 +22,9 @@ function createSettingsModule(deps) {
     settingMaxSteps: byId("setting-max-steps"),
     settingProgressSteps: byId("setting-progress-steps"),
     settingProgressPromptLimit: byId("setting-progress-prompt-limit"),
+    settingPromptFiles: byId("setting-prompt-files"),
+    settingPromptFileLimit: byId("setting-prompt-file-limit"),
+    settingProjectGuidanceHint: byId("setting-project-guidance-hint"),
     settingCommandTimeout: byId("setting-command-timeout"),
     settingMaxOutput: byId("setting-max-output"),
     settingMaxTokens: byId("setting-max-tokens"),
@@ -75,6 +78,9 @@ function createSettingsModule(deps) {
     ["settingMaxSteps", "maxSteps", "number"],
     ["settingProgressSteps", "progressSteps", "number"],
     ["settingProgressPromptLimit", "progressPromptLimit", "number"],
+    ["settingPromptFiles", "promptFiles", "list"],
+    ["settingPromptFileLimit", "promptFileLimit", "number"],
+    ["settingProjectGuidanceHint", "projectGuidanceHint", "text"],
     ["settingCommandTimeout", "commandTimeout", "number"],
     ["settingMaxOutput", "maxOutput", "number"],
     ["settingMaxTokens", "maxTokens", "number"],
@@ -111,6 +117,11 @@ function createSettingsModule(deps) {
     el.settingMaxSteps.value = String(settings.maxSteps);
     el.settingProgressSteps.value = String(settings.progressSteps);
     el.settingProgressPromptLimit.value = String(settings.progressPromptLimit);
+    el.settingPromptFiles.value = Array.isArray(settings.promptFiles)
+      ? settings.promptFiles.join(", ")
+      : "";
+    el.settingPromptFileLimit.value = String(settings.promptFileLimit);
+    el.settingProjectGuidanceHint.value = settings.projectGuidanceHint || "";
     el.settingCommandTimeout.value = String(settings.commandTimeout);
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
@@ -374,6 +385,12 @@ function createSettingsModule(deps) {
       maxSteps: Number(el.settingMaxSteps.value),
       progressSteps: Number(el.settingProgressSteps.value),
       progressPromptLimit: Number(el.settingProgressPromptLimit.value),
+      promptFiles: el.settingPromptFiles.value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+      promptFileLimit: Number(el.settingPromptFileLimit.value),
+      projectGuidanceHint: el.settingProjectGuidanceHint.value.trim(),
       commandTimeout: Number(el.settingCommandTimeout.value),
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
@@ -431,6 +448,21 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.progressPromptLimit) || data.progressPromptLimit < 1000) {
       return "Progress prompt limit must be at least 1000.";
+    }
+    if (!Array.isArray(data.promptFiles)) {
+      return "Prompt files must be a list of workspace-relative paths.";
+    }
+    for (const entry of data.promptFiles) {
+      if (typeof entry !== "string" || !entry.trim()) {
+        return "Prompt files must be non-empty strings.";
+      }
+      if (entry.startsWith("/") || entry.startsWith("\\") || /^[A-Za-z]:/.test(entry)
+          || entry.split(/[\\/]/).includes("..")) {
+        return "Prompt files must be workspace-relative paths without '..' components.";
+      }
+    }
+    if (!Number.isInteger(data.promptFileLimit) || data.promptFileLimit < 1000) {
+      return "Prompt file limit must be at least 1000.";
     }
     if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
       return "Command timeout must be positive.";

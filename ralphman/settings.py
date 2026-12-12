@@ -99,6 +99,18 @@ DEFAULTS = {
     # has no counterpart — see ChannelParityTest in
     # ralphman/tests/test_settings.py).
     "progressPromptLimit": 20000,
+    # Prompt-file injection (goal 11): workspace-relative files whose
+    # contents are injected into the loop/chat prompts as guidance
+    # sections (``shared/prompt_files.py``; wiring is goal 12).
+    # ``promptFileLimit`` caps each file's injected characters;
+    # ``projectGuidanceHint`` is the preamble line injected above the
+    # file sections.
+    "promptFiles": ["AGENTS.md"],
+    "promptFileLimit": 8000,
+    "projectGuidanceHint": (
+        "The following files contain project conventions. Follow them "
+        "when writing or editing code."
+    ),
     # Chat-only board tool row limits (board_query / board_search are
     # never registered for the loops, so these have no CLI/loop
     # counterpart; see ChannelParityTest in ralphman/tests/test_settings.py).
@@ -261,7 +273,7 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
-               "searchLineMaxChars", "compactAtPercent")
+               "searchLineMaxChars", "compactAtPercent", "promptFileLimit")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -414,6 +426,26 @@ def validate_settings(data) -> dict:
         clean_dirs.append(item.strip())
     result["searchSkipDirs"] = clean_dirs
 
+    prompt_files = data.get("promptFiles", result["promptFiles"])
+    if not isinstance(prompt_files, list):
+        raise ValueError("Prompt files must be a list of workspace-relative paths.")
+    clean_prompt_files = []
+    for item in prompt_files:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("Prompt files must be non-empty strings.")
+        item = item.strip()
+        if (os.path.isabs(item) or item.startswith("/") or item.startswith("\\")
+                or ".." in item.replace("\\", "/").split("/")):
+            raise ValueError("Prompt files must be workspace-relative paths "
+                             "without '..' components.")
+        clean_prompt_files.append(item)
+    result["promptFiles"] = clean_prompt_files
+
+    guidance_hint = data.get("projectGuidanceHint", result["projectGuidanceHint"])
+    if not isinstance(guidance_hint, str):
+        raise ValueError("Project guidance hint must be a string.")
+    result["projectGuidanceHint"] = guidance_hint.strip()
+
     loop_prompt = data.get("loopPrompt", result["loopPrompt"])
     if not isinstance(loop_prompt, str):
         raise ValueError("Loop prompt must be a string.")
@@ -452,6 +484,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max edit hunks must be at least 1.")
     if result["progressPromptLimit"] < 1000:
         raise ValueError("Progress prompt limit must be at least 1000.")
+    if result["promptFileLimit"] < 1000:
+        raise ValueError("Prompt file limit must be at least 1000.")
     if result["interval"] < 0:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:

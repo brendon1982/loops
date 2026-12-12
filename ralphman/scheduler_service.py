@@ -104,6 +104,9 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         search_max_matches=int(data["searchMaxMatches"]),
         search_line_max_chars=int(data["searchLineMaxChars"]),
         progress_limit=int(data["progressPromptLimit"]),
+        prompt_files=list(data["promptFiles"]),
+        prompt_file_limit=int(data["promptFileLimit"]),
+        project_guidance_hint=data["projectGuidanceHint"],
         interval=float(data["interval"]),
         board_path=paths.BOARD_DB_FILE,
     )

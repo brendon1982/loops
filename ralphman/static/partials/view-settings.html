@@ -55,6 +55,16 @@
               <label for="setting-progress-prompt-limit">Progress prompt limit (chars)</label>
               <input id="setting-progress-prompt-limit" type="number" min="1000">
               <small class="hint">Character cap on the progress record injected into the prompt.</small>
+              <label for="setting-prompt-files">Prompt files</label>
+              <input id="setting-prompt-files" type="text"
+                     placeholder="AGENTS.md">
+              <small class="hint">Comma-separated workspace-relative files injected into the prompt as project guidance.</small>
+              <label for="setting-prompt-file-limit">Prompt file limit (chars)</label>
+              <input id="setting-prompt-file-limit" type="number" min="1000">
+              <small class="hint">Character cap per injected prompt file.</small>
+              <label for="setting-project-guidance-hint">Project guidance hint</label>
+              <input id="setting-project-guidance-hint" type="text">
+              <small class="hint">Preamble line injected above the prompt-file sections.</small>
             </section>
             <section class="settings-section">
               <h3>Loop prompt</h3>

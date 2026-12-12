@@ -100,6 +100,12 @@ def _build_loop_settings(settings: dict):
         search_max_matches=int(settings.get("searchMaxMatches", 20)),
         search_line_max_chars=int(settings.get("searchLineMaxChars", 500)),
         progress_limit=int(settings.get("progressPromptLimit", 20000)),
+        prompt_files=list(settings.get("promptFiles", ["AGENTS.md"])),
+        prompt_file_limit=int(settings.get("promptFileLimit", 8000)),
+        project_guidance_hint=settings.get(
+            "projectGuidanceHint",
+            "The following files contain project conventions. Follow them "
+            "when writing or editing code."),
         interval=float(settings.get("interval", 1)),
         board_path=board_path,
     )

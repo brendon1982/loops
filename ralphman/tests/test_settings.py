@@ -672,6 +672,14 @@ class ChannelParityTest(unittest.TestCase):
         # the parity check covers it in ``ralphman/settings.py``
         # (DEFAULTS + validation) and the engine ``Settings`` field.
         "progress_limit",
+        # ``prompt_files`` / ``prompt_file_limit`` / ``project_guidance_hint``
+        # (goal 11) are prompt-injection knobs consumed by the v2 engine
+        # path via ``shared/prompt_files.py`` (wiring is goal 12),
+        # following the ``progress_limit`` precedent: no CLI flag/env var
+        # is added; the parity check covers them in
+        # ``ralphman/settings.py`` (DEFAULTS + validation) and the engine
+        # ``Settings`` fields.
+        "prompt_files", "prompt_file_limit", "project_guidance_hint",
     }
 
     def test_expected_map_covers_all_settings_fields(self):
