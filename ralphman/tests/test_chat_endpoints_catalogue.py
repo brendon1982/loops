@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Unit tests for the chat catalogue endpoints in ralphman/server.py.
+
+Covers listing, creating, fetching (messages, turn flag, context usage,
+compaction markers) and deleting chats via ``/api/chats``.
+
+Split out of the former ``test_chat_endpoints.py``; shared fixtures live
+in ``chat_endpoints_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_chat_endpoints_catalogue -v
+"""
+
+import os
+import sys
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Importing the helper first sets up sys.path for the ralphman modules.
+from chat_endpoints_helpers import ChatEndpointsTest, _request, paths  # noqa: F401
+import chat_api  # noqa: E402,F401
+import chat_engine  # noqa: E402,F401
+
+
+class ChatCatalogueEndpointsTest(ChatEndpointsTest):
+
+    def test_list_chats_starts_empty(self):
+        status, body = _request(self.base + "/api/chats")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["chats"], [])
+
+    def test_create_chat_appears_in_list(self):
+        status, body = _request(self.base + "/api/chats", "POST",
+                                {"title": "First"})
+        self.assertEqual(status, 201)
+        chat_id = body["id"]
+        status, body = _request(self.base + "/api/chats")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["chats"]), 1)
+        self.assertEqual(body["chats"][0]["id"], chat_id)
+        self.assertEqual(body["chats"][0]["title"], "First")
+
+    def test_get_chat_returns_messages_oldest_first(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        paths.chat_store.add_message(chat_id, "user", "old")
+        paths.chat_store.add_message(chat_id, "assistant", "new")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual([m["content"] for m in body["messages"]],
+                         ["old", "new"])
+
+    def test_get_chat_includes_turn_running_flag(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # No turn running: the flag is false.
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertIs(body["turnRunning"], False)
+        # A turn running for the chat: the flag is true.
+        release = threading.Event()
+
+        def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
+            store.add_message(chat_id, "user", user_text)
+            while should_cancel is None or not should_cancel():
+                time.sleep(0.02)
+            raise chat_engine.TurnCancelled("cancelled")
+        chat_api.chat_engine.run_chat_turn = slow_turn
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            status, body = _request(self.base + "/api/chats/" + chat_id)
+            if body.get("turnRunning"):
+                break
+            time.sleep(0.02)
+        self.assertIs(body["turnRunning"], True)
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertIs(body["turnRunning"], False)
+
+    def test_get_chat_includes_latest_context_usage(self):
+        # Goal 49: the chat record carries the latest stored usage plus
+        # the configured context window, so the UI's context meter is
+        # correct after a refresh or an SSE reconnect.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # No messages yet: no usage key at all (the meter hides).
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertNotIn("contextUsage", body)
+        # An assistant message without usage does not produce one either.
+        paths.chat_store.add_message(chat_id, "user", "hi")
+        paths.chat_store.add_message(chat_id, "assistant", "hello")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertNotIn("contextUsage", body)
+        # The latest assistant message with usage wins, paired with the
+        # configured window (default 128000) and the same percent
+        # rounding the live context_usage event uses.
+        paths.chat_store.add_message(
+            chat_id, "assistant", "older",
+            usage={"prompt_tokens": 1000, "completion_tokens": 10,
+                   "total_tokens": 1010})
+        paths.chat_store.add_message(
+            chat_id, "assistant", "newer",
+            usage={"prompt_tokens": 42000, "completion_tokens": 300,
+                   "total_tokens": 42300})
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["contextUsage"], {
+            "promptTokens": 42000,
+            "completionTokens": 300,
+            "contextWindow": 128000,
+            "percent": 33,
+        })
+
+    def test_get_chat_marks_compacted_tool_messages(self):
+        # Goal F3: tool results whose tool_call_id was compacted carry
+        # a ``compacted`` flag so the UI can render a marker; the
+        # stored transcript stays whole and unflagged messages are
+        # untouched.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        paths.chat_store.add_message(chat_id, "user", "do the thing")
+        paths.chat_store.add_message(
+            chat_id, "tool", "result one", tool_call_id="call_1")
+        paths.chat_store.add_message(
+            chat_id, "tool", "result two", tool_call_id="call_2")
+        paths.chat_store.record_compaction(
+            chat_id, ["call_1"], "ran the thing")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        flags = {m["tool_call_id"]: m.get("compacted", False)
+                 for m in body["messages"] if m["role"] == "tool"}
+        self.assertEqual(flags, {"call_1": True, "call_2": False})
+        # The stored messages are unchanged: no flag was persisted.
+        stored = paths.chat_store.list_messages(chat_id)
+        self.assertNotIn("compacted", stored[1])
+
+    def test_get_unknown_chat_is_404(self):
+        status, body = _request(self.base + "/api/chats/nope")
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
+    def test_delete_chat_removes_it(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        status, _ = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 404)
+
+    def test_delete_chat_with_open_connection_removes_file(self):
+        """Deleting a chat whose database is open must still succeed.
+
+        The store caches connections; delete must close them first so the
+        file is not locked (which fails on Windows).
+        """
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # Open (and cache) a connection by reading the chat's messages.
+        paths.chat_store.list_messages(chat_id)
+        status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        path = os.path.join(self.tmpdir, "chats", "chat-%s.db" % chat_id)
+        self.assertFalse(os.path.exists(path))
+
+    def test_delete_unknown_chat_is_404(self):
+        status, _ = _request(self.base + "/api/chats/nope", "DELETE")
+        self.assertEqual(status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
