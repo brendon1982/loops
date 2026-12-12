@@ -35,6 +35,10 @@ const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 // ("card_event") on "card-<id>", and the pipeline run/step/proposal
 // events (goal 16) on "feature-<id>" (mirrored on "board" wrapped as
 // {type, data} so the board view reconciles without a second channel).
+// The server multiplexes the board base layer onto card-/feature-
+// connections: each board event arrives wrapped as
+// {channel: "board", type, data} (see sse.py), so one EventSource
+// carries the overlay plus the board base layer.
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
@@ -151,11 +155,14 @@ function createEventStream(deps) {
     if (chatId) connect();
   }
 
-  // Attach the stream to a board-scoped channel ("board" or "card-<id>").
-  // Only one channel can be open at a time, so switching channels
-  // re-creates the EventSource (the same discipline as attach()). The
-  // chat attachment is dropped: the single EventSource now carries the
-  // channel, and a later attach() must re-create it for the chat.
+  // Attach the stream to a board-scoped channel ("board", "card-<id>"
+  // or "feature-<id>"). The server multiplexes the board base layer
+  // onto card-/feature- connections, so the board view's overlay
+  // channel already carries the board base layer: board handlers and
+  // the card_event handler coexist on this one EventSource. Switching
+  // channels still re-creates the EventSource (the same discipline as
+  // attach()); the chat attachment is dropped, and a later attach()
+  // must re-create it for the chat.
   function attachChannel(channel) {
     if (state.kind === "channel" && state.channel === channel && state.source) return;
     close();
@@ -173,6 +180,9 @@ function createEventStream(deps) {
     // channel carries the chat-list events (goal 78). Both dispatch
     // through the same handler registry, so the chat view's
     // chat_reordered subscriber fires whichever channel is live.
+    // Board base-layer events on card-/feature- streams arrive wrapped
+    // as {channel: "board", type, data} under the event type itself;
+    // the board view unwraps them in its "board" handler.
     const eventTypes = channel === "chats"
       ? CHAT_CHANNEL_EVENTS
       : (channel === "board" ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)

@@ -512,7 +512,12 @@ function createBoardModule(deps) {
     if (!stream) return;
     // Board channel: feature/card lifecycle and system status. The server
     // is authoritative — every event triggers a refresh so the board
-    // always reflects the database, not the local mutation.
+    // always reflects the database, not the local mutation. On
+    // card-/feature- streams the server multiplexes the board base
+    // layer into the same connection, wrapping each board event as
+    // {channel: "board", type, data}; unwrap it so the handler sees the
+    // same shape on every channel (the live-update win: a card_moved
+    // refreshes the board even while the goal dialog is open).
     stream.subscribe("board", (payload) => {
       const type = payload && payload.type;
       const data = payload && payload.data;
@@ -542,8 +547,10 @@ function createBoardModule(deps) {
       refresh();
     });
     // Card channel: new goal-DB event rows for the selected goal. The
-    // channel is per-card, so every event belongs to the selected goal;
-    // dedupe by seq handles overlap with the paged replay.
+    // overlay is per-card, so every card_event belongs to the selected
+    // goal; dedupe by seq handles overlap with the paged replay. Board
+    // lifecycle events are NOT seq-deduped (they are not log rows on
+    // this channel) and stay that way.
     stream.subscribe("card_event", (event) => {
       if (!state.selectedGoal || !event) return;
       goalDialog.appendEvent(event);
@@ -577,9 +584,11 @@ function createBoardModule(deps) {
   // Attach the stream's channel for the current selection. The board
   // channel (feature/card lifecycle + system status) is the default;
   // the per-card channel follows the goal dialog and the per-feature
-  // pipeline channel (goal 16) follows the feature dialog. Only one
-  // channel can be open at a time, so the most specific selection wins;
-  // board-level events are reconciled by the periodic refresh instead.
+  // pipeline channel (goal 16) follows the feature dialog. The most
+  // specific selection wins, but the channel is no longer exclusive:
+  // the server multiplexes the board base layer onto card-/feature-
+  // connections, so board-level events keep arriving (and keep
+  // triggering refresh()) while a dialog is open.
   function attachStreams() {
     if (!stream) return;
     let channel = "board";
@@ -641,9 +650,8 @@ function createBoardModule(deps) {
       const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"
         && state.system.running));
-      // The periodic board refresh also keeps the iteration rail
-      // current (goal 43), covering iteration boundaries the SSE
-      // channel may have missed.
+      // The refresh also keeps the iteration rail current (goal 43),
+      // covering iteration boundaries the SSE channel may have missed.
       goalDialog.loadGoalIterations(state.selectedGoal);
     }
   }

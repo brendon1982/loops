@@ -141,11 +141,13 @@ function createChatModule(deps) {
     // Re-attach the shared event stream to the selected chat. The chat
     // view becomes active via nav.onShow("chat"), which calls refresh();
     // a board interaction may have replaced the single EventSource with a
-    // board channel stream, and without this re-attach the chat would
-    // stay deaf to its events until the user switched chats and back.
-    // attach() is a no-op when the chat stream is already live. With no
-    // chat selected, syncPanels() has already attached the global
-    // "chats" channel (goal 78), so nothing to do here.
+    // board channel stream (the board view's overlay channel, which the
+    // server multiplexes with the board base layer), and without this
+    // re-attach the chat would stay deaf to its events until the user
+    // switched chats and back. attach() is a no-op when the chat stream
+    // is already live. With no chat selected, syncPanels() has already
+    // attached the global "chats" channel (goal 78), so nothing to do
+    // here.
     if (stream && state.selected) stream.attach(state.selected);
   }
 

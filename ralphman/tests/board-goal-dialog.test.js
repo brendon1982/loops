@@ -224,6 +224,43 @@ it("appends live SSE card events and dedupes by seq", async () => {
   expect(dom.getElementById("goal-events").children).toHaveLength(3);
 });
 
+it("card_event rows still append to the dialog while board events keep arriving", async () => {
+  // The card channel is no longer exclusive: the server multiplexes the
+  // board base layer onto it, so board events and card_event rows share
+  // one stream. Both must work while the goal dialog is open.
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // A board base-layer event on the same stream triggers a board
+  // refresh and does not disturb the dialog's event list.
+  const before = fetchMock.calls.filter((c) => c.method === "GET"
+    && String(c.url).includes("/api/board/features")).length;
+  streamStub.emit("board", { type: "card_moved",
+    data: { card: Object.assign({}, FEATURES.features[1].cards[0],
+      { column: "todo" }) } });
+  await flush();
+  const after = fetchMock.calls.filter((c) => c.method === "GET"
+    && String(c.url).includes("/api/board/features")).length;
+  expect(after).toBe(before + 1);
+  expect(board.state.selectedGoal).toBe("g3");
+  // A card_event row still appends to the dialog (dedupe by seq keeps
+  // the overlap with the paged replay out).
+  streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
+    step: 3, payload: { name: "run_command", exit_code: 0, result: "ok" },
+    created: 102 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  streamStub.emit("card_event", { seq: 2, iteration: 1, kind: "tool_call",
+    step: 2, payload: { name: "run_command" }, created: 101 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+});
+
 it("attaches the card channel while a goal is selected and the board channel otherwise", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },

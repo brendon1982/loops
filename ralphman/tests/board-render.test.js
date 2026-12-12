@@ -333,6 +333,46 @@ it("a card_deleted event closes the goal dialog", async () => {
   expect(dom.getElementById("goal-dialog").hidden).toBeTruthy();
 });
 
+it("a board-channel event refreshes the board while the goal dialog is open", async () => {
+  // The server multiplexes the board base layer onto the card channel,
+  // so a board event (e.g. card_moved) arrives on the same stream the
+  // goal dialog's card_event rows use. The board handler must still
+  // fire refresh() — this is the live-update win over the old
+  // "one channel at a time" model.
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(streamStub.channels).toContain("card-g3");
+  const before = calls("GET", "/api/board/features").length;
+  streamStub.emit("board", { type: "card_moved",
+    data: { card: Object.assign({}, FEATURES.features[1].cards[0],
+      { column: "todo" }) } });
+  await flush();
+  expect(calls("GET", "/api/board/features").length).toBe(before + 1);
+  // The dialog stays open: the event is a move, not a delete.
+  expect(board.state.selectedGoal).toBe("g3");
+  expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
+});
+
+it("a multiplexed board base-layer event refreshes the board", async () => {
+  // On a card-/feature- connection the server wraps each board
+  // base-layer event as {channel: "board", type, data}. The board
+  // handler must reconcile it exactly like a plain board event.
+  setup();
+  await board.refresh();
+  const before = calls("GET", "/api/board/features").length;
+  streamStub.emit("board", { channel: "board", type: "feature_moved",
+    data: { feature: feature("f1", "running", "Draft feature", 1) } });
+  await flush();
+  expect(calls("GET", "/api/board/features").length).toBe(before + 1);
+});
+
 it("a scheduler_status event updates the system controls", async () => {
   setup();
   await board.refresh();
