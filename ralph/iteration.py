@@ -162,6 +162,7 @@ def run_iteration(
                 }
             )
             blocked_commands: list[str] = []
+            blocked_targets: list[str | None] = []
             stuck_info: IterationResult | None = None
 
             for call in calls:
@@ -185,9 +186,8 @@ def run_iteration(
                         arguments = json.loads(raw_arguments or "{}")
                         if not isinstance(arguments, dict):
                             raise ValueError("arguments must be a JSON object")
-                        command = tool_metadata(name, arguments).get(
-                            "label", name
-                        )
+                        metadata = tool_metadata(name, arguments)
+                        command = metadata.get("label", name)
                     except (json.JSONDecodeError, ValueError) as exc:
                         result = f"error: tool arguments are not valid JSON: {exc}"
                         exit_code = None
@@ -248,6 +248,12 @@ def run_iteration(
                             else:
                                 state.blocked_count += 1
                                 blocked_commands.append(command)
+                                # Carry the target file (when the call
+                                # has one) into the reflection so it can
+                                # name the concrete better action.
+                                blocked_targets.append(
+                                    str(metadata.get("path") or "") or None
+                                )
                                 print(
                                     f"[ralph]   step {step}: duplicate blocked: {command}"
                                 )
@@ -374,7 +380,12 @@ def run_iteration(
                 messages.append(
                     {
                         "role": "user",
-                        "content": reflection_message(blocked_commands[0]),
+                        "content": reflection_message(
+                            blocked_commands[0],
+                            target=next(
+                                (t for t in blocked_targets if t), None
+                            ),
+                        ),
                     }
                 )
                 append_jsonl(

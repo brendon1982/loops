@@ -31,17 +31,40 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         # The tool list reaches the model through the API's tools
         # parameter, not the prompt: the default prompt must mention
         # tool *classes* but never specific tool names or counts
-        # (enumerating names goes stale as the registry grows). The one
-        # exception is ``chat_rename``: the rename sentence must
-        # point the agent at the sanctioned rename path.
+        # (enumerating names goes stale as the registry grows). The
+        # exceptions are the sanctioned guidance paths: ``chat_rename``
+        # (the rename sentence) and the file/code tools the tool-guidance
+        # paragraphs point the agent at (goal: reword the chat prompt to
+        # match the loop prompt's tool guidance).
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
-        for name in ("run_command", "read_file", "write_file", "edit_file",
-                     "goal_list", "goal_read", "goal_create",
+        for name in ("goal_list", "goal_read", "goal_create",
                      "board_query", "board_search", "feature_create"):
             self.assertNotIn(name, prompt)
         self.assertIn("tools", prompt)
-        # The rename sentence names chat_rename and nothing else.
+        # The rename sentence names chat_rename.
         self.assertIn("chat_rename", prompt)
+
+    def test_default_system_prompt_carries_tree_sitter_tool_guidance(self):
+        # The reworded default prompt names the Tree-sitter code tools
+        # and the fragmented-read rule (goal: reword the chat system
+        # prompt to match the loop prompt's tool guidance).
+        prompt = chat_engine.CHAT_SYSTEM_PROMPT
+        for name in ("code_outline", "code_symbol_at", "code_find_def",
+                     "code_find_node", "code_edit_node"):
+            self.assertIn(name, prompt)
+        # The fragmented-read rule: whole region in one read_file call.
+        self.assertIn("read_file(path, start_line, end_line)", prompt)
+        self.assertIn("whole region", prompt)
+        # The existing search_file-over-grep guidance and the 2-3-search
+        # rule survive the reword.
+        self.assertIn("search_file", prompt)
+        self.assertIn("grep/sed", prompt)
+        self.assertIn("2-3 searches", prompt)
+        # The chat-specific parts stay: the tool inventory sentence and
+        # the chat_rename note.
+        self.assertIn("RalphMan chat", prompt)
+        self.assertIn("shared task board", prompt)
+        self.assertIn("current chat's title", prompt.lower())
 
     def test_default_prompt_is_single_sourced_from_settings_defaults(self):
         # ``defaults.py`` owns the default chat system prompt text; the

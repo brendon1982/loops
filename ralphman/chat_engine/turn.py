@@ -231,6 +231,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             })
             _add("assistant", content, tool_calls=tool_calls, usage=usage)
             blocked_commands: list = []
+            blocked_targets: list = []
             stop_requested = False
             for call in tool_calls:
                 if should_cancel():
@@ -247,8 +248,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     result = "error: tool arguments are not valid JSON: %s" % exc
                 else:
                     try:
-                        label = tool_metadata(name, arguments).get("label", name)
+                        metadata = tool_metadata(name, arguments)
+                        label = metadata.get("label", name)
                     except Exception:  # noqa: BLE001 - label is cosmetic
+                        metadata = {}
                         label = name
                     key = command_key(name, arguments,
                                       shell_kind=shell_kind)
@@ -272,6 +275,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             state.blocked_count += 1
                             duplicate_states[key] = state
                             blocked_commands.append(label)
+                            # The ladder knows the target file from the
+                            # call arguments; carry it into the
+                            # reflection so it can name the concrete
+                            # better action (goal: tool-aware
+                            # reflection).
+                            blocked_targets.append(
+                                str(metadata.get("path") or "") or None)
                     else:
                         tool_kwargs = {}
                         # Chat context for the ``chat_rename`` tool
@@ -378,7 +388,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": reply}
             if blocked_commands:
-                reflection = chat_reflection_message(blocked_commands[0])
+                reflection = chat_reflection_message(
+                    blocked_commands[0],
+                    target=next((t for t in blocked_targets if t), None))
                 messages.append({"role": "user", "content": reflection})
                 _add("user", reflection)
                 reflected = True

@@ -109,7 +109,16 @@ in this phase. Only update the progress record and reply with the summary.
 Do not start new work in this phase."""
 
 
-def reflection_message(command: str) -> str:
+def reflection_message(command: str, target: str | None = None) -> str:
+    """Stuck reflection for the loop.
+
+    ``target`` (optional) is the blocked call's target file, as reported
+    by the duplicate ladder's call metadata (``tools/intent/signature.py``
+    feeds the ladder; the caller passes ``metadata.get("path")``). When
+    the blocked intent is a read/search on a file, the reflection names
+    the concrete better action instead of only asking for "a different
+    action".
+    """
     return f"""You are stuck. You have run this command repeatedly and received the
 same result:
 
@@ -118,16 +127,41 @@ same result:
 Do not run it again. Before your next tool call:
 1. State in one sentence why the result is not progress.
 2. Name one different action.
-3. If no different action can work, record the blocker with
+{target_hint(target)}3. If no different action can work, record the blocker with
    `progress_update` and output <promise>BLOCKED</promise>."""
 
 
-def chat_reflection_message(command: str) -> str:
+def target_hint(target: str | None) -> str:
+    """Tool-aware hint line for a reflection message.
+
+    When the blocked intent targeted a file (the duplicate ladder knows
+    the target from the call arguments), name the concrete better
+    actions: read the whole region in one ``read_file`` call, or use the
+    Tree-sitter code tools. Returns an empty string when no target is
+    known, so callers can interpolate it unconditionally.
+    """
+    if not target:
+        return ""
+    return (
+        "   If the blocked call was a read or search on a file, the "
+        "concrete better action is: read the whole region in one "
+        f"`read_file` call (path={target}, with start_line/end_line), "
+        "or use `code_outline` / `code_symbol_at` to understand the "
+        "file structurally instead of re-reading fragments.\n"
+    )
+
+
+def chat_reflection_message(command: str, target: str | None = None) -> str:
     """Reflection injected into a chat turn after a duplicate block.
 
     Chat-specific: unlike the loop's :func:`reflection_message` it must
     not reference PROGRESS.md or the promise markers; it asks the model
     to try a different action or answer the user without tools.
+
+    ``target`` (optional) is the blocked call's target file, taken from
+    the duplicate ladder's call metadata (see :func:`target_hint`); when
+    present the reflection names the concrete better action for a
+    blocked read/search instead of only "a genuinely different action".
     """
     return f"""You are repeating yourself. This tool call has produced the same
 result multiple times and was blocked:
@@ -137,6 +171,6 @@ result multiple times and was blocked:
 Do not run it again. Instead:
 1. Try a genuinely different action (a different command, a different
    file or line range, or a different approach to the problem).
-2. If no different action can help, answer the user directly in plain
+{target_hint(target)}2. If no different action can help, answer the user directly in plain
    text without any tool call, explaining what you found and what is
    blocking you."""

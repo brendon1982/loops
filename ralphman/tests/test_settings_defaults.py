@@ -33,6 +33,19 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["interval"], 1)
         self.assertIn("RalphMan chat", defaults["chatSystemPrompt"])
 
+    def test_chat_system_prompt_default_carries_tool_guidance(self):
+        # The reworded default chat prompt names the Tree-sitter code
+        # tools and the fragmented-read rule (goal: reword the chat
+        # system prompt to match the loop prompt's tool guidance).
+        prompt = loop_settings.default_settings()["chatSystemPrompt"]
+        for name in ("code_outline", "code_symbol_at", "code_find_def",
+                     "code_find_node", "code_edit_node"):
+            self.assertIn(name, prompt)
+        self.assertIn("read_file(path, start_line, end_line)", prompt)
+        self.assertIn("whole region", prompt)
+        self.assertIn("search_file", prompt)
+        self.assertIn("2-3 searches", prompt)
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)

@@ -75,6 +75,32 @@ class ChatEngineDuplicateLadderTest(ChatEngineTestCase):
         self.assertEqual(len(user_messages), 3)
         self.assertIn("You are repeating yourself", user_messages[1]["content"])
 
+    def test_reflection_names_better_action_for_blocked_read(self):
+        # A blocked read intent on a file produces a reflection that
+        # names the concrete better action (read_file with the target
+        # path, code_outline / code_symbol_at) instead of only asking
+        # for "a genuinely different action".
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call%d" % i,
+                "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "notes.md", '
+                                          '"start_line": 10, '
+                                          '"end_line": 20}'},
+            }]} for i in range(3)
+        ] + [{"content": "ok"}]
+        chat_fn, _ = fake_chat_fn(responses)
+        self._turn(chat_fn)
+        user_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "user"]
+        reflection = user_messages[1]["content"]
+        self.assertIn("You are repeating yourself", reflection)
+        self.assertIn("read_file", reflection)
+        self.assertIn("notes.md", reflection)
+        self.assertIn("code_outline", reflection)
+        self.assertIn("code_symbol_at", reflection)
+
     def test_duplicate_state_resets_between_turns(self):
         # The same command in two separate turns must not be blocked.
         responses = [

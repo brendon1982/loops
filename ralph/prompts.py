@@ -86,7 +86,22 @@ Do not run it again. Instead:
    blocking you."""
 
 
-def reflection_message(command: str) -> str:
+def reflection_message(command: str, target: str | None = None) -> str:
+    """Stuck reflection for the loop.
+
+    ``target`` (optional) is the blocked call's target file, as reported
+    by the duplicate ladder's call metadata. When the blocked intent is
+    a read/search on a file, the reflection names the concrete better
+    action instead of only asking for "a different action".
+    """
+    hint = ""
+    if target:
+        hint = (
+            "   If the blocked call was a read or search on a file, the "
+            "concrete better action is: read the whole region in one "
+            f"`read_file` call (path={target}, with start_line/end_line) "
+            "instead of re-reading fragments.\n"
+        )
     return f"""You are stuck. You have run this command repeatedly and received the
 same result:
 
@@ -95,5 +110,5 @@ same result:
 Do not run it again. Before your next tool call:
 1. State in one sentence why the result is not progress.
 2. Name one different action.
-3. If no different action can work, write the blocker to PROGRESS.md
+{hint}3. If no different action can work, write the blocker to PROGRESS.md
    and output <promise>BLOCKED</promise>."""
