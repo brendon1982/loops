@@ -1,83 +1,59 @@
-# Goal 63: Extract the settings validation-test helper in settings.test.js
+# Goal 64: Consolidate code-tools name resolution into tools/code/defs.py
 
-`dup_lint.py` flagged 16 near-identical test blocks in
-`ralphman/tests/settings.test.js` (the "rejects ..." validation tests,
-lines ~655-880). Each block follows the same shape:
+`dup_lint.py` flagged `_definition_name()` and `_qualified_name()` as
+byte-identical across four files:
 
-```js
-it("rejects <field> below <n>", async () => {
-  setup();
-  await mod.refresh();
-  el.<settingEl>.value = "<bad value>";
-  const ok = await mod.save();
-  expect(ok).toBe(false);
-  expect(el.settingsMessage.textContent).toContain("<expected message>");
-  // some also assert no POST was made:
-  const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-  expect(saveCall).toBeFalsy();
-});
-```
+- `tools/code/defs.py` (`definition_name`, `qualified_name`)
+- `tools/code/ts_adapter.py` (`_definition_name`, `_qualified_name`)
+- `tools/code_outline.py` (`_definition_name`, `_qualified_name`)
+- `tools/code_symbol_at.py` (`_definition_name`, `_qualified_name`)
 
-The only things that vary between blocks are: the setting element, the
-bad value, the expected error-message substring, and whether the
-no-POST assertion is present. This is genuine duplication worth
-extracting — unlike the api.js endpoint wrappers, which are intentional
-API surface.
+`defs.py` is the natural shared home (it already exports the public
+`definition_name` / `qualified_name`). The other three carry private
+copies that were never migrated. This goal makes them all consume
+`defs.py`.
+
+## Budget
+
+Maximum 10 iterations, 50 steps per iteration. The change is small and
+mechanical; do not spend iterations on anything beyond the steps below.
 
 ## What to do
 
-### 1. Add a helper near the top of the test file (after `setup`/`flush`)
+### 1. Verify the copies are truly identical
 
-```js
-async function expectRejected(settingEl, badValue, expectedMessage,
-                              { noPost = false } = {}) {
-  setup();
-  await mod.refresh();
-  el[settingEl].value = badValue;
-  const ok = await mod.save();
-  expect(ok).toBe(false);
-  expect(el.settingsMessage.textContent).toContain(expectedMessage);
-  if (noPost) {
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  }
-}
-```
+Diff the four pairs. They should match modulo the leading underscore
+and docstring wording. If any pair differs in behavior, stop and report
+instead of merging — a behavior difference means the copies diverged
+for a reason.
 
-Adjust the signature to whatever the file's existing conventions
-suggest (naming, whether `setup()` takes args, etc.). Keep the helper
-small and obvious — it is test scaffolding, not production code.
+### 2. Update the three consumers
 
-### 2. Convert the 16 flagged blocks to use the helper
+In `ts_adapter.py`, `code_outline.py`, and `code_symbol_at.py`:
 
-Each becomes a one-liner-ish call, e.g.:
-
-```js
-it("rejects a max tokens below 1", async () => {
-  await expectRejected("settingMaxTokens", "0", "Max tokens");
-});
-```
-
-Convert only the blocks that match the shape exactly. Leave alone any
-"rejects" test that does extra work (e.g. the pipeline-step tests that
-click buttons and dispatch input events, or tests that assert payload
-contents) — those are not duplicates of this shape.
+- Delete the local `_definition_name` / `_qualified_name` definitions.
+- Import from `tools.code.defs` instead. Prefer importing the public
+  names (`definition_name`, `qualified_name`) and updating call sites;
+  if a module's tests or other code reference the underscore names,
+  keep thin aliases (`_definition_name = definition_name`) rather than
+  changing call sites broadly.
+- Watch for import cycles: `ts_adapter.py` is imported by `defs.py`
+  (for `node_text`). If importing `defs` from `ts_adapter` creates a
+  cycle, move `node_text` (or the name-resolution helpers) to break
+  it — the smallest move that keeps every existing import path working.
 
 ### 3. Verify
 
-- Run the JS suite: `node ralphman/tests/run-all.js` (or the settings
-  test file alone if the harness supports it). All settings tests must
-  pass, with the same count as before — no tests removed or skipped.
-- Run `python dup_lint.py` and confirm the 16-member group is gone
-  (or shrunk to the genuinely-different leftovers).
-- Run the full Python suite (`python run_tests.py --python-only`) to
-  confirm nothing else regressed.
+- Run the code-tools tests first (narrowest): the `tests/test_code_tools_*`
+  modules and `tools/test_tools.py`.
+- Run the full Python suite: `python run_tests.py --python-only`.
+- Run `python dup_lint.py` and confirm the four-member groups for
+  `qualified_name` / `definition_name` are gone.
 
 ## Constraints
 
-- Pure refactor of test code: no behavior changes, no assertion
-  weakening. The same validations must still be exercised.
-- Do not touch production code (`ralphman/static/js/settings.js` or
-  friends) — this goal is test-only.
-- Keep the helper's name and shape consistent with the file's existing
-  test helpers.
+- Pure refactor: no behavior changes, no API changes. Every existing
+  import path (`from tools.code_outline import ...` etc.) must keep
+  working.
+- Test count unchanged; all tests must pass.
+- Do not touch `tools/code/defs.py`'s public signatures.

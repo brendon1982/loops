@@ -38,9 +38,9 @@ from tools.code import (
     get_tree,
     language_for_path,
     node_range,
-    node_text,
     parse_errors,
 )
+from tools.code.defs import definition_name, qualified_name
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
@@ -91,61 +91,6 @@ def _kind_label(node_type: str, spec):
         if ts_type == node_type:
             return label
     return None
-
-
-def _definition_name(node):
-    """Return the simple name of a definition node, or None.
-
-    Go's ``type_declaration`` has no ``name`` field of its own: the
-    name lives on the nested ``type_spec`` child, so descend into it
-    before giving up.
-    """
-    name_node = node.child_by_field_name("name")
-    if name_node is None and node.type == "type_declaration":
-        for child in node.named_children:
-            if child.type == "type_spec":
-                name_node = child.child_by_field_name("name")
-                if name_node is not None:
-                    break
-    if name_node is None:
-        return None
-    return node_text(name_node)
-
-
-def _receiver_type(node):
-    """Return the receiver type name of a Go method, or None."""
-    if node.type != "method_declaration":
-        return None
-    receiver = node.child_by_field_name("receiver")
-    if receiver is None:
-        return None
-    for param in receiver.named_children:
-        type_node = param.child_by_field_name("type")
-        if type_node is not None:
-            return node_text(type_node)
-    return None
-
-
-def _qualified_name(node, definition_types):
-    """Build the ``::``-joined chain of enclosing definition names.
-
-    Go methods are prefixed with their receiver type (e.g.
-    ``Greeter::Greet``), since Go has no enclosing class to nest them
-    in.
-    """
-    parts = []
-    current = node
-    while current is not None:
-        if current.type in definition_types:
-            name = _definition_name(current)
-            if name is not None:
-                parts.append(name)
-            if current.type == "method_declaration":
-                recv = _receiver_type(current)
-                if recv is not None:
-                    parts.append(recv)
-        current = current.parent
-    return "::".join(reversed(parts))
 
 
 def _enclosing_definitions(root, line, definition_types):
@@ -266,13 +211,13 @@ def code_symbol_at(
 
     lines.append(f"line {line} is inside:")
     for depth, node in enumerate(chain):
-        name = _definition_name(node)
+        name = definition_name(node)
         if name is None:
             continue
         kind = _kind_label(node.type, spec)
         if kind is None:
             continue
-        qual = _qualified_name(node, definition_types)
+        qual = qualified_name(node, definition_types)
         if kind == "function" and "::" in qual:
             kind = "method"
         start, end = node_range(node)

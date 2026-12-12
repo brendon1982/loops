@@ -1,31 +1,55 @@
-# Goal 63: Extract settings validation-test helper — COMPLETE
+# Progress — Goal 64: Consolidate code-tools name resolution into tools/code/defs.py
 
-## What was done
+## Iteration 1 — COMPLETE (all work done, ready to commit)
 
-- Added `expectRejected(settingEl, badValue, expectedMessage, { noPost })`
-  helper inside the `describe("Settings view")` block in
-  `ralphman/tests/settings.test.js`, right after the `afterEach` hook.
-  It performs setup → refresh → set bad value → save → assert `false` +
-  error message, with an optional no-POST assertion.
-- Converted the 16 blocks flagged by `dup_lint.py` (group hash
-  `567537d6e308fac0`, lines ~655-877) to one-liner calls of the helper:
-  base URL, max output, max tokens, context window, poll interval, kill
-  grace timeout, taskkill timeout, max write size, max edit hunks, board
-  query limit, board search limit, search context lines, search max
-  matches, search line max chars, progress prompt limit, compact at
-  percent.
-- Left the 4-member group (`5efb125ed2805c03`: max pipeline rounds,
-  empty loop prompt, progress steps, chat duplicate stop) alone — those
-  blocks include the no-POST assertion and were not part of the flagged
-  16-member group; converting them was optional and they remain valid.
-  (The helper supports `noPost` if a future pass wants them converted.)
-- No production code touched; no assertions weakened.
+### What was done
 
-## Verification
+1. **Verified the copies are identical.** Diffed `_definition_name` /
+   `_qualified_name` (and `_receiver_type`) across `ts_adapter.py`,
+   `code_outline.py`, and `code_symbol_at.py` against `defs.py`'s
+   public `definition_name` / `qualified_name` / `receiver_type`.
+   Bodies match modulo the leading underscore and docstring wording;
+   no behavior differences.
 
-- `node ralphman/tests/run-all.js`: 18/18 files passed; settings.test.js
-  67 passed / 0 failed — identical count to pre-refactor (verified via
-  git stash comparison).
-- `python dup_lint.py`: the 16-member group `567537d6e308fac0` (and its
-  shape-pass twin `a95c7c484e88d620`) is gone.
-- `python run_tests.py --python-only`: VERDICT PASS, 1825 tests, 0 failures.
+2. **Updated the three consumers:**
+   - `tools/code/ts_adapter.py`: deleted `_definition_name`,
+     `_receiver_type`, `_qualified_name`. `_all_handles` and
+     `resolve_handle` now import `definition_name` / `qualified_name`
+     from `tools.code.defs` **inside the function bodies** to break the
+     import cycle (`defs.py` imports `node_text` from `ts_adapter` at
+     module load). `_iter_definitions` kept locally (it differs from
+     `defs.iter_definitions`: no decorated-definition unwrapping —
+     preserved as-is since it's not one of the flagged duplicates).
+   - `tools/code_outline.py`: deleted the three private helpers, added
+     `from tools.code.defs import definition_name, qualified_name`,
+     updated call sites in `_collect_entries`, removed the now-unused
+     `node_text` import.
+   - `tools/code_symbol_at.py`: same treatment; call sites in
+     `code_symbol_at()` updated, unused `node_text` import removed.
+   - No tests or other code referenced the underscore names, so no
+     aliases were needed.
+
+3. **Verified:**
+   - `python -m unittest discover -s tests -p "test_code_tools_*.py"`:
+     244 tests, OK.
+   - `python run_tests.py --python-only`: PASS — 139 modules, 1825
+     tests, 0 failures.
+   - `python dup_lint.py`: the four-member duplicate groups for
+     `definition_name` / `qualified_name` are gone. The only remaining
+     findings.jsonl match is test function *names* containing
+     "qualified_name" in `test_code_tools_find_def.py` (unrelated).
+
+### Current state
+
+- All changes are in the working tree, uncommitted:
+  `tools/code/ts_adapter.py`, `tools/code_outline.py`,
+  `tools/code_symbol_at.py` (plus pre-existing GOAL.md/PROGRESS.md and
+  a deleted `goals/goal-64-*.md` file that was already staged for
+  deletion in the working tree).
+- Goal is fully achieved and verified.
+
+### Next step
+
+- Commit all workspace changes with a concise message (e.g. "Consolidate
+  code-tools name resolution into tools/code/defs.py") and output
+  `<promise>COMPLETE</promise>`.
