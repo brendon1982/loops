@@ -48,8 +48,9 @@
   deletion in the working tree).
 - Goal is fully achieved and verified.
 
-### Next step
+### Final iteration
 
-- Commit all workspace changes with a concise message (e.g. "Consolidate
-  code-tools name resolution into tools/code/defs.py") and output
-  `<promise>COMPLETE</promise>`.
+- Re-verified: code-tools tests (244, OK), full suite (1825 tests,
+  PASS), dup_lint (no definition_name/qualified_name duplicate groups).
+- Committed as `4f0e85b` "Consolidate code-tools name resolution into
+  tools/code/defs.py". Goal complete.
