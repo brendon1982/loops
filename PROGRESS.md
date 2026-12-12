@@ -54,8 +54,5 @@ COMPLETE — implementation, tests, and full suite green.
 
 ## Next step
 
-Commit all workspace changes with a concise message (e.g. "Goal 17:
-round-aware consolidation + coordinator-enforced condensation"), then
-output the completion marker. Note: the workspace also carries the
-feeder's GOAL.md swap and the deleted `goals/17-*.md` card — include
-them in the commit as the goal-completion bookkeeping.
+None — committed as 3258b6c (all workspace changes, including the
+feeder's GOAL.md swap and the deleted goal card).
