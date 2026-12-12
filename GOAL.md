@@ -1,27 +1,22 @@
-# Goal: Split ralphman/board_api.py into route groups
+# Goal: Split ralphman/tests/test_chat_engine.py
 
-`ralphman/board_api.py` is 1,344 lines and has grown 143% since the last
-audit. Split it into route-group modules so no single file exceeds ~500
-lines.
+`ralphman/tests/test_chat_engine.py` is 1,407 lines with 56 tests. Split it
+into per-area test modules, each under ~500 lines.
 
 ## Steps
 
-1. Read `ralphman/board_api.py` fully and inventory its routes/endpoints,
-   grouping them by domain (e.g. board cards, features, goals, pipeline,
-   tags/links/comments, misc).
-2. Check how the app registers routes (Flask blueprint? FastAPI router?
-   plain functions?) with `search_file` for how `board_api` is imported.
-3. Split into a `ralphman/board_api/` package (or sibling modules) with one
-   module per route group, keeping the public registration entry point
-   working unchanged.
-4. Update imports across the repo.
-5. Run `ralphman/tests/test_board_api.py` and any other tests touching the
-   API; all must pass.
-6. Verify no new module exceeds 500 lines.
+1. Read the file in chunks; inventory the tests and shared fixtures.
+2. Group tests by area of `ralphman/chat_engine.py` (e.g. turn handling,
+   context/compaction, tool dispatch, streaming, settings resolution —
+   adjust to what the tests actually cover).
+3. Move shared fixtures into a `conftest.py` or helper module, matching
+   the repo's existing test conventions.
+4. Distribute the tests; keep test names unchanged.
+5. Delete the original file once everything is moved.
+6. Run the chat-related tests and confirm the same count passes as before.
 7. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- Pure refactor: identical HTTP behavior, identical route paths and
-  payloads.
-- All existing tests must pass unchanged.
+- Pure refactor: same tests, same assertions, no behavior changes.
+- Test count unchanged; nothing skipped or deleted.
