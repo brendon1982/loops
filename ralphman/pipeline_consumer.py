@@ -49,12 +49,14 @@ try:
     from ralphman import events_log
     from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
+    from events_log.contract import ContractError, decode_feature_reviewable
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import events_log
     from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from threaded_service import ThreadedService
+    from events_log.contract import ContractError, decode_feature_reviewable
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "pipeline-consumer"
@@ -115,16 +117,19 @@ class PipelineConsumer(ThreadedService):
     def _handle_event(self, row: dict) -> str:
         """Run the pipeline for one event; return the goal-85 outcome.
 
-        ``ignored``: the row carries no ``featureId`` (a malformed job
-        is never this consumer's work). ``handled``: the run finished
-        (or was a no-op — the coordinator's status check). ``failed``:
-        the run raised — the loop retries the row. Goal 24 failure
-        semantics live in the coordinator's run itself; a crash
+        ``ignored``: the row violates the message contract (goal 91 —
+        a malformed job is never this consumer's work; the rejection is
+        logged with the row's ids by the decoder). ``handled``: the run
+        finished (or was a no-op — the coordinator's status check).
+        ``failed``: the run raised — the loop retries the row. Goal 24
+        failure semantics live in the coordinator's run itself; a crash
         mid-run is goal 33's replay problem.
         """
-        payload = row.get("payload") or {}
-        feature_id = payload.get("featureId") or payload.get("id")
-        if not feature_id:
+        try:
+            # Goal 91: decode through the contract instead of guessing
+            # at the payload shape.
+            feature_id = decode_feature_reviewable(row)
+        except ContractError:
             return IGNORED
         try:
             self._run_pipeline(feature_id)

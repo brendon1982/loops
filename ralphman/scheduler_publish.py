@@ -10,8 +10,10 @@ from __future__ import annotations
 
 try:
     import events_log
+    from events_log import contract
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    events_log = None
+    events_log = None  # type: ignore[assignment]
+    contract = None  # type: ignore[assignment]
 
 
 def publish_card_moved(store, card_id: str) -> None:
@@ -42,8 +44,9 @@ def publish_card_moved(store, card_id: str) -> None:
         return
     try:
         card = store.get_card(card_id)
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.BOARD_CHANNEL, "card_moved",
-                           {"card": card, "type": "card_moved"})
+                           contract.make_card_moved(card))
     except Exception:  # noqa: BLE001 - publishing is best-effort
         # Goal 77: best-effort stays, but log so a failed publish is
         # findable. The logger lives in ``scheduler`` (same subsystem).
@@ -65,7 +68,8 @@ def _publish_goal_transition(card_id: str) -> None:
         return
     try:
         events_log.publish_transition(
-            events_log.GOAL_TRANSITION_TOPIC, {"cardId": card_id})
+            events_log.GOAL_TRANSITION_TOPIC,
+            contract.make_goal_transition(card_id))
     except Exception:  # noqa: BLE001 - publishing is best-effort
         from scheduler import logger
         logger.debug("goal transition publish failed for card %s",

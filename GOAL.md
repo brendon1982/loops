@@ -1,95 +1,107 @@
-# Goal 89 — Board render hardening + client-side error logging
+# Goal 91 — Durable queue contract: one shared model, enforced in the test run
 
 ## Context
 
-A user hit this in the board UI when selecting a card:
+Goal 85 (landed, `7fb8129`) gave the durable queue message parity (the
+event type is now persisted with the row) and an explicit ack contract.
+What it did **not** do is write the *message contract* down in one
+place. Today the shape of an events-log payload lives in two private
+assumptions:
 
-```
-Failed to execute 'appendChild' on 'Node': parameter 1 is not of type 'Node'.
-```
+- **Producers** (`board_api/_common.py`, `scheduler_publish.py`,
+  `events_log/store.py::publish_transition`) each build a payload dict
+  by hand.
+- **Consumers** (`watch_dispatcher/core.py`, `chat_consumer.py`,
+  `pipeline_consumer.py`) each decode the payload and guess at its
+  shape (`payload.get("type")`, `payload["card"]`, ...).
 
-shown bottom-left via `setMessage(err.message, "error")` into `#board-message`
-(`view-board.html`). The browser console showed **nothing** — the failure
-happened in a render path whose catch blocks discard the stack trace, and the
-event dispatcher's `console.error` (`events.js:71`) only fires for SSE event
-handlers, not for render/refresh paths.
-
-Root-cause candidates (all share the same weakness — guards check falsy, not
-`instanceof Node`):
-
-- `board-goal-dialog.js:73-76` and `:109-110` — `buildEventNode(...)` result
-  appended to `el.goalEvents` with only a falsy guard.
-- `board-pipeline.js:320-330` — `appendPipelineEvent` same pattern.
-- `board-helpers.js` `buildEventNode` / `buildToolCallBubble` /
-  `buildEventWrapper` — any builder can return a non-node (or throw
-  mid-construction) on an unexpected payload shape.
-- `dom.js` `h()` (`:26-46`) — appends any non-null child without checking it
-  is a Node; a builder returning a string/object instead of a node produces
-  exactly this DOMException.
+Nothing forces the two sides to agree. That is exactly how the
+board-channel bug (goal 82) happened: the producer published
+`{"card": ...}` with no `type`, the consumer looked for
+`payload["type"]`, and the mismatch was a silent no-op. Python has no
+runtime type enforcement, but it *can* express the contract and
+*can* enforce it in the test run — this goal does both.
 
 ## What to do
 
-### 1. Harden the append sites
+### 1. One shared contract module
 
-- Add a small shared helper (e.g. `isNode(value)` in `dom.js` or
-  `board-helpers.js`): `value instanceof Node`.
-- Guard every `appendChild` of a *builder-produced* value:
-  - `board-goal-dialog.js:73-76`, `:109-110`
-  - `board-pipeline.js:320-330` (`appendPipelineEvent`)
-  - `dom.js` `h()` child loop — skip (and warn-log) non-Node children instead
-    of throwing.
-- On a rejected value: log the failure (see §2) and skip the append — one bad
-  event must not kill the whole dialog render.
+Create `ralphman/events_log/contract.py` (or extend the package) that
+defines the event shape **once**, as the single source of truth both
+sides import:
 
-### 2. Client-side error logging (the missing piece)
+- A `TypedDict` (or frozen dataclass + `to_dict`/`from_dict`) per event
+  kind that crosses the queue: at minimum the board-channel card and
+  feature events, the goal/feature transition topics, and the
+  chat-classify / feature-reviewable topics. Each carries the fields
+  consumers actually read (`type`, `card`/`feature`, `data`, ...).
+- Helper constructors for producers (`make_card_moved(card) -> ...`)
+  and a validator/decoder for consumers (`decode_event(row) -> ...`
+  that raises on a shape mismatch rather than returning a partial
+  dict).
+- The module docstring states the contract in prose: what every event
+  must carry, and that consumers must decode through the helper.
 
-The console was empty because nothing logs render failures. Add:
+### 2. Couple producers and consumers to it
 
-- A `logClientError(context, err)` helper (in `dom.js` or a new small module)
-  that does `console.error("[board] " + context, err)` — full stack trace,
-  always.
-- Call it from every `catch (err) { setMessage(err.message, "error") }` site
-  in `board.js` (lines ~400-490, ~633, ~691) and the dialog/pipeline modules,
-  with a context string naming the operation (e.g. `"board refresh"`,
-  `"goal dialog render"`, `"pipeline render"`).
-- Keep the user-facing message as-is (one line, no stack in the UI); the
-  stack goes to the console only.
+- Producers build payloads through the contract's constructors instead
+  of hand-rolled dicts.
+- Consumers decode through the contract's validator instead of
+  `payload.get(...)` guessing. A mismatch raises — which the goal 85
+  ack contract already turns into a `failed` outcome (retry, then
+  dead-letter), so a shape violation is now loud, not silent.
+- Keep the change behavior-preserving: the same events go on the wire;
+  only the construction/decoding path changes.
 
-### 3. Message improvements
+### 3. Enforce it in the test run
 
-- When a render error is caught, include a short hint in the board message,
-  e.g. `setMessage("Render failed: " + err.message + " (see console)", "error")`
-  — or keep the message and rely on the console log; either is fine, but the
-  user must be able to connect the two.
-- Ensure `setMessage("")` clears the error state on the next successful
-  render (already the pattern at `board.js:400,462,474` — verify the new
-  catch paths don't leave a stale error banner after a successful retry).
+Two complementary enforcement layers, both running as part of the
+existing suite:
+
+- **(a) Shape tests** — a `test_events_contract.py` that, for every
+  event kind, publishes a representative event through the real
+  producer path and asserts the consumer-side decoder accepts it and
+  reads the expected fields. This is the cheapest enforcement and
+  would have caught the goal 82 bug on day one. Add a negative case:
+  a malformed payload (missing `type`, wrong shape) is rejected by the
+  decoder.
+- **(b) Static typing check** — add `mypy` to `requirements.txt` and a
+  guardrail test (following the `tests/test_file_size_guardrail.py`
+  pattern) that runs mypy over the contract module and its coupled
+  producers/consumers, failing the suite on a type error. If mypy is
+  too heavy for the whole repo, scope it to `events_log/contract.py`
+  and the files that import it. Document the scope chosen.
+
+The guardrail test must **hard-fail when mypy is not installed** —
+this is NOT a graceful-skip case. The repo already depends on
+third-party packages via `requirements.txt` (e.g. tree-sitter), so a
+checkout without `pip install -r requirements.txt` is already
+unsupported; a missing mypy is the same class of misconfiguration and
+must be surfaced, not silently skipped. The failure message must name
+the fix (`pip install -r requirements.txt`). Unlike the js suite (node
+is an optional external tool), mypy is a declared project dependency,
+so its absence is a setup error, not an environmental limitation.
 
 ## Constraints
 
-- No behavior change for well-formed events — the guards only reject
-  non-Node values that would have thrown anyway.
-- Do not delete or weaken existing tests.
-- Keep files under the 500-line limit (AGENTS.md); `board-goal-dialog.js` is
-  ~700 lines — if your edits push it further, prefer extracting a cohesive
-  helper module over adding lines.
-- Vanilla JS only, no build step, no new dependencies.
-
-## Tests
-
-- Unit tests (if the repo has a JS test harness; otherwise Python-side tests
-  that exercise the server payloads that produced the bad shape):
-  - `h()` with a non-Node child does not throw and logs.
-  - `appendPipelineEvent` / goal-dialog event append with a builder returning
-    a non-node skips the append and logs.
-- Manual verification note in the commit message: select a card whose
-  pipeline was interrupted by a server restart (the scenario that triggered
-  this) and confirm no DOMException banner and a console stack trace if any
-  render path fails.
+- Behavior-preserving: no change to what events are published or how
+  consumers act on them — only the construction/decoding path.
+- Do not change the in-memory bus message shape (SSE clients depend on
+  it).
+- Do not weaken or delete existing tests; goal 85's ack-contract tests
+  must keep passing.
+- Keep touched files under the 500-line limit (AGENTS.md); extract a
+  cohesive module if the contract pushes a file over.
+- Follow the failure-logging discipline (goal 77): a decoder rejection
+  logs with the identifying ids before raising.
 
 ## Done when
 
-- No `appendChild` of a builder-produced value can throw a DOMException.
-- Every render-failure catch logs a full stack trace to the console with a
-  context string.
-- Full test suite green; commit with a concise message.
+- One module defines the queue's message contract; producers and
+  consumers both import it; no side hand-rolls the payload shape.
+- Shape tests pass for every event kind, including a negative case.
+- The mypy guardrail test runs in the suite and hard-fails when mypy
+  is absent (naming `pip install -r requirements.txt` as the fix) or
+  when a contract violation is found.
+- Full suite green. Commit with a concise message naming both
+  enforcement layers.

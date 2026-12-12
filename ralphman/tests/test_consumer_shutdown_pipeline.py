@@ -58,9 +58,11 @@ class PipelineCancelTest(ConsumerShutdownTestBase):
         # Kick off the pipeline: the feature moves to ``reviewing`` and
         # the consumer picks the event up and starts the run.
         self.coordinator.set_feature_status(feature["id"], "reviewing")
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.FEATURE_REVIEWABLE_TOPIC,
                            events_log.FEATURE_REVIEWABLE_TOPIC,
-                           {"featureId": feature["id"]})
+                           events_log.contract.make_feature_reviewable(
+                               feature["id"], None))
         self.assertTrue(self.wait_for(
             lambda: self.coordinator.current_feature_id == feature["id"]))
         # Shutdown while the agent run is in flight.
@@ -169,9 +171,11 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
             self.chat_consumer.start()
             self.assertTrue(self.wait_for(
                 lambda: self.chat_consumer.is_running))
+            # Goal 91: the payload shape comes from the contract module.
             events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                                events_log.CHAT_CLASSIFY_TOPIC,
-                               {"chatId": chat_id})
+                               events_log.contract.make_chat_classify(
+                                   chat_id))
             self.assertTrue(self.wait_for(lambda: entered.is_set()))
             # Shutdown while the classification job is in flight: the
             # bounded drain expires (the in-flight model call holds the
@@ -216,9 +220,10 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
         # event stays un-acked, so a restart re-reads it (at-least-once).
         chat_id = self.make_chat()
         self.chat_store.add_message(chat_id, "user", "hello")
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
-                           {"chatId": chat_id})
+                           events_log.contract.make_chat_classify(chat_id))
         self.chat_consumer.start()
         self.assertTrue(self.wait_for(
             lambda: self.chat_consumer.is_running))

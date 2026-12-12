@@ -58,8 +58,11 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         # durable event is published, then shutdown lands before the
         # consumer thread evaluates it.
         self.store.move_card(card["id"], "done", reason="scheduler")
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.GOAL_TRANSITION_TOPIC,
-                           "goal.transition", {"cardId": card["id"]})
+                           "goal.transition",
+                           events_log.contract.make_goal_transition(
+                               card["id"]))
         self.assertTrue(self.wait_for(lambda: entered.is_set()))
         self.dispatcher.stop(timeout=2.0)
         gate.set()
@@ -97,8 +100,11 @@ class DispatcherDrainTest(ConsumerShutdownTestBase):
         self.dispatcher.start()
         self.assertTrue(self.wait_for(lambda: self.dispatcher.is_running))
         self.store.move_card(card["id"], "done", reason="scheduler")
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.GOAL_TRANSITION_TOPIC,
-                           "goal.transition", {"cardId": card["id"]})
+                           "goal.transition",
+                           events_log.contract.make_goal_transition(
+                               card["id"]))
         self.assertTrue(self.wait_for(
             lambda: self.subscription(sub_id)["status"] == "fired"))
         started = time.monotonic()

@@ -275,9 +275,10 @@ class ChatClassifierTest(unittest.TestCase):
             return {"content": "Once Only"}
 
         chat_classifier._test_chat_fn = fake_chat
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
-                           {"chatId": chat_id})
+                           events_log.contract.make_chat_classify(chat_id))
         # Two consumers, each with its own cursor, both read the job.
         first = self._make_consumer()
         second = self._make_consumer()
@@ -310,9 +311,10 @@ class ChatClassifierTest(unittest.TestCase):
             return {"content": "Once Only"}
 
         chat_classifier._test_chat_fn = fake_chat
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
-                           {"chatId": chat_id})
+                           events_log.contract.make_chat_classify(chat_id))
         consumer = self._make_consumer()
         # The job runs but the ack never lands (crash before ack): the
         # cursor stays behind, so the event is re-read after restart.

@@ -55,6 +55,7 @@ try:
     from ralphman import events_log
     from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
+    from events_log.contract import ContractError, decode_chat_classify
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,6 +63,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import events_log
     from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from threaded_service import ThreadedService
+    from events_log.contract import ContractError, decode_chat_classify
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "chat-consumer"
@@ -130,15 +132,18 @@ class ChatConsumer(ThreadedService):
     def _handle_event(self, row: dict) -> str:
         """Classify one ``chat.classify`` event; return the goal-85 outcome.
 
-        ``ignored``: the row carries no ``chatId`` (a malformed job is
-        never this consumer's work). ``handled``: the job ran (or was
-        skipped by the claim guard, or exhausted its attempts and
-        released the claim — a later turn re-enqueues). ``failed``: the
-        classification raised — the loop retries the row.
+        ``ignored``: the row violates the message contract (goal 91 —
+        a malformed job is never this consumer's work; the rejection is
+        logged with the row's ids by the decoder). ``handled``: the job
+        ran (or was skipped by the claim guard, or exhausted its
+        attempts and released the claim — a later turn re-enqueues).
+        ``failed``: the classification raised — the loop retries the row.
         """
-        payload = row.get("payload") or {}
-        chat_id = payload.get("chatId") or payload.get("id")
-        if not chat_id:
+        try:
+            # Goal 91: decode through the contract instead of guessing
+            # at the payload shape.
+            chat_id = decode_chat_classify(row)
+        except ContractError:
             return IGNORED
         try:
             self._classify(chat_id)

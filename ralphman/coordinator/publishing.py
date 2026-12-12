@@ -12,9 +12,11 @@ from __future__ import annotations
 try:
     from ralphman import board_api as board_api_module
     from ralphman import events_log
+    from events_log import contract
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board_api as board_api_module
     import events_log
+    from events_log import contract
 
 from .constants import PIPELINE_INTERRUPTED_EVENT, RECOVERY_ERROR
 
@@ -66,12 +68,12 @@ def publish_reviewable(feature_id: str, card: dict) -> None:
     scheduler.
     """
     try:
+        # Goal 91: the payload shape comes from the contract module.
         events_log.publish(
             events_log.FEATURE_REVIEWABLE_TOPIC,
             events_log.FEATURE_REVIEWABLE_TOPIC,
-            {"type": events_log.FEATURE_REVIEWABLE_TOPIC,
-             "featureId": feature_id,
-             "cardId": card.get("id")})
+            contract.make_feature_reviewable(feature_id,
+                                             card.get("id")))
     except Exception:  # noqa: BLE001 - the hook must not raise
         pass
 
@@ -86,13 +88,9 @@ def publish_interrupted(feature_id: str, run: dict) -> None:
     subscription. Best-effort: recovery must never die because the
     publish hiccuped.
     """
-    payload = {
-        "type": PIPELINE_INTERRUPTED_EVENT,
-        "featureId": feature_id,
-        "runId": run["id"],
-        "round": run.get("round"),
-        "outcome": RECOVERY_ERROR,
-    }
+    # Goal 91: the payload shape comes from the contract module.
+    payload = contract.make_pipeline_interrupted(
+        feature_id, run["id"], run.get("round"), RECOVERY_ERROR)
     try:
         # Publish directly on the durable log (the feature channel
         # plus the board channel, the ``{type, data}``
@@ -104,9 +102,9 @@ def publish_interrupted(feature_id: str, run: dict) -> None:
         events_log.publish(
             events_log.FEATURE_CHANNEL_PREFIX + feature_id,
             PIPELINE_INTERRUPTED_EVENT, payload)
+        mirror = contract.make_board_mirror(PIPELINE_INTERRUPTED_EVENT,
+                                            payload)
         events_log.publish(
-            events_log.BOARD_CHANNEL, PIPELINE_INTERRUPTED_EVENT,
-            {"type": PIPELINE_INTERRUPTED_EVENT,
-             "data": payload})
+            events_log.BOARD_CHANNEL, PIPELINE_INTERRUPTED_EVENT, mirror)
     except Exception:  # noqa: BLE001 - recovery never dies here
         pass

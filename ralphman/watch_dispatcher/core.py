@@ -78,11 +78,10 @@ from __future__ import annotations
 import logging
 
 from ._common import (
-    _CARD_EVENTS,
-    _FEATURE_EVENTS,
     CONSUMER_NAME,
     POLL_INTERVAL,
     STOP_GRACE_TIMEOUT,
+    contract,
     events_log,
     turn_manager_module,
 )
@@ -227,41 +226,33 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
         the payload stamp is the fallback for pre-migration rows.
         """
         channel = row.get("channel")
-        payload = row.get("payload") or {}
         try:
             if channel == events_log.BOARD_CHANNEL:
-                event_type = row.get("type") or payload.get("type") or ""
-                if event_type in _CARD_EVENTS:
-                    card = payload.get("card") or {}
-                    card_id = card.get("id") or payload.get("cardId")
-                    if card_id:
-                        self.evaluate_goal(card_id)
-                        return HANDLED
-                elif event_type in _FEATURE_EVENTS:
-                    feature = payload.get("feature") or {}
-                    feature_id = feature.get("id") or payload.get("featureId")
-                    if feature_id:
-                        self.evaluate_feature(feature_id)
-                        return HANDLED
+                # Goal 91: decode through the contract — a shape
+                # violation raises (logged with the row's ids) and the
+                # goal-85 loop turns it into a retry/dead-letter.
+                event_type = contract.board_event_type(row)
+                if contract.is_card_event(event_type):
+                    self.evaluate_goal(
+                        contract.decode_board_card_id(row))
+                    return HANDLED
+                if contract.is_feature_event(event_type):
+                    self.evaluate_feature(
+                        contract.decode_board_feature_id(row))
+                    return HANDLED
                 return IGNORED
             if channel == events_log.GOAL_TRANSITION_TOPIC:
-                card_id = payload.get("cardId") or payload.get("id")
-                if card_id:
-                    self.evaluate_goal(card_id)
-                    return HANDLED
-                return IGNORED
+                self.evaluate_goal(
+                    contract.decode_transition(row, "cardId"))
+                return HANDLED
             if channel == events_log.FEATURE_TRANSITION_TOPIC:
-                feature_id = payload.get("featureId") or payload.get("id")
-                if feature_id:
-                    self.evaluate_feature(feature_id)
-                    return HANDLED
-                return IGNORED
+                self.evaluate_feature(
+                    contract.decode_transition(row, "featureId"))
+                return HANDLED
             if channel == events_log.PIPELINE_FINISHED_TOPIC:
-                feature_id = payload.get("featureId") or payload.get("id")
-                if feature_id:
-                    self.evaluate_feature(feature_id)
-                    return HANDLED
-                return IGNORED
+                self.evaluate_feature(
+                    contract.decode_transition(row, "featureId"))
+                return HANDLED
         except Exception:
             logger.error("watch dispatcher: evaluation of seq %s raised",
                          row.get("seq"), exc_info=True)

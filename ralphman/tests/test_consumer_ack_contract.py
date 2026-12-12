@@ -242,9 +242,11 @@ class ChatConsumerAckContractTests(unittest.TestCase):
             calls.append(chat_id)
             raise RuntimeError("classifier down")
 
+        # Goal 91: the payload shape comes from the contract module.
         self.log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                          events_log.CHAT_CLASSIFY_TOPIC,
-                         {"chatId": "chat-1"}, bus=None)
+                         events_log.contract.make_chat_classify("chat-1"),
+                         bus=None)
         consumer = self._consumer(classify)
         name = chat_consumer.CONSUMER_NAME
         # Passes 1..MAX_FAILURES-1: retried, cursor stays put.

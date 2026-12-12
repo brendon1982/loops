@@ -108,6 +108,9 @@ API change — everything below is re-exported here):
 * :mod:`events_log.default` — the process-wide default log and the
   module-level :func:`publish` / :func:`read_events` / :func:`ack`
   helpers.
+* :mod:`events_log.contract` — the message contract (goal 91): the
+  payload shapes, the producer constructors, and the consumer-side
+  decoder, re-exported here.
 
 Usage::
 
@@ -132,6 +135,30 @@ from .constants import (
     PIPELINE_FINISHED_TOPIC,
     PRUNE_INTERVAL_SECONDS,
     RETENTION_DAYS,
+)
+from .contract import (
+    ContractError,
+    board_event_type,
+    decode_board_card_id,
+    decode_board_feature_id,
+    decode_chat_classify,
+    decode_event,
+    decode_feature_reviewable,
+    decode_transition,
+    is_card_event,
+    is_feature_event,
+    make_board_mirror,
+    make_card_event,
+    make_card_id_event,
+    make_card_moved,
+    make_chat_classify,
+    make_feature_event,
+    make_feature_id_event,
+    make_feature_reviewable,
+    make_feature_transition,
+    make_goal_transition,
+    make_pipeline_finished,
+    make_pipeline_interrupted,
 )
 from .default import (
     ack,
@@ -163,4 +190,27 @@ __all__ = [
     "BOARD_CHANNEL",
     "FEATURE_CHANNEL_PREFIX",
     "PRUNE_INTERVAL_SECONDS",
+    # The message contract (goal 91): one shape, both sides.
+    "ContractError",
+    "decode_event",
+    "decode_chat_classify",
+    "decode_feature_reviewable",
+    "decode_transition",
+    "decode_board_card_id",
+    "decode_board_feature_id",
+    "board_event_type",
+    "is_card_event",
+    "is_feature_event",
+    "make_board_mirror",
+    "make_card_event",
+    "make_card_id_event",
+    "make_card_moved",
+    "make_chat_classify",
+    "make_feature_event",
+    "make_feature_id_event",
+    "make_feature_reviewable",
+    "make_feature_transition",
+    "make_goal_transition",
+    "make_pipeline_finished",
+    "make_pipeline_interrupted",
 ]

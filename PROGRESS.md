@@ -1,56 +1,43 @@
-# Progress — Goal 90: Isolate test logging from the production server log
+# Progress — Goal 91 (durable queue contract) — COMPLETE
 
-## Iteration 2 — COMPLETE
+## Done
 
-### Mechanism chosen: option (a) — redirect, don't suppress
+1. **Contract module** (`ralphman/events_log/contract.py`): TypedDicts per
+   event kind, `make_*` producer constructors, `ContractError`, consumer-side
+   `decode_event` (raises on shape mismatch, logs with seq/channel/ids first
+   per goal 77) plus per-consumer helpers. Re-exported from
+   `events_log/__init__.py`.
+2. **Producers coupled** (payloads via contract constructors):
+   `board_api/_common.py`, `scheduler_publish.py`, `coordinator/publishing.py`,
+   `chat_classifier.py`.
+3. **Consumers coupled** (decode via contract): `watch_dispatcher/core.py`
+   (ContractError -> FAILED -> retry/dead-letter), `chat_consumer.py` /
+   `pipeline_consumer.py` (ContractError -> IGNORED, preserving "malformed
+   job is acked").
+4. **Shape tests** (`ralphman/tests/test_events_contract.py`, 22 tests):
+   every event kind round-trips through the real producer path -> decoder;
+   negative cases rejected with ContractError; rejection logged with
+   identifying ids; consumer outcomes verified.
+5. **mypy guardrail** (`tests/test_mypy_contract_guardrail.py`): runs
+   `python -m mypy --follow-imports=skip --ignore-missing-imports` over the
+   contract module + its 7 coupled producers/consumers. HARD-FAILS when mypy
+   is absent (message names `pip install -r requirements.txt`) — not a
+   graceful skip. Scope choice documented in the test docstring (full-repo
+   mypy explodes on legacy dual-import/mixin patterns). `mypy==2.4.1` added
+   to `requirements.txt`.
+6. **Fixed tests that hand-rolled payloads** (they now use the contract
+   constructors, per the goal's "no side hand-rolls the payload shape"):
+   `test_chat_classifier.py` (2 sites), `test_consumer_ack_contract.py`
+   (1 site), `test_consumer_shutdown_dispatcher.py` (2 sites),
+   `test_consumer_shutdown_pipeline.py` (3 sites). These were the 4 module
+   failures in the first full run; all pass now.
+7. **Full suite green**: `python run_tests.py` -> VERDICT: PASS
+   (python: 153 modules, 1967 tests, 0 failures; js: 19 files, 0 failed).
 
-Tests never point the root file handler at the production
-`data/server.log`:
+## Notes
 
-- Tests that need logging configured call `paths.configure()` with a
-  temp data dir first, so `paths.SERVER_LOG` resolves inside the
-  throwaway dir (file-handler path stays covered by
-  `test_logging_setup.py`, unchanged).
-- Tests that need no logging simply never call `setup_logging()`;
-  `logging.lastResort` keeps WARNING+ records visible on stderr, so
-  deliberate crash injections stay diagnosable.
-
-### Changes
-
-1. **`ralphman/tests/server_helpers.py`** — added `logging_setup` to
-   the shared imports so test modules can use the reset seam.
-2. **`ralphman/tests/test_server_configure.py` (`MainArgsTest`)** —
-   the only test that invokes `server.main()` (which calls
-   `setup_logging()`):
-   - setUp/tearDown now snapshot and fully restore root handlers,
-     root level, `logging_setup._configured`, and
-     `threading.excepthook`; `reset_logging()` runs in setUp.
-   - `test_no_flags_keeps_defaults` (which resolves the real default
-     data dir) neutralizes `setup_logging` via
-     `mock.patch.object(logging_setup, "setup_logging", ...)` for that
-     one test; its assertions are unchanged.
-3. **New `ralphman/tests/test_logging_isolation.py`** (220 lines):
-   - `ProductionLogUntouchedTest`: a deliberate-crash-style
-     `logger.error` with logging redirected to a temp dir leaves the
-     production log byte-for-byte unchanged; with no logging
-     configured at all, an error record neither creates nor grows the
-     production log.
-   - `LastResortVisibilityTest`: with zero root handlers, WARNING+
-     reaches stderr via `logging.lastResort`; INFO is dropped.
-   - `ServerMainIsolationTest`: after `server.main()` with a temp
-     data dir, no root handler points at the production log.
-
-### Verification (all run this iteration)
-
-- `test_server_configure` alone: 15 tests OK; `data/server.log`
-  md5 unchanged (`0e1b70ce...`, 6126 lines) — previously this module
-  grew the log by 4 lines.
-- `test_subsystem_crash_logging`, `test_turns`, `test_excepthook`,
-  `test_logging_setup`: 35 tests OK; production log md5 unchanged.
-- `test_logging_isolation`: 5 tests OK; production log unchanged.
-- Full suite via `run_tests_parallel.py`: **1943 tests, 0 failures,
-  VERDICT: PASS**; `data/server.log` md5 identical before and after
-  the entire run — the suite no longer writes to the production log.
-- Touched files well under the 500-line limit (220 / 333 / 35).
-- Production behavior untouched: `server.py` and
-  `logging_setup.py` were not modified.
+- mypy must run with `--follow-imports=skip --ignore-missing-imports`
+  (without it, 482 pre-existing errors in unrelated legacy files).
+- Behavior change (intended): a board row whose type is a card/feature event
+  but lacks the record/id now raises ContractError -> FAILED (retry/
+  dead-letter) instead of silently IGNORED. No existing test regressed.

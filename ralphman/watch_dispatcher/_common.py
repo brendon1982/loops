@@ -23,6 +23,11 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import turns as turn_manager_module
 
 try:
+    from ralphman.events_log import contract
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from events_log import contract
+
+try:
     from tools import watch_support
 except ImportError:  # running with ralphman/ itself on sys.path
     import sys as _sys
@@ -55,5 +60,7 @@ RELEVANT_TOPICS = (
 )
 
 #: The board-channel event types that carry a card/feature record.
+#: (Goal 91: the shapes live in the contract module; these names are
+#: the dispatcher's reaction set, kept here.)
 _CARD_EVENTS = ("card_moved", "card_updated", "card_deleted")
 _FEATURE_EVENTS = ("feature_moved", "feature_updated", "feature_deleted")

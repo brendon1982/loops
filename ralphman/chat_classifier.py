@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Optional
 
 #: How many leading messages the classifier feeds the model. The first
 #: user message plus the first assistant reply is usually enough to
@@ -82,7 +83,8 @@ def is_default_title(title: str) -> bool:
     return bool(DEFAULT_TITLE_PATTERN.match(title))
 
 
-def build_classify_messages(history: list[dict], settings: dict = None) -> list[dict]:
+def build_classify_messages(history: list[dict],
+                            settings: Optional[dict] = None) -> list[dict]:
     """Build the one-shot classifier message list from stored history.
 
     Reuses ``chat_engine.build_chat_messages`` (system prompt first) on a
@@ -123,7 +125,7 @@ def clean_title(raw: str) -> str:
 
 
 def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
-                  api_key: str = None) -> bool:
+                  api_key: Optional[str] = None) -> bool:
     """Run the one-shot classification and rename. Returns True on success.
 
     ``chat_fn`` defaults to ``shared.api_client.chat``; when it is None
@@ -188,7 +190,8 @@ def release_claim(store, chat_id: str) -> None:
                      chat_id, exc_info=True)
 
 
-def maybe_classify_chat(store, chat_id: str, settings: dict = None) -> bool:
+def maybe_classify_chat(store, chat_id: str,
+                        settings: Optional[dict] = None) -> bool:
     """Enqueue the classification job after a turn completes. True if enqueued.
 
     Called from the turn worker (``chat_api.send_chat_message``) after
@@ -222,9 +225,12 @@ def maybe_classify_chat(store, chat_id: str, settings: dict = None) -> bool:
     # import.
     try:
         from ralphman import events_log
+        from events_log import contract
     except ImportError:
         import events_log
+        from events_log import contract
+    # Goal 91: the payload shape comes from the contract module.
     events_log.publish(
         events_log.CHAT_CLASSIFY_TOPIC, events_log.CHAT_CLASSIFY_TOPIC,
-        {"chatId": chat_id})
+        contract.make_chat_classify(chat_id))
     return True
