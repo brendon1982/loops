@@ -1,43 +1,30 @@
-# Progress: Split tools/test_tools.py
+# Progress
 
-DONE (committed as 0285886 "Split tools/test_tools.py into per-area
-modules with shared helpers"). No further work needed for this goal. `tools/test_tools.py` (661 lines) is split into per-area modules;
-the original file is deleted and removed from the guardrail ALLOWLIST.
+## Goal: Split ralphman/settings.py (596 lines) — COMPLETE
 
-## New layout (all under `tools/`, all well under 500 lines)
+### Done
+- Split `ralphman/settings.py` into a `ralphman/settings/` package:
+  - `defaults.py` (286 lines): `DEFAULTS`, `DATA_DIR`, `SETTINGS_FILE`,
+    `instance_suffix`, `settings_path`, `LOOP_PROMPT_MAX`,
+    `LEGACY_LOOP_PROMPT`, `default_settings`.
+  - `validation.py` (242 lines): `validate_settings`,
+    `validate_review_pipeline`, `resolve_review_pipeline`.
+  - `store.py` (68 lines): `SettingsStore`.
+  - `args.py` (43 lines): `build_ralph_args`.
+  - `__init__.py` (49 lines): re-exports the full public API with
+    `__all__`; no import-site changes needed anywhere in the repo.
+- Removed `"ralphman/settings.py"` from ALLOWLIST in
+  `tests/test_file_size_guardrail.py` (guardrail passes; all package
+  files are < 500 lines).
 
-- `test_tools_helpers.py` — shared `detect_test_shell()` fixture helper.
-  NOTE: the name must NOT start with `test_` + a digit: the parallel
-  runner (`run_tests_parallel.py`) treats `test_tools_helpers` as a
-  test module, and "NO TESTS RAN" exits 5, which counts as a failure.
-  The previous iteration hit the same trap with
-  `ralphman/tests/test_board_migrations_registration.py` (renamed to
-  `test_board_migrations_goal_registration.py` here) and
-  `test_board_migrations_goal.py` (renamed to
-  `test_board_migrations_goal_upgrade.py`).
-- `test_tools_run_command.py` — `RunCommandTests` (6 tests)
-- `test_tools_read_file.py` — `ReadFileTests` (8 tests)
-- `test_tools_write_file.py` — `WriteFileTests` (9 tests)
-- `test_tools_edit_file.py` — `EditFileTests` (8 tests)
-- `test_tools_dispatch.py` — `RegistryTests` (22 tests: chat-registry
-  dispatch, search forwarding, metadata, board_path plumbing)
-- `test_tools_registries.py` — `RegistrySplitTests` (11 tests:
-  chat/loop/review registry split)
+### Verification
+- `python -m unittest` on all six settings test modules: 84 tests OK.
+- `test_ralph_feeder`, `shared/tests/test_prompt_files`,
+  `ralphman/tests/test_board_seed`: OK.
+- Full suite (`run_tests.py`): 1556 tests, only pre-existing failure is
+  `tools/test_tools_helpers` ("NO TESTS RAN"), which fails identically on
+  the unmodified HEAD (verified via `git stash`).
 
-## Importers updated
-
-`detect_test_shell` is now imported from `tools.test_tools_helpers` by:
-`tools/db_template.py`, `tests/test_duplicate_tools.py`,
-`tests/test_progress_phase.py`.
-
-## Verification
-
-- Baseline before split: `python -m unittest tools.test_tools` → 62 tests OK.
-- After split: `python -m unittest discover -s tools -t . -p "test_tools_*.py"`
-  → 62 tests OK (same count, names unchanged).
-- `python run_tests.py tools` → 28 modules, 562 tests, only the known
-  `tools/test_tools_helpers` "NO TESTS RAN" quirk fails (pre-existing
-  pattern from the previous iteration's helper module).
-- `python run_tests.py ralphman` → PASS (879 tests).
-- `python run_tests.py tests` → PASS (982 tests, includes the
-  file-size guardrail with `tools/test_tools.py` removed from ALLOWLIST).
+### Notes
+- `tools/test_tools_helpers` "NO TESTS RAN" is a pre-existing condition
+  unrelated to this goal (reproducible on clean HEAD).
