@@ -41,6 +41,12 @@ function createChatModule(deps) {
     // list has no columns, so no `from` field is needed (board.js's
     // state.dragging carries one because cards move between columns).
     dragging: null,
+    // Lazy windowed rendering (goal 67): the full transcript of the
+    // open chat, and the index of the oldest currently-rendered
+    // message (0 = everything rendered). renderMessages sets both;
+    // syncPanels/open reset them on chat switch.
+    allMessages: [],
+    renderedFrom: 0,
   };
 
   // -- event-stream wiring ------------------------------------------------
@@ -60,13 +66,21 @@ function createChatModule(deps) {
     }
   }
 
-  // The message-thread rendering (appendMessage, renderMessages, the
-  // bubble/body builders) lives in chat-messages.js (loaded before this
-  // file). The module is constructed here with the shared state object
-  // (state.seqTracker and state.expandedSeqs stay in state, not
-  // duplicated) so the reset/clear calls in syncPanels/open keep
-  // working.
-  const messages = createChatMessagesModule({ el, state });
+  // Lazy windowed rendering (goal 67): the scroll-up prepend logic
+  // lives in chat-window.js (loaded before chat-messages.js). It is
+  // constructed here with the shared state object and the node builder
+  // from chat-messages.js, so prepended messages render identically to
+  // appended ones. The two modules are constructed together: the
+  // messages module gets the window module (to re-arm the scroll
+  // listener on each full render) and the window module gets the
+  // messages module's builder.
+  let windowModule;
+  const messages = createChatMessagesModule({
+    el, state, window: { attach: () => windowModule.attach() },
+  });
+  windowModule = createChatWindowModule({
+    el, state, buildMessageNode: messages.buildMessageNode,
+  });
   const appendMessage = messages.appendMessage;
   const renderMessages = messages.renderMessages;
 
@@ -96,6 +110,12 @@ function createChatModule(deps) {
     setPanelVisible(false);
     state.seqTracker.reset();
     state.expandedSeqs.clear();
+    // Lazy windowing (goal 67): drop the retained transcript and the
+    // window bookkeeping, and stop the scroll-up prepend listener so a
+    // stale chat can never prepend into the empty thread.
+    state.allMessages = [];
+    state.renderedFrom = 0;
+    windowModule.detach();
     // No chat selected: attach the single EventSource to the global
     // "chats" channel (goal 78) so chat_reordered events from other
     // tabs still reach the list. attach(null) would leave the stream
@@ -190,6 +210,12 @@ function createChatModule(deps) {
         // Opening a chat (even the same one again) starts with all tool
         // bubbles collapsed: expansion state never leaks across opens.
         state.expandedSeqs.clear();
+        // Lazy windowing (goal 67): the transcript/window bookkeeping is
+        // reset here too, so a failed render can never leave the previous
+        // chat's window state behind (renderMessages sets both from the
+        // fetched record).
+        state.allMessages = [];
+        state.renderedFrom = 0;
         state.selected = id;
         el.chatTitle.textContent = chat.title || "Chat";
         // Reconcile the context meter from the refetched record (goal 49):

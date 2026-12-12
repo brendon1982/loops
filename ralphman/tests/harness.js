@@ -384,6 +384,34 @@ class FakeElement {
     if (child.parentNode && child.parentNode !== this) {
       child.parentNode.removeChild(child);
     }
+    // A DocumentFragment inserts its children (in order) and ends up
+    // empty, like a real browser. The tag is stored uppercased by the
+    // constructor, so compare against the uppercase form. The children
+    // are moved one by one (not via a recursive insertBefore on the
+    // fragment) so each child's upgrade-on-insert sees this container
+    // as its parent.
+    if (child.tagName === "#FRAGMENT") {
+      const kids = child._children.slice();
+      child._children = [];
+      child.parentNode = null;
+      for (const kid of kids) {
+        kid.parentNode = null;
+        // Insert at the reference position (when given) so the chunk
+        // lands BEFORE the current first child, in order — like a real
+        // browser. appendChild would place the chunk after existing
+        // children. Each child is inserted individually (not via a
+        // recursive insertBefore on the fragment) so its upgrade-on-
+        // insert sees this container as its parent.
+        kid.parentNode = null;
+        const index = reference ? this._children.indexOf(reference) : -1;
+        if (index === -1) this._children.push(kid);
+        else this._children.splice(index, 0, kid);
+        kid.parentNode = this;
+        this.scrollHeight += this._childHeight;
+        this._upgradeOnInsert(kid);
+      }
+      return child;
+    }
     child.parentNode = this;
     const index = reference ? this._children.indexOf(reference) : -1;
     if (index === -1) this._children.push(child);
@@ -395,7 +423,16 @@ class FakeElement {
     const index = this._children.indexOf(child);
     if (index !== -1) this._children.splice(index, 1);
     child.parentNode = null;
+    // Removing a child shrinks scrollHeight by its height, like a real
+    // browser's layout (the mirror of appendChild/insertBefore).
+    this.scrollHeight -= this._childHeight;
     return child;
+  }
+  removeEventListener(type, handler) {
+    const list = this.listeners[type];
+    if (!list) return;
+    const index = list.indexOf(handler);
+    if (index !== -1) list.splice(index, 1);
   }
   get firstChild() { return this.children[0] || null; }
   get nextSibling() {
@@ -752,6 +789,14 @@ function buildDom(html) {
     createTextNode: (text) => {
       const node = new FakeElement("#text");
       node._text = String(text);
+      node._ownerDocument = doc;
+      return node;
+    },
+    // Minimal DocumentFragment: a detached container whose children are
+    // moved (not copied) into the DOM on insertBefore, like a real
+    // browser. The chat window's prepend path builds chunks in one.
+    createDocumentFragment: () => {
+      const node = new FakeElement("#fragment");
       node._ownerDocument = doc;
       return node;
     },

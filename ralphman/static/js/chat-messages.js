@@ -22,6 +22,12 @@
 //               (stick-to-bottom, 40px threshold) and are called
 //               directly.
 //
+// Lazy windowing (goal 67): renderMessages keeps the full transcript in
+// state.allMessages but renders only the last CHAT_WINDOW_SIZE messages
+// (chat-window.js); older chunks are prepended on scroll-up by the
+// chat-window module, which reuses buildMessageNode below so a prepended
+// message renders identically to an appended one.
+//
 // buildRoleLine / buildUsageReadout / toolResultSummary live in
 // chat-helpers.js; toolCallSummary / toolCallDetail live in
 // tool-bubble.js; renderMarkdown lives in markdown.js; h, clear,
@@ -29,7 +35,7 @@
 // before this file).
 
 function createChatMessagesModule(deps) {
-  const { el, state } = deps;
+  const { el, state, window: windowModule } = deps;
 
   // -- tool-call / tool-result bubbles ------------------------------------
   // Tool activity stays visible but collapsed by default: each bubble is
@@ -94,9 +100,12 @@ function createChatMessagesModule(deps) {
     return textNode("chat-message-body", message.content || "");
   }
 
-  // Append one message to the thread, skipping seqs already rendered.
-  function appendMessage(message) {
-    if (!state.seqTracker.shouldProcess(message)) return;
+  // Build the wrapper div for one message WITHOUT appending it: the
+  // shared node builder used by both the append path (appendMessage)
+  // and the prepend path (chat-window.js), so a prepended message
+  // renders identically to an appended one (tool bubbles, compacted
+  // markers, markdown bodies).
+  function buildMessageNode(message) {
     let div;
     if (message.role === "assistant" && Array.isArray(message.tool_calls)
         && message.tool_calls.length > 0) {
@@ -133,6 +142,18 @@ function createChatMessagesModule(deps) {
         buildRoleLine(message, message.role),
         buildMessageBody(message));
     }
+    return div;
+  }
+
+  // Append one message to the thread, skipping seqs already rendered.
+  // Live appends also grow the retained transcript (state.allMessages)
+  // so the window module's prepend path can slice older chunks from it;
+  // a live message is always newer than the rendered window, so it lands
+  // at the end and renderedFrom stays valid.
+  function appendMessage(message) {
+    if (!state.seqTracker.shouldProcess(message)) return;
+    state.allMessages.push(message);
+    const div = buildMessageNode(message);
     // Stick-to-bottom: decide whether to follow *before* appending. The
     // new message's own height would otherwise push the distance-from-
     // bottom past the threshold and unpin a view that was already at the
@@ -143,19 +164,36 @@ function createChatMessagesModule(deps) {
     if (stick) scrollBottom(el.chatMessages);
   }
 
-  // Render messages oldest-to-newest: the first message ends up at the top
-  // of the scroll area, the newest at the bottom. Resets the seen-seq set
-  // so a full re-render (open, reconnect refetch) starts fresh.
-  // Full re-render (open a chat, reconnect refetch): always lands at the
-  // bottom, regardless of where the scroll position was before.
+  // Full re-render (open a chat, reconnect refetch): retain the whole
+  // transcript in state.allMessages, render only the LAST
+  // CHAT_WINDOW_SIZE messages (oldest-to-newest within the window), and
+  // always land at the bottom, regardless of where the scroll position
+  // was before. Resets the seen-seq set so the re-render starts fresh.
+  // Older chunks are prepended on scroll-up by the chat-window module.
   function renderMessages(messages) {
     clear(el.chatMessages);
     state.seqTracker.reset();
-    for (const message of messages) {
-      appendMessage(message);
+    // Copy: the caller may hand over a cached record (the reconnect
+    // refetch reuses the open() fetch), and live appends push onto this
+    // array — mutating the caller's array would corrupt it.
+    state.allMessages = messages.slice();
+    const start = Math.max(0, messages.length - CHAT_WINDOW_SIZE);
+    state.renderedFrom = start;
+    // Render the window directly instead of via appendMessage: the
+    // transcript is already retained above, and appendMessage would
+    // push each window message onto state.allMessages a second time
+    // (seqTracker was just reset, so dedupe would not catch it).
+    // shouldProcess still records each seq so live dedupe works.
+    for (let i = start; i < messages.length; i++) {
+      const message = messages[i];
+      if (!state.seqTracker.shouldProcess(message)) continue;
+      el.chatMessages.appendChild(buildMessageNode(message));
     }
     scrollBottom(el.chatMessages);
+    // Re-arm the scroll-up prepend listener (it detaches itself once the
+    // history is exhausted; addEventListener is idempotent anyway).
+    windowModule.attach();
   }
 
-  return { appendMessage, renderMessages };
+  return { appendMessage, renderMessages, buildMessageNode };
 }

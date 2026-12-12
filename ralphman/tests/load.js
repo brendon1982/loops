@@ -63,6 +63,11 @@ function loadClientModules() {
     // real one per window), so a class defined by one loaded confirm.js
     // upgrades <confirm-dialog> elements in every test's fake DOM.
     customElements: sharedCustomElements(),
+    // rAF stand-in: the chat window's scroll handler is rAF-throttled
+    // (chat-window.js). Running the callback on a real timer keeps the
+    // throttle observable in tests (a second scroll in the same tick is
+    // still swallowed) without blocking.
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
   };
   // The element class extends HTMLElement; the vm context has no such
   // global, so provide a minimal base class.
@@ -96,7 +101,7 @@ function loadClientModules() {
   vm.createContext(context);
   for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "goals.js", "events.js",
-                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-messages.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
+                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
                       "board.js",
                       "feeder.js", "runs.js",
@@ -111,7 +116,7 @@ function loadClientModules() {
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
-    "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createChatMessagesModule, " +
+    "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createChatWindowModule, createChatMessagesModule, " +
     "createBoardModule, createFeederModule, createRunsModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
     context);

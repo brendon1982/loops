@@ -1,120 +1,149 @@
-# Goal 66: Extract a ThreadedService base for the consumer lifecycle
+# Goal 67: Lazy windowed rendering for the chat thread (reverse scroll)
 
-`dup_lint.py` flagged the thread-lifecycle machinery duplicated across
-five modules:
+Chat threads can grow to thousands of messages after compaction cycles.
+Rendering all of them into the DOM at open time is the source of the
+scroll/render lag. This goal implements a client-side-only lazy window:
+the full transcript stays in memory, but only the most recent window of
+messages is rendered initially, and older chunks are rendered on demand
+as the user scrolls up ("reversed infinite scroll" — no server changes,
+no API changes, no new dependencies).
 
-- `ralphman/chat_consumer.py`
-- `ralphman/pipeline_consumer.py`
-- `ralphman/log_exporter.py`
-- `ralphman/watch_dispatcher/core.py`
-- `ralphman/scheduler.py`
+Explicitly OUT of scope: DOM trimming/virtualization (removing rendered
+chunks with spacers). The window only grows. Trimming may be a future
+goal if measurement shows the growing DOM is still a problem.
 
-Each carries near-identical copies of:
+## Current behavior (read this first)
 
-- `is_running` property (6 copies, identical): thread alive check.
-- `start()` (4 copies, 56 tokens): lock, no-op when alive, clear stop
-  event, spawn named daemon thread targeting `_run`.
-- `stop()` (3 copies, 68 tokens): set stop event, bounded join,
-  abandon-with-log when still alive, clear thread under lock.
-- `_run()` (4 copies, 32 tokens): `while not stop_event.is_set():`
-  try work / except pass / `stop_event.wait(interval)` and break.
+- `ralphman/static/js/chat.js` — `open(id)` fetches the whole chat via
+  `api.getChat(id)` and calls `renderMessages(chat.messages)`. The
+  messages array is NOT retained; the DOM is the only record.
+- `ralphman/static/js/chat-messages.js` — `renderMessages(messages)`
+  clears `el.chatMessages` and appends every message oldest-to-newest
+  via `appendMessage`, then `scrollBottom()`. `appendMessage` handles
+  live streaming: seq dedupe via `state.seqTracker`, stick-to-bottom
+  via `isAtBottom`/`scrollBottom` (dom.js, 40px threshold), decided
+  BEFORE appending.
+- `state.expandedSeqs` (chat.js) is seq-keyed, so expansion state
+  survives any re-render for free.
+- `chat-stream.js` has a reconnect refetch path that calls
+  `renderMessages` with the full list.
+- `syncPanels()` in chat.js clears the thread when no chat is selected.
 
-This is the biggest real duplication in the repo, but it is NOT a
-blind extract: the copies have legitimate per-service differences
-(see step 1). Design the hooks first, then migrate.
+## Design
 
-## Budget
+### 1. Retain the transcript in state
 
-Maximum 10 iterations, 50 steps per iteration. Suggested pacing:
-iterations 1-2 read and design, 3 write the gap-closing tests (step 2),
-4 build the base class, 5-8 migrate services one at a time, 9-10 verify
-and clean up. Do not migrate more than one service per iteration.
+Add `state.allMessages` (array) and `state.renderedFrom` (index of the
+oldest currently-rendered message, or 0 when everything is rendered).
+`renderMessages(messages)` stores the array in `state.allMessages`
+before rendering. Reset both in `syncPanels()` alongside the existing
+`seqTracker.reset()` / `expandedSeqs.clear()`.
 
-## What to do
+### 2. Windowed initial render
 
-### 1. Read all five implementations and catalog the differences
+`renderMessages` renders only the LAST `WINDOW = 100` messages
+(oldest-to-newest within the window), sets `state.renderedFrom` to the
+index of the first rendered message, and keeps the existing
+`scrollBottom()` pin. The user still lands at the bottom of the chat.
 
-Before writing any code, list every behavioral difference between the
-copies. Known ones (verify, don't assume):
+Refactor `appendMessage` so the node-building logic can be reused for
+prepending: extract a `buildMessageNode(message)` that returns the
+wrapper div without appending it, and have `appendMessage` call it.
+Prepending uses the same builder so a prepended message renders
+identically to an appended one (including tool bubbles, compacted
+markers, markdown bodies).
 
-- `chat_consumer.stop()` logs an abandonment message when the thread
-  survives the bounded drain; `log_exporter.stop()` does not.
-- `log_exporter.stop()` calls `flush_once()` after joining (final
-  flush); the consumers do not.
-- Thread names differ (`ralphman-chat-consumer`, etc.).
-- The work function differs (`consume_once` vs `flush_once` vs the
-  watch/scheduler equivalents) and poll intervals differ.
-- `scheduler.py` may differ more than the others — check whether it
-  even fits the pattern before forcing it in.
+### 3. Grow the window on scroll up
 
-### 2. Close the two test gaps BEFORE migrating
+Use an IntersectionObserver on a sentinel element (or a rAF-throttled
+scroll handler — pick one and note the choice in the commit message;
+the sentinel is preferred because it fires before the user reaches the
+top). Sentinel placement: a zero-height div as the first child of
+`el.chatMessages`, or observe the first rendered message with a
+rootMargin of ~600px.
 
-The shutdown-test family (`test_consumer_shutdown_paths.py`,
-`test_consumer_shutdown_dispatcher.py`, `test_consumer_shutdown_pipeline.py`,
-`test_log_exporter.py`, `test_watch_dispatcher.py`, `test_shutdown_drain.py`)
-covers the shared machinery well, but two branches are untested and the
-refactor could break them silently:
+On trigger, when `state.renderedFrom > 0`:
 
-1. **The abandonment branch.** `chat_consumer.stop()` logs "thread still
-   running after the bounded drain... abandoning it" when the thread
-   survives the join. No test asserts this branch fires. Add a unit
-   test with a service whose `_work_once` blocks past the timeout,
-   asserting `stop()` returns bounded and the abandonment is logged
-   (capture stderr or the log call).
-2. **Lifecycle unit tests.** No direct per-service test asserts
-   "start twice is a no-op" or the `is_running` False/True/False
-   sequence. Add one small lifecycle test per service being migrated
-   (or one parameterized test covering all of them).
+1. Compute the previous chunk: `state.allMessages.slice(max(0,
+   renderedFrom - WINDOW), renderedFrom)`.
+2. Capture `prevHeight = container.scrollHeight` and
+   `prevTop = container.scrollTop`.
+3. Build the chunk's nodes (via `buildMessageNode`) and insert them
+   before the current first child, in order, in a single synchronous
+   block (DocumentFragment is fine).
+4. Restore position: `container.scrollTop = container.scrollHeight -
+   prevHeight + prevTop`.
+5. Update `state.renderedFrom`.
 
-Write these tests first, watch them pass against the current code,
-then migrate. They become the regression guards for the base class.
-Do not weaken or replace any existing shutdown assertion.
+Do NOT call `scrollBottom()` during a prepend — the delta restore is
+the whole point. Do NOT run the stick-to-bottom logic for prepended
+messages (they are history, not live events).
 
-### 3. Design the base class
+When `state.renderedFrom` reaches 0, disconnect the observer / remove
+the sentinel: history is exhausted.
 
-Create a small base (e.g. `ralphman/threaded_service.py`) capturing
-only what is truly shared:
+### 4. Edges to handle
 
-- `__init__(self, name, poll_interval)` — lock, stop event, thread.
-- `is_running` property.
-- `start()` — the shared spawn logic, using a `_thread_name` and
-  `self._run`.
-- `stop(timeout)` — set event, bounded join, clear thread; expose
-  hooks for the differences: an `_on_stopped()` hook (for the final
-  flush) and an `_abandon_log()` hook or flag (for the drain message).
-- `_run()` — the shared poll loop calling an abstract `_work_once()`.
+- **Streaming while scrolled up**: `appendMessage`'s existing
+  stick-to-bottom logic is already correct and must stay untouched.
+  The prepend path and the append path never collide because prepends
+  only happen when the user is scrolled up (sentinel visible) and
+  appends only re-pin when at the bottom.
+- **Reconnect refetch**: `renderMessages` is called with the full list
+  again. Behavior: reset the window to the latest 100 and re-pin to
+  bottom (same as opening the chat). The user's scroll-up position is
+  lost; this matches today's behavior and is acceptable.
+- **Chat switching**: `open()` and `syncPanels()` reset
+  `allMessages`/`renderedFrom` along with the existing state resets.
+- **Seq dedupe**: prepended messages go through `seqTracker` like
+  appended ones — verify a prepended seq that was already rendered is
+  skipped (should not happen, but the guard must not corrupt the
+  window bookkeeping if it does).
+- **Multi-node messages**: one assistant message with N tool calls
+  produces several DOM nodes. The window counts MESSAGES, not nodes —
+  chunk sizes in nodes are variable; that is fine.
 
-Keep it under ~120 lines. If `scheduler.py` does not fit cleanly,
-leave it out of this goal and say so in the commit message — a partial
-migration is fine, a forced one is not.
+### 5. Module placement
 
-### 4. Migrate services one at a time
+`chat-messages.js` is at ~160 lines and will grow. Prefer extracting
+the window logic into a new module `ralphman/static/js/chat-window.js`
+following the existing factory pattern (`createChatWindowModule(deps)`
+like `createChatMessagesModule`), loaded before `chat.js` in
+`ralphman/static/partials/foot.html`. Keep `renderMessages`/
+`appendMessage` exported from wherever the existing callers expect
+them (chat.js wires them into the stream module and the open path) —
+re-export or delegate so no call site breaks.
 
-For each service (chat_consumer, pipeline_consumer, log_exporter,
-watch_dispatcher):
+## Tests
 
-- Subclass the base; implement `_work_once()` and the hooks.
-- Delete the duplicated `is_running` / `start` / `stop` / `_run`.
-- Run that service's tests immediately (narrowest first).
-- Keep every public method signature identical — callers and tests
-  must not change.
+There is no browser test harness for the chat view. Verify by:
 
-### 5. Verify
-
-- Full Python suite: `python run_tests.py --python-only`.
-- `python dup_lint.py`: the `start()` / `stop()` / `_run()` /
-  `is_running` groups should shrink to the base class (one group) or
-  disappear.
-- Check the shutdown-drain tests (`ralphman/tests/test_shutdown_drain.py`)
-  still pass — they exercise the stop semantics directly.
+1. Manual: open a chat with >100 messages (synthesize by sending many
+   messages, or temporarily lower WINDOW to ~10 for testing and
+   restore it). Confirm: the chat opens pinned to the bottom; only the
+   latest window is in the DOM (inspect `#chat-messages` child count);
+   scrolling up to the top of the loaded window renders the previous
+   chunk with no visible jump; repeated scroll-ups keep loading until
+   the oldest message; the scrollbar does not jump during prepends.
+2. Manual: send a message while scrolled up — the new message appends
+   at the bottom without yanking the view; scroll back down and it is
+   there.
+3. Manual: expand a tool bubble in an older chunk after prepending —
+   expansion works and survives a chat reopen.
+4. Manual: switch chats mid-scroll-up — no stale chunks from the
+   previous chat appear.
+5. Run the full test suite (`run_tests.py`) before completing; it must
+   stay green. Note: `ralphman/tests/runs.test.js` exists — check
+   whether any JS test loads chat-messages.js and update if the
+   module split changes load order or exports.
 
 ## Constraints
 
-- No behavior changes: the bounded-drain abandonment, the final flush,
-  thread names, and poll intervals must all behave exactly as before.
-- Public API unchanged: every existing method signature and import
-  path keeps working.
-- Test count may only grow (the step-2 gap-closing tests); never
-  shrink. Do not weaken the shutdown-drain assertions.
-- If a service resists the base class after two attempts, leave it
-  un-migrated and report why rather than contorting the design.
+- Client-side only: no server, API, or schema changes.
+- No new dependencies; vendoring nothing.
+- WINDOW = 100 messages (constant, named, easy to tune).
+- No DOM trimming in this goal (explicitly out of scope).
+- No new Python file may exceed 500 lines; no allowlist changes.
+- Keep the `toggle` event contract and `expandedSeqs` behavior intact.
+- Commit only when verified; concise commit message noting the
+  sentinel-vs-scroll-handler choice.
