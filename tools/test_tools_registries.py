@@ -1,0 +1,134 @@
+"""Tests for the split chat/loop/review tool registries."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools.chat_registry import TOOLS, execute_tool
+from tools.loop_registry import TOOLS as LOOP_TOOLS
+from tools.loop_registry import execute_tool as loop_execute_tool
+from tools.review_registry import TOOLS as REVIEW_TOOLS
+from tools.review_registry import execute_tool as review_execute_tool
+from tools.test_tools_helpers import detect_test_shell
+
+
+class RegistrySplitTests(unittest.TestCase):
+    """The chat and loop registries expose the same API but different sets."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _dispatch(self, execute, name, arguments, **kwargs):
+        return execute(
+            name,
+            arguments,
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            **kwargs,
+        )
+
+    def test_chat_registry_exposes_core_and_board_tools(self):
+        names = [spec["function"]["name"] for spec in TOOLS]
+        self.assertEqual(
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file",
+             "goal_list", "goal_read", "goal_create", "goal_update",
+             "goal_delete", "goal_move", "board_history",
+             "goal_events", "board_stats", "board_query",
+             "board_search", "goal_tag", "goal_link",
+             "goal_comment", "goal_watch",
+             "feature_create", "feature_list", "feature_read",
+             "feature_update", "feature_delete", "feature_pipeline",
+             "pipeline_events", "feature_watch", "chat_rename",
+             "compact"],
+        )
+
+    def test_loop_registry_exposes_core_tools(self):
+        names = [spec["function"]["name"] for spec in LOOP_TOOLS]
+        self.assertEqual(
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file"]
+        )
+
+    def test_review_registry_exposes_exactly_the_core_tools(self):
+        """The review registry (goal 13) is core tools only: no board
+        tools, no progress_update."""
+        names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
+        self.assertEqual(
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file"]
+        )
+
+    def test_review_registry_does_not_share_the_tools_list_object(self):
+        self.assertIsNot(TOOLS, REVIEW_TOOLS)
+        self.assertIsNot(LOOP_TOOLS, REVIEW_TOOLS)
+
+    def test_board_and_progress_tools_not_visible_in_review_registry(self):
+        """Board tools and progress_update are unknown in the review
+        registry even though the dispatch branches exist."""
+        from tools.core import BOARD_TOOLS
+
+        for name in sorted(BOARD_TOOLS | {"progress_update"}):
+            outcome = self._dispatch(review_execute_tool, name, {})
+            self.assertIn("error: unknown tool", outcome.result)
+            self.assertEqual(outcome.metadata["tool"], name)
+
+    def test_core_tools_dispatch_in_review_registry(self):
+        outcome = self._dispatch(
+            review_execute_tool, "run_command", {"command": "echo hi"})
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
+
+    def test_registries_do_not_share_the_tools_list_object(self):
+        self.assertIsNot(TOOLS, LOOP_TOOLS)
+
+    def test_board_tool_not_visible_in_loop_registry(self):
+        """A tool registered in the chat registry is not visible in the loop."""
+        from tools.core import BOARD_TOOLS
+
+        for name in sorted(BOARD_TOOLS):
+            loop_outcome = self._dispatch(loop_execute_tool, name, {})
+            self.assertIn("error: unknown tool", loop_outcome.result)
+            self.assertEqual(loop_outcome.metadata["tool"], name)
+
+    def test_board_tool_dispatch_works_in_chat_registry(self):
+        """The chat registry routes board names to the board branch."""
+        outcome = self._dispatch(
+            execute_tool, "goal_list", {},
+            board_path=str(self.workspace / "custom" / "board.db"),
+        )
+        self.assertIn("backlog (0):", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "goal_list")
+
+    def test_core_tools_dispatch_in_both_registries(self):
+        for execute in (execute_tool, loop_execute_tool):
+            outcome = self._dispatch(execute, "run_command", {"command": "echo hi"})
+            self.assertEqual(outcome.exit_code, 0)
+            self.assertIn("hi", outcome.result)
+
+    def test_board_path_plumbing_in_both_registries(self):
+        """``board_path`` is accepted by both registries' execute_tool."""
+        for execute in (execute_tool, loop_execute_tool):
+            outcome = self._dispatch(
+                execute, "read_file", {"path": "missing.txt"},
+                board_path=str(self.workspace / "board.db"),
+            )
+            self.assertIn("error", outcome.result)
+
+
+if __name__ == "__main__":
+    unittest.main()

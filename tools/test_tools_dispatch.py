@@ -1,0 +1,294 @@
+"""Dispatch and metadata tests for the chat tool registry."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools.chat_registry import TOOLS, execute_tool, tool_metadata
+from tools.test_tools_helpers import detect_test_shell
+
+
+class RegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def execute(self, name, arguments, max_output=8000):
+        return execute_tool(
+            name,
+            arguments,
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=max_output,
+        )
+
+    def test_all_tools_registered(self):
+        names = [spec["function"]["name"] for spec in TOOLS]
+        self.assertEqual(
+            names,
+            ["run_command", "read_file", "write_file", "edit_file",
+             "search_file",
+             "goal_list", "goal_read", "goal_create", "goal_update",
+             "goal_delete", "goal_move", "board_history",
+             "goal_events", "board_stats", "board_query",
+             "board_search", "goal_tag", "goal_link",
+             "goal_comment", "goal_watch",
+             "feature_create", "feature_list", "feature_read",
+             "feature_update", "feature_delete", "feature_pipeline",
+             "pipeline_events", "feature_watch", "chat_rename",
+             "compact"],
+        )
+
+    def test_dispatch_run_command(self):
+        outcome = self.execute("run_command", {"command": "echo hi"})
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "run_command")
+
+    def test_dispatch_read_file(self):
+        (self.workspace / "a.txt").write_text("data\n", encoding="utf-8")
+        outcome = self.execute("read_file", {"path": "a.txt"})
+        self.assertIn("data", outcome.result)
+        self.assertEqual(outcome.metadata["path"], "a.txt")
+
+    def test_dispatch_read_file_uses_max_output_as_default_cap(self):
+        (self.workspace / "big.txt").write_text("B" * 500, encoding="utf-8")
+        outcome = execute_tool(
+            "read_file",
+            {"path": "big.txt"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=100,
+        )
+        self.assertIn("truncated: true (max_bytes=100)", outcome.result)
+
+    def test_dispatch_search_file(self):
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute("search_file", {"pattern": "needle"})
+        self.assertIn("matches: 1 of 1", outcome.result)
+
+    def test_dispatch_search_file_forwards_settings(self):
+        """The search settings kwargs are forwarded into search_file."""
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = execute_tool(
+            "search_file",
+            {"pattern": "needle"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            search_context_lines=1,
+            search_max_matches=1,
+            search_line_max_chars=50,
+            search_skip_dirs=[".git"],
+        )
+        # default_context_lines=1 replaces the module constant (5).
+        self.assertIn("matches: 1 of 1", outcome.result)
+        self.assertIn("1: one", outcome.result)
+        self.assertIn("2: two needle here", outcome.result)
+        self.assertIn("3: four", outcome.result)
+        self.assertNotIn("4: ", outcome.result)
+
+    def test_dispatch_search_file_skip_dirs_excluded(self):
+        """search_skip_dirs excludes those directories from recursion."""
+        (self.workspace / "a.txt").write_text("needle here\n", encoding="utf-8")
+        skip = self.workspace / "skipme"
+        skip.mkdir()
+        (skip / "b.txt").write_text("needle there\n", encoding="utf-8")
+        outcome = execute_tool(
+            "search_file",
+            {"pattern": "needle"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            search_skip_dirs=["skipme"],
+        )
+        self.assertIn("a.txt", outcome.result)
+        self.assertNotIn("b.txt", outcome.result)
+        self.assertEqual(outcome.command, "search_file needle")
+        self.assertEqual(outcome.metadata["tool"], "search_file")
+        self.assertEqual(outcome.metadata["pattern"], "needle")
+
+    def test_dispatch_search_file_respects_max_output_budget(self):
+        # The `max_output` setting is threaded into search_file as its
+        # byte budget: a tiny setting truncates even a small match set.
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute(
+            "search_file", {"pattern": "needle"}, max_output=100
+        )
+        self.assertIn("output truncated at 100 bytes", outcome.result)
+        self.assertLessEqual(len(outcome.result.encode("utf-8")), 100)
+
+    def test_dispatch_search_file_large_max_output_not_capped(self):
+        # A large `max_output` setting raises the budget with no hidden
+        # ceiling: the full result comes back.
+        (self.workspace / "a.txt").write_text(
+            "one\ntwo needle here\nfour\n", encoding="utf-8")
+        outcome = self.execute(
+            "search_file", {"pattern": "needle"}, max_output=1_000_000
+        )
+        self.assertNotIn("truncated at", outcome.result)
+        self.assertIn("two needle here", outcome.result)
+
+    def test_dispatch_write_file(self):
+        outcome = self.execute(
+            "write_file", {"path": "a.txt", "content": "x", "mode": "create"}
+        )
+        self.assertIn("ok:", outcome.result)
+        self.assertTrue((self.workspace / "a.txt").is_file())
+
+    def test_dispatch_edit_file(self):
+        (self.workspace / "a.txt").write_text("old\n", encoding="utf-8")
+        outcome = self.execute(
+            "edit_file",
+            {"path": "a.txt", "edits": [{"find": "old", "replace": "new"}]},
+        )
+        self.assertIn("ok:", outcome.result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "new\n")
+
+    def test_unknown_tool(self):
+        outcome = self.execute("nope", {})
+        self.assertIn("error: unknown tool", outcome.result)
+
+    def test_dispatch_write_file_respects_max_write_size(self):
+        outcome = execute_tool(
+            "write_file",
+            {"path": "big.txt", "content": "x" * 200, "mode": "create"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            max_write_size=100,
+        )
+        self.assertIn("exceeds max_write_size (100 bytes)", outcome.result)
+        self.assertFalse((self.workspace / "big.txt").is_file())
+
+    def test_dispatch_edit_file_respects_max_hunks(self):
+        (self.workspace / "a.txt").write_text("old\nold2\n", encoding="utf-8")
+        outcome = execute_tool(
+            "edit_file",
+            {
+                "path": "a.txt",
+                "edits": [
+                    {"find": "old", "replace": "new"},
+                    {"find": "old2", "replace": "new2"},
+                ],
+            },
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            max_hunks=1,
+        )
+        self.assertIn("exceeds max_hunks (1)", outcome.result)
+        self.assertEqual((self.workspace / "a.txt").read_text(), "old\nold2\n")
+
+    def test_dispatch_run_command_poll_interval_smoke(self):
+        outcome = execute_tool(
+            "run_command",
+            {"command": "echo hi"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            poll_interval=0.01,
+        )
+        self.assertEqual(outcome.exit_code, 0)
+        self.assertIn("hi", outcome.result)
+
+    def test_tool_metadata(self):
+        meta = tool_metadata("run_command", {"command": " ls "})
+        self.assertEqual(meta["command"], "ls")
+        meta = tool_metadata("read_file", {"path": "x.txt"})
+        self.assertEqual(meta["path"], "x.txt")
+        meta = tool_metadata("search_file", {"pattern": "needle",
+                                             "path": "tools"})
+        self.assertEqual(meta["pattern"], "needle")
+        self.assertEqual(meta["path"], "tools")
+        self.assertEqual(meta["label"], "search_file needle in tools")
+        meta = tool_metadata("search_file", {"pattern": "needle"})
+        self.assertEqual(meta["label"], "search_file needle")
+
+    def test_board_path_keyword_accepted_and_ignored_by_existing_tools(self):
+        """The new ``board_path`` kwarg must not change existing dispatch."""
+        outcome = execute_tool(
+            "read_file",
+            {"path": "missing.txt"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            board_path=str(self.workspace / "board.db"),
+        )
+        self.assertIn("error", outcome.result)
+
+    def test_board_tool_dispatch_resolves_board_path(self):
+        """Implemented board tools run against the resolved board path."""
+        outcome = execute_tool(
+            "goal_list",
+            {},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            board_path=str(self.workspace / "custom" / "board.db"),
+        )
+        # An empty board lists every column with no goals.
+        self.assertIn("backlog (0):", outcome.result)
+        self.assertEqual(outcome.metadata["tool"], "goal_list")
+        expected = os.path.normpath(
+            os.path.join(str(self.workspace), "custom", "board.db"))
+        self.assertEqual(outcome.metadata["board_path"], expected)
+
+    def test_board_tool_dispatch_default_board_path(self):
+        outcome = execute_tool(
+            "goal_read",
+            {"goal_id": "abc"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+        )
+        expected = os.path.normpath(os.path.join(
+            str(self.workspace), "ralphman", "data", "board.db"))
+        self.assertEqual(outcome.metadata["board_path"], expected)
+
+    def test_board_tool_metadata_labels(self):
+        meta = tool_metadata("goal_read", {"goal_id": "abc123"})
+        self.assertEqual(meta["label"], "goal_read abc123")
+        meta = tool_metadata("goal_list", {"column": "wip"})
+        self.assertEqual(meta["label"], "goal_list wip")
+        meta = tool_metadata("board_stats", {})
+        self.assertEqual(meta["label"], "board_stats")
+        meta = tool_metadata("goal_create", {"title": "Fix SSE dedupe"})
+        self.assertEqual(meta["label"], 'goal_create "Fix SSE dedupe"')
+        meta = tool_metadata("goal_move", {"goal_id": "abc", "column": "todo"})
+        self.assertEqual(meta["label"], "goal_move abc -> todo")
+
+
+if __name__ == "__main__":
+    unittest.main()
