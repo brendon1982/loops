@@ -1,59 +1,64 @@
 # Progress
 
-## Goal: Split ralphman/events_log.py — COMPLETE
+## Goal: Code-tools foundation — COMPLETE
 
-`ralphman/events_log.py` (522 lines) was split into a
-`ralphman/events_log/` package. Pure refactor: no behavior or API
-changes; every public name is re-exported from `__init__.py`.
+Built the shared foundation for the `code_*` Tree-sitter tools. Additive
+only; no existing behavior changed.
 
-### Package layout
+### What was done
 
-- `ralphman/events_log/__init__.py` (159 lines) — the original module
-  docstring (design notes, topic taxonomy, atomicity rule) plus
-  re-exports of every public name (`EventLog`, `publish`,
-  `publish_transition`, `read_events`, `ack`, `get_default_log`,
-  `set_default_log`, `reset_lagging_cursors`, all topic/channel/
-  retention constants) via `__all__`.
-- `ralphman/events_log/constants.py` (42 lines) — `RETENTION_DAYS`,
-  `MAX_ROWS`, the topic constants (`GOAL_TRANSITION_TOPIC`,
-  `FEATURE_TRANSITION_TOPIC`, `PIPELINE_FINISHED_TOPIC`,
-  `FEATURE_REVIEWABLE_TOPIC`, `CHAT_CLASSIFY_TOPIC`), `BOARD_CHANNEL`,
-  `FEATURE_CHANNEL_PREFIX`, `PRUNE_INTERVAL_SECONDS`.
-- `ralphman/events_log/store.py` (357 lines) — the `EventLog` class
-  (producers, consumers/cursors, retention/pruning, cursor clamping),
-  the `_suppress` helper, `_default_db_path`, and the module-level
-  `_lock` / `_last_prune` globals. The `tools` / `events` sys.path
-  fallbacks were adjusted for the extra directory level.
-- `ralphman/events_log/default.py` (59 lines) — the process-wide
-  default log (`get_default_log` / `set_default_log`) and the
-  module-level helpers (`publish`, `publish_transition`, `read_events`,
-  `ack`, `reset_lagging_cursors`).
+1. **Dependency declaration**
+   - `requirements.txt` pins `tree-sitter==0.27.0` and
+     `tree-sitter-python==0.25.0`; both installed and import cleanly on
+     Python 3.15 / Windows.
+   - `README.md` gained a "Dependencies" section.
+   - `ralph.cmd` and `ralph.sh` each got a one-line import check that
+     prints "Tree-sitter is required. Run: pip install -r requirements.txt"
+     and exits non-zero when the import fails.
 
-No module exceeds 500 lines (largest: store.py at 357).
+2. **`tools/code/` package** (all files well under 500 lines)
+   - `__init__.py` — re-exports the public API; docstring documents the
+     node handle scheme.
+   - `ts_adapter.py` — the ONLY module importing `tree_sitter` (fails
+     loudly with a clear message if missing). Exposes `parse_file`,
+     `parse_source`, `query_nodes` (via `QueryCursor(q).matches(node)`,
+     since 0.27 `Query` has no `.matches()`/`.exec()`), `node_text`,
+     `node_range` (1-based inclusive), `node_kind`, `parse_errors`,
+     `resolve_handle`, and `HandleResolutionError`.
+   - `ts_cache.py` — `get_tree(path)` / `invalidate(path)`; cache keyed
+     by path, invalidated on mtime or size change.
+   - `ts_languages.py` — extension registry (`LANGUAGES` dict; adding
+     `.js`/`.html`/`.css` is a one-line entry) with
+     `language_for_path()` raising `UnsupportedLanguageError` for
+     unknown extensions.
 
-### Import updates
+3. **Node handle scheme** — `(path, node_type, qualified_name)` with
+   `::`-joined enclosing definition names (e.g. `SchedulerService::run`).
+   `resolve_handle` reads the file fresh at call time (never caches
+   ranges), lists existing handles on failure, and rejects ambiguous
+   duplicate handles explicitly.
 
-None needed: every consumer imports the module by name
-(`import events_log` / `from ralphman import events_log`), which
-resolves to the package unchanged. The dual-import pattern
-(`ralphman.events_log` vs top-level `events_log`) documented in
-`ralphman/tests/consumer_shutdown_helpers.py` still works because the
-package layout mirrors the old module layout.
+4. **Error tolerance** — `parse_errors(tree)` returns
+   `[(line, message), ...]` for ERROR/MISSING nodes.
 
-### Guardrail
-
-`ralphman/events_log.py` removed from `ALLOWLIST` in
-`tests/test_file_size_guardrail.py` (the allowlist is now empty).
+5. **Tests** — `tests/test_code_tools_foundation.py` (16 tests) with
+   fixtures `tests/fixtures/code_tools/sample.py` and `broken.py`.
+   Covers parsing, queries, cache invalidation on write, registry
+   resolution/rejection, handle resolution + ambiguity + freshness,
+   parse-error line numbers, and non-ASCII round-tripping (byte offsets
+   vs. characters).
 
 ### Verification
 
-- `python -m unittest ralphman.tests.test_events_log` — 13 tests OK.
-- `python -m unittest ralphman.tests.test_module_split
-  ralphman.tests.test_consumer_shutdown_dispatcher
-  ralphman.tests.test_consumer_shutdown_paths
-  ralphman.tests.test_consumer_shutdown_pipeline` — 22 tests OK.
-- `python -m unittest tests.test_file_size_guardrail` — OK.
-- Full suite (`python run_tests.py`): 1556 tests, 1 failure —
-  `tools/test_tools_helpers` ("NO TESTS RAN"), which fails
-  identically on the clean tree (verified via `git stash`); it is
-  pre-existing and unrelated to this refactor.
+- `python -m unittest tests.test_code_tools_foundation` — 16/16 OK.
+- `python run_tests.py` — VERDICT: PASS (125 modules, 1572 tests,
+  0 failures; JS 18/18 files).
+- File-size guardrail passes; no allowlist entries added.
+
+### Notes for future iterations
+
+- Windows `write_text` translates `\n` to `\r\n`; tests account for
+  this (tree-sitter sees raw file bytes).
+- tree-sitter 0.27 API notes: `Node.text` is bytes; `QueryCursor(q).matches(root)`
+  returns `[(match_index, {capture_name: [Node, ...]})]`; ERROR nodes
+  carry `start_point` for line reporting.

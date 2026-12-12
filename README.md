@@ -6,7 +6,21 @@ has five tools: `run_command` (non-interactive shell command), `read_file`,
 `write_file`, `edit_file`, and `search_file` (pattern search with context
 lines). Each tool is implemented in its own module under `tools/`.
 
-No Python packages are required. Python 3.10+ is enough.
+Python 3.10+ is enough for the core loop. The Tree-sitter code tools
+(`tools/code/`) require the dependencies in `requirements.txt`; see
+[Dependencies](#dependencies) below.
+
+## Dependencies
+
+Run `pip install -r requirements.txt` before first use. The pinned
+dependencies are:
+
+* `tree-sitter` — the Tree-sitter parsing library used by the
+  `code_*` tools (`code_outline`, `code_find_def`, and friends).
+* `tree-sitter-python` — the Python grammar for those tools.
+
+The launch scripts (`ralph.cmd` / `ralph.sh`) check that `tree_sitter`
+can be imported and exit with a helpful message if it cannot.
 
 ## Quick start
 
