@@ -166,22 +166,26 @@ def _resolve(source: bytes, definition_types, node_type: str, qual: str):
     return matches[0], tree
 
 
-def _splice(source: bytes, node, new_text: str) -> bytes:
-    """Return ``source`` with ``node``'s byte range replaced by ``new_text``.
+def offset_of_row(lines, row: int, col: int) -> int:
+    """Return the byte offset of ``(row, col)`` in ``lines`` (0-based row).
 
-    The replacement covers the whole node (including its def/class
-    line). The trailing newline of the replaced region is preserved so
-    the splice never glues the next line onto the replacement.
+    Shared with ``code_wrap_node`` (goal 39); additive helper.
     """
-    start_row, start_col = node.start_point
-    end_row, end_col = node.end_point
+    return sum(len(line) for line in lines[:row]) + col
+
+
+def splice_range(source: bytes, start_row: int, start_col: int,
+                 end_row: int, end_col: int, new_text: str) -> bytes:
+    """Return ``source`` with the byte range replaced by ``new_text``.
+
+    Positions are 0-based ``(row, col)`` points. The trailing newline of
+    the replaced region is preserved so the splice never glues the next
+    line onto the replacement. Shared with ``code_wrap_node`` (goal 39);
+    additive helper.
+    """
     lines = source.splitlines(keepends=True)
-
-    def offset_of(row: int, col: int) -> int:
-        return sum(len(line) for line in lines[:row]) + col
-
-    start = offset_of(start_row, start_col)
-    end = offset_of(end_row, end_col)
+    start = offset_of_row(lines, start_row, start_col)
+    end = offset_of_row(lines, end_row, end_col)
     # Preserve the newline that terminated the node's last line, if any.
     trailing = ""
     if end < len(source) and source[end:end + 1] == b"\n":
@@ -191,6 +195,19 @@ def _splice(source: bytes, node, new_text: str) -> bytes:
         replacement += "\n"
     return source[:start] + replacement.encode("utf-8") + trailing.encode(
         "utf-8") + source[end:]
+
+
+def _splice(source: bytes, node, new_text: str) -> bytes:
+    """Return ``source`` with ``node``'s byte range replaced by ``new_text``.
+
+    The replacement covers the whole node (including its def/class
+    line). The trailing newline of the replaced region is preserved so
+    the splice never glues the next line onto the replacement.
+    """
+    start_row, start_col = node.start_point
+    end_row, end_col = node.end_point
+    return splice_range(source, start_row, start_col, end_row, end_col,
+                        new_text)
 
 
 def code_edit_node(

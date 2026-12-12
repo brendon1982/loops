@@ -1,58 +1,56 @@
 # Progress
 
-## Goal 38: `code_edit_node` tool — COMPLETE (this iteration)
+## Goal 39: `code_wrap_node` tool — COMPLETE
 
-Built `tools/code_edit_node.py` (306 lines) on top of the code-tools
-foundation (goal 33). Additive only; no existing tool, registry, or
-shared utility was modified.
+### What was built
 
-### What was added
-
-- `tools/code_edit_node.py` — exports `TOOL_NAME`, `TOOL_SPEC`, and
-  `code_edit_node(path, node_type, qualified_name, new_text, workspace,
-  dry_run=None, default_dry_run=False, max_replacement_lines=None,
-  default_max_replacement_lines=50)`.
-  - Resolves the handle against a freshly-read file (own resolver over
-    `tools.code.defs` helpers; `node_type` is the friendly label
-    `class`/`function`/`method`, where `method` requires a `::`
-    qualifier).
-  - Splices `new_text` over the whole node's byte range (preserving the
-    trailing newline), re-parses the spliced source, and only writes
-    when validation passes; invalidates the parser cache after write.
-  - Dry-run mode via `dry_run` param or `default_dry_run` (flows from
-    the `codeToolsDryRunDefault` setting, goal 42 — not yet wired).
-  - Line cap on `new_text` via `max_replacement_lines` /
-    `default_max_replacement_lines` (flows from
-    `codeEditNodeMaxReplacements`, goal 42 — not yet wired).
-  - Actionable errors: ambiguity lists conflicting lines; not-found
-    lists available handles; syntax errors report line numbers and
-    confirm the file was NOT modified; non-UTF-8 files rejected.
-- `tests/fixtures/code_tools/edit_sample.py` — fixture with a class,
-  two methods, a standalone function, a decorated function, and
-  non-ASCII content.
-- `tests/test_code_tools_edit_node.py` — 21 tests: method replacement
-  + cache invalidation, whole-class replacement, standalone function,
-  ambiguity rejection, unresolved-handle listing, type mismatch,
-  method-requires-qualifier, invalid node_type, syntax-error no-write,
-  line cap (default + custom), dry-run (explicit, default-setting,
-  override), non-ASCII round-trip, sequential edits (handles survive
-  intervening edits), path errors.
-- `investigations/code-tools-demo-edit-node.md` — demo: dry-run
-  preview + real edit of `_search_file` in a scratch copy of
-  `tools/code_find_def.py`, then reverted.
+- `tools/code_wrap_node.py` (377 lines): exports `TOOL_NAME`,
+  `TOOL_SPEC`, `code_wrap_node(...)`. Reuses `_resolve`, `_NODE_TYPES`,
+  and `splice_range` from `code_edit_node` (no duplication).
+  - `try_except`: wraps the node's body in `try:` / `except
+    <clause>:` with default clause `Exception` and handler body
+    `raise` (behavior-preserving). Re-indents the body one level from
+    the block's own column, so nesting at any depth is preserved.
+    Rejects one-line defs actionably.
+  - `decorator`: inserts the decorator line above the `def` at the
+    node's indentation; rejects stacking on already-decorated nodes
+    and decorators not starting with `@`.
+  - Validation: tree-sitter `parse_errors` PLUS `ast.parse` for `.py`
+    files (tree-sitter's Python grammar is indentation-lenient); a
+    broken file is never written.
+  - Dry-run support via `dry_run` param and `default_dry_run`
+    (codeToolsDryRunDefault setting).
+  - Success output reports line ranges: "Wrapped 'X' body in
+    try/except(Exception): was lines 8-10, now 8-13."
+- `tools/code_edit_node.py`: additive refactor only (shared
+  `offset_of_row`/`splice_range` helpers); its 21 tests pass
+  unchanged.
+- Fixture `tests/fixtures/code_tools/wrap_sample.py` (38 lines).
+- `tests/test_code_tools_wrap_node.py` (238 lines, 20 tests):
+  try_except default/custom clause, nested indentation
+  (`Outer::Inner::deep`), decorator on method and standalone fn,
+  class node_type rejection, already-decorated rejection, one-line
+  def rejection, unresolved/ambiguous handle errors (goal 38
+  patterns), dry-run modes, output line-range format, and
+  `ast.parse` verification of the result in every success case.
+- Demo: `investigations/code-tools-demo-wrap-node.md` — both
+  transforms applied to a scratch copy of `tools/code_symbol_at.py`,
+  before/after snippets included; result parses cleanly.
 
 ### Verification
 
-- `python -m unittest tests.test_code_tools_edit_node` — 21/21 OK.
-- Full suite via `run_tests.py` — 130 modules, 1654 tests, 0 failures;
-  js 18 files, 0 failed. VERDICT: PASS.
-- File-size guardrail: all new files well under 500 lines; no
-  allowlist entries added.
-- Tool NOT registered in any registry (per goal constraint).
+- `python -m unittest tests.test_code_tools_wrap_node` — 20 tests OK.
+- `python -m unittest tests.test_code_tools_edit_node` — 21 tests OK.
+- Full suite `python run_tests.py` — VERDICT: PASS (131 modules,
+  1674 tests, 0 failures).
+- Tool is NOT registered in any registry (per goal constraint).
 
-### Notes for later goals
+### Bugs fixed this goal (recorded for future reference)
 
-- Goal 41 (registration) will wire `default_dry_run` and
-  `default_max_replacement_lines` from the settings system.
-- Goal 39 (`code_wrap_node`) can reuse the `_splice` pattern; it
-  currently lives privately in `code_edit_node.py`.
+1. First body line under-indented by one level: the first line of the
+   body slice has no leading whitespace, so it needed the block's
+   implicit column + 4, not the shared `body_indent`.
+2. Tree-sitter does not report Python indentation errors; validation
+   must be paired with stdlib `ast.parse` for `.py` files.
+3. Post-transform line ranges must be recomputed by re-resolving the
+   node on the new source.
