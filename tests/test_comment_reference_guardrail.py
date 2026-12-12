@@ -50,6 +50,7 @@ EXCLUDED_PREFIXES = ("goals/", ".ralph/", ".git/", "__pycache__/")
 # Files never scanned (relative to the repo root, POSIX separators).
 EXCLUDED_FILES = {
     "GOAL.md",  # active goal file; consumed by the feeder
+    "PROGRESS.md",  # active progress file; consumed by the feeder
     "tests/test_comment_reference_guardrail.py",  # this test
 }
 
