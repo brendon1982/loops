@@ -1,54 +1,56 @@
-# Progress — Goal 89 (board render hardening + client-side error logging)
+# Progress — Goal 90: Isolate test logging from the production server log
 
-## Status: COMPLETE
+## Iteration 2 — COMPLETE
 
-## Done
+### Mechanism chosen: option (a) — redirect, don't suppress
 
-- **dom.js**: `isNode(value)` (`value instanceof Node`) and
-  `logClientError(context, err)` (`console.error("[board] " + context, err)`).
-  `h()`'s child loop skips (and logs via `logClientError`) non-Node
-  children instead of throwing a DOMException.
-- **board-goal-dialog.js**: `appendEvent` and `renderFilteredEvents` guard
-  `buildEventNode` results with `isNode` — log + skip on a non-Node.
-  `logClientError` added to every catch: iterations load, history load,
-  add/remove tag, add comment, dialog render (`open`), save edit.
-- **board-pipeline.js**: `appendPipelineEvent` guards with `isNode`
-  (log + skip). `logClientError` added to: pipeline load, attention
-  resolve, transcript load, pipeline reload, feature history load.
-- **board.js**: `logClientError` added to every `setMessage(err.message,
-  "error")` catch: move feature, start/stop system, stop feature, board
-  refresh, stop goal.
-- **board-feature-dialog.js**: `logClientError` added to open (render),
-  save edit, move goal catches.
-- **Test harness**: `harness.js` defines `class FakeNode {}` with
-  `FakeElement extends FakeNode` (exported); the constructor calls
-  `super()` first (required by Node ≥ 16 for derived classes — without
-  it every fake element threw "Must call super constructor...").
-  `load.js` exposes `Node` (as `context.Node = FakeNode`) and exports
-  `isNode` / `logClientError` from the vm context.
-- **New tests** (all passing):
-  - `dom.test.js`: `h()` skips + logs a non-Node child (context names
-    the tag); null/undefined children stay silent; `isNode` accepts
-    fake nodes and rejects plain values; `logClientError` prefixes
-    "[board] " + context and passes the error through.
-  - `board-goal-dialog.test.js`: a live `card_event` whose builder
-    returns a non-Node is skipped and logged ("goal dialog event
-    append"); a following well-formed event still appends.
-  - `board-pipeline.test.js`: same for `appendPipelineEvent` via a
-    `pipeline_event` SSE emit ("pipeline event append").
+Tests never point the root file handler at the production
+`data/server.log`:
 
-## Verification
+- Tests that need logging configured call `paths.configure()` with a
+  temp data dir first, so `paths.SERVER_LOG` resolves inside the
+  throwaway dir (file-handler path stays covered by
+  `test_logging_setup.py`, unchanged).
+- Tests that need no logging simply never call `setup_logging()`;
+  `logging.lastResort` keeps WARNING+ records visible on stderr, so
+  deliberate crash injections stay diagnosable.
 
-- `node ralphman/tests/run-all.js`: 19/19 files, 0 failed.
-- `python run_tests.py`: VERDICT PASS — python 150 modules / 1938
-  tests / 0 failures; js 19 files / 0 failed.
-- Every `setMessage(err.message, "error")` catch in the four board
-  modules is preceded by a `logClientError` call (verified by grep).
-- `setMessage("")` clear-on-success paths untouched.
+### Changes
 
-## Manual verification note (for the commit)
+1. **`ralphman/tests/server_helpers.py`** — added `logging_setup` to
+   the shared imports so test modules can use the reset seam.
+2. **`ralphman/tests/test_server_configure.py` (`MainArgsTest`)** —
+   the only test that invokes `server.main()` (which calls
+   `setup_logging()`):
+   - setUp/tearDown now snapshot and fully restore root handlers,
+     root level, `logging_setup._configured`, and
+     `threading.excepthook`; `reset_logging()` runs in setUp.
+   - `test_no_flags_keeps_defaults` (which resolves the real default
+     data dir) neutralizes `setup_logging` via
+     `mock.patch.object(logging_setup, "setup_logging", ...)` for that
+     one test; its assertions are unchanged.
+3. **New `ralphman/tests/test_logging_isolation.py`** (220 lines):
+   - `ProductionLogUntouchedTest`: a deliberate-crash-style
+     `logger.error` with logging redirected to a temp dir leaves the
+     production log byte-for-byte unchanged; with no logging
+     configured at all, an error record neither creates nor grows the
+     production log.
+   - `LastResortVisibilityTest`: with zero root handlers, WARNING+
+     reaches stderr via `logging.lastResort`; INFO is dropped.
+   - `ServerMainIsolationTest`: after `server.main()` with a temp
+     data dir, no root handler points at the production log.
 
-Select a card whose pipeline was interrupted by a server restart (the
-scenario that triggered the original DOMException) and confirm no
-DOMException banner appears; if any render path fails, the full stack
-trace lands in the browser console with a "[board] <context>" prefix.
+### Verification (all run this iteration)
+
+- `test_server_configure` alone: 15 tests OK; `data/server.log`
+  md5 unchanged (`0e1b70ce...`, 6126 lines) — previously this module
+  grew the log by 4 lines.
+- `test_subsystem_crash_logging`, `test_turns`, `test_excepthook`,
+  `test_logging_setup`: 35 tests OK; production log md5 unchanged.
+- `test_logging_isolation`: 5 tests OK; production log unchanged.
+- Full suite via `run_tests_parallel.py`: **1943 tests, 0 failures,
+  VERDICT: PASS**; `data/server.log` md5 identical before and after
+  the entire run — the suite no longer writes to the production log.
+- Touched files well under the 500-line limit (220 / 333 / 35).
+- Production behavior untouched: `server.py` and
+  `logging_setup.py` were not modified.

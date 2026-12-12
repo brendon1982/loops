@@ -9,16 +9,20 @@ Split out of the former ``test_server.py``. The shared harness lives in
 Run with:  python -m unittest ralphman.tests.test_server_configure -v
 """
 
+import logging
 import os
 import shutil
 import signal
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from server_helpers import (  # noqa: F401
     _PATH_ATTRS,
     goals_api,
+    logging_setup,
     paths,
     processes,
     server,
@@ -161,8 +165,33 @@ class MainArgsTest(unittest.TestCase):
         self._orig_ensure = goals_api.ensure_goals_dir
         self._orig_shutdown = processes.shutdown_all
         self._orig_sigterm = signal.getsignal(signal.SIGTERM)
+        # Goal 90: server.main() calls setup_logging(), which would
+        # attach a RotatingFileHandler to the root logger pointing at
+        # the *production* data/server.log. Snapshot the logging state
+        # so nothing leaks into other tests (or the production log).
+        self._orig_handlers = list(logging.getLogger().handlers)
+        self._orig_level = logging.getLogger().level
+        self._orig_configured = logging_setup._configured
+        self._orig_excepthook = threading.excepthook
+        logging_setup.reset_logging()
 
     def tearDown(self):
+        # Close handlers installed by setup_logging first so the log
+        # file is released, then restore the pre-test logging state.
+        for handler in list(logging.getLogger().handlers):
+            if handler not in self._orig_handlers:
+                try:
+                    handler.close()
+                except Exception:  # noqa: BLE001 - best-effort cleanup
+                    pass
+        root = logging.getLogger()
+        for handler in list(root.handlers):
+            root.removeHandler(handler)
+        for handler in self._orig_handlers:
+            root.addHandler(handler)
+        root.setLevel(self._orig_level)
+        logging_setup._configured = self._orig_configured
+        threading.excepthook = self._orig_excepthook
         for name, value in self._orig.items():
             setattr(paths, name, value)
         server.ThreadingHTTPServer = self._orig_serve
@@ -200,7 +229,14 @@ class MainArgsTest(unittest.TestCase):
         self.assertTrue(paths.LOOP_PID_FILE.endswith("loop-beta.pid"))
 
     def test_no_flags_keeps_defaults(self):
-        self._run_main([])
+        # Goal 90: with no --data-dir, paths.SERVER_LOG resolves to the
+        # real ralphman/data/server.log. Neutralize setup_logging for
+        # this test only so the default-path assertions run without
+        # attaching the production log file handler; the assertions
+        # themselves are unchanged.
+        with unittest.mock.patch.object(logging_setup,
+                                        "setup_logging", lambda: None):
+            self._run_main([])
         self.assertEqual(paths.ROOT_DIR, os.path.dirname(paths.APP_DIR))
         self.assertIsNone(paths.INSTANCE)
         self.assertEqual(paths.DATA_DIR, os.path.join(paths.APP_DIR, "data"))

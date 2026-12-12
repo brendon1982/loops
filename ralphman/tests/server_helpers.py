@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import goals_api  # noqa: E402,F401
 import index_render  # noqa: E402,F401
+import logging_setup  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import processes  # noqa: E402,F401
 import server  # noqa: E402,F401
