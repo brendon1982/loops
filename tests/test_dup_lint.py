@@ -191,6 +191,20 @@ class JavaScriptFingerprintTests(unittest.TestCase):
             self.assertEqual(len(groups), 1)
             self.assertEqual(len(groups[0]["members"]), 2)
 
+    def test_min_tokens_filters_small_js_functions(self):
+        tiny = "const f = () => 1;\nconst g = () => 2;\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.js").write_text(tiny, encoding="utf8")
+            (root / "b.js").write_text(tiny, encoding="utf8")
+            handler = ds.LANGUAGES[".js"]
+            parser = handler.make_parser()
+            findings = []
+            for path in sorted(root.glob("*.js")):
+                findings.extend(
+                    handler.scan_cst(parser, path, path.name, 8))
+            self.assertEqual(findings, [])
+
     def test_js_function_names_extracted(self):
         src = '''
 const f = (a) => a + 1;
@@ -206,6 +220,52 @@ const obj = { m() { return 2; } };
                 handler.scan_cst(parser, root / "a.js", "a.js", 1))
             names = {m["func"] for _h, m in findings}
             self.assertEqual(names, {"f", "g", "m"})
+
+
+class MixedLanguageTests(unittest.TestCase):
+    def test_py_and_js_files_do_not_cross_group(self):
+        # Identical logic in both languages: each language's passes must
+        # group only within its own files, never across languages.
+        py_src = '''
+def handle(a, b):
+    total = a + b
+    if total > 10:
+        return total * 2
+    return total - 1
+
+
+def other(x):
+    return x + 1
+'''
+        js_src = '''
+const handle = (a, b) => {
+  const total = a + b;
+  if (total > 10) {
+    return total * 2;
+  }
+  return total - 1;
+};
+const other = (x) => x + 1;
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.py").write_text(py_src, encoding="utf8")
+            (root / "b.py").write_text(py_src, encoding="utf8")
+            (root / "c.js").write_text(js_src, encoding="utf8")
+            (root / "d.js").write_text(js_src, encoding="utf8")
+
+            import io
+            from contextlib import redirect_stdout
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = ds.main([str(root), "--json"])
+            self.assertEqual(code, 0)
+            summary = json.loads(buf.getvalue())
+            for g in summary["top_groups"]:
+                suffixes = {m["file"].rsplit(".", 1)[-1]
+                            for m in g["members"]}
+                self.assertEqual(len(suffixes), 1,
+                                 f"group mixes languages: {g}")
 
 
 class OutputContractTests(unittest.TestCase):
