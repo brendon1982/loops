@@ -16,8 +16,10 @@
 //   el      — the goal-dialog entries from board.js's element map.
 //   shared  — accessors for the state this module shares with board.js:
 //             getSelectedGoal() / setSelectedGoal(id), getSystem(),
-//             findGoalCard(id), attachStreams(), refresh(),
-//             setRunning(running). Everything else (the event thread,
+//             attachStreams(), refresh(), setRunning(running). The edit
+//             form renders from the full card open() cached in
+//             state.goalDetailCard, never from the board list card.
+//             Everything else (the event thread,
 //             the iteration rail, the Goal-tab blocks, the edit form)
 //             is private to this module.
 //
@@ -586,12 +588,11 @@ function createGoalDialogModule(deps) {
     setHidden(el.goalEditForm, !(state.editingGoal && editable));
     el.goalEditTitle.value = card.title || "";
     el.goalEditDescription.value = card.description || "";
-    // The goal textarea holds the raw goal text (title line + body),
-    // exactly as the server stores it; saving sends it back verbatim.
+    // One field per DB column (goal 50): the textarea holds only the
+    // goal body; the title lives in the Title input. Saving sends the
+    // body alone and the server stores it as the goal row's body.
     const goal = card.goal || {};
-    const body = goal.body || "";
-    el.goalEditGoal.value = body ? (goal.title || card.title || "") + "\n" + body
-      : (goal.title || card.title || "");
+    el.goalEditGoal.value = goal.body || "";
   }
 
   async function saveEdit() {
@@ -618,7 +619,11 @@ function createGoalDialogModule(deps) {
 
   function toggleEdit() {
     if (!shared.getSelectedGoal()) return;
-    const card = shared.findGoalCard(shared.getSelectedGoal());
+    // Render from the full card open() fetched (title, description,
+    // goal), not the board list card (title/description only): the
+    // list card has no goal text, so re-opening the form from it
+    // would silently drop the body (goal 50).
+    const card = state.goalDetailCard;
     if (!card || card.column !== "backlog") return;
     state.editingGoal = !state.editingGoal;
     renderGoalEditForm(card);

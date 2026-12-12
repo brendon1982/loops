@@ -56,8 +56,26 @@ it("opening a backlog goal shows the edit form with its values", async () => {
     .toBe("Backlog goal");
   expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
   expect(dom.getElementById("goal-edit-title").value).toBe("Backlog goal");
+  // The textarea holds the goal body alone (goal 50): one field per
+  // DB column, no title line merged in.
   expect(dom.getElementById("goal-edit-goal").value)
-    .toBe("Backlog goal\nDo the thing.");
+    .toBe("Do the thing.");
+});
+
+it("re-opening the edit form keeps the full goal body", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  // Close the form, then re-open it: the form must render from the
+  // full card open() fetched, not the board list card (which has no
+  // goal text), so the body survives the round trip (goal 50).
+  dom.getElementById("btn-goal-edit").click();
+  expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
+  dom.getElementById("btn-goal-edit").click();
+  expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
+  expect(dom.getElementById("goal-edit-title").value).toBe("Backlog goal");
+  expect(dom.getElementById("goal-edit-goal").value)
+    .toBe("Do the thing.");
 });
 
 it("opening a non-backlog goal hides the edit form", async () => {
@@ -88,10 +106,11 @@ it("saving the goal edit form calls PUT with the form values", async () => {
   await flush();
   const putCalls = calls("PUT", "/api/board/cards/g1");
   expect(putCalls).toHaveLength(1);
-  // The goal textarea round-trips the raw goal text (title line + body).
+  // The goal textarea carries the body alone (goal 50); the title is
+  // the Title input's value.
   expect(JSON.parse(putCalls[0].options.body)).toEqual({
     title: "Renamed", description: "New desc",
-    goal: "Backlog goal\nDo the thing.",
+    goal: "Do the thing.",
   });
 });
 

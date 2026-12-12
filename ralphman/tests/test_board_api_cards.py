@@ -81,10 +81,10 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertEqual(body["id"], card["id"])
         self.assertEqual(body["title"], "T")
         self.assertEqual(body["description"], "D")
-        # The goal row's title follows the card title; the goal text's
-        # first line becomes the body, the rest is kept verbatim.
+        # The goal row's title follows the card title; the goal text is
+        # the body, stored verbatim (goal 50).
         self.assertEqual(body["goal"]["title"], "T")
-        self.assertEqual(body["goal"]["body"], "Second line")
+        self.assertEqual(body["goal"]["body"], "First line\nSecond line")
 
     def test_get_card_unknown_id_is_404(self):
         status, _ = _request(self.base + "/api/board/cards/%s" % UNKNOWN_ID)
@@ -107,10 +107,12 @@ class BoardApiCardsTest(BoardApiTestCase):
         status, body = _request(
             self.base + "/api/board/cards/%s" % card["id"], "PUT",
             {"title": "New", "description": "new desc",
-             "goal": "New goal title\nNew goal body"})
+             "goal": "New goal body"})
         self.assertEqual(status, 200)
         self.assertEqual(body["title"], "New")
         self.assertEqual(body["description"], "new desc")
+        # The goal text is the body alone (goal 50): stored verbatim,
+        # the title comes from the Title input.
         self.assertEqual(body["goal"]["title"], "New")
         self.assertEqual(body["goal"]["body"], "New goal body")
 

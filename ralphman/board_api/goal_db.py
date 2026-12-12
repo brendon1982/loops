@@ -23,18 +23,20 @@ def _connect_goal_db(path: str) -> sqlite3.Connection:
     return sqlite_conn.connect(path)
 
 
-def _write_goal_text(goal_db: str, title: str, goal_text: str,
+def _write_goal_text(goal_db: str, title: str, body: str,
                      card_id: str = None) -> None:
-    """Write the goal row: first line -> title, the rest -> body.
+    """Write the goal row: ``title`` -> title, ``body`` -> body.
+
+    The body is stored verbatim (goal 50): the goal text is one field
+    per DB column, so the caller passes the body alone and the title
+    comes from the card's title. No first-line splitting happens here.
 
     When ``card_id`` is given, the card's ``card_search`` index rows are
     refreshed afterwards (the goal text is part of the full-text index;
     FTS5 triggers cannot reach across databases, so the refresh is an
     explicit call).
     """
-    goal_text = goal_text or ""
-    lines = goal_text.split("\n", 1)
-    body = lines[1] if len(lines) > 1 else ""
+    body = body or ""
     conn = _connect_goal_db(goal_db)
     try:
         conn.execute(

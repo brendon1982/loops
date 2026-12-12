@@ -135,10 +135,11 @@ def create_board_card(title: str, description: str = "",
                       goal_text: str = "", feature_id: str = None) -> dict:
     """Create a backlog card, its goal DB, and its goal text row.
 
-    The goal text is split into the goal table's title/body/prompt
-    columns: the first line becomes ``title``, the rest ``body``. When
-    ``feature_id`` is given the card is scoped to that feature (the
-    feature must exist; the store raises FeatureNotFoundError -> 404).
+    ``goal_text`` is the goal body alone (goal 50): it is stored
+    verbatim in the goal table's ``body`` column, while the goal row's
+    ``title`` follows the card's title. When ``feature_id`` is given
+    the card is scoped to that feature (the store raises
+    FeatureNotFoundError -> 404).
     """
     title = (title or "").strip()
     if not title:
@@ -165,7 +166,12 @@ def get_board_card(card_id: str) -> dict:
 def update_board_card(card_id: str, title: str = None,
                       description: str = None,
                       goal_text: str = None) -> dict:
-    """Edit a card. Only backlog cards are editable (409 otherwise)."""
+    """Edit a card. Only backlog cards are editable (409 otherwise).
+
+    ``goal_text`` is the goal body alone (goal 50): it is stored
+    verbatim in the goal row's ``body`` column; the goal row's title
+    follows the card's (possibly just edited) title.
+    """
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)
@@ -176,7 +182,7 @@ def update_board_card(card_id: str, title: str = None,
                                  description=description)
     if goal_text is not None:
         # The goal row's title follows the card's (possibly just edited)
-        # title; the goal text supplies the body.
+        # title; the goal text is the body, stored verbatim.
         _write_goal_text(card["goal_db"], card["title"], goal_text,
                          card_id=card_id)
         card["goal"] = _read_goal_text(card["goal_db"])
