@@ -19,6 +19,8 @@ shutdown path never writes a ``stopped`` outcome of its own.
 
 from __future__ import annotations
 
+import os
+
 try:
     from ralphman.agent.sinks import PipelineEventSink
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -28,6 +30,7 @@ from .constants import GOAL_TEXT_TEMPLATE
 from .defaults import (
     _build_loop_settings,
     _consolidation_registry,
+    _default_data_dir,
     _default_workspace,
     _max_pipeline_rounds,
     _resolve_pipeline,
@@ -39,11 +42,13 @@ from .publishing import publish_event_row, publish_pipeline
 #: ``propose_goal``; the agent never sees the board).
 _CONSOLIDATION_PROMPT = (
     "You are the consolidation agent for a feature review pipeline. "
-    "The review steps have finished; their findings are in the "
-    "workspace. Decide which concrete follow-up goals the feature "
-    "needs and record each one with the propose_goal tool (title, "
-    "body, rationale). Call propose_goal zero times when the round "
-    "is clean. Do not restate the findings; propose goals."
+    "The review steps have finished; their findings are recorded in "
+    "the progress record (see the ## Progress record section of your "
+    "instructions — use progress_update mode 'read' to fetch the full "
+    "record when it was truncated). Decide which concrete follow-up "
+    "goals the feature needs and record each one with the propose_goal "
+    "tool (title, body, rationale). Call propose_goal zero times when "
+    "the round is clean. Do not restate the findings; propose goals."
 )
 
 
@@ -105,9 +110,15 @@ class PipelineMixin:
         publish_pipeline("pipeline_run_started", feature_id, {
             "featureId": feature_id, "runId": run_id,
             "round": round_number, "status": "running"})
+        # The per-feature progress record: one store per feature, one
+        # ``## Round N`` section appended per round (append + the
+        # store's head+tail prompt truncation manage growth — the
+        # record is deliberately durable across rounds so the
+        # consolidation agent sees the reviewers' full history).
+        progress_store = self._open_progress_store(feature_id)
         try:
             outcome = self._execute_round(feature_id, run_id, pipeline,
-                                          settings)
+                                          settings, progress_store)
         finally:
             with self._lock:
                 self._current_feature_id = None
@@ -130,7 +141,8 @@ class PipelineMixin:
         return run
 
     def _execute_round(self, feature_id: str, run_id: int,
-                       pipeline: list, settings: dict) -> str:
+                       pipeline: list, settings: dict,
+                       progress_store=None) -> str:
         """One pipeline round: review steps, consolidation, materialize.
 
         Returns the run outcome: ``clean`` (no proposals — the feature
@@ -159,9 +171,14 @@ class PipelineMixin:
                 "still present." % max_rounds)
             return "cap"
 
+        # -- the round header in the progress record -----------------------
+        if progress_store is not None:
+            progress_store.append("## Round %d" % round_number)
+
         # -- the review steps, in order ------------------------------------
         for step in pipeline:
-            status = self._run_step(feature_id, run_id, step, settings)
+            status = self._run_step(feature_id, run_id, step, settings,
+                                    progress_store)
             if self._shutting_down:
                 # Shutdown cancelled the run mid-step. Leave
                 # the run row ``running`` for startup recovery (goal
@@ -181,7 +198,7 @@ class PipelineMixin:
 
         # -- consolidation: the review registry plus propose_goal -----------
         consolidation_status = self._run_consolidation(
-            feature_id, run_id, settings)
+            feature_id, run_id, settings, progress_store)
         if self._shutting_down:
             # Shutdown cancelled the consolidation run — same
             # rule as the review steps: leave the row for recovery.
@@ -209,7 +226,7 @@ class PipelineMixin:
         return "findings"
 
     def _run_step(self, feature_id: str, run_id: int, step: dict,
-                  settings: dict) -> str:
+                  settings: dict, progress_store=None) -> str:
         """Run one review step; returns the agent result status."""
         step_id = self.store.create_pipeline_step(
             run_id, step.get("name", "review"), step.get("systemPrompt", ""))
@@ -229,6 +246,7 @@ class PipelineMixin:
             progress_steps=step.get("progressSteps"),
             registry=_review_registry(),
             proposal_context=None,
+            progress_store=progress_store,
         )
         # The step's ``tokens`` column is a token count — the
         # runner's summed usage, never its iteration count.
@@ -244,7 +262,7 @@ class PipelineMixin:
         return result.status
 
     def _run_consolidation(self, feature_id: str, run_id: int,
-                           settings: dict) -> str:
+                           settings: dict, progress_store=None) -> str:
         """Run the consolidation agent; returns the agent result status."""
         step_id = self.store.create_pipeline_step(
             run_id, "consolidation", _CONSOLIDATION_PROMPT)
@@ -266,6 +284,7 @@ class PipelineMixin:
                 progress_steps=None,
                 registry=_consolidation_registry(),
                 proposal_context=self._proposal_context,
+                progress_store=progress_store,
             )
         finally:
             self._proposal_context = None
@@ -283,7 +302,8 @@ class PipelineMixin:
 
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
                       settings: dict, model, max_iterations, max_steps,
-                      progress_steps, registry, proposal_context):
+                      progress_steps, registry, proposal_context,
+                      progress_store=None):
         """One agent run through the injected runner (or the default)."""
         from ralphman.loop.settings import Settings as LoopSettings
 
@@ -297,7 +317,38 @@ class PipelineMixin:
             model=model, max_iterations=max_iterations,
             max_steps=max_steps, progress_steps=progress_steps,
             registry=registry,
-            proposal_context=proposal_context, workspace=workspace)
+            proposal_context=proposal_context, workspace=workspace,
+            progress_store=progress_store)
+
+    # -- progress record -------------------------------------------------------
+
+    def _open_progress_store(self, feature_id: str):
+        """Open the feature's per-feature progress record store.
+
+        The record lives in its own database file
+        (``<data_dir>/review-progress/<feature_id>.db``) — NOT
+        board.db — so the registries stay board-free. Round semantics
+        (decided): the record is durable across rounds; each round
+        appends a ``## Round N`` section and ``read_for_prompt``'s
+        head+tail truncation (with ``## `` section snapping) manages
+        growth. A store that cannot be opened degrades to ``None``
+        (the run proceeds without a progress record) rather than
+        failing the pipeline.
+        """
+        try:
+            from ralphman.loop.progress_store import ProgressStore
+        except ImportError:  # running with ralphman/ on sys.path (server)
+            from loop.progress_store import ProgressStore
+        try:
+            directory = os.path.join(_default_data_dir(),
+                                     "review-progress")
+            os.makedirs(directory, exist_ok=True)
+            return ProgressStore(
+                os.path.join(directory, "%s.db" % feature_id))
+        except Exception:  # noqa: BLE001 - a broken record must not
+            # fail the pipeline: the run proceeds without a progress
+            # record (the agents simply see no progress section).
+            return None
 
     # -- materialization -------------------------------------------------------
 
@@ -352,9 +403,12 @@ class PipelineMixin:
             "Consolidate review round %d of feature \"%s\"." % (
                 run["round"] if run else 0, feature["title"]),
             "",
-            "Read the review steps' findings in the workspace and decide "
-            "which concrete follow-up goals the feature needs. Call "
-            "propose_goal once per follow-up goal; call it zero times "
-            "when the round is clean.",
+            "Read the review steps' findings from the progress record "
+            "(the ## Progress record section of your instructions; use "
+            "progress_update mode 'read' to fetch the full record when "
+            "it was truncated) and decide which concrete follow-up "
+            "goals the feature needs. Call propose_goal once per "
+            "follow-up goal; call it zero times when the round is "
+            "clean.",
         ]
         return "\n".join(lines)

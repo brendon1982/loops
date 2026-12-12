@@ -3,10 +3,14 @@
 The consolidation agent is the last stage of a review
 pipeline run: it reads the round's findings and decides which follow-up
 goals the feature needs. It gets the review registry's tool set (the
-read-only tools — no board tools, no ``progress_update``, no
+read-only tools plus ``progress_update`` — no board tools, no
 ``write_file``/``edit_file``) plus exactly one extra tool,
 ``propose_goal`` (``tools/propose_goal.py``), which
 records proposals into board.db. The agent never sees the board.
+``progress_update`` inherits from the review registry: the
+consolidation agent reads the reviewers' findings from the per-feature
+progress record (the coordinator wires the same ``ProgressStore``) and
+may condense it before proposing.
 
 The review registry (``tools/review_registry.py``) stays pure: this
 module is a *variant* of it, built from the same shared core factories

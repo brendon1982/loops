@@ -5,9 +5,13 @@ rather than inside ``ralphman/loop/``. It is a *sibling* of the loop
 engine, not a fork: it shares the loop package's chat client, shell
 detection, and cancel-event pattern (via
 :func:`ralphman.loop.engine.resolve_shell` and the ``EventSink``
-protocol), but it has no promise tags, no progress record, no
-duplicate/stuck machinery, and no PROGRESS.md fallback — a review step
-runs once, bounded, and reports.
+protocol), but it has no promise tags, no duplicate/stuck machinery,
+and no PROGRESS.md fallback — a review step runs once, bounded, and
+reports. Pipeline runs DO have a progress record: the coordinator
+passes a :class:`~ralphman.loop.progress_store.ProgressStore` and the
+runner injects its prompt-capped text into every iteration's system
+prompt (mirroring ``ralphman/loop/context.py``); standalone runs
+without a store keep the minimal prompt.
 
 The coordinator that drives the review pipeline calls
 :func:`run_agent` once per pipeline step with the step's system prompt
@@ -24,6 +28,7 @@ from pathlib import Path
 
 from tools import consolidation_registry, review_registry
 
+from ralphman.loop.progress_store import ProgressStore
 from ralphman.loop.state import resolve_shell
 from ralphman.loop.settings import Settings
 from ralphman.loop.sinks import EventSink
@@ -104,6 +109,9 @@ class _AgentState:
     #: ``None`` means no progress phase; the phase logic itself is a
     #: later goal — the runner currently ignores this value.
     progress_steps: int | None = None
+    #: The per-feature progress record store (pipeline runs only).
+    #: ``None`` keeps the minimal prompt with no progress section.
+    progress_store: ProgressStore | None = None
 
     def now(self) -> float:
         return time.time()
@@ -158,6 +166,7 @@ def run_agent(
     model: str | None = None,
     registry=None,
     proposal_context=None,
+    progress_store: ProgressStore | None = None,
 ) -> AgentResult:
     """Run one bounded agent session until completion, failure, or stop.
 
@@ -188,10 +197,19 @@ def run_agent(
     the ``propose_goal`` tool resolves its ``(feature_id, run_id)``
     binding through (wired by the coordinator).
 
-    Unlike the loop engine there are no promise tags, no progress
-    record, and no stuck/duplicate machinery: the run completes when the
-    model replies with text and no tool calls, fails on an error or when
-    the caps are exhausted, and stops on cancellation.
+    ``progress_store`` (optional) is the per-feature
+    :class:`~ralphman.loop.progress_store.ProgressStore` the run's
+    progress record lives in (the coordinator opens one per pipeline
+    round): every iteration's system prompt carries the record's
+    prompt-capped text under ``## Progress record``, and the
+    ``progress_update`` tool executes against the store. ``None``
+    (standalone runs, tests) keeps the minimal prompt with no progress
+    section.
+
+    Unlike the loop engine there are no promise tags and no
+    stuck/duplicate machinery: the run completes when the model replies
+    with text and no tool calls, fails on an error or when the caps are
+    exhausted, and stops on cancellation.
     """
     workspace = Path(workspace) if workspace is not None else Path.cwd()
     if not workspace.is_dir():
@@ -217,6 +235,7 @@ def run_agent(
         max_steps=max(1, max_steps if max_steps is not None
                       else settings.max_steps),
         progress_steps=progress_steps,
+        progress_store=progress_store,
         execute_tool=registry.execute_tool,
         tool_metadata=registry.tool_metadata,
         tool_specs=list(registry.TOOLS),
@@ -237,8 +256,17 @@ def run_agent(
                 "shell": state.shell_label,
             })
 
+            # The progress record is read fresh every iteration: the
+            # record may have been updated by this run's own
+            # ``progress_update`` calls since the last prompt.
+            progress_text = (
+                state.progress_store.read_for_prompt(
+                    limit=state.settings.progress_limit)
+                if state.progress_store is not None else None
+            )
             system_prompt = _build_system_prompt(
-                goal_text, instructions, state.shell_label)
+                goal_text, instructions, state.shell_label,
+                progress_text=progress_text)
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,
             })
@@ -292,22 +320,35 @@ def run_agent(
 
 
 def _build_system_prompt(goal_text: str, instructions: str,
-                         shell_label: str) -> str:
+                         shell_label: str,
+                         progress_text: str | None = None) -> str:
     """The agent's system prompt: instructions + goal + shell context.
 
-    Deliberately minimal — no progress section, no promise-tag contract:
-    the runner is a bounded single-shot worker, not the loop.
+    Deliberately minimal — no promise-tag contract: the runner is a
+    bounded single-shot worker, not the loop. ``progress_text``
+    (optional) is the prompt-capped progress record text (already
+    capped by ``ProgressStore.read_for_prompt``); when present a
+    ``## Progress record`` section is injected (mirroring
+    ``ralphman/loop/context.py``'s builder). Pipeline runs pass it;
+    standalone runs without a store do not.
     """
-    return (
+    parts = [
         f"{instructions}\n\n"
-        f"## Goal\n\n{goal_text}\n\n"
+        f"## Goal\n\n{goal_text}\n\n",
         f"## Environment\n\n"
         f"- Workspace: the current working directory.\n"
         f"- Shell: {shell_label}\n"
         f"- Use the tools for every action. When the goal is fully "
         f"achieved and verified, reply with your final report as plain "
-        f"text (no tool calls)."
-    )
+        f"text (no tool calls).",
+    ]
+    if progress_text is not None:
+        parts.append(
+            f"## Progress record\n\n"
+            f"{progress_text.strip()}\n\n"
+            f"Update the record with the progress_update tool as you "
+            f"make progress.")
+    return "\n".join(parts)
 
 
 def _stopped(state: _AgentState, iteration: int) -> AgentResult:

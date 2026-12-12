@@ -71,15 +71,16 @@ class RegistrySplitTests(unittest.TestCase):
         )
 
     def test_review_registry_exposes_readonly_tools_only(self):
-        """The review registry is the read-only tools: no board
-        tools, no progress_update, no write_file/edit_file, and only
-        the four read-only code tools (no code_edit_node/code_wrap_node)."""
+        """The review registry is the read-only tools plus
+        progress_update: no board tools, no write_file/edit_file, and
+        only the four read-only code tools (no
+        code_edit_node/code_wrap_node)."""
         names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
         self.assertEqual(
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node"]
+             "code_find_node", "progress_update"]
         )
 
     def test_consolidation_registry_extends_the_review_tools(self):
@@ -92,7 +93,7 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node", "propose_goal"]
+             "code_find_node", "progress_update", "propose_goal"]
         )
 
     def test_write_tools_not_visible_in_review_registry(self):
@@ -141,12 +142,13 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertIsNot(TOOLS, REVIEW_TOOLS)
         self.assertIsNot(LOOP_TOOLS, REVIEW_TOOLS)
 
-    def test_board_and_progress_tools_not_visible_in_review_registry(self):
-        """Board tools and progress_update are unknown in the review
-        registry even though the dispatch branches exist."""
+    def test_board_tools_not_visible_in_review_registry(self):
+        """Board tools are unknown in the review registry even though
+        the dispatch branches exist (progress_update IS registered —
+        the reviewer's write path to the per-feature progress record)."""
         from tools.core import BOARD_TOOLS
 
-        for name in sorted(BOARD_TOOLS | {"progress_update"}):
+        for name in sorted(BOARD_TOOLS):
             outcome = self._dispatch(review_execute_tool, name, {})
             self.assertIn("error: unknown tool", outcome.result)
             self.assertEqual(outcome.metadata["tool"], name)
@@ -156,6 +158,26 @@ class RegistrySplitTests(unittest.TestCase):
             review_execute_tool, "run_command", {"command": "echo hi"})
         self.assertEqual(outcome.exit_code, 0)
         self.assertIn("hi", outcome.result)
+
+    def test_progress_update_dispatches_in_review_registry_with_store(self):
+        """With a wired progress store the review registry's
+        ``progress_update`` executes against it (the same wiring the
+        v2 loop registry uses); without one it reports the not-wired
+        error."""
+        from ralphman.loop.progress_store import ProgressStore
+
+        db_path = str(self.workspace / "progress.db")
+        store = ProgressStore(db_path, journal_mode="OFF")
+        outcome = self._dispatch(
+            review_execute_tool, "progress_update",
+            {"content": "## Round 1\n\nreviewer note"},
+            progress_read=store.read, progress_write=store.replace)
+        self.assertIn("progress appended", outcome.result)
+        self.assertIn("reviewer note", store.read())
+
+        outcome = self._dispatch(
+            review_execute_tool, "progress_update", {"content": "x"})
+        self.assertIn("not available", outcome.result)
 
     def test_registries_do_not_share_the_tools_list_object(self):
         self.assertIsNot(TOOLS, LOOP_TOOLS)

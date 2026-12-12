@@ -5,12 +5,19 @@ binds this registry into its runs: the review steps inspect and verify
 the change with the read-only tool set — the core tools minus the
 workspace writers (run_command, read_file, search_file) plus the four
 read-only Tree-sitter code tools (code_outline, code_symbol_at,
-code_find_def, code_find_node) — and nothing else: no board tools, no
-``progress_update``, no ``write_file``/``edit_file``. (``run_command``
+code_find_def, code_find_node) — plus ``progress_update`` (the
+reviewer's write path to the per-feature progress record), and nothing
+else: no board tools, no ``write_file``/``edit_file``. (``run_command``
 stays, so workspace mutation is still technically possible via shell —
 that is accepted for now.) The ``propose_goal`` tool for consolidation
 lands with the coordinator and is deliberately NOT here: this registry
 stays pure.
+
+The progress record is NOT board.db: the coordinator opens a
+per-feature ``ProgressStore`` (``data/review-progress/<feature_id>.db``)
+and wires its ``read``/``replace`` callables into ``execute_tool`` the
+same way the v2 loop registry does. Without a wired store the
+dispatch branch reports an error instead of writing.
 
 The dispatch logic and tool implementations stay shared with the other
 registries via ``tools/core.py``; this module only decides which tools
@@ -25,15 +32,17 @@ from tools.core import (
     make_execute_tool,
     make_tool_metadata,
 )
+from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
 from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
 
 #: The tools the review agent offers to the model: the read-only core
-#: tools (no ``write_file``/``edit_file``) plus the four read-only
-#: Tree-sitter code tools.
+#: tools (no ``write_file``/``edit_file``), the four read-only
+#: Tree-sitter code tools, and ``progress_update`` (the reviewer's
+#: write path to the per-feature progress record).
 TOOLS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, SEARCH_FILE_SPEC] \
-    + list(READONLY_CODE_TOOL_SPECS)
+    + list(READONLY_CODE_TOOL_SPECS) + [PROGRESS_UPDATE_SPEC]
 
 execute_tool = make_execute_tool(TOOLS)
 tool_metadata = make_tool_metadata(TOOLS)

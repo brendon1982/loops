@@ -173,6 +173,19 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                     state.settings.code_workspace_languages),
                 board_path=state.settings.board_path,
                 proposal_context=state.proposal_context,
+                # The per-feature progress record (pipeline runs):
+                # ``progress_update`` executes against the store the
+                # same way the v2 loop engine wires it. ``None`` keeps
+                # the tool's "not wired" error path.
+                progress_read=(
+                    state.progress_store.read
+                    if state.progress_store is not None else None
+                ),
+                progress_write=(
+                    state.progress_store.replace
+                    if state.progress_store is not None else None
+                ),
+                progress_max_read=state.settings.max_output,
             )
             result = outcome.result
             exit_code = outcome.exit_code

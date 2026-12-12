@@ -21,20 +21,31 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 def _default_agent_runner(goal_text, instructions, sink, settings,
                           cancel_event, *, model=None, max_iterations=None,
                           max_steps=None, progress_steps=None, registry=None,
-                          proposal_context=None, workspace=None):
+                          proposal_context=None, workspace=None,
+                          progress_store=None):
     """The production agent runner: :func:`ralphman.agent.runner.run_agent`."""
     return run_agent(
         goal_text, instructions, sink, settings, cancel_event,
         workspace=workspace if workspace is not None else _default_workspace(),
         model=model, max_iterations=max_iterations, max_steps=max_steps,
         progress_steps=progress_steps,
-        registry=registry, proposal_context=proposal_context)
+        registry=registry, proposal_context=proposal_context,
+        progress_store=progress_store)
 
 
 def _default_workspace():
     try:
         import paths
         return paths.ROOT_DIR
+    except Exception:  # noqa: BLE001 - the cwd is the fallback
+        return os.getcwd()
+
+
+def _default_data_dir():
+    """The server's data directory (where the review-progress DBs live)."""
+    try:
+        import paths
+        return paths.DATA_DIR
     except Exception:  # noqa: BLE001 - the cwd is the fallback
         return os.getcwd()
 
