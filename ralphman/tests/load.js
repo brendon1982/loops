@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { FakeElement, sharedCustomElements } = require("./harness.js");
+const { FakeElement, FakeNode, sharedCustomElements } = require("./harness.js");
 const { createShimWindow } = require("./dom-shim.js");
 
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
@@ -72,6 +72,10 @@ function loadClientModules() {
   // The element class extends HTMLElement; the vm context has no such
   // global, so provide a minimal base class.
   context.HTMLElement = FakeElement;
+  // The client's isNode() guard checks `value instanceof Node`; the vm
+  // context has no Node global, so provide a minimal base class that
+  // every fake node (elements, text nodes, fragments) inherits from.
+  context.Node = FakeNode;
   // Minimal CustomEvent so elements can dispatch events (e.g. the
   // <tool-bubble> "toggle" event). The fake DOM's dispatchEvent only
   // needs `type` and the bubbling/composed flags.
@@ -111,6 +115,7 @@ function loadClientModules() {
   }
   vm.runInContext(
     "Object.assign(__exports, { api, h, renderList, renderListInto, clear, setTemplate, byId, " +
+    "isNode, logClientError, " +
     "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +

@@ -13,6 +13,24 @@
 //   - Keys are strings from keyFn(item); items without a stable key must
 //     not be passed to renderList.
 
+// isNode(value) — true when the value is a DOM node (element, text
+// node, fragment, ...). The append guards use this instead of a falsy
+// check: a builder that returns a string or object on an unexpected
+// payload shape would otherwise reach appendChild and throw a
+// DOMException ("parameter 1 is not of type 'Node'").
+function isNode(value) {
+  return value instanceof Node;
+}
+
+// logClientError(context, err) — the client-side error log. Every
+// render/refresh catch site calls this so the full stack trace lands
+// in the browser console (the user-facing board message stays one
+// line; the stack is console-only). `context` names the operation,
+// e.g. "board refresh" or "goal dialog render".
+function logClientError(context, err) {
+  console.error("[board] " + context, err);
+}
+
 // h(tag, props, ...children) — create an element.
 // props (optional object):
 //   class   string, added to the element's class list
@@ -40,7 +58,18 @@ function h(tag, props, ...children) {
   }
   for (const child of children) {
     if (typeof child === "string") el.appendChild(document.createTextNode(child));
-    else if (child != null) el.appendChild(child);
+    else if (child != null) {
+      // A builder that returned a non-node (string object, plain
+      // object, ...) would throw a DOMException here; skip it and log
+      // instead so one bad child cannot kill the whole render.
+      if (!isNode(child)) {
+        logClientError("h() child", new Error(
+          "skipped non-Node child of <" + tag + ">: "
+          + typeof child));
+        continue;
+      }
+      el.appendChild(child);
+    }
   }
   return el;
 }

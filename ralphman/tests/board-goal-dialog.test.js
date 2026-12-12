@@ -261,6 +261,49 @@ it("card_event rows still append to the dialog while board events keep arriving"
   expect(dom.getElementById("goal-events").children).toHaveLength(3);
 });
 
+it("skips and logs a live card_event whose builder returns a non-Node", async () => {
+  // A builder that returns a non-node on an unexpected payload shape
+  // must not throw a DOMException mid-render: the append guard logs
+  // and skips the one bad event; the rest of the thread still renders.
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // Force the bad shape: the builder returns a plain object instead of
+  // a node for this one event.
+  const realBuilder = ctx.buildEventNode;
+  const errors = [];
+  const realError = console.error;
+  ctx.buildEventNode = () => ({ not: "a node" });
+  console.error = (...args) => { errors.push(args); };
+  try {
+    streamStub.emit("card_event", { seq: 3, iteration: 1,
+      kind: "model_message", step: 3,
+      payload: { content: "Bad shape.", tool_calls: [] }, created: 102 });
+  } finally {
+    ctx.buildEventNode = realBuilder;
+    console.error = realError;
+  }
+  // No DOMException, no append, one logged failure naming the context.
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  expect(errors).toHaveLength(1);
+  expect(String(errors[0][0])).toContain("[board] goal dialog event append");
+  // A well-formed event afterwards still appends: one bad event did
+  // not kill the dialog render.
+  streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "model_message",
+    step: 4, payload: { content: "Good shape.", tool_calls: [] },
+    created: 103 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  expect(dom.getElementById("goal-events").children[2].textContent)
+    .toContain("Good shape.");
+});
+
 it("attaches the card channel while a goal is selected and the board channel otherwise", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },

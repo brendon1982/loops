@@ -209,6 +209,54 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
     .toHaveLength(3);
 });
 
+it("skips and logs a live pipeline_event whose builder returns a non-Node", async () => {
+  // A builder that returns a non-node on an unexpected payload shape
+  // must not throw a DOMException mid-render: the append guard logs
+  // and skips the one bad event; the rest of the transcript still
+  // renders.
+  setup(pipelineRoutes());
+  await board.refresh();
+  await board.openFeature("f3");
+  runDiv(2).children[0].click();
+  stepLine(11).click();
+  await flush();
+  const transcript = stepTranscript(11);
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+    .toHaveLength(2);
+  // Force the bad shape: the builder returns a plain object instead of
+  // a node for this one event.
+  const realBuilder = ctx.buildEventNode;
+  const errors = [];
+  const realError = console.error;
+  ctx.buildEventNode = () => ({ not: "a node" });
+  console.error = (...args) => { errors.push(args); };
+  try {
+    streamStub.emit("pipeline_event", {
+      featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
+      kind: "model_message", step: 3,
+      payload: { content: "Bad shape.", tool_calls: [] }, created: 300,
+    });
+  } finally {
+    ctx.buildEventNode = realBuilder;
+    console.error = realError;
+  }
+  // No DOMException, no append, one logged failure naming the context.
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+    .toHaveLength(2);
+  expect(errors).toHaveLength(1);
+  expect(String(errors[0][0])).toContain("[board] pipeline event append");
+  // A well-formed event afterwards still appends: one bad event did
+  // not kill the transcript render.
+  streamStub.emit("pipeline_event", {
+    featureId: "f3", runId: 2, stepId: 11, seq: 4, iteration: 2,
+    kind: "model_message", step: 4,
+    payload: { content: "Good shape.", tool_calls: [] }, created: 301,
+  });
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+    .toHaveLength(3);
+  expect(transcript.textContent).toContain("Good shape.");
+});
+
 it("pipeline lifecycle events update the rendered rows in place", async () => {
   setup(pipelineRoutes());
   await board.refresh();

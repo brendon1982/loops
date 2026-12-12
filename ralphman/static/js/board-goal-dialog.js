@@ -72,6 +72,15 @@ function createGoalDialogModule(deps) {
     if (!eventMatchesSelection(event)) return;
     const div = buildEventNode(event, state.expandedSeqs);
     if (!div) return;
+    // A builder that returned a non-node on an unexpected payload
+    // shape must not throw a DOMException: log and skip this one
+    // event so the rest of the thread still renders.
+    if (!isNode(div)) {
+      logClientError("goal dialog event append", new Error(
+        "buildEventNode returned a non-Node for kind "
+        + String(event && event.kind)));
+      return;
+    }
     const stick = isAtBottom(el.goalEvents);
     el.goalEvents.appendChild(div);
     if (stick) scrollBottom(el.goalEvents);
@@ -107,7 +116,16 @@ function createGoalDialogModule(deps) {
     for (const event of state.goalEvents) {
       if (!eventMatchesSelection(event)) continue;
       const div = buildEventNode(event, state.expandedSeqs);
-      if (div) el.goalEvents.appendChild(div);
+      if (!div) continue;
+      // Same guard as appendEvent: skip (and log) a non-Node builder
+      // result instead of throwing a DOMException mid-render.
+      if (!isNode(div)) {
+        logClientError("goal dialog event render", new Error(
+          "buildEventNode returned a non-Node for kind "
+          + String(event && event.kind)));
+        continue;
+      }
+      el.goalEvents.appendChild(div);
     }
     scrollBottom(el.goalEvents);
   }
@@ -195,6 +213,7 @@ function createGoalDialogModule(deps) {
         renderFilteredEvents();
       }
     } catch (err) {
+      logClientError("goal dialog iterations load", err);
       if (shared.getSelectedGoal() !== cardId) return;
       state.goalIterations = [];
       renderIterationRail();
@@ -220,6 +239,7 @@ function createGoalDialogModule(deps) {
       const data = await api.cardHistory(cardId);
       renderHistory(data.history || []);
     } catch (err) {
+      logClientError("goal dialog history load", err);
       renderEmpty(el.goalHistory, "board-history-empty", err.message);
     }
   }
@@ -395,6 +415,7 @@ function createGoalDialogModule(deps) {
       state.goalDetailTags = result.tags || [];
       renderGoalTags();
     } catch (err) {
+      logClientError("goal dialog add tag", err);
       setMessage(err.message, "error");
     }
   }
@@ -406,6 +427,7 @@ function createGoalDialogModule(deps) {
       state.goalDetailTags = result.tags || [];
       renderGoalTags();
     } catch (err) {
+      logClientError("goal dialog remove tag", err);
       setMessage(err.message, "error");
     }
   }
@@ -481,6 +503,7 @@ function createGoalDialogModule(deps) {
       textarea.value = "";
       await loadGoalDetailComments(shared.getSelectedGoal());
     } catch (err) {
+      logClientError("goal dialog add comment", err);
       setMessage(err.message, "error");
     }
   }
@@ -606,6 +629,7 @@ function createGoalDialogModule(deps) {
       sync();
       setMessage("");
     } catch (err) {
+      logClientError("goal dialog render", err);
       setMessage(err.message, "error");
     }
   }
@@ -667,6 +691,7 @@ function createGoalDialogModule(deps) {
       setMessage("");
       await shared.refresh();
     } catch (err) {
+      logClientError("goal dialog save edit", err);
       setMessage(err.message, "error");
     }
   }

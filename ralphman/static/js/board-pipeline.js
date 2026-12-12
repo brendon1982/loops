@@ -76,6 +76,7 @@ function createPipelineModule(deps) {
     try {
       state.pipeline = await api.featurePipeline(featureId);
     } catch (err) {
+      logClientError("pipeline load", err);
       state.pipeline = feature.pipeline || { runs: [], proposals: [] };
     }
     if (shared.getSelectedFeature() === featureId) {
@@ -183,6 +184,7 @@ function createPipelineModule(deps) {
         shared.renderFeatureDialog(feature);
       }
     } catch (err) {
+      logClientError("pipeline attention resolve", err);
       setMessage(err.message, "error");
     }
   }
@@ -303,6 +305,7 @@ function createPipelineModule(deps) {
         renderEmpty(container, PIPELINE_EMPTY_CLASS, "No events recorded.");
       }
     } catch (err) {
+      logClientError("pipeline transcript load", err);
       renderEmpty(container, PIPELINE_EMPTY_CLASS, err.message);
     }
   }
@@ -321,6 +324,15 @@ function createPipelineModule(deps) {
     if (!stepState.tracker.shouldProcess(event)) return;
     const div = buildEventNode(event, state.expandedSeqs);
     if (!div) return;
+    // A builder that returned a non-node on an unexpected payload
+    // shape must not throw a DOMException: log and skip this one
+    // event so the rest of the transcript still renders.
+    if (!isNode(div)) {
+      logClientError("pipeline event append", new Error(
+        "buildEventNode returned a non-Node for kind "
+        + String(event && event.kind)));
+      return;
+    }
     // Drop the "No events recorded." placeholder when real events land.
     const placeholder = container.querySelector("." + PIPELINE_EMPTY_CLASS);
     if (placeholder && container.children.length === 1) {
@@ -373,6 +385,7 @@ function createPipelineModule(deps) {
       }
     } catch (err) {
       // Keep the last known payload; the next refresh reconciles.
+      logClientError("pipeline reload", err);
     }
   }
 
@@ -443,6 +456,7 @@ function createPipelineModule(deps) {
       const data = await api.featureHistory(featureId);
       renderFeatureHistory(data.history || []);
     } catch (err) {
+      logClientError("feature history load", err);
       renderEmpty(el.featureHistory, "board-history-empty", err.message);
     }
   }

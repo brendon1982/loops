@@ -399,6 +399,7 @@ function createBoardModule(deps) {
       await api.moveFeature(featureId, status, position);
       setMessage("");
     } catch (err) {
+      logClientError("board move feature", err);
       await refresh();
       setMessage(err.message, "error");
     }
@@ -463,6 +464,7 @@ function createBoardModule(deps) {
       state.system.running = true;
       renderSystem();
     } catch (err) {
+      logClientError("board start system", err);
       setMessage(err.message, "error");
     }
     await refreshSystem();
@@ -475,6 +477,7 @@ function createBoardModule(deps) {
       state.system.running = false;
       renderSystem();
     } catch (err) {
+      logClientError("board stop system", err);
       setMessage(err.message, "error");
     }
     await refreshSystem();
@@ -487,6 +490,7 @@ function createBoardModule(deps) {
       const result = await api.stopFeature(featureId);
       setMessage((result && result.message) || "Loop stop requested.");
     } catch (err) {
+      logClientError("board stop feature", err);
       setMessage(err.message, "error");
     }
   }
@@ -630,6 +634,7 @@ function createBoardModule(deps) {
       }
       state.columns = grouped;
     } catch (err) {
+      logClientError("board refresh", err);
       setMessage(err.message, "error");
       return;
     }
@@ -690,6 +695,7 @@ function createBoardModule(deps) {
       await api.stopCard(cardId);
       setMessage("Loop stop requested.");
     } catch (err) {
+      logClientError("board stop goal", err);
       setMessage(err.message, "error");
     }
   }

@@ -221,8 +221,19 @@ class FakeClassList {
   contains(name) { return this.set.has(name); }
 }
 
-class FakeElement {
+// Minimal stand-in for the browser's Node base class. Every fake node
+// (elements, text nodes, fragments) inherits from it, so the client's
+// `value instanceof Node` guard (dom.js isNode) works in tests the same
+// way it does in a browser. load.js exposes it as the vm context's
+// `Node` global.
+class FakeNode {}
+
+class FakeElement extends FakeNode {
   constructor(tag) {
+    // Initialize the base class first: a derived class (a custom
+    // element) that calls super() with no arguments would otherwise
+    // hit "Must call super constructor..." on the first `this` access.
+    super();
     // Custom-element subclasses call `super()` with no arguments (the
     // browser supplies the tag via `new.target`); default to a generic
     // tag so the base constructor stays usable as an HTMLElement stand-in.
@@ -1013,6 +1024,6 @@ function flush() {
 
 module.exports = {
   describe, it, before, beforeEach, afterEach, after,
-  expect, buildDom, installFetch, run, flush, FakeElement,
+  expect, buildDom, installFetch, run, flush, FakeElement, FakeNode,
   sharedCustomElements,
 };

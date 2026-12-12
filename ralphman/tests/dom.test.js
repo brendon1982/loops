@@ -72,6 +72,79 @@ describe("dom.js", () => {
       expect(el.tagName).toBe("DIV");
       expect(el.children).toHaveLength(0);
     });
+
+    it("skips and logs a non-Node child instead of throwing", () => {
+      setup();
+      const good = h("span", { text: "a" });
+      const errors = [];
+      const realError = console.error;
+      console.error = (...args) => { errors.push(args); };
+      let el;
+      try {
+        // A builder that returned a plain object (or a string object)
+        // on an unexpected payload shape must not reach appendChild:
+        // the browser would throw a DOMException there. h() skips the
+        // bad child and logs instead.
+        el = h("div", null, "x", { not: "a node" }, good, "y");
+      } finally {
+        console.error = realError;
+      }
+      // No throw, the bad child skipped, the good ones kept.
+      expect(el.children).toHaveLength(3);
+      expect(el.children[0].tagName).toBe("#TEXT");
+      expect(el.children[1]).toBe(good);
+      expect(el.children[2].tagName).toBe("#TEXT");
+      expect(el.textContent).toBe("xay");
+      // The skip was logged with a context string naming the tag.
+      expect(errors).toHaveLength(1);
+      expect(String(errors[0][0])).toContain("[board] h() child");
+      expect(String(errors[0][1].message)).toContain("<div>");
+    });
+
+    it("still appends null and undefined children silently", () => {
+      setup();
+      const errors = [];
+      const realError = console.error;
+      console.error = (...args) => { errors.push(args); };
+      let el;
+      try {
+        el = h("div", null, null, undefined, h("span", { text: "a" }));
+      } finally {
+        console.error = realError;
+      }
+      expect(el.children).toHaveLength(1);
+      expect(el.textContent).toBe("a");
+      expect(errors).toHaveLength(0);
+    });
+  });
+
+  describe("isNode() / logClientError()", () => {
+    it("isNode accepts fake DOM nodes and rejects plain values", () => {
+      setup();
+      expect(ctx.isNode(h("div"))).toBeTruthy();
+      expect(ctx.isNode(dom.createTextNode("t"))).toBeTruthy();
+      expect(ctx.isNode(null)).toBeFalsy();
+      expect(ctx.isNode(undefined)).toBeFalsy();
+      expect(ctx.isNode("text")).toBeFalsy();
+      expect(ctx.isNode({})).toBeFalsy();
+      expect(ctx.isNode(42)).toBeFalsy();
+    });
+
+    it("logClientError prefixes the context and passes the error through", () => {
+      setup();
+      const errors = [];
+      const realError = console.error;
+      console.error = (...args) => { errors.push(args); };
+      const err = new Error("boom");
+      try {
+        ctx.logClientError("board refresh", err);
+      } finally {
+        console.error = realError;
+      }
+      expect(errors).toHaveLength(1);
+      expect(errors[0][0]).toBe("[board] board refresh");
+      expect(errors[0][1]).toBe(err);
+    });
   });
 
   describe("renderList()", () => {

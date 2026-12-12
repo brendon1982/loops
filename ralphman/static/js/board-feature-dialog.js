@@ -62,6 +62,7 @@ function createFeatureDialogModule(deps) {
       // Load the rich pipeline payload (runs + steps + proposals).
       await pipeline.load(featureId, feature);
     } catch (err) {
+      logClientError("feature dialog render", err);
       setMessage(err.message, "error");
     }
   }
@@ -136,6 +137,7 @@ function createFeatureDialogModule(deps) {
       setMessage("");
       await shared.refresh();
     } catch (err) {
+      logClientError("feature dialog save edit", err);
       setMessage(err.message, "error");
     }
   }
@@ -177,6 +179,7 @@ function createFeatureDialogModule(deps) {
         renderGoals(feature);
       }
     } catch (err) {
+      logClientError("feature dialog move goal", err);
       setMessage(err.message, "error");
     }
   }
