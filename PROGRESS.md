@@ -1,6 +1,7 @@
 # Progress: Split tools/test_tools.py
 
-DONE. `tools/test_tools.py` (661 lines) is split into per-area modules;
+DONE (committed as 0285886 "Split tools/test_tools.py into per-area
+modules with shared helpers"). No further work needed for this goal. `tools/test_tools.py` (661 lines) is split into per-area modules;
 the original file is deleted and removed from the guardrail ALLOWLIST.
 
 ## New layout (all under `tools/`, all well under 500 lines)
