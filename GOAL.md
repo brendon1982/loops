@@ -1,80 +1,87 @@
-# Goal 78: Scheduler crash stamps the in-flight card with the real error
+# Goal 82 — Watch dispatcher: board-channel events never match (payload has no `type`)
 
-When the scheduler thread dies while a card is in flight, the card
-is currently left stranded in `wip`. Nothing records what actually
-killed the loop — the only evidence is the startup-recovery stamp
-("loop died with server shutdown", `scheduler.py:79`), which fires
-on the *next* server start and says nothing about the cause. This
-is exactly how the 13:09 loop death went unexplained.
+## Context
 
-Goals 75/76 make the crash visible in the log. This goal makes it
-visible **on the board, immediately**: the crash guard stamps the
-in-flight card with the real error instead of leaving it for
-recovery to guess about.
+The watch dispatcher (`ralphman/watch_dispatcher/`) consumes the durable
+event log and fires watch subscriptions when a goal or feature reaches a
+watched state. Its board-channel branch is dead code:
 
-Depends on goals 75 and 76 (the logging foundation and the
-`Scheduler._run` guard).
+```python
+# ralphman/watch_dispatcher/core.py, _evaluate_event
+if channel == events_log.BOARD_CHANNEL:
+    event_type = payload.get("type") or ""
+    if event_type in _CARD_EVENTS:
+        ...
+```
+
+No producer ever puts a `type` field in a board-channel payload:
+
+- `ralphman/board_api/cards.py` publishes `{"card": card}` /
+  `{"cardId": ...}` / `{"feature": feature}`.
+- `ralphman/scheduler.py` `publish_card_moved` publishes `{"card": card}`.
+- `events_log.EventLog.publish(channel, event_type, payload)` passes the
+  event type as a **separate argument**: it is used for the in-memory SSE
+  bus fan-out only. The durable row stores `(channel, payload)` — the
+  type is never persisted.
+
+So `payload.get("type")` is always `""`, the branch matches nothing, and
+every board-channel event is silently ignored. This has been broken since
+the dispatcher was created (goal 29, commit `5c72b0c`); it was masked by
+the `_CARD_EVENTS` NameError (fixed in commit `4cd7772`), which crashed
+the consumer before this branch ever mattered.
+
+Note: the SSE multiplexing work (commit `af727d1`) is **not** related —
+`sse.py` consumes the in-memory bus event, where the type is a
+first-class field, and that path works.
 
 ## What to do
 
-### 1. Stamp the in-flight card in the scheduler's crash guard
+### 1. Stamp the event type into the payload at the producers
 
-In the top-level guard added by goal 76 around `Scheduler._run`
-(`ralphman/scheduler.py:213-221`), when an exception escapes while
-a card is in flight (`self._current_card_id` is set):
+- `ralphman/board_api/_common.py` `_publish_board(event_type, payload)`:
+  publish a payload that includes `"type": event_type` (shallow-copy the
+  payload and set the key; do not mutate the caller's dict).
+- `ralphman/scheduler.py` `publish_card_moved`: same — include
+  `"type": "card_moved"` in the published payload.
+- Keep the existing payload shapes otherwise intact (`{"card": ...}`,
+  `{"cardId": ...}`, `{"feature": ...}`) — the dispatcher and the SSE
+  clients read those keys.
 
-1. Read the card id under `self._lock` (the guard runs on the
-   scheduler thread; the lock is held briefly elsewhere — do not
-   hold it across the stamp).
-2. Move the card to `failed` with `reason="scheduler"` and
-   `error="<ExcType>: <message>"` — a one-line summary, NOT the
-   full traceback. Example: `ValueError: connection reset by peer`.
-3. Set `finished_at` and `exit_status="failed"` via the existing
-   `_set_card_fields` helper.
-4. Publish `card_moved` through the existing `publish_card_moved`
-   helper so the board updates live (the current feature landed
-   this).
+### 2. Verify the consumer side needs no change
 
-### 2. Keep the stamp best-effort
+`_evaluate_event` already reads `payload.get("type")` and then
+`payload.get("card")` / `payload.get("feature")` — with the producers
+stamping `type`, the branch works as written. Do not restructure the
+consumer.
 
-The stamp itself must never raise — if the crash *was* a database
-failure (corruption, locked DB, disk full), the reporting write
-will fail too. Wrap the whole stamp in try/except: on failure, log
-a warning ("could not stamp in-flight card <id>: <exc>") and fall
-back to the log-only path. The log file is the reliable channel;
-the card stamp is the convenient one. Never let the guard's own
-error handling crash the process further.
+### 3. Regression test
 
-### 3. Keep the log record
+Add a test to `ralphman/tests/test_watch_dispatcher.py` that exercises
+the board-channel hook path end to end:
 
-The guard still logs `critical` with the full traceback
-(`exc_info=True`) and the card id — the card gets the one-line
-summary, the log gets the detail. Optionally append a pointer to
-the card error text ("see server.log") if it fits in one line.
+- Create a chat, a card, and a subscription (`goal` / `done`).
+- Move the card to `done` in the store (the dispatcher re-reads
+  authoritative state, so the DB must reflect the move).
+- Publish a board-channel `card_moved` event through the same producer
+  path the server uses (or `events_log.publish` with the stamped
+  payload shape).
+- Run `dispatcher.consume_once()` and assert the subscription fired and
+  the resume entry point was called for the chat.
 
-### 4. Leave startup recovery as the backstop
-
-`Scheduler.recover()` (`scheduler.py:192-209`) stays unchanged for
-the process-level death case (segfault, OS kill, power loss) where
-no in-process handler can run. Its canned message remains correct
-for that case. Do not remove or weaken it.
-
-### 5. Tests
-
-- A scheduler whose loop runner raises while a card is in flight:
-  the card lands in `failed` with `reason="scheduler"` and the
-  one-line error text; a `card_moved` event is published.
-- A stamp that raises (stub the store to fail): the guard logs a
-  warning and does not propagate; the thread still dies.
-- No card in flight when the crash happens: no stamp is attempted,
-  only the log record.
+The test must fail against the current code (empty `type`) and pass
+after the fix.
 
 ## Constraints
 
-- One-line error summary on the card; full traceback stays in the
-  log. Do not put tracebacks in the card error field.
-- Best-effort stamping — the guard must never raise.
-- No auto-restart of the scheduler thread (out of scope, same as
-  goal 76).
-- Run the full test suite before completing.
-- Commit only when the goal is fully achieved and verified.
+- Pure additive change to payloads; no consumer restructuring.
+- Do not delete or weaken existing tests.
+- Keep touched files under the 500-line limit (AGENTS.md).
+- Follow the failure-logging discipline (goal 77): any new swallow must
+  log.
+
+## Done when
+
+- A board-channel `card_moved` event published by either producer fires
+  a matching pending subscription through the hook path.
+- The new regression test passes; the full suite is green.
+- Commit with a concise message naming the payload-shape mismatch.

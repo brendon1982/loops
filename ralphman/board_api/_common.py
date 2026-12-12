@@ -75,8 +75,18 @@ def _publish_board(event_type: str, payload: dict) -> None:
     Durable (goal 27): the event is also written to the ``events_log``
     table in the board database (one step: row committed, then bus
     fan-out), so the watch machinery can consume it at-least-once.
+
+    Goal 82: the durable row stores only ``(channel, payload)`` — the
+    event type is a separate argument to ``events_log.publish`` and is
+    used for the in-memory bus fan-out only. The watch dispatcher
+    re-reads durable rows and matches on ``payload["type"]``, so the
+    type is stamped into the payload here (shallow copy; the caller's
+    dict is never mutated). ``setdefault`` keeps the ``type`` that
+    :func:`_publish_pipeline` already sets.
     """
-    events_log.publish(BOARD_CHANNEL, event_type, payload)
+    stamped = dict(payload or {})
+    stamped.setdefault("type", event_type)
+    events_log.publish(BOARD_CHANNEL, event_type, stamped)
 
 
 logger = logging.getLogger("ralphman.board_api")

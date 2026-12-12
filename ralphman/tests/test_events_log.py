@@ -303,7 +303,10 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         board_api._publish_board("card_moved", {"cardId": "c1"})
         rows = events_log.read_events("consumer-a", channel="board")
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["payload"], {"cardId": "c1"})
+        # Goal 82: producers stamp the event type into the payload so the
+        # durable row carries it (the watch dispatcher reads payload["type"]).
+        self.assertEqual(rows[0]["payload"],
+                         {"cardId": "c1", "type": "card_moved"})
         event = q.get_nowait()
         self.assertEqual(event["chatId"], "board")
         self.assertEqual(event["type"], "card_moved")

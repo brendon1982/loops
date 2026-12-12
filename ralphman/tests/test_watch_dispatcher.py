@@ -416,6 +416,33 @@ class WatchDispatcherTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_EXPIRED)
 
+    # -- the board-channel hook path (goal 82) -----------------------------------------
+
+    def test_board_channel_card_moved_fires_subscription(self):
+        # Goal 82 regression: the board-channel producers stamp the
+        # event type into the payload (the durable row stores only
+        # (channel, payload)), so the dispatcher's board-channel
+        # branch matches. Published through the real producer path
+        # (board_api._common._publish_board -> the default log).
+        from board_api._common import _publish_board
+
+        chat_id = self.make_chat()
+        card = self.make_card()
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+
+        # The dispatcher re-reads authoritative state: the DB must
+        # reflect the move before the event is published.
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        _publish_board("card_moved", {"card": self.store.get_card(
+            card["id"])})
+
+        self.assertEqual(self.consume(), 1)
+        self.assertEqual(self.subscription(sub_id)["status"],
+                         watch_support.STATUS_FIRED)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertEqual(self.resume_calls, [chat_id])
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+
     # -- the consumer thread (hook path end to end) ------------------------------------
 
     def test_consumer_thread_fires_without_manual_consume(self):
