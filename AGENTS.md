@@ -11,7 +11,7 @@ markers); it does not repeat it. Follow these conventions in every task.
   splitting it as part of the change if the goal allows (e.g. extract a
   cohesive module, package, or mixin).
 - A grandfathered allowlist exists for legacy files that are temporarily
-  exempt; an enforcement test (added by goal 11) checks new files against
+  exempt; an enforcement test checks new files against
   the limit and the allowlist. Do not add new entries to the allowlist.
 - The size limit is enforced by `tests/test_file_size_guardrail.py`, which
   fails the suite if any Python file exceeds 500 lines unless it is in the
@@ -41,6 +41,18 @@ What is **not** acceptable:
 - Landing "exactly at the limit" is a smell: it means you were
   optimizing for the metric, not the structure. Prefer a real split
   over squeezing.
+
+## No goal/file numbers in comments
+
+- Do not reference goal numbers, file numbers, or other ephemeral
+  work-item identifiers in code comments or docstrings. Describe the
+  change or the behavior instead ("extracted from the server monolith"
+  not "refactor for work item 11").
+- Historical provenance that carries meaning must be expressed without
+  a number: describe *what* happened and *why it matters*, not which
+  work item produced it.
+- This convention applies to new code; existing references are being
+  removed by a dedicated cleanup effort.
 
 ## Pure-refactor discipline
 
@@ -77,7 +89,7 @@ When a goal says "pure refactor", all of the following must hold:
 - Use the project's test runner (`run_tests.py` / `run_tests_parallel.py`)
   rather than ad-hoc invocations when running the full suite.
 
-## Failure-logging discipline (goal 77)
+## Failure-logging discipline
 
 - **Never swallow an exception without logging it.** Every `except`
   that discards the exception (bare `pass`, or `return False/None`)
