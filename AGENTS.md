@@ -86,8 +86,24 @@ When a goal says "pure refactor", all of the following must hold:
   coverage" without naming the surviving test and showing the assertion
   there is not an acceptable justification. Moving a test between
   modules requires a cohesion justification, not a line-count one.
-- Use the project's test runner (`run_tests.py` / `run_tests_parallel.py`)
-  rather than ad-hoc invocations when running the full suite.
+- **No test may read or write the real `ralphman/data/` directory**
+  (`chats.db`, `board.db`, `settings.json`, pid/log files). A test that
+  leaks into it interferes with the running server (SQLite I/O errors on
+  the shared database files, consumer threads killed, events silently
+  lost).
+- **Every test base that can trigger a publish must set the default
+  event log on *every* `events_log` module object production code can
+  bind** — the top-level `events_log`, the package-qualified
+  `ralphman.events_log` twin, and any other alias. They are distinct
+  module objects with separate `_default_log` globals; see
+  `coordinator_helpers.py` for the pattern.
+- **Use the `paths_snapshot` helper** (`snapshot_paths` /
+  `restore_paths`, or `PathsSnapshotMixin`) and the `journal_mode="OFF"`
+  test seam; never call a bare `paths.configure()` without sandboxing
+  `APP_DIR` to a temp dir first.
+- **The parallel runner isolates test modules into separate processes**,
+  so a single-module tripwire cannot catch cross-module leaks — the
+  discipline must live in each test base, not in one guard module.
 
 ## Failure-logging discipline
 

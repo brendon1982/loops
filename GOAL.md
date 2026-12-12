@@ -1,98 +1,93 @@
-# Goal 13 — Fix the coordinator test event-log leak (top-level `events_log` never set)
+# Goal 14 — Strip the data-dir guardrail tripwire; move the invariant into AGENTS.md
 
 ## Problem
 
-Coordinator tests still write durable event rows into the real
-`ralphman/data/board.db`. The pasted evidence (seq 83304/83305,
-`feature-pipeline_run_finished` + board mirror, featureId
-`afbdec20946c419695b4dbe56162c831`, runId 1, round 1, outcome clean)
-is test-generated: the feature id does not exist in the features
-table, and the events are pipeline run events from coordinator
-pipeline tests.
+`ralphman/tests/test_data_dir_guardrail.py` is a single-module
+tripwire: it snapshots the real `ralphman/data/` directory at import
+and asserts it is unchanged after the module's own tests run. Under
+`run_tests_parallel.py` every test module runs in its own subprocess
+(`multiprocessing` spawn, one `unittest` invocation per module), so
+the guardrail **never observes other test modules' writes**. It is
+structurally incapable of catching the cross-module leak it was
+written for (the coordinator `events_log` leak, fixed in goal 13),
+and making it suite-wide would require something very complicated
+(e.g. a conftest-style hook in every module, or a sequential
+single-process run that defeats parallelism).
 
-Root cause (confirmed by running the actual imports):
-
-1. `coordinator_helpers.CoordinatorTestBase.setUp` sets the default
-   event log on two objects: `coordinator_module.events_log` (the
-   package-qualified twin `ralphman.events_log`) and
-   `_pkg_events_log` (also the twin). It **never sets the top-level
-   `events_log` module**.
-2. `board_api._common` binds the **top-level** `events_log`
-   (verified: `board_api._common.events_log is events_log` → True).
-   The helper's own comment says the helper's alias and
-   `board_api._common` "bind the *top-level* `events_log` object" —
-   but the helper only sets the twin, not the top-level.
-3. Leak path: coordinator pipeline → `publishing.publish_pipeline` →
-   `board_api_module._publish_pipeline` → `events_log.publish` →
-   `get_default_log()` on the **top-level** module → lazily creates
-   `EventLog()` over `paths.BOARD_DB_FILE` = real
-   `ralphman/data/board.db`.
-4. Verified by simulation: after `CoordinatorTestBase.setUp`,
-   `board_api._common.get_default_log().db_path` resolves to the
-   real `ralphman/data/board.db`.
-
-This explains the `feature-pipeline_*`, `feature-proposal_materialized`,
-`board`-channel mirror, `goal.transition`, and `card_moved` events
-landing in the real database — all published via
-`board_api._publish_pipeline` / `_publish_board` /
-`_publish_goal_transition`, all of which use the top-level
-`events_log`.
+The guardrail's other two test classes (`PathsSnapshotCoverageTest`,
+`SandboxConfigureTest`) are meta-tests on the snapshot helper and the
+sandbox fix — useful, but they belong with the helper/fix, not with a
+tripwire that doesn't trip.
 
 ## Scope
 
-1. **Fix `coordinator_helpers.CoordinatorTestBase`**
-   (`ralphman/tests/coordinator_helpers.py`): in `setUp`, also set
-   the default log on the **top-level** `events_log` module (the one
-   `board_api._common` binds), alongside the existing twin sets. In
-   `tearDown`, clear it the same way. One import + two lines each.
-2. **Audit the other test bases for the same gap.** Any test base
-   that sets the default log on the twin but not the top-level (or
-   vice versa) has the same leak. Check at minimum:
-   `scheduler_helpers.py` (sets top-level — verify it also covers
-   the twin if needed), `db_template.py`, `board_api` test bases,
-   `consumer_shutdown` bases. The invariant: **every test base that
-   can trigger a publish must set the default log on every
-   `events_log` module object that production code can bind** —
-   top-level `events_log`, `ralphman.events_log` (the twin), and any
-   other alias.
-3. **Add a regression test** that would have caught this: a test
-   that runs a coordinator pipeline publish and asserts the durable
-   row landed in the test's temp `board.db`, not the real one. The
-   simplest form: in a `CoordinatorTestBase` subclass, trigger a
-   pipeline publish, then assert
-   `board_api._common.events_log.get_default_log().db_path` is the
-   temp path (or that the real data dir's `board.db` mtime/size is
-   unchanged). Keep it cheap — no full pipeline run needed if a
-   direct `board_api._publish_pipeline` call suffices.
+1. **Delete `ralphman/tests/test_data_dir_guardrail.py`** — the
+   `DataDirGuardrailTest` tripwire and the whole module. The
+   snapshot/restore helper (`paths_snapshot.py`) and the sandbox
+   fix in `test_server_configure.py` stay; they are the actual
+   mechanisms.
+2. **Preserve the two meta-tests if they have value.** Decide
+   explicitly: either (a) move `PathsSnapshotCoverageTest` and
+   `SandboxConfigureTest` into a module where they fit (e.g. a
+   `test_paths_snapshot.py` next to `paths_snapshot.py`, or into
+   `test_server_configure.py`), or (b) drop them if the snapshot
+   helper and sandbox fix are already covered elsewhere. Record the
+   decision in the commit message. Do not silently delete coverage —
+   per AGENTS.md, a test may only be removed when its scenario and
+   every assertion are provably covered by a named surviving test.
+3. **Update `AGENTS.md` under test hygiene** with the invariant the
+   guardrail was trying to enforce, as standing guidance instead of
+   an unenforced tripwire. Suggested text (adapt to the file's voice):
+   - No test may read or write the real `ralphman/data/` directory
+     (`chats.db`, `board.db`, `settings.json`, pid/log files). A test
+     that leaks into it interferes with the running server (SQLite
+     I/O errors, consumer threads killed, events silently lost).
+   - Every test base that can trigger a publish must set the default
+     event log on **every** `events_log` module object production
+     code can bind (top-level `events_log`, the package-qualified
+     `ralphman.events_log` twin, and any other alias) — see
+     `coordinator_helpers.py` for the pattern.
+   - Use the `paths_snapshot` helper (`snapshot_paths` /
+     `restore_paths`) and the `journal_mode="OFF"` test seam; never
+     call a bare `paths.configure()` without sandboxing `APP_DIR`.
+   - The parallel runner isolates modules into separate processes,
+     so a single-module tripwire cannot catch cross-module leaks —
+     the discipline must live in each test base, not in one guard
+     module.
+4. **Remove any references** to the guardrail module from
+   `run_tests.py`, `run_tests_parallel.py`, CI config, or docs (the
+   guardrail was discovered by the normal `test_*.py` glob, so there
+   may be no explicit reference — verify).
 
 ## Compatibility contract
 
-- The fix is test-only; no production code changes.
-- Existing coordinator tests must pass unchanged (the temp log is
-  already correct for the twin; adding the top-level set only
-  redirects publishes that were leaking).
-- `test_coordinator_progress_record.py::
-  test_record_persists_across_two_rounds` and the rest of the
-  coordinator suite must stay green.
+- No production code changes.
+- The snapshot helper (`paths_snapshot.py`) and the sandbox fix in
+  `test_server_configure.py` are untouched.
+- If the meta-tests are moved (not dropped), they must pass in their
+  new home.
 
 ## Tests
 
-- New regression test (see scope item 3).
-- Run the full coordinator test modules
-  (`test_coordinator_*.py`) plus `test_board_api_*.py` before
-  completing.
-- Run the full suite before completing.
+- Run the full suite before completing (confirm no module imports
+  the deleted guardrail).
+- If meta-tests are moved, run their new home module.
 
 ## Out of scope
 
-- Stripping the guardrail (separate goal 14).
-- The progress-record round work (goals 14-16 in `goals/future/`).
+- The coordinator `events_log` leak fix (goal 13) — that is the
+  root-cause fix; this goal removes the ineffective tripwire and
+  records the invariant as guidance.
+- The progress-record round work (goals 15-17).
 
 ## Dependencies
 
-- None. This is the root-cause fix for the observed leak.
+- Goal 13 (the leak fix) should land first or alongside, so the
+  invariant in AGENTS.md reflects a codebase where the known leak is
+  closed.
 
 ## Loop budget
 
-Target: ~10 iterations / ~50 steps. The fix is two lines; most of
-the budget is the audit of other test bases and the regression test.
+Target: ~10 iterations / ~50 steps. The deletion is trivial; most of
+the budget is the meta-test decision, the AGENTS.md edit, and the
+full-suite run.
