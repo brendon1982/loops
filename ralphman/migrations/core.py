@@ -50,7 +50,7 @@ How to add a migration
 2. Write the schema change using the helper functions in
    :mod:`ralphman.migrations.helpers` rather than hand-rolled DDL where
    a helper exists.
-3. Add a step-up test in ``tests/test_migrations.py`` (or the owning
+3. Add a step-up test in ``tests/test_migrations_upgrade.py`` (or the owning
    module's test file) that migrates from the previous version and
    checks the resulting schema.
 

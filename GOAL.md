@@ -1,27 +1,23 @@
-# Goal: Split ralphman/migrations/registry.py
+# Goal: Split ralphman/tests/test_migrations.py
 
-`ralphman/migrations/registry.py` is 546 lines. Split it into focused
-modules so no file exceeds ~500 lines.
+`ralphman/tests/test_migrations.py` is 540 lines. Split it into
+per-area test modules.
 
 ## Steps
 
-1. Read the file fully; group its contents (e.g. registry mechanics,
-   individual migration definitions or version groups, helpers — adjust
-   to what's actually there). Note `ralphman/migrations/` already has
-   `board_migrations.py` as a sibling; follow whatever pattern that
-   split established.
-2. Split into sibling modules under `ralphman/migrations/` (or a
-   package), keeping the public API unchanged (re-export from
-   `__init__.py` if you use a package).
-3. Update imports across the repo (`search_file` for `registry`).
-4. Run `ralphman/tests/test_migrations.py` (or its split successors) and
-   the full suite; all must pass.
-5. Remove `ralphman/migrations/registry.py` from the ALLOWLIST in
+1. Read the file in chunks; inventory the tests and shared fixtures.
+2. Group tests by area (e.g. registry mechanics, individual migrations,
+   upgrade paths — adjust to what the tests actually cover).
+3. Move shared fixtures into a `conftest.py` or shared helper module.
+4. Distribute the tests into sibling modules (e.g.
+   `test_migrations_registry.py`, ...). Keep test names unchanged.
+5. Delete the original file once everything is moved.
+6. Run the migration tests and confirm the same count passes as before.
+7. Remove `ralphman/tests/test_migrations.py` from the ALLOWLIST in
    `tests/test_file_size_guardrail.py`.
-6. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
+8. Update `PROGRESS.md`, commit, and output `<promise>COMPLETE</promise>`.
 
 ## Constraints
 
-- Pure refactor: no behavior or API changes. Migrations must remain
-  idempotent and ordered exactly as before.
-- No new module over 500 lines.
+- Pure refactor: same tests, same assertions, nothing skipped or deleted.
+- No new test file over 500 lines.

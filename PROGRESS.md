@@ -1,55 +1,34 @@
 # Progress
 
-## Goal: Split ralphman/migrations/registry.py — nearly done
+## Goal: Split ralphman/tests/test_migrations.py — COMPLETE
 
-`ralphman/migrations/registry.py` (546 lines) has been split into two
-sibling modules following the existing package pattern:
+Split the 554-line `ralphman/tests/test_migrations.py` into per-area
+modules (pure refactor; all 35 tests preserved, names unchanged):
 
-- `ralphman/migrations/core.py` (297 lines) — the core mechanism:
-  `MigrationError`/`AheadOfCodeError`/`MigrationFailure`, `Migration`,
-  `migration`, `Schema`, `SchemaRegistry`, the default `registry`
-  object, `register`/`get_schema`, `DEFAULT_TIMEOUT`. It re-exports the
-  helpers (incl. `connect`) from `helpers.py` at the bottom of the
-  module so `core.<helper>` keeps working for importers that used the
-  monolith (e.g. `board_migrations` calling `migrations.create_index`).
-- `ralphman/migrations/helpers.py` (260 lines) — `connect` and the
-  schema-change helpers (`add_column`, `drop_column`, `rename_table`,
-  `rename_column`, `create_index`, `rebuild_table`) plus the private
-  `_quote`/`_table_exists`/`_column_names`/`_column_def`/
-  `_rebuild_name`/`_sqlite_version_tuple` utilities.
+- `ralphman/tests/_migrations_test_helpers.py` (56 lines) — shared
+  builders/dump utilities (`_schema_with_three_migrations`,
+  `_schema_with_failing_migration`, `_dump`, `_user_version`).
+- `ralphman/tests/test_migrations_registry.py` (74 lines) —
+  `MigrationTests` + `RegistryTests` (7 tests).
+- `ralphman/tests/test_migrations_upgrade.py` (211 lines) —
+  `MigrateTests`: migrate/step-up/atomicity/connect seams (10 tests).
+- `ralphman/tests/test_migrations_helpers.py` (212 lines) —
+  `SchemaChangeHelperTests` (15 tests).
+- `ralphman/tests/test_migrations_package_surface.py` (98 lines) —
+  `PackageSurfaceTests` (3 tests).
 
-`registry.py` is deleted. Both modules use the try/except relative-then-
-bare import pattern (server runs with `ralphman/migrations/` on
-sys.path). `__init__.py` re-exports the full public API unchanged,
-keeps `migrations.registry` as a compatibility alias for the `core`
-submodule, and aliases `core`/`helpers` under bare names in
-`sys.modules` (same pattern as `chat_migrations`/`board_migrations`).
+Original file deleted. Removed `ralphman/tests/test_migrations.py`
+from the ALLOWLIST in `tests/test_file_size_guardrail.py`. Updated the
+stale doc reference in `ralphman/migrations/core.py`.
 
-Importers updated: `board_migrations.py`, `chat_migrations.py` (now
-`from . import core as migrations`), `ralphman/tests/test_migrations.py`
-(patches `_sqlite_version_tuple` on the helpers module; identity test
-rewritten for core/helpers), plus doc references in `ralphman/README.md`,
-`tools/sqlite_conn.py`, `ralphman/loop/progress_store.py`,
-`investigations/slow-python-tests.md`.
-
-`ralphman/migrations/registry.py` removed from the ALLOWLIST in
-`tests/test_file_size_guardrail.py`.
-
-## Verification so far
-
-- `ralphman/tests/test_migrations.py`: 35 tests OK.
-- `tests/test_file_size_guardrail.py` + `ralphman/tests/test_module_split.py`: OK.
-- `ralphman/tests/test_log_exporter.py`: OK.
-- `ralphman/tests/test_logs_tokens_consistency.py`: OK (fixed via the
-  bare-name `sys.modules` aliasing in `__init__.py`).
-- Full suite (`python run_tests.py`): 1556 tests, 1 failure —
-  `tools/test_tools_helpers` ("NO TESTS RAN"). Verified pre-existing:
-  it fails identically on the stashed (pre-split) tree.
-
-## Done
-
-Re-verified this iteration: `test_migrations.py` (35 OK),
-`test_file_size_guardrail.py` + `test_module_split.py` (OK), full suite
-(1556 tests, only the pre-existing `tools/test_tools_helpers` failure,
-confirmed identical on the stashed pre-split tree). Committed as
-`12beed2`. Goal complete.
+Verification:
+- Baseline before split: 35 tests OK. After split: 35 tests OK
+  (7+10+15+3), run via the same discovery command the parallel runner
+  uses (`unittest discover -s ralphman/tests -t ralphman/tests`).
+- `tests.test_file_size_guardrail`: OK.
+- `test_board_migrations*` suites: 20 tests OK.
+- `test_run_tests_parallel` has 2 pre-existing failures (verified via
+  `git stash` on the untouched tree: one hardcodes the old
+  `ralphman/tests/test_migrations` label, one expects a `RESULT: FAIL`
+  string the runner now prints as `VERDICT: FAIL`). Not caused by this
+  refactor; left untouched.
