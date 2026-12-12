@@ -27,7 +27,7 @@ Design notes
   restarts.
 * **Never breaks or delays a turn**: the dispatch is a cheap guard plus
   a durable publish; the turn worker spawns nothing. Any failure is
-  logged to stderr and the chat is left unnamed (the consumer releases
+  logged to the module logger (goal 84) and the chat is left unnamed (the consumer releases
   the claim after its bounded retries so a later turn can re-enqueue).
 * **Rename path**: on success the rename goes through the shared
   ``chat_api.rename_chat`` helper (goal 1) so the store update and the
@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import logging
 import re
-import sys
 
 #: How many leading messages the classifier feeds the model. The first
 #: user message plus the first assistant reply is usually enough to
@@ -129,9 +128,10 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
 
     ``chat_fn`` defaults to ``shared.api_client.chat``; when it is None
     the test seam :data:`_test_chat_fn` is honoured (if set), otherwise
-    the real client is used. On any failure the exception is logged to
-    stderr and False is returned; the caller (the chat consumer, goal
-    34) retries and eventually releases the claim.
+    the real client is used. On any failure the exception is logged
+    (goal 84: to the module logger, not stderr) and False is returned;
+    the caller (the chat consumer, goal 34) retries and eventually
+    releases the claim.
     """
     try:
         import chat_engine
@@ -152,17 +152,21 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
                           max_tokens=CLASSIFY_MAX_TOKENS)
         title = clean_title(message.get("content") or "")
         if not title:
-            print("chat classifier %s: model returned an empty title"
-                  % chat_id, file=sys.stderr, flush=True)
+            # Goal 84: log instead of printing to stderr (the server
+            # does not capture stderr). WARNING, not ERROR: the consumer
+            # retries, so this is recoverable.
+            logger.warning("chat classifier %s: model returned an empty title",
+                           chat_id)
             return False
         # Rename through the shared helper (goal 1): store rename plus
         # the chat_updated SSE event, the same path as a manual rename.
         import chat_api
         chat_api.rename_chat(chat_id, title)
         return True
-    except Exception as exc:  # noqa: BLE001 - classification must never break a turn
-        print("chat classifier %s failed: %s" % (chat_id, exc),
-              file=sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001 - classification must never break a turn
+        # Goal 84: this is the site that was hiding the real cause; the
+        # full traceback must reach the log (goal 77 discipline).
+        logger.error("chat classifier %s failed", chat_id, exc_info=True)
         return False
 
 
@@ -177,9 +181,11 @@ def release_claim(store, chat_id: str) -> None:
         with store._catalogue() as conn:
             conn.execute(
                 "UPDATE chats SET classified = 0 WHERE id = ?", (chat_id,))
-    except Exception as exc:  # noqa: BLE001 - best effort only
-        print("chat classifier %s: could not release claim: %s"
-              % (chat_id, exc), file=sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001 - best effort only
+        # Goal 84: deliberate best-effort fallback; debug level per the
+        # goal 77 discipline.
+        logger.debug("chat classifier %s: could not release claim",
+                     chat_id, exc_info=True)
 
 
 def maybe_classify_chat(store, chat_id: str, settings: dict = None) -> bool:

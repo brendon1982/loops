@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Failure-logging tests for the chat classifier (goal 84).
+
+Goal 84 converted the three ``print(..., file=sys.stderr)`` sites in
+``chat_classifier`` to module-logger records (the server does not
+capture stderr, so the errors vanished from ``server.log``). These
+tests use the goal 77 handler-capture pattern (see
+``test_chat_classifier.test_vanished_chat_logs_debug_and_returns_false``)
+to assert each site emits the right record — and that the control flow
+is unchanged: same return values, same retry behaviour, same claim
+semantics (logging never changes control flow).
+
+Run with:  python -m unittest ralphman.tests.test_chat_classifier_logging -v
+"""
+
+import logging
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import paths  # noqa: E402
+
+import chat_consumer  # noqa: E402
+
+# ``chat_consumer`` imports the package-qualified ``ralphman.chat_classifier``
+# (the same dual-import pattern ``test_chat_classifier.py`` documents);
+# alias it so the ``_test_chat_fn`` seam below reaches the module under
+# test.
+chat_classifier = chat_consumer.chat_classifier  # noqa: E402
+
+_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
+               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
+               "INSTANCE",
+               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
+               "settings_store")
+
+
+def _capture_records(fn):
+    """Run ``fn`` with a handler attached; return ``(result, records)``.
+
+    Goal 77/84 pattern: the module logger's effective level would filter
+    DEBUG before the handler sees it, so drop it to DEBUG for the
+    duration and restore afterwards.
+    """
+    records = []
+
+    class _Collector(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    logger_obj = logging.getLogger("ralphman.chat-classifier")
+    collector = _Collector()
+    logger_obj.addHandler(collector)
+    original_level = logger_obj.level
+    logger_obj.setLevel(logging.DEBUG)
+    try:
+        result = fn()
+    finally:
+        logger_obj.removeHandler(collector)
+        logger_obj.setLevel(original_level)
+    return result, records
+
+
+class ChatClassifierLoggingTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # close-time checkpoint.
+        paths.configure(root=self.tmpdir,
+                        data_dir=os.path.join(self.tmpdir, "data"),
+                        journal_mode="OFF")
+        self._orig_classify_fn = chat_classifier._test_chat_fn
+        chat_classifier._test_chat_fn = None
+
+    def tearDown(self):
+        chat_classifier._test_chat_fn = self._orig_classify_fn
+        for name, value in self._orig.items():
+            setattr(paths, name, value)
+        if paths.chat_store is not None:
+            paths.chat_store.close()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_classification_failure_logs_error_with_traceback(self):
+        """Goal 84: a failing ``chat_fn`` produces an ERROR record with
+        the chat id and traceback; ``classify_chat`` still returns False."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        store.add_message(chat_id, "user", "hello")
+
+        def failing_chat(base_url, api_key, model, messages, tools, **kwargs):
+            raise RuntimeError("model exploded")
+
+        def run():
+            return chat_classifier.classify_chat(store, chat_id, {},
+                                                 chat_fn=failing_chat)
+
+        result, records = _capture_records(run)
+        self.assertFalse(result)
+        errors = [r for r in records if r.levelno == logging.ERROR]
+        self.assertEqual(len(errors), 1)
+        self.assertIn(chat_id, errors[0].getMessage())
+        # The full traceback must reach the log (goal 84: this is the
+        # site that was hiding the real cause).
+        self.assertIsNotNone(errors[0].exc_info)
+        self.assertTrue(
+            "model exploded" in logging.Formatter().format(errors[0]))
+
+    def test_empty_title_logs_warning_and_returns_false(self):
+        """Goal 84: an empty-title reply produces a WARNING record and
+        returns False (the consumer retries, so not error-level)."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        store.add_message(chat_id, "user", "hello")
+
+        def empty_chat(base_url, api_key, model, messages, tools, **kwargs):
+            return {"content": "   "}
+
+        def run():
+            return chat_classifier.classify_chat(store, chat_id, {},
+                                                 chat_fn=empty_chat)
+
+        result, records = _capture_records(run)
+        self.assertFalse(result)
+        warnings = [r for r in records if r.levelno == logging.WARNING]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn(chat_id, warnings[0].getMessage())
+        self.assertIn("empty title", warnings[0].getMessage())
+
+    def test_failing_claim_release_logs_debug(self):
+        """Goal 84: a failing claim release produces a DEBUG record
+        (deliberate best-effort fallback, goal 77 discipline)."""
+        class _BrokenStore:
+            def _catalogue(self):
+                raise RuntimeError("catalogue gone")
+
+        def run():
+            chat_classifier.release_claim(_BrokenStore(), "chat-42")
+
+        _, records = _capture_records(run)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].levelno, logging.DEBUG)
+        self.assertIn("chat-42", records[0].getMessage())
+        self.assertIsNotNone(records[0].exc_info)
+
+
+if __name__ == "__main__":
+    unittest.main()

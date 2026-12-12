@@ -1,68 +1,66 @@
-# Goal 83 — Scheduler lifecycle moves publish the goal.transition topic
+# Goal 84 — Chat classifier: log failures instead of printing to stderr
 
 ## Context
 
-The watch dispatcher's fast hook path is the durable topic events
-(`goal.transition`, `feature.transition`, `pipeline.finished`): the
-dispatcher matches them by channel name and evaluates immediately.
+The one-shot chat-title classifier (`ralphman/chat_classifier.py`)
+reports its failures with `print(..., file=sys.stderr)`. The server does
+not capture stderr, so the errors vanish. `server.log` shows the
+consumer's generic retry lines ("classification attempt 1/3 failed for
+chat ...") with no cause — we can see *that* chat naming fails but never
+*why* (model error, empty response, API failure).
 
-User-driven moves get this treatment — `ralphman/board_api/cards.py`
-publishes the board-channel event **and** `_publish_goal_transition`
-publishes `goal.transition` alongside it.
+This is the same class of problem goal 77 (failure-logging discipline)
+was meant to eliminate. Goal 77 converted `maybe_classify_chat`'s
+vanished-chat swallow but missed the three remaining print sites in
+`classify_chat` and `release_claim`.
 
-Scheduler-driven moves do not. `ralphman/scheduler.py`
-`publish_card_moved` (used by every lifecycle move: wip, done,
-stopped/failed, loop-failed, recovery) publishes only the board-channel
-`card_moved` event. Combined with goal 82's payload-shape bug, that
-event is ignored by the dispatcher — so a scheduler-driven goal
-completion (the normal case) never reaches the watch hook path at all.
-The only remaining trigger is the coordinator's periodic housekeeping
-sweep, which fires late and makes watch notifications (and everything
-downstream: feature review, the pipeline, the one-shot agent runs)
-appear broken.
+The module already has `logger = logging.getLogger("ralphman.chat-classifier")`
+and the server's root logger writes to the rotating file
+(`ralphman/data/server.log`, goal 74), with WARNING+ mirrored to stderr.
 
 ## What to do
 
-### 1. Publish the transition topic from the scheduler
+Convert the three print sites in `ralphman/chat_classifier.py`; control
+flow and return values stay exactly as they are (goal 77: logging never
+changes control flow):
 
-- In `ralphman/scheduler.py`, extend `publish_card_moved` (or add a
-  sibling helper called from the same lifecycle sites) to also publish
-  `events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
-  {"cardId": card_id})` after the board-channel publish.
-- Keep the same best-effort discipline as the existing publish: a
-  transition-publish failure must never kill the scheduler loop, and
-  per goal 77 it must be logged (debug is fine — the sweep backstop
-  covers a lost publish).
-- One publish per lifecycle move; do not double-publish where a
-  transition topic is already emitted (check the call sites:
-  `_run_card`, the outer guard, recovery).
+1. **Empty title from the model** (in `classify_chat`):
+   `logger.warning("chat classifier %s: model returned an empty title",
+   chat_id)` — the consumer retries, so this is not error-level.
+2. **Classification exception** (the `except Exception` in
+   `classify_chat`):
+   `logger.error("chat classifier %s failed", chat_id, exc_info=True)` —
+   this is the site that was hiding the real cause; the full traceback
+   must reach the log.
+3. **Could not release claim** (in `release_claim`):
+   `logger.debug("chat classifier %s: could not release claim",
+   chat_id, exc_info=True)` — deliberate best-effort fallback, debug
+   level per the goal 77 discipline.
 
-### 2. Tests
+Remove the now-unused `import sys` if no other use remains (check first —
+there is a `sys.path` comment but verify no live `sys.` usage).
 
-- Extend `ralphman/tests/test_scheduler.py` (the existing lifecycle /
-  recovery publish assertions live there): assert that a lifecycle move
-  publishes both the board-channel `card_moved` event and a
-  `goal.transition` row carrying the card id.
-- Add one end-to-end test in `ralphman/tests/test_watch_dispatcher.py`
-  (or the scheduler test, whichever fits the existing harness): a
-  scheduler-driven move to `done` fires a pending `goal`/`done`
-  subscription through the hook path without waiting for the sweep.
+## Tests
+
+- Extend `ralphman/tests/test_chat_classifier.py` with handler-capture
+  tests (the goal 77 pattern, e.g.
+  `test_vanished_chat_logs_debug_and_returns_false`):
+  - a failing `chat_fn` produces an ERROR record with the chat id and
+    traceback, and `classify_chat` still returns False;
+  - an empty-title reply produces a WARNING record and returns False;
+  - a failing claim release produces a DEBUG record.
+- No existing test may be deleted or weakened.
 
 ## Constraints
 
-- The sweep backstop stays — this goal adds the fast path, it does not
-  remove the backstop.
-- Do not delete or weaken existing tests.
-- Keep touched files under the 500-line limit (AGENTS.md);
-  `scheduler.py` is close to the limit — if the change pushes it over,
-  extract the publish helpers into a cohesive module rather than
-  squeezing.
-- Follow the failure-logging discipline (goal 77).
+- Pure logging change: same return values, same retry behavior, same
+  claim semantics.
+- Do not convert any deliberate best-effort swallow into a re-raise.
+- Keep the file under the 500-line limit (AGENTS.md).
 
 ## Done when
 
-- Every scheduler lifecycle move publishes a `goal.transition` topic
-  event for the card.
-- A scheduler-driven completion fires a matching watch subscription
-  through the hook path in tests.
-- Full suite green; commit with a concise message.
+- No `print(..., file=sys.stderr)` remains in `chat_classifier.py`.
+- A failed classification is diagnosable from `server.log` with the chat
+  id and full traceback.
+- New tests pass; full suite green; commit with a concise message.
