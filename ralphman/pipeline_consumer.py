@@ -38,14 +38,15 @@ from __future__ import annotations
 
 import os
 import sys
-import threading
 
 try:
     from ralphman import events_log
+    from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import events_log
+    from threaded_service import ThreadedService
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "pipeline-consumer"
@@ -60,7 +61,7 @@ POLL_INTERVAL = 0.25
 STOP_GRACE_TIMEOUT = 5.0
 
 
-class PipelineConsumer:
+class PipelineConsumer(ThreadedService):
     """Consumes ``feature.reviewable`` events and runs the pipelines.
 
     ``coordinator`` is the :class:`ralphman.coordinator.Coordinator`
@@ -72,64 +73,16 @@ class PipelineConsumer:
 
     def __init__(self, coordinator, event_log=None,
                  run_fn=None, poll_interval: float = POLL_INTERVAL):
+        super().__init__(name="ralphman-pipeline-consumer",
+                         poll_interval=poll_interval,
+                         abandon_log="pipeline consumer")
         self.coordinator = coordinator
         self.event_log = event_log
         self._run_fn = run_fn
-        self._poll_interval = poll_interval
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._lock = threading.Lock()
 
-    # -- lifecycle ----------------------------------------------------------
-
-    @property
-    def is_running(self) -> bool:
-        thread = self._thread
-        return thread is not None and thread.is_alive()
-
-    def start(self) -> None:
-        """Start the consumer thread. No-op when already running."""
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="ralphman-pipeline-consumer",
-                daemon=True)
-            self._thread.start()
-
-    def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
-        """Stop the consumer thread. Safe to call when not running.
-
-        The thread checks the stop event between events, so an
-        in-flight pipeline run finishes before the thread exits (the
-        coordinator's own ``stop()`` cancels in-flight runs through
-        its cancel event). The join is bounded (goal 35): a thread
-        still alive after the grace period is abandoned (logged) —
-        shutdown must never block on a consumer that ignores its stop
-        event.
-        """
-        self._stop_event.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout)
-            if thread.is_alive():
-                print("pipeline consumer: thread still running after the "
-                      "bounded drain (%.1fs); abandoning it (daemon thread, "
-                      "it exits on its own)." % (timeout,),
-                      file=sys.stderr, flush=True)
-        with self._lock:
-            self._thread = None
-
-    def _run(self) -> None:
-        """The consumer thread body: poll the durable queue, run."""
-        while not self._stop_event.is_set():
-            try:
-                self.consume_once()
-            except Exception:  # noqa: BLE001 - the thread must stay alive
-                pass
-            if self._stop_event.wait(self._poll_interval):
-                break
+    def _work_once(self) -> None:
+        """The thread body: poll the durable queue, run."""
+        self.consume_once()
 
     # -- the hook path: consume the durable queue ----------------------------
 

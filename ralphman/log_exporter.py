@@ -46,19 +46,23 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import threading
 import time
 from datetime import datetime
 
 try:
     from ralphman.migrations import board_migrations
     from ralphman.migrations import registry as _migrations
+    from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     # ``board_migrations`` lives in the migrations package, not directly on
     # sys.path, so import the package (which aliases the schema modules
     # under their bare names) and pull the module out of it.
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
+    from threaded_service import ThreadedService
 
 #: How long the exporter thread sleeps between flush passes.
 POLL_INTERVAL = 2.0
@@ -143,7 +147,7 @@ def _to_event(row: dict) -> dict:
     return event
 
 
-class LogExporter:
+class LogExporter(ThreadedService):
     """Sync goal-database events into the ``.ralph`` filesystem tree.
 
     ``store`` is a :class:`~ralphman.board.BoardStore` (used to enumerate
@@ -153,57 +157,28 @@ class LogExporter:
 
     def __init__(self, store, target_root: str = None,
                  poll_interval: float = POLL_INTERVAL):
+        super().__init__(name="ralphman-log-exporter",
+                         poll_interval=poll_interval)
         self.store = store
         self.target_root = target_root or DEFAULT_TARGET_ROOT
-        self.poll_interval = poll_interval
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._lock = threading.Lock()
 
     # -- lifecycle ----------------------------------------------------------
 
-    @property
-    def is_running(self) -> bool:
-        """True while the exporter thread is alive."""
-        thread = self._thread
-        return thread is not None and thread.is_alive()
+    def _work_once(self) -> None:
+        """One exporter pass: flush every pending event."""
+        self.flush_once()
 
-    def start(self) -> None:
-        """Start the exporter daemon thread. No-op when already running."""
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="ralphman-log-exporter", daemon=True)
-            self._thread.start()
+    def _on_stopped(self) -> None:
+        """Final flush after the thread stops (goal 66 hook).
 
-    def stop(self, timeout: float = None) -> None:
-        """Stop the exporter thread and flush once more.
-
-        Safe to call when not running. The final flush means events from
-        a loop that just finished are on disk before shutdown completes.
+        Events from a loop that just finished are on disk before
+        shutdown completes; a failing flush must never raise during
+        shutdown.
         """
-        self._stop_event.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout)
-        with self._lock:
-            self._thread = None
         try:
             self.flush_once()
         except Exception:  # noqa: BLE001 - shutdown must not raise
             pass
-
-    def _run(self) -> None:
-        """The exporter thread body: flush, sleep, repeat."""
-        while not self._stop_event.is_set():
-            try:
-                self.flush_once()
-            except Exception:  # noqa: BLE001 - the thread must never die
-                pass
-            if self._stop_event.wait(self.poll_interval):
-                break
 
     # -- flushing -----------------------------------------------------------
 

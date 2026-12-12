@@ -75,9 +75,6 @@ consumer keeps working unchanged.
 
 from __future__ import annotations
 
-import sys
-import threading
-
 from ._common import (
     CONSUMER_NAME,
     POLL_INTERVAL,
@@ -88,8 +85,18 @@ from ._common import (
 from .delivery import DeliveryMixin
 from .evaluation import EvaluationMixin
 
+try:
+    from ralphman.threaded_service import ThreadedService
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import os as _os
+    _os_sys_path = _os.path.dirname(_os.path.dirname(
+        _os.path.abspath(__file__)))
+    import sys as _sys
+    _sys.path.insert(0, _os_sys_path)
+    from threaded_service import ThreadedService
 
-class WatchDispatcher(EvaluationMixin, DeliveryMixin):
+
+class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
     """Evaluates pending watch subscriptions and fires them per chat.
 
     ``board_store`` is the :class:`board.BoardStore` (the authoritative
@@ -105,6 +112,9 @@ class WatchDispatcher(EvaluationMixin, DeliveryMixin):
     def __init__(self, board_store, chat_store, event_log=None,
                  turn_manager=None, resume_fn=None,
                  poll_interval: float = POLL_INTERVAL):
+        ThreadedService.__init__(
+            self, name="ralphman-watch-dispatcher",
+            poll_interval=poll_interval, abandon_log="watch dispatcher")
         self.store = board_store
         self.chat_store = chat_store
         self.event_log = event_log
@@ -115,10 +125,6 @@ class WatchDispatcher(EvaluationMixin, DeliveryMixin):
         # would pin the wrong manager.
         self._turn_manager = turn_manager
         self._resume_fn = resume_fn
-        self._poll_interval = poll_interval
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._lock = threading.Lock()
         # Per-chat pending notification queues (goal 29 serialization):
         # a notification whose chat has a turn in flight waits here and
         # is delivered when the turn completes.
@@ -155,31 +161,9 @@ class WatchDispatcher(EvaluationMixin, DeliveryMixin):
             self._turn_manager = turn_manager_module.manager
         return self._turn_manager
 
-    @property
-    def is_running(self) -> bool:
-        thread = self._thread
-        return thread is not None and thread.is_alive()
-
-    def start(self) -> None:
-        """Start the consumer thread. No-op when already running.
-
-        The goal 33 delivery replay runs first: a subscription fired
-        by the previous process but never delivered (the pair never
-        reached the chat store) is delivered exactly once before the
-        consumer thread starts polling.
-        """
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            self._stop_event.clear()
-            try:
-                self._deliver_fired()
-            except Exception:  # noqa: BLE001 - the replay is best-effort
-                pass
-            self._thread = threading.Thread(
-                target=self._run, name="ralphman-watch-dispatcher",
-                daemon=True)
-            self._thread.start()
+    def _work_once(self) -> None:
+        """The thread body: poll the durable queue, evaluate."""
+        self.consume_once()
 
     def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
         """Stop the consumer thread. Safe to call when not running.
@@ -188,27 +172,20 @@ class WatchDispatcher(EvaluationMixin, DeliveryMixin):
         grace period is abandoned (logged) — shutdown must never block
         on a consumer that ignores its stop event.
         """
-        self._stop_event.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout)
-            if thread.is_alive():
-                print("watch dispatcher: thread still running after the "
-                      "bounded drain (%.1fs); abandoning it (daemon thread, "
-                      "it exits on its own)." % (timeout,),
-                      file=sys.stderr, flush=True)
-        with self._lock:
-            self._thread = None
+        ThreadedService.stop(self, timeout)
 
-    def _run(self) -> None:
-        """The consumer thread body: poll the durable queue, evaluate."""
-        while not self._stop_event.is_set():
-            try:
-                self.consume_once()
-            except Exception:  # noqa: BLE001 - the thread must stay alive
-                pass
-            if self._stop_event.wait(self._poll_interval):
-                break
+    def _on_starting(self) -> None:
+        """Goal 33 delivery replay, under the lock before the thread spawns.
+
+        A subscription fired by the previous process but never delivered
+        (the pair never reached the chat store) is delivered exactly once
+        before the consumer thread starts polling. The replay is
+        best-effort: a failure must never block the start.
+        """
+        try:
+            self._deliver_fired()
+        except Exception:  # noqa: BLE001 - the replay is best-effort
+            pass
 
     # -- the hook path: consume the durable queue ----------------------------
 

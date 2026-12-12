@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""The shared daemon-thread lifecycle for the long-running services (goal 66).
+
+Four services run as dedicated daemon threads inside the server process
+and share one lifecycle shape:
+
+* :class:`~ralphman.chat_consumer.ChatConsumer` (goal 34);
+* :class:`~ralphman.pipeline_consumer.PipelineConsumer` (goal 32);
+* :class:`~ralphman.log_exporter.LogExporter`;
+* :class:`~ralphman.watch_dispatcher.WatchDispatcher` (goal 29).
+
+This module captures only what is truly shared:
+
+* ``is_running`` — the thread-alive check;
+* ``start()`` — lock, no-op when alive, clear the stop event, spawn a
+  named daemon thread targeting :meth:`ThreadedService._run`;
+* ``stop(timeout)`` — set the stop event, bounded join, abandon-with-log
+  when the thread survives the grace period (goal 35), clear the thread
+  under the lock;
+* ``_run()`` — the poll loop: ``while not stop_event.is_set():`` try
+  :meth:`_work_once` / except pass / ``stop_event.wait(interval)``.
+
+The legitimate per-service differences are hooks, not copies:
+
+* :meth:`_work_once` — the per-pass work (``consume_once`` /
+  ``flush_once``);
+* :meth:`_on_starting` — runs under the lock before the thread spawns
+  (the watch dispatcher's goal 33 delivery replay);
+* :meth:`_on_stopped` — runs after the thread is cleared (the log
+  exporter's final flush);
+* ``abandon_log`` — the label used in the bounded-drain abandonment
+  message (goal 35); ``None`` disables the abandonment log entirely
+  (the log exporter never logged it).
+
+The scheduler (``ralphman/scheduler.py``) deliberately does NOT use
+this base: its ``_run`` is a card-pick/run/apply lifecycle rather than
+the poll-and-work loop, its ``stop()`` cancels an in-flight loop worker
+before joining, and it never logs abandonment — forcing it in would
+contort the design.
+"""
+
+from __future__ import annotations
+
+import sys
+import threading
+
+
+class ThreadedService:
+    """Base class for the daemon-thread services.
+
+    ``name`` is the thread name (e.g. ``ralphman-chat-consumer``);
+    ``poll_interval`` the seconds between work passes; ``abandon_log``
+    the label for the bounded-drain abandonment message (``None``
+    disables it). Subclasses implement :meth:`_work_once` and override
+    the hooks as needed.
+    """
+
+    def __init__(self, name: str, poll_interval: float,
+                 abandon_log: str | None = None):
+        self._thread_name = name
+        self._poll_interval = poll_interval
+        self._abandon_log = abandon_log
+        self._thread: threading.Thread | None = None
+        self._stop_event = threading.Event()
+        self._lock = threading.Lock()
+
+    # -- lifecycle ----------------------------------------------------------
+
+    @property
+    def is_running(self) -> bool:
+        """True while the service thread is alive."""
+        thread = self._thread
+        return thread is not None and thread.is_alive()
+
+    def start(self) -> None:
+        """Start the service thread. No-op when already running."""
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._on_starting()
+            self._thread = threading.Thread(
+                target=self._run, name=self._thread_name, daemon=True)
+            self._thread.start()
+
+    def stop(self, timeout: float | None = None) -> None:
+        """Stop the service thread. Safe to call when not running.
+
+        The thread checks the stop event between passes, so an
+        in-flight work pass finishes before the thread exits. The join
+        is bounded (goal 35): a thread still alive after the grace
+        period is abandoned (logged) — shutdown must never block on a
+        service that ignores its stop event.
+        """
+        self._stop_event.set()
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+            if thread.is_alive() and self._abandon_log is not None:
+                print("%s: thread still running after the "
+                      "bounded drain (%.1fs); abandoning it (daemon thread, "
+                      "it exits on its own)." % (self._abandon_log, timeout),
+                      file=sys.stderr, flush=True)
+        with self._lock:
+            self._thread = None
+        self._on_stopped()
+
+    # -- hooks ----------------------------------------------------------------
+
+    def _work_once(self) -> None:
+        """One work pass. Subclasses implement this."""
+        raise NotImplementedError
+
+    def _on_starting(self) -> None:
+        """Runs under the lock before the thread spawns (default: none)."""
+
+    def _on_stopped(self) -> None:
+        """Runs after the thread is cleared (default: none)."""
+
+    def _run(self) -> None:
+        """The service thread body: work, sleep, repeat."""
+        while not self._stop_event.is_set():
+            try:
+                self._work_once()
+            except Exception:  # noqa: BLE001 - the thread must stay alive
+                pass
+            if self._stop_event.wait(self._poll_interval):
+                break

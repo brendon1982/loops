@@ -41,16 +41,17 @@ from __future__ import annotations
 
 import os
 import sys
-import threading
 
 try:
     from ralphman import chat_classifier
     from ralphman import events_log
+    from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import chat_classifier
     import events_log
+    from threaded_service import ThreadedService
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "chat-consumer"
@@ -70,7 +71,7 @@ MAX_ATTEMPTS = 3
 STOP_GRACE_TIMEOUT = 5.0
 
 
-class ChatConsumer:
+class ChatConsumer(ThreadedService):
     """Consumes ``chat.classify`` events and classifies the chats.
 
     ``store`` is the :class:`chats.ChatStore` the classification reads
@@ -84,63 +85,17 @@ class ChatConsumer:
 
     def __init__(self, store, event_log=None, settings_fn=None,
                  classify_fn=None, poll_interval: float = POLL_INTERVAL):
+        super().__init__(name="ralphman-chat-consumer",
+                         poll_interval=poll_interval,
+                         abandon_log="chat consumer")
         self.store = store
         self.event_log = event_log
         self._settings_fn = settings_fn
         self._classify_fn = classify_fn
-        self._poll_interval = poll_interval
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._lock = threading.Lock()
 
-    # -- lifecycle ----------------------------------------------------------
-
-    @property
-    def is_running(self) -> bool:
-        thread = self._thread
-        return thread is not None and thread.is_alive()
-
-    def start(self) -> None:
-        """Start the consumer thread. No-op when already running."""
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="ralphman-chat-consumer",
-                daemon=True)
-            self._thread.start()
-
-    def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
-        """Stop the consumer thread. Safe to call when not running.
-
-        The thread checks the stop event between events, so an
-        in-flight classification finishes before the thread exits. The
-        join is bounded (goal 35): a thread still alive after the grace
-        period is abandoned (logged) — shutdown must never block on a
-        consumer that ignores its stop event.
-        """
-        self._stop_event.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout)
-            if thread.is_alive():
-                print("chat consumer: thread still running after the "
-                      "bounded drain (%.1fs); abandoning it (daemon thread, "
-                      "it exits on its own)." % (timeout,),
-                      file=sys.stderr, flush=True)
-        with self._lock:
-            self._thread = None
-
-    def _run(self) -> None:
-        """The consumer thread body: poll the durable queue, classify."""
-        while not self._stop_event.is_set():
-            try:
-                self.consume_once()
-            except Exception:  # noqa: BLE001 - the thread must stay alive
-                pass
-            if self._stop_event.wait(self._poll_interval):
-                break
+    def _work_once(self) -> None:
+        """The thread body: poll the durable queue, classify."""
+        self.consume_once()
 
     # -- the hook path: consume the durable queue ----------------------------
 
