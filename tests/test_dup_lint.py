@@ -40,8 +40,38 @@ def unrelated(items):
     return out
 '''
 
+JS_DUP_A = '''
+const handle = (a, b) => {
+  const total = a + b;
+  if (total > 10) {
+    return total * 2;
+  }
+  return total - 1;
+};
+'''
 
-class FingerprintTests(unittest.TestCase):
+JS_DUP_B = '''
+const process = (x, y) => {
+  const result = x + y;
+  if (result > 10) {
+    return result * 2;
+  }
+  return result - 1;
+};
+'''
+
+JS_DISTINCT = '''
+const unrelated = (items) => {
+  const out = [];
+  for (const item of items) {
+    out.push(item.trim());
+  }
+  return out;
+};
+'''
+
+
+class PythonFingerprintTests(unittest.TestCase):
     def test_cst_pass_groups_structural_clones(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -49,11 +79,12 @@ class FingerprintTests(unittest.TestCase):
             (root / "b.py").write_text(DUP_B, encoding="utf8")
             (root / "c.py").write_text(DISTINCT, encoding="utf8")
 
-            parser = ds.make_parser()
+            handler = ds.LANGUAGES[".py"]
+            parser = handler.make_parser()
             findings = []
             for path in sorted(root.glob("*.py")):
                 findings.extend(
-                    ds.scan_file_cst(parser, path, path.name, 8))
+                    handler.scan_cst(parser, path, path.name, 8))
 
             groups = ds.group(iter(findings), "cst", 2)
             self.assertEqual(len(groups), 1)
@@ -70,9 +101,12 @@ class FingerprintTests(unittest.TestCase):
             (root / "b.py").write_text(DUP_B, encoding="utf8")
             (root / "c.py").write_text(DISTINCT, encoding="utf8")
 
+            handler = ds.LANGUAGES[".py"]
+            parser = handler.make_parser()
             findings = []
             for path in sorted(root.glob("*.py")):
-                findings.extend(ds.scan_file_ast(path, path.name))
+                findings.extend(
+                    handler.scan_shape(parser, path, path.name, 8))
 
             groups = ds.group(iter(findings), "ast", 2)
             self.assertEqual(len(groups), 1)
@@ -92,9 +126,12 @@ def f(x):
             root = Path(tmp)
             (root / "a.py").write_text(with_doc, encoding="utf8")
             (root / "b.py").write_text(without_doc, encoding="utf8")
+            handler = ds.LANGUAGES[".py"]
+            parser = handler.make_parser()
             findings = []
             for path in sorted(root.glob("*.py")):
-                findings.extend(ds.scan_file_ast(path, path.name))
+                findings.extend(
+                    handler.scan_shape(parser, path, path.name, 8))
             groups = ds.group(iter(findings), "ast", 2)
             self.assertEqual(len(groups), 1)
 
@@ -104,12 +141,71 @@ def f(x):
             root = Path(tmp)
             (root / "a.py").write_text(tiny, encoding="utf8")
             (root / "b.py").write_text(tiny, encoding="utf8")
-            parser = ds.make_parser()
+            handler = ds.LANGUAGES[".py"]
+            parser = handler.make_parser()
             findings = []
             for path in sorted(root.glob("*.py")):
                 findings.extend(
-                    ds.scan_file_cst(parser, path, path.name, 8))
+                    handler.scan_cst(parser, path, path.name, 8))
             self.assertEqual(findings, [])
+
+
+class JavaScriptFingerprintTests(unittest.TestCase):
+    def test_cst_pass_groups_js_clones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.js").write_text(JS_DUP_A, encoding="utf8")
+            (root / "b.js").write_text(JS_DUP_B, encoding="utf8")
+            (root / "c.js").write_text(JS_DISTINCT, encoding="utf8")
+
+            handler = ds.LANGUAGES[".js"]
+            parser = handler.make_parser()
+            findings = []
+            for path in sorted(root.glob("*.js")):
+                findings.extend(
+                    handler.scan_cst(parser, path, path.name, 8))
+
+            groups = ds.group(iter(findings), "cst", 2)
+            self.assertEqual(len(groups), 1)
+            members = groups[0]["members"]
+            self.assertEqual(
+                {m["file"] for m in members}, {"a.js", "b.js"})
+            self.assertEqual({m["func"] for m in members},
+                             {"handle", "process"})
+
+    def test_shape_pass_groups_js_clones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.js").write_text(JS_DUP_A, encoding="utf8")
+            (root / "b.js").write_text(JS_DUP_B, encoding="utf8")
+            (root / "c.js").write_text(JS_DISTINCT, encoding="utf8")
+
+            handler = ds.LANGUAGES[".js"]
+            parser = handler.make_parser()
+            findings = []
+            for path in sorted(root.glob("*.js")):
+                findings.extend(
+                    handler.scan_shape(parser, path, path.name, 8))
+
+            groups = ds.group(iter(findings), "shape", 2)
+            self.assertEqual(len(groups), 1)
+            self.assertEqual(len(groups[0]["members"]), 2)
+
+    def test_js_function_names_extracted(self):
+        src = '''
+const f = (a) => a + 1;
+function g(b) { return b; }
+const obj = { m() { return 2; } };
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.js").write_text(src, encoding="utf8")
+            handler = ds.LANGUAGES[".js"]
+            parser = handler.make_parser()
+            findings = list(
+                handler.scan_cst(parser, root / "a.js", "a.js", 1))
+            names = {m["func"] for _h, m in findings}
+            self.assertEqual(names, {"f", "g", "m"})
 
 
 class OutputContractTests(unittest.TestCase):

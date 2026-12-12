@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Duplication lint: fingerprint Python files for duplicated code.
+"""Duplication lint: fingerprint source files for duplicated code.
 
-Two passes, both deterministic:
+Two passes per language, both deterministic:
 
 * **cst** — tree-sitter concrete-syntax-tree skeleton hashing. Each
   function/method is reduced to a normalized token skeleton (local
-  identifiers renamed positionally; builtins, keywords and operators
+  identifiers renamed positionally; keywords, builtins and operators
   kept; punctuation dropped) and hashed. Identical hashes mean
   structural clones.
-* **ast** — stdlib ``ast`` normalized-dump hashing. Docstrings are
-  stripped and Name/arg identifiers are renamed positionally before
-  ``ast.dump()`` is hashed. Catches semantic near-misses that differ
-  only in local naming or surface structure.
+* **shape** — a second, coarser normalization. For Python this is a
+  stdlib ``ast`` normalized dump (docstrings stripped, names renamed).
+  For JavaScript (no stdlib AST) it is a coarse CST shape hash: named
+  node types plus literal values, with identifiers dropped. Catches
+  near-misses that differ only in local naming or surface structure.
+
+Language handlers live in ``dup_lint_langs.py``; adding a language
+means adding a handler there, not touching this file.
 
 Output contract (for humans and agents alike)
 ---------------------------------------------
@@ -39,36 +43,27 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import ast
-import builtins
 import hashlib
 import json
-import keyword
 import sys
 from pathlib import Path
+
+from dup_lint_langs import LANGUAGES
 
 REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_OUT = REPO_ROOT / ".dup-lint"
 
-SCHEMA_VERSION = 1
-KEYWORDS = frozenset(keyword.kwlist) | {"True", "False", "None"}
-BUILTIN_NAMES = frozenset(dir(builtins))
+SCHEMA_VERSION = 2
 SKIP_PUNCT = frozenset({"(", ")", "[", "]", ":", ",", ""})
 MIN_TOKENS_DEFAULT = 8
 MIN_MEMBERS_DEFAULT = 2
 TOP_IN_SUMMARY = 20
+EXCLUDED_DIRS = {".git", "__pycache__", ".venv", "node_modules", "vendor"}
 
 
 # --------------------------------------------------------------------------
-# Pass 1: tree-sitter CST skeleton
+# Shared CST helpers
 # --------------------------------------------------------------------------
-
-def make_parser():
-    import tree_sitter_python as tspython
-    from tree_sitter import Language, Parser
-
-    return Parser(Language(tspython.language()))
-
 
 def walk_leaves(node):
     if not node.children:
@@ -78,22 +73,8 @@ def walk_leaves(node):
         yield from walk_leaves(child)
 
 
-def find_functions(node, out):
-    if node.type == "function_definition":
-        out.append(node)
-    for child in node.children:
-        find_functions(child, out)
-
-
-def function_name(node):
-    for child in node.children:
-        if child.type == "identifier":
-            return child.text.decode("utf8", "replace")
-    return "<anonymous>"
-
-
-def skeleton_tokens(node):
-    """Normalized token skeleton for one function_definition node."""
+def skeleton_tokens(node, keywords, builtins_set):
+    """Normalized token skeleton: rename locals, keep keywords/operators."""
     mapping: dict[str, str] = {}
     tokens: list[str] = []
     for leaf in walk_leaves(node):
@@ -102,16 +83,14 @@ def skeleton_tokens(node):
         text = leaf.text.decode("utf8", "replace")
         if leaf.is_named:
             if leaf.type == "identifier":
-                if text in KEYWORDS or text in BUILTIN_NAMES:
+                if text in keywords or text in builtins_set:
                     tokens.append(text)
                 else:
                     if text not in mapping:
                         mapping[text] = f"v{len(mapping)}"
                     tokens.append(mapping[text])
-            elif leaf.type == "string":
-                tokens.append("STR")
-            elif leaf.type == "number":
-                tokens.append("NUM")
+            elif leaf.type in ("string", "number"):
+                tokens.append("STR" if leaf.type == "string" else "NUM")
             else:
                 tokens.append(leaf.type)
         else:
@@ -121,110 +100,27 @@ def skeleton_tokens(node):
     return tokens
 
 
-# --------------------------------------------------------------------------
-# Pass 2: stdlib ast normalized dump
-# --------------------------------------------------------------------------
-
-class _Renamer(ast.NodeTransformer):
-    """Rename Name/arg identifiers positionally (first-appearance order)."""
-
-    def __init__(self) -> None:
-        self._mapping: dict[str, str] = {}
-
-    def _norm(self, name: str) -> str:
-        if name not in self._mapping:
-            self._mapping[name] = f"v{len(self._mapping)}"
-        return self._mapping[name]
-
-    def visit_Name(self, node: ast.Name) -> ast.Name:
-        node.id = self._norm(node.id)
-        return node
-
-    def visit_arg(self, node: ast.arg) -> ast.arg:
-        node.arg = self._norm(node.arg)
-        return node
-
-    def visit_alias(self, node: ast.alias) -> ast.alias:
-        if node.asname:
-            node.asname = self._norm(node.asname)
-        return node
-
-
-def strip_docstring(node) -> None:
-    body = getattr(node, "body", None)
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        node.body = body[1:]
-
-
-def ast_function_skeleton(func_node) -> str:
-    renamer = _Renamer()
-    node = renamer.visit(func_node)
-    strip_docstring(node)
-    # The function's own name is not part of the body's structure; two
-    # clones may legitimately differ in it (e.g. handle() vs process()).
-    node.name = "<fn>"
-    return ast.dump(node, include_attributes=False)
+def sha1(text: str) -> str:
+    return hashlib.sha1(text.encode("utf8")).hexdigest()[:16]
 
 
 # --------------------------------------------------------------------------
 # File collection and grouping
 # --------------------------------------------------------------------------
 
-def collect_files(root: Path) -> list[Path]:
-    files = []
-    for path in sorted(root.rglob("*.py")):
-        if any(part in {".git", "__pycache__", ".venv", "node_modules"}
-               for part in path.parts):
+def collect_files(root: Path) -> list[tuple[Path, str]]:
+    """Yield (path, suffix) for every fingerprintable file.
+
+    Vendored/minified third-party code is skipped: it is not ours to
+    refactor and its noise would drown the signal.
+    """
+    out = []
+    for path in sorted(root.rglob("*")):
+        if any(part in EXCLUDED_DIRS for part in path.parts):
             continue
-        files.append(path)
-    return files
-
-
-def sha1(text: str) -> str:
-    return hashlib.sha1(text.encode("utf8")).hexdigest()[:16]
-
-
-def scan_file_cst(parser, path: Path, rel: str, min_tokens: int):
-    """Yield (hash, member_dict) for each function in one file."""
-    source = path.read_bytes()
-    tree = parser.parse(source)
-    funcs = []
-    find_functions(tree.root_node, funcs)
-    for fn in funcs:
-        tokens = skeleton_tokens(fn)
-        if len(tokens) < min_tokens:
-            continue
-        member = {
-            "file": rel,
-            "func": function_name(fn),
-            "start": fn.start_point[0] + 1,
-            "end": fn.end_point[0] + 1,
-            "tokens": len(tokens),
-        }
-        yield sha1(" ".join(tokens)), member
-
-
-def scan_file_ast(path: Path, rel: str):
-    """Yield (hash, member_dict) for each function in one file."""
-    source = path.read_text(encoding="utf8", errors="replace")
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        dump = ast_function_skeleton(node)
-        member = {
-            "file": rel,
-            "func": node.name,
-            "start": node.lineno,
-            "end": getattr(node, "end_lineno", node.lineno),
-            "tokens": None,
-        }
-        yield sha1(dump), member
+        if path.suffix in LANGUAGES:
+            out.append((path, path.suffix))
+    return out
 
 
 def group(findings_iter, pass_name: str, min_members: int):
@@ -235,11 +131,7 @@ def group(findings_iter, pass_name: str, min_members: int):
     for h, members in buckets.items():
         if len(members) < min_members:
             continue
-        groups.append({
-            "pass": pass_name,
-            "hash": h,
-            "members": members,
-        })
+        groups.append({"pass": pass_name, "hash": h, "members": members})
     groups.sort(key=lambda g: (-len(g["members"]),
                                -(g["members"][0].get("tokens") or 0)))
     return groups
@@ -269,14 +161,12 @@ def write_outputs(out_dir: Path, groups: list[dict], stats: dict) -> None:
             fh.write(json.dumps(g, ensure_ascii=False) + "\n")
 
     lines = [
-        "# Duplication scout — fingerprint summary",
+        "# Duplication lint — fingerprint summary",
         "",
         f"- Files scanned: {stats['files']}",
         f"- Parse errors: {stats['parse_errors']}",
-        f"- Functions fingerprinted (cst pass): {stats['cst_functions']}",
-        f"- Functions fingerprinted (ast pass): {stats['ast_functions']}",
-        f"- Duplicate groups (cst): {stats['cst_groups']}",
-        f"- Duplicate groups (ast): {stats['ast_groups']}",
+        f"- Functions fingerprinted: {stats['functions']}",
+        f"- Duplicate groups: {stats['groups']}",
         "",
         "## Top findings",
         "",
@@ -302,8 +192,7 @@ def main(argv=None) -> int:
     ap.add_argument("--min-tokens", type=int, default=MIN_TOKENS_DEFAULT)
     ap.add_argument("--min-members", type=int, default=MIN_MEMBERS_DEFAULT)
     ap.add_argument("--out", default=None,
-                    help="output directory (default: "
-                         "investigations/duplication-scout/)")
+                    help="output directory (default: .dup-lint/)")
     ap.add_argument("--json", action="store_true",
                     help="print the summary JSON to stdout instead of "
                          "writing files")
@@ -314,45 +203,49 @@ def main(argv=None) -> int:
     root = Path(args.root).resolve()
     files = collect_files(root)
 
-    parser = make_parser()
-    cst_findings = []
-    ast_findings = []
+    parsers = {suffix: handler.make_parser()
+               for suffix, handler in LANGUAGES.items()}
+    findings: list[tuple[str, str, dict]] = []  # (pass, hash, member)
     parse_errors = 0
-    cst_count = 0
-    ast_count = 0
+    func_count = 0
 
-    for path in files:
+    for path, suffix in files:
         rel = str(path.relative_to(root))
+        handler = LANGUAGES[suffix]
+        parser = parsers[suffix]
         try:
-            for h, member in scan_file_cst(parser, path, rel, args.min_tokens):
-                cst_findings.append((h, member))
-                cst_count += 1
+            for h, member in handler.scan_cst(parser, path, rel,
+                                              args.min_tokens):
+                findings.append(("cst", h, member))
+                func_count += 1
         except Exception:
             parse_errors += 1
         try:
-            for h, member in scan_file_ast(path, rel):
-                ast_findings.append((h, member))
-                ast_count += 1
-        except SyntaxError:
-            parse_errors += 1
+            for h, member in handler.scan_shape(parser, path, rel,
+                                                args.min_tokens):
+                findings.append((handler.pass_name, h, member))
+                func_count += 1
         except Exception:
-            pass
+            parse_errors += 1
 
-    cst_groups = group(iter(cst_findings), "cst", args.min_members)
-    ast_groups = group(iter(ast_findings), "ast", args.min_members)
-
-    # Interleave: biggest groups first regardless of pass.
-    merged = sorted(cst_groups + ast_groups,
-                    key=lambda g: (-len(g["members"]),
-                                   -(g["members"][0].get("tokens") or 0)))
+    # Group per (pass, hash) so identical hashes in different passes do
+    # not merge, then interleave by size.
+    buckets: dict[tuple[str, str], list[dict]] = {}
+    for pass_name, h, member in findings:
+        buckets.setdefault((pass_name, h), []).append(member)
+    merged = []
+    for (pass_name, h), members in buckets.items():
+        if len(members) < args.min_members:
+            continue
+        merged.append({"pass": pass_name, "hash": h, "members": members})
+    merged.sort(key=lambda g: (-len(g["members"]),
+                               -(g["members"][0].get("tokens") or 0)))
 
     stats = {
         "files": len(files),
         "parse_errors": parse_errors,
-        "cst_functions": cst_count,
-        "ast_functions": ast_count,
-        "cst_groups": len(cst_groups),
-        "ast_groups": len(ast_groups),
+        "functions": func_count,
+        "groups": len(merged),
     }
 
     if args.json:

@@ -352,12 +352,14 @@ Each test file prints `N passed, M failed`; the run ends with
 
 ### Code analysis
 
-`dup_lint.py` fingerprints every Python file in the repo for
-duplicated code, using two deterministic passes: a tree-sitter
-concrete-syntax-tree skeleton hash (structural clones) and a stdlib
-`ast` normalized-dump hash (semantic near-misses that differ only in
-local naming). Functions whose fingerprints match are reported as
-duplicate groups with file and line ranges.
+`dup_lint.py` fingerprints every Python and JavaScript file in the repo
+for duplicated code, using two deterministic passes per language: a
+tree-sitter concrete-syntax-tree skeleton hash (structural clones) and
+a coarser second pass — a stdlib `ast` normalized dump for Python,
+a coarse CST shape hash for JavaScript (no stdlib AST exists for JS).
+Functions whose fingerprints match are reported as duplicate groups
+with file and line ranges. Vendored/minified third-party code is
+skipped.
 
 ```bash
 python dup_lint.py              # scan the repo, write findings
@@ -400,7 +402,7 @@ The client code is split into small modules under `ralphman/static/js/`
 | `tools/intent.py` | Intent signatures for semantic duplicate detection |
 | `tools/test_intent.py` | Intent-signature unit tests |
 | `run_tests.py` | Test runner: runs every Python and JS suite, times each, exits non-zero on failure. Launchers: `run_tests.cmd`, `./run_tests.sh` |
-| `dup_lint.py` | Duplication linter (tree-sitter CST + stdlib AST passes); writes gitignored findings to `.dup-lint/` |
+| `dup_lint.py` | Duplication linter (tree-sitter CST + stdlib AST passes for Python, CST shape pass for JS); language handlers in `dup_lint_langs.py`; writes gitignored findings to `.dup-lint/` |
 | `ralph_feeder.py` | Goal-queue feeder; runs loops from `goals/`. Frozen disaster-recovery path |
 | `goals/` | Drop goal files here for the feeder |
 | `ralphman/` | Web UI: goals, chat, board + scheduler, feeder, settings, logs |
