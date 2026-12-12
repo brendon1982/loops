@@ -9,7 +9,7 @@ with its qualified name, kind, and 1-based inclusive line range:
 
 No signatures, no docstrings, no body text: token economy is the point.
 The language is auto-detected from the file extension via the code-tools
-foundation's ``language_for_path`` (currently ``.py`` only).
+foundation's ``language_for_path`` (the registered languages).
 
 Built on the foundation in ``tools/code``: the parse tree comes from the
 mtime/size-aware cache (``get_tree``), and syntax errors are reported via
@@ -40,7 +40,6 @@ from tools.code import (
     parse_errors,
 )
 from tools.code.ts_languages import (
-    LANGUAGES,
     UnsupportedLanguageError,
     supported_extensions_text,
 )

@@ -15,7 +15,8 @@ result says so explicitly:
     line 5 is module-level code (not inside any definition)
 
 The language is auto-detected from the file extension via the
-code-tools foundation's ``language_for_path`` (currently ``.py`` only).
+code-tools foundation's ``language_for_path`` (the registered
+languages: currently Python and JavaScript).
 The parse tree comes from the mtime/size-aware cache (``get_tree``);
 the enclosing chain is found with ``descendant_for_point_range`` on the
 root node, then walking up parents.
@@ -41,7 +42,6 @@ from tools.code import (
     parse_errors,
 )
 from tools.code.ts_languages import (
-    LANGUAGES,
     UnsupportedLanguageError,
     supported_extensions_text,
 )

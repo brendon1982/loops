@@ -44,6 +44,17 @@ Methods
     pairs. Python additionally runs ``ast.parse`` (catches indentation
     errors Tree-sitter misses); other languages report Tree-sitter
     parse errors only.
+``default_except_clause()``
+    Default ``except_clause`` value for ``wrap_try_except`` (Python:
+    ``"Exception"``; JS: the catch parameter name ``"e"``).
+``empty_except_clause_message()``
+    Actionable error message when ``except_clause`` is empty.
+``decorator_not_supported_message()``
+    Actionable error message when ``decorator`` is requested on a
+    language without decorators.
+``try_except_label()``
+    The idiom name used in the tool's summary line (``"try/except"``
+    or ``"try/catch"``).
 """
 
 
@@ -110,4 +121,36 @@ class LanguagePlugin:
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not implement validate_transform()."
+        )
+
+    def default_except_clause(self) -> str:
+        """Return the default ``except_clause`` for ``wrap_try_except``.
+
+        Python returns an exception type (``"Exception"``); JS returns
+        the catch parameter name (``"e"``).
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement "
+            f"default_except_clause()."
+        )
+
+    def empty_except_clause_message(self) -> str:
+        """Return the error message for an empty ``except_clause``."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement "
+            f"empty_except_clause_message()."
+        )
+
+    def decorator_not_supported_message(self) -> str:
+        """Return the error message for ``decorator`` on this language."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement "
+            f"decorator_not_supported_message()."
+        )
+
+    def try_except_label(self) -> str:
+        """Return the error-handling idiom name (``try/except`` or
+        ``try/catch``) used in the tool's summary line."""
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement try_except_label()."
         )

@@ -23,7 +23,8 @@ from tools.code import (
     query_nodes,
     resolve_handle,
 )
-from tools.code.ts_languages import LANGUAGES, UnsupportedLanguageError
+from tools.code.languages import PLUGINS
+from tools.code.ts_languages import UnsupportedLanguageError
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE = FIXTURES / "sample.py"
@@ -37,7 +38,7 @@ class ParseTests(unittest.TestCase):
         self.assertFalse(tree.root_node.has_error)
 
     def test_parse_source(self):
-        tree = parse_source(b"def f():\n    pass\n", LANGUAGES[".py"])
+        tree = parse_source(b"def f():\n    pass\n", PLUGINS[".py"])
         self.assertFalse(tree.root_node.has_error)
 
     def test_query_nodes(self):
@@ -193,7 +194,7 @@ class NonAsciiTests(unittest.TestCase):
         # node ranges must be character-based (rows/cols), and node_text
         # must decode UTF-8 correctly even when byte offsets differ.
         source = 'x = "日本語"\ny = 1\n'
-        tree = parse_source(source.encode("utf-8"), LANGUAGES[".py"])
+        tree = parse_source(source.encode("utf-8"), PLUGINS[".py"])
         matches = query_nodes(tree, "(assignment right: (string) @s)")
         self.assertEqual(len(matches), 1)
         node = matches[0][1]["s"][0]

@@ -35,7 +35,7 @@ _LANGUAGES = {}
 
 
 def _language_for_spec(spec):
-    """Return (and memoize) the ``Language`` for a ``LanguageSpec``."""
+    """Return (and memoize) the ``Language`` for a ``LanguagePlugin``."""
     lang = _LANGUAGES.get(spec.package)
     if lang is None:
         module = importlib.import_module(spec.package)
@@ -65,8 +65,8 @@ def parse_file(path):
 def parse_source(source, language):
     """Parse ``source`` (bytes) with ``language``.
 
-    ``language`` may be a ``LanguageSpec`` (from ``ts_languages``) or a
-    ``tree_sitter.Language``.
+    ``language`` may be a ``LanguagePlugin`` (from the plugin registry)
+    or a ``tree_sitter.Language``.
 
     Returns:
         tree_sitter.Tree

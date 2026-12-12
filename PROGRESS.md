@@ -1,48 +1,36 @@
-# Goal 59 — Language plugin protocol: COMPLETE
+# Progress — Goal 60: Refactor tools to consume language plugins directly
 
-## What was done
+## Status: COMPLETE
 
-1. **Created `tools/code/languages/` package**:
-   - `base.py` — `LanguagePlugin` protocol class (plain class, not ABC;
-     unimplemented methods raise clear `NotImplementedError`s).
-   - `python.py` — `PythonPlugin` with all Python knowledge: extension,
-     package, definition_types, kind_labels, `queries()` (the `.py`
-     entries), `wrap_try_except` (moved from `code_wrap_node._wrap_try_except`),
-     `supports_decorator() -> True`, `wrap_decorator` (moved from
-     `_wrap_decorator`), `validate_transform` (tree-sitter + `ast.parse`).
-     Exports `PLUGIN = PythonPlugin()`.
-   - `javascript.py` — `JavaScriptPlugin` with all JS knowledge:
-     `wrap_try_except` (moved from `_wrap_try_except_js`),
-     `supports_decorator() -> False`, `wrap_decorator` raises a clear
-     error, `validate_transform` (tree-sitter parse errors only).
-     Exports `PLUGIN = JavaScriptPlugin()`.
-   - `__init__.py` — explicit registry `PLUGINS` keyed by extension,
-     plus `plugin_for_path`, `plugin_for_extension`,
-     `supported_extensions`.
+All work from GOAL.md is done and verified.
 
-2. **`ts_languages.py` is now a thin compatibility layer**:
-   `LanguageSpec` is a type alias for `LanguagePlugin`; `LANGUAGES`
-   is the plugin registry; `language_for_path` / `spec_for_path` /
-   `supported_extensions_text` delegate to the registry;
-   `UnsupportedLanguageError` unchanged.
+## What was done (this iteration finished the remaining items)
 
-3. **`ts_queries.py` is now a thin compatibility layer**: `QUERIES`
-   is built by collecting `plugin.queries()` from all plugins;
-   `KINDS`, `TODO_MARKERS`, `query_for`, `valid_kinds_text` unchanged.
-
-4. **Circular-import fix**: plugins import `parse_errors` /
-   `parse_source` lazily inside `validate_transform` (ts_adapter →
-   ts_languages → languages package would otherwise be circular).
-
-5. **Tests**: added `tests/test_code_tools_languages.py` (22 tests)
-   covering registration, lookup, queries parity with `QUERIES`,
-   transform parity with `_wrap_try_except` / `_wrap_try_except_js` /
-   `_wrap_decorator`, validation parity, and compatibility-layer
-   behavior.
+- Fixed the `tools/code_outline.py` docstring ("currently `.py` only"
+  -> "the registered languages").
+- Rewrote `tests/test_code_tools_languages.py`: dropped imports of the
+  removed names (`LANGUAGES`, `LanguageSpec`, `QUERIES`,
+  `_wrap_decorator`, `_wrap_try_except`, `_wrap_try_except_js`); now
+  tests the plugin registry directly, the plugin transforms' output,
+  and the thin re-export layer (`ts_languages` / `ts_queries`).
+- `tests/test_code_tools_foundation.py` and `tests/test_code_tools_js.py`:
+  switched `LANGUAGES` imports to `PLUGINS` from `tools.code.languages`.
+- Added `tests/test_code_tools_plugins_e2e.py` (GOAL.md §10):
+  - `code_outline` end-to-end on `.js` (and `.py`) fixtures.
+  - `code_wrap_node` plugin dispatch: Python gets `try/except(Exception)`,
+    JS gets `try/catch(e)`; decorator capability dispatch by plugin.
+  - `code_find_node` queries come from `plugin.queries()` (py + js
+    matches for `todo_comment` and `bare_except`).
+- `tools/code/ts_adapter.py`: docstring references to `LanguageSpec`
+  updated to `LanguagePlugin` (verified `_language_for_spec` /
+  `_parser_for_path` work unchanged with plugins).
+- `tools/code/defs.py`: verified unchanged (language-agnostic).
 
 ## Verification
 
-- `python -m unittest tests.test_code_tools_languages` — 22 tests OK.
-- Full suite (`python run_tests.py`): VERDICT PASS — 136 modules,
-  1764 tests, 0 failures; js 18 files, 0 failed.
-- All new files well under the 500-line limit; no allowlist changes.
+- `python run_tests.py`: VERDICT PASS — python 137 modules, 1775
+  tests, 0 failures; js 18 files, 0 failed.
+- No file exceeds 500 lines (largest touched: code_find_node.py at 354).
+- No lingering references to removed names in tools/ or tests/ (only
+  historical docstring mentions in `tools/code/languages/*.py` and the
+  unrelated `ds.LANGUAGES` in `tests/test_dup_lint.py`).

@@ -20,6 +20,15 @@ from tools.code.languages.base import LanguagePlugin
 #: Default handler body: re-raise, so the wrap is behavior-preserving.
 DEFAULT_HANDLER_BODY = "raise"
 
+#: Default exception type for the ``try_except`` transform.
+DEFAULT_EXCEPT_CLAUSE = "Exception"
+
+#: Error message when ``except_clause`` is empty.
+EMPTY_EXCEPT_CLAUSE_MESSAGE = (
+    "except_clause must not be empty. Pass an exception type, e.g. "
+    "'ValueError' or '(ValueError, TypeError)'."
+)
+
 
 class PythonPlugin(LanguagePlugin):
     """Python: tree-sitter-python plus stdlib ``ast`` validation."""
@@ -127,6 +136,22 @@ class PythonPlugin(LanguagePlugin):
         if body_end < len(source) and source[body_end:body_end + 1] == b"\n":
             body_end += 1
         return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
+
+    def default_except_clause(self) -> str:
+        """Python's default ``except_clause`` is an exception type."""
+        return DEFAULT_EXCEPT_CLAUSE
+
+    def empty_except_clause_message(self) -> str:
+        """Actionable error for an empty ``except_clause``."""
+        return EMPTY_EXCEPT_CLAUSE_MESSAGE
+
+    def decorator_not_supported_message(self) -> str:
+        """Python has decorators, so this is never shown."""
+        return "Decorators are supported in Python."
+
+    def try_except_label(self) -> str:
+        """Python's error-handling idiom."""
+        return "try/except"
 
     def supports_decorator(self) -> bool:
         """Python has decorators."""

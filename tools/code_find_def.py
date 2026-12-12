@@ -33,7 +33,8 @@ from pathlib import Path
 
 from tools.code import get_tree, node_range, parse_errors
 from tools.code.defs import definition_name, iter_definitions, qualified_name
-from tools.code.ts_languages import LANGUAGES, spec_for_path
+from tools.code.languages import supported_extensions
+from tools.code.ts_languages import spec_for_path
 
 TOOL_NAME = "code_find_def"
 
@@ -95,12 +96,13 @@ EXCLUDED_DIRS = {
 def _iter_source_files(root: Path):
     """Yield every registered-language file under ``root``.
 
-    Walks once per registered extension in ``LANGUAGES`` (currently
-    ``.py`` and ``.js``), skipping excluded dirs. Files whose
-    extension is not registered are never yielded.
+    Walks once per registered extension in the plugin registry
+    (``supported_extensions()``, currently ``.py`` and ``.js``),
+    skipping excluded dirs. Files whose extension is not registered
+    are never yielded.
     """
     seen = set()
-    for ext in sorted(LANGUAGES):
+    for ext in supported_extensions():
         for path in root.rglob(f"*{ext}"):
             if path in seen:
                 continue

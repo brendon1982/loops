@@ -17,6 +17,21 @@ from tools.code.languages.base import LanguagePlugin
 #: Default JS handler body: re-throw, so the wrap is behavior-preserving.
 DEFAULT_JS_HANDLER_BODY = "throw e;"
 
+#: Default catch parameter name for the JS ``try_except`` transform.
+DEFAULT_JS_CATCH_PARAM = "e"
+
+#: Error message when ``except_clause`` (the catch parameter) is empty.
+EMPTY_EXCEPT_CLAUSE_MESSAGE = (
+    "except_clause must not be empty. For JavaScript, except_clause "
+    "maps to the catch parameter name, e.g. 'e' or 'err'."
+)
+
+#: Error message when ``decorator`` is requested on a JS file.
+DECORATOR_NOT_SUPPORTED_MESSAGE = (
+    "Decorators are not supported in JavaScript. Use code_edit_node to "
+    "add wrapper logic manually."
+)
+
 
 class JavaScriptPlugin(LanguagePlugin):
     """JavaScript: tree-sitter-javascript, Tree-sitter validation only."""
@@ -142,6 +157,22 @@ class JavaScriptPlugin(LanguagePlugin):
             body_end += 1
         return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
 
+    def default_except_clause(self) -> str:
+        """JS's ``except_clause`` maps to the catch parameter name."""
+        return DEFAULT_JS_CATCH_PARAM
+
+    def empty_except_clause_message(self) -> str:
+        """Actionable error for an empty ``except_clause``."""
+        return EMPTY_EXCEPT_CLAUSE_MESSAGE
+
+    def decorator_not_supported_message(self) -> str:
+        """Actionable error for ``decorator`` on a JS file."""
+        return DECORATOR_NOT_SUPPORTED_MESSAGE
+
+    def try_except_label(self) -> str:
+        """JS's error-handling idiom."""
+        return "try/catch"
+
     def supports_decorator(self) -> bool:
         """JavaScript has no decorators/attributes."""
         return False
@@ -153,10 +184,7 @@ class JavaScriptPlugin(LanguagePlugin):
         returns ``True``; this raises a clear error if it is ever
         called anyway.
         """
-        raise NotImplementedError(
-            "Decorators are not supported in JavaScript. Use code_edit_node "
-            "to add wrapper logic manually."
-        )
+        raise NotImplementedError(DECORATOR_NOT_SUPPORTED_MESSAGE)
 
     def validate_transform(self, source: bytes) -> list:
         """Validate transformed JS source.

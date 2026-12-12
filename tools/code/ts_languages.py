@@ -1,40 +1,56 @@
-"""Language registry: file extension -> language knowledge.
+"""Language lookup: thin re-exports from the plugin registry.
 
-Thin compatibility layer over the ``tools.code.languages`` plugin
-registry (goal 59). All language-specific knowledge now lives in the
-plugins (``tools/code/languages/python.py``,
-``tools/code/languages/javascript.py``); this module keeps the old
-names (``LANGUAGES``, ``LanguageSpec``, ``language_for_path``,
-``spec_for_path``, ``supported_extensions_text``) working so existing
-tool code does not break. ``LanguageSpec`` is a type alias for
-``LanguagePlugin`` -- the registry values ARE plugin instances.
-
-``language_for_path(path)`` returns a plugin and raises
-``UnsupportedLanguageError`` (with a clear message) for unknown
-extensions.
+All language knowledge lives in the ``tools.code.languages`` plugin
+registry (goal 59); this module only re-exports the lookup helpers
+the code tools use (``language_for_path``, ``spec_for_path``,
+``supported_extensions_text``) plus ``UnsupportedLanguageError`` for
+backward compatibility. ``language_for_path(path)`` returns a
+``LanguagePlugin`` and raises ``UnsupportedLanguageError`` (with a
+clear message) for unknown extensions.
 """
 
 from pathlib import Path
 
 from tools.code.languages import (
     PLUGINS,
-    LanguagePlugin,
+    plugin_for_extension,
     plugin_for_path,
     supported_extensions,
 )
+from tools.code.languages.base import LanguagePlugin
+
+__all__ = [
+    "PLUGINS",
+    "LanguagePlugin",
+    "UnsupportedLanguageError",
+    "language_for_path",
+    "plugin_for_extension",
+    "plugin_for_path",
+    "spec_for_path",
+    "supported_extensions",
+    "supported_extensions_text",
+]
 
 
 class UnsupportedLanguageError(Exception):
     """Raised when no language is registered for a file extension."""
 
 
-#: ``LanguageSpec`` is now a ``LanguagePlugin`` (type alias kept for
-#: existing annotations and imports).
-LanguageSpec = LanguagePlugin
+def language_for_path(path) -> LanguagePlugin:
+    """Return the plugin for ``path``.
 
-#: Registry keyed by lowercase file extension, built from the plugin
-#: registry. Values are ``LanguagePlugin`` instances.
-LANGUAGES = PLUGINS
+    Raises:
+        UnsupportedLanguageError: if the file extension is not registered.
+    """
+    plugin = plugin_for_path(path)
+    if plugin is None:
+        ext = Path(path).suffix.lower()
+        supported = supported_extensions_text()
+        raise UnsupportedLanguageError(
+            f"No language registered for extension {ext!r} "
+            f"(file: {path}). Supported extensions: {supported}."
+        )
+    return plugin
 
 
 def spec_for_path(path):
@@ -53,21 +69,4 @@ def supported_extensions_text() -> str:
     Used in "unsupported file type" error messages so the list always
     reflects the registry (never a hardcoded extension).
     """
-    return ", ".join(supported_extensions())
-
-
-def language_for_path(path) -> LanguageSpec:
-    """Return the plugin for ``path``.
-
-    Raises:
-        UnsupportedLanguageError: if the file extension is not registered.
-    """
-    ext = Path(path).suffix.lower()
-    spec = plugin_for_path(path)
-    if spec is None:
-        supported = supported_extensions_text()
-        raise UnsupportedLanguageError(
-            f"No language registered for extension {ext!r} "
-            f"(file: {path}). Supported extensions: {supported}."
-        )
-    return spec
+    return ", ".join(sorted(supported_extensions()))

@@ -40,7 +40,6 @@ from tools.code import (
 )
 from tools.code.defs import definition_name, iter_definitions, qualified_name
 from tools.code.ts_languages import (
-    LANGUAGES,
     UnsupportedLanguageError,
     supported_extensions_text,
 )
@@ -153,7 +152,7 @@ def _friendly_kind(node_type: str, qual: str) -> str:
 def _all_handles(source: bytes, spec):
     """Return the sorted ``"node_type::qualified_name"`` handle list.
 
-    ``spec`` is the ``LanguageSpec`` of the file the source came from.
+    ``spec`` is the ``LanguagePlugin`` of the file the source came from.
     """
     definition_types = spec.definition_types
     tree = parse_source(source, spec)
@@ -170,7 +169,7 @@ def _all_handles(source: bytes, spec):
 def _resolve(source: bytes, spec, node_type: str, qual: str):
     """Resolve the handle in ``source``.
 
-    ``spec`` is the ``LanguageSpec`` of the file the source came from.
+    ``spec`` is the ``LanguagePlugin`` of the file the source came from.
     Returns ``(node, tree)``. Raises ``HandleResolutionError`` with an
     actionable message (ambiguity lists the conflicting lines; not
     found lists the handles that DO exist).

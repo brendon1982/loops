@@ -1,13 +1,12 @@
 """Curated Tree-sitter queries for the ``code_find_node`` tool.
 
-Thin compatibility layer over the ``tools.code.languages`` plugin
-registry (goal 59). Each plugin owns its language's S-expression
-queries (``plugin.queries()``); ``QUERIES`` here is built by collecting
-them from every registered plugin, keyed by kind then by file
-extension. The tool selects the query matching each file's extension;
-the model-facing kind names are the same regardless of language. There
-is deliberately NO raw query passthrough: the tool only accepts the
-kinds listed here.
+Each plugin owns its language's S-expression queries
+(``plugin.queries()``); this module exposes the canonical kind list
+and a ``query_for(kind, extension)`` lookup that delegates to the
+plugin registry. The tool selects the query matching each file's
+extension; the model-facing kind names are the same regardless of
+language. There is deliberately NO raw query passthrough: the tool
+only accepts the kinds listed here.
 
 Kinds
 -----
@@ -27,32 +26,12 @@ Kinds
     ``# TODO`` / ``# FIXME`` (Python) or ``// TODO`` / ``// FIXME``
     (JS) comments, matched by text since comment nodes carry no
     structure.
-
-The JS S-expressions were verified against tree-sitter-javascript
-0.25.0 by parsing the ``queries_sample.js`` fixture: JS bodies are
-``statement_block``; class heritage is a ``class_heritage`` node whose
-direct ``identifier`` child is the base name (there is no separate
-``extends_clause`` node in this grammar version).
 """
 
 from tools.code.languages import PLUGINS
 
 #: The curated query kinds, in canonical order.
 KINDS = ("long_function", "bare_except", "class_inheriting", "todo_comment")
-
-#: Curated Tree-sitter S-expression queries, keyed by kind then by
-#: file extension, collected from every registered plugin. A kind with
-#: no entry for a file's extension means that language is not
-#: supported for that kind; the caller skips the file silently.
-QUERIES = {
-    kind: {
-        plugin.extension: query
-        for plugin in PLUGINS.values()
-        for q_kind, query in plugin.queries().items()
-        if q_kind == kind
-    }
-    for kind in KINDS
-}
 
 #: Substrings that mark a comment as a TODO/FIXME note.
 TODO_MARKERS = ("TODO", "FIXME")
@@ -62,9 +41,13 @@ def query_for(kind: str, extension: str):
     """Return the query string for ``(kind, extension)``.
 
     Returns ``None`` when the kind has no query for that extension
-    (the caller then skips the file silently).
+    (the caller then skips the file silently) or when the extension
+    is not registered at all.
     """
-    return QUERIES.get(kind, {}).get(extension)
+    plugin = PLUGINS.get(extension)
+    if plugin is None:
+        return None
+    return plugin.queries().get(kind)
 
 
 def valid_kinds_text() -> str:

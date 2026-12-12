@@ -1,16 +1,14 @@
-"""Tests for the language plugin registry (goal 59).
+"""Tests for the language plugin registry and its thin re-exports.
 
 Covers: plugin registration and lookup (``plugin_for_path`` /
 ``plugin_for_extension`` / ``supported_extensions``), that each
-plugin's ``queries()`` matches the compatibility-layer ``QUERIES``
-dict, that the plugin transforms produce the same output as the
-original ``code_wrap_node`` helpers, that ``validate_transform``
-matches the original validation logic, and that the compatibility
-layer (``ts_languages.py`` / ``ts_queries.py``) still behaves as
-before.
+plugin's ``queries()`` returns the curated queries the tools use,
+that the plugin transforms produce the expected output, that
+``validate_transform`` catches broken transforms, and that the thin
+re-export layer (``ts_languages.py`` / ``ts_queries.py``) still
+behaves as the tools expect.
 """
 
-import ast
 import unittest
 from pathlib import Path
 
@@ -25,19 +23,17 @@ from tools.code.languages import (
     supported_extensions,
 )
 from tools.code.ts_languages import (
-    LANGUAGES,
-    LanguageSpec,
+    LanguagePlugin as ReExportedLanguagePlugin,
+    PLUGINS as ReExportedPLUGINS,
     UnsupportedLanguageError,
     language_for_path,
+    plugin_for_extension as re_plugin_for_extension,
+    plugin_for_path as re_plugin_for_path,
     spec_for_path,
+    supported_extensions as re_supported_extensions,
     supported_extensions_text,
 )
-from tools.code.ts_queries import KINDS, QUERIES, query_for
-from tools.code_wrap_node import (
-    _wrap_decorator,
-    _wrap_try_except,
-    _wrap_try_except_js,
-)
+from tools.code.ts_queries import KINDS, query_for, valid_kinds_text
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 
@@ -78,19 +74,29 @@ class RegistryTestCase(unittest.TestCase):
 
 
 class QueriesTestCase(unittest.TestCase):
-    """Plugin queries match the compatibility-layer QUERIES dict."""
+    """Each plugin owns its language's curated queries."""
 
-    def test_python_queries_match(self):
+    def test_python_queries_complete(self):
+        queries = PYTHON.queries()
         for kind in KINDS:
-            self.assertEqual(
-                PYTHON.queries()[kind], QUERIES[kind][".py"], kind
-            )
+            self.assertIn(kind, queries, kind)
+            self.assertIsInstance(queries[kind], str)
 
-    def test_javascript_queries_match(self):
+    def test_javascript_queries_complete(self):
+        queries = JAVASCRIPT.queries()
         for kind in KINDS:
-            self.assertEqual(
-                JAVASCRIPT.queries()[kind], QUERIES[kind][".js"], kind
-            )
+            self.assertIn(kind, queries, kind)
+            self.assertIsInstance(queries[kind], str)
+
+    def test_python_bare_except_query(self):
+        self.assertEqual(
+            PYTHON.queries()["bare_except"], "(except_clause) @exc"
+        )
+
+    def test_javascript_bare_except_query(self):
+        self.assertEqual(
+            JAVASCRIPT.queries()["bare_except"], "(catch_clause) @exc"
+        )
 
     def test_query_for_delegates(self):
         self.assertEqual(query_for("bare_except", ".py"), "(except_clause) @exc")
@@ -98,46 +104,53 @@ class QueriesTestCase(unittest.TestCase):
             query_for("bare_except", ".js"), "(catch_clause) @exc"
         )
         self.assertIsNone(query_for("bare_except", ".rb"))
+        self.assertIsNone(query_for("no_such_kind", ".py"))
+
+    def test_valid_kinds_text(self):
+        self.assertEqual(
+            valid_kinds_text(),
+            "long_function, bare_except, class_inheriting, todo_comment",
+        )
 
 
 class WrapTryExceptTestCase(unittest.TestCase):
-    """Plugin transforms match the original code_wrap_node helpers."""
+    """Plugin try/except transforms produce the expected output."""
 
-    def test_python_wrap_matches(self):
+    def test_python_wrap(self):
         path = FIXTURES / "wrap_sample.py"
         get_tree(path)
         source = path.read_bytes()
         node = _resolve_node(path, "function_definition")
-        self.assertEqual(
-            PYTHON.wrap_try_except(source, node, "Exception"),
-            _wrap_try_except(source, node, "Exception"),
-        )
+        result = PYTHON.wrap_try_except(source, node, "Exception")
+        text = result.decode("utf-8")
+        self.assertIn("try:", text)
+        self.assertIn("except Exception:", text)
+        self.assertIn("raise", text)
 
-    def test_javascript_wrap_matches(self):
+    def test_javascript_wrap(self):
         path = FIXTURES / "wrap_sample.js"
         get_tree(path)
         source = path.read_bytes()
         node = _resolve_node(path, "function_declaration")
-        self.assertEqual(
-            JAVASCRIPT.wrap_try_except(source, node, "e"),
-            _wrap_try_except_js(source, node, "e"),
-        )
+        result = JAVASCRIPT.wrap_try_except(source, node, "e")
+        text = result.decode("utf-8")
+        self.assertIn("try {", text)
+        self.assertIn("} catch (e) {", text)
+        self.assertIn("throw e;", text)
 
 
 class WrapDecoratorTestCase(unittest.TestCase):
-    """The Python plugin's decorator transform matches the original."""
+    """The Python plugin's decorator transform; JS rejects it."""
 
-    def test_python_decorator_matches(self):
+    def test_python_decorator(self):
         path = FIXTURES / "wrap_sample.py"
         get_tree(path)
         source = path.read_bytes()
         node = _resolve_node(path, "function_definition")
         self.assertTrue(PYTHON.supports_decorator())
         self.assertFalse(JAVASCRIPT.supports_decorator())
-        self.assertEqual(
-            PYTHON.wrap_decorator(source, node, "@staticmethod"),
-            _wrap_decorator(source, node, "@staticmethod"),
-        )
+        result = PYTHON.wrap_decorator(source, node, "@staticmethod")
+        self.assertIn(b"@staticmethod", result)
 
     def test_javascript_decorator_raises(self):
         with self.assertRaises(NotImplementedError):
@@ -145,7 +158,7 @@ class WrapDecoratorTestCase(unittest.TestCase):
 
 
 class ValidateTransformTestCase(unittest.TestCase):
-    """Plugin validation matches the original validation logic."""
+    """Plugin validation catches broken transforms."""
 
     def test_python_valid_source(self):
         source = b"def f():\n    return 1\n"
@@ -174,29 +187,30 @@ class ValidateTransformTestCase(unittest.TestCase):
         self.assertTrue(errors)
 
 
-class CompatibilityLayerTestCase(unittest.TestCase):
-    """ts_languages / ts_queries keep their old behavior."""
+class ReExportLayerTestCase(unittest.TestCase):
+    """ts_languages / ts_queries re-export the registry correctly."""
 
-    def test_languages_dict_is_plugin_registry(self):
-        self.assertIs(LANGUAGES, PLUGINS)
-        self.assertIs(LANGUAGES[".py"], PYTHON)
-        self.assertIs(LANGUAGES[".js"], JAVASCRIPT)
-        self.assertIs(LanguageSpec, LanguagePlugin)
+    def test_reexports_are_the_registry(self):
+        self.assertIs(ReExportedPLUGINS, PLUGINS)
+        self.assertIs(ReExportedLanguagePlugin, LanguagePlugin)
+        self.assertIs(re_plugin_for_path("foo.py"), PYTHON)
+        self.assertIs(re_plugin_for_extension(".js"), JAVASCRIPT)
+        self.assertEqual(re_supported_extensions(), [".js", ".py"])
 
-    def test_spec_fields(self):
-        self.assertEqual(LANGUAGES[".py"].extension, ".py")
-        self.assertEqual(LANGUAGES[".py"].package, "tree_sitter_python")
-        self.assertEqual(LANGUAGES[".py"].language_fn, "language")
+    def test_plugin_fields(self):
+        self.assertEqual(PYTHON.extension, ".py")
+        self.assertEqual(PYTHON.package, "tree_sitter_python")
+        self.assertEqual(PYTHON.language_fn, "language")
         self.assertEqual(
-            LANGUAGES[".py"].definition_types,
+            PYTHON.definition_types,
             (
                 "function_definition",
                 "class_definition",
                 "decorated_definition",
             ),
         )
-        self.assertEqual(LANGUAGES[".js"].extension, ".js")
-        self.assertEqual(LANGUAGES[".js"].package, "tree_sitter_javascript")
+        self.assertEqual(JAVASCRIPT.extension, ".js")
+        self.assertEqual(JAVASCRIPT.package, "tree_sitter_javascript")
 
     def test_language_for_path(self):
         self.assertIs(language_for_path("foo.py"), PYTHON)

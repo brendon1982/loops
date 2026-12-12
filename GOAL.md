@@ -1,192 +1,153 @@
-# Goal 59: Language plugin protocol — extract the base interface
+# Goal 60: Refactor tools to consume language plugins directly
 
-The code tools currently hardcode language-specific knowledge in
-three places: `tools/code/ts_languages.py` (registry + definition
-types), `tools/code/ts_queries.py` (per-language S-expression
-queries), and `tools/code_wrap_node.py` (per-language transform
-logic with `spec.extension == ".js"` checks). This goal extracts a
-`LanguagePlugin` protocol that all language knowledge hangs off,
-without changing any behavior.
+Goal 59 extracted the `LanguagePlugin` protocol and moved language
+knowledge into plugin modules, with `ts_languages.py` and
+`ts_queries.py` kept as thin compatibility layers. This goal refactors
+the six code tools to consume plugins directly, removing the
+compatibility layers and the hardcoded `spec.extension == ".js"`
+checks.
 
 ## What to do
 
-### 1. Create `tools/code/languages/` package
+### 1. Update `tools/code/ts_languages.py`
 
-Create the package directory with:
-
-- `tools/code/languages/__init__.py` — the plugin registry (see step 4)
-- `tools/code/languages/base.py` — the `LanguagePlugin` protocol/ABC
-
-### 2. Define the `LanguagePlugin` protocol in `base.py`
+Remove the compatibility layer. Replace it with re-exports from the
+plugin registry:
 
 ```python
-class LanguagePlugin:
-    """Everything the code tools need to know about one language."""
-
-    extension: str              # ".py", ".js", etc.
-    package: str                # "tree_sitter_python", etc.
-    language_fn: str            # "language"
-    definition_types: tuple     # node types that count as definitions
-    kind_labels: tuple          # (node_type, friendly_label) pairs
-
-    def queries(self) -> dict:
-        """Return {kind: s_expression} for the curated query kinds.
-        
-        Kinds with no entry for this language are omitted (the caller
-        skips the file silently for that kind).
-        """
-        ...
-
-    def wrap_try_except(self, source: bytes, node, param: str) -> bytes:
-        """Wrap a function body in the language's error-handling idiom.
-        
-        For Python: try/except. For JS: try/catch. For languages
-        without try/catch (e.g. Rust): raise NotImplementedError with
-        a clear message.
-        """
-        ...
-
-    def supports_decorator(self) -> bool:
-        """Whether this language has decorators/attributes."""
-        ...
-
-    def wrap_decorator(self, source: bytes, node, decorator: str) -> bytes:
-        """Add a decorator/attribute above the definition.
-        
-        Only called when supports_decorator() returns True.
-        """
-        ...
-
-    def validate_transform(self, source: bytes) -> list[tuple[int, str]]:
-        """Post-transform validation. Returns list of (line, message).
-        
-        For Python: also run ast.parse (catches indentation errors
-        Tree-sitter misses). For JS: Tree-sitter parse errors only.
-        For other languages: Tree-sitter parse errors only.
-        """
-        ...
-```
-
-Use a plain class (not ABC) so plugins are simple data + methods.
-The protocol is documented but not enforced at runtime — a plugin
-that doesn't implement a method gets a clear error when the tool
-calls it.
-
-### 3. Create `tools/code/languages/python.py`
-
-Move ALL Python-specific knowledge into this plugin:
-
-- `extension = ".py"`
-- `package = "tree_sitter_python"`
-- `language_fn = "language"`
-- `definition_types` — the current tuple from `ts_languages.py`
-- `kind_labels` — the current tuple from `ts_languages.py`
-- `queries()` — the `.py` entries from `ts_queries.py`'s `QUERIES` dict
-- `wrap_try_except()` — move the logic from `code_wrap_node.py`'s
-  `_wrap_try_except` function (the Python branch)
-- `supports_decorator()` → `True`
-- `wrap_decorator()` — move the logic from `code_wrap_node.py`'s
-  `_wrap_decorator` function
-- `validate_transform()` — the `ast.parse` validation currently gated
-  on `.py` in `code_wrap_node.py`
-
-Export a module-level `PLUGIN = PythonPlugin()` instance.
-
-### 4. Create `tools/code/languages/javascript.py`
-
-Move ALL JavaScript-specific knowledge into this plugin:
-
-- `extension = ".js"`
-- `package = "tree_sitter_javascript"`
-- `language_fn = "language"`
-- `definition_types` — the current tuple from `ts_languages.py`
-- `kind_labels` — the current tuple from `ts_languages.py`
-- `queries()` — the `.js` entries from `ts_queries.py`'s `QUERIES` dict
-- `wrap_try_except()` — move the logic from `code_wrap_node.py`'s
-  `_wrap_try_except_js` function
-- `supports_decorator()` → `False`
-- `wrap_decorator()` — not needed (supports_decorator is False), but
-  implement it to raise a clear error if called
-- `validate_transform()` — Tree-sitter parse errors only (no stdlib
-  AST validation for JS)
-
-Export a module-level `PLUGIN = JavaScriptPlugin()` instance.
-
-### 5. Create the registry in `__init__.py`
-
-```python
+from tools.code.languages import (
+    PLUGINS,
+    plugin_for_path,
+    plugin_for_extension,
+    supported_extensions,
+)
 from tools.code.languages.base import LanguagePlugin
-from tools.code.languages.python import PLUGIN as PYTHON
-from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
 
-PLUGINS: dict[str, LanguagePlugin] = {
-    p.extension: p for p in (PYTHON, JAVASCRIPT)
-}
-
-def plugin_for_path(path) -> LanguagePlugin | None:
-    """Return the plugin for a file path, or None if unregistered."""
+# Keep UnsupportedLanguageError for backward compat
+class UnsupportedLanguageError(Exception):
     ...
 
-def plugin_for_extension(ext: str) -> LanguagePlugin | None:
-    """Return the plugin for a file extension, or None."""
-    ...
+def language_for_path(path) -> LanguagePlugin:
+    """Return the plugin for a file path. Raises if unregistered."""
+    plugin = plugin_for_path(path)
+    if plugin is None:
+        raise UnsupportedLanguageError(...)
+    return plugin
 
-def supported_extensions() -> list[str]:
-    """Return sorted list of registered extensions."""
-    ...
+def spec_for_path(path):
+    """Return the plugin for a file path, or None."""
+    return plugin_for_path(path)
+
+def supported_extensions_text() -> str:
+    return ", ".join(sorted(supported_extensions()))
 ```
 
-Use an explicit list (not auto-discovery) — it's more predictable
-for a loop-built codebase and avoids import-time side effects.
+The `LanguageSpec` dataclass is removed — `LanguagePlugin` replaces
+it. All tools that import `LanguageSpec` must be updated to import
+`LanguagePlugin` instead.
 
-### 6. Update `ts_languages.py` to delegate to the plugin registry
+### 2. Update `tools/code/ts_queries.py`
 
-Keep `ts_languages.py` as a **thin compatibility layer** that
-delegates to the plugin registry. This avoids breaking all the
-existing imports in one giant goal:
+Remove the compatibility layer. Replace with:
 
-- `LanguageSpec` becomes a type alias or wrapper around `LanguagePlugin`
-- `LANGUAGES` dict is built from `PLUGINS`
-- `language_for_path()` delegates to `plugin_for_path()`
-- `spec_for_path()` delegates to `plugin_for_path()`
-- `supported_extensions_text()` delegates to `supported_extensions()`
-- `UnsupportedLanguageError` stays as-is
+```python
+from tools.code.languages import PLUGINS
 
-This means existing tool code (`code_outline.py`, `code_find_def.py`,
-etc.) continues to work without changes in this goal. The tools will
-be updated to consume plugins directly in goal 60.
+KINDS = ("long_function", "bare_except", "class_inheriting", "todo_comment")
+TODO_MARKERS = ("TODO", "FIXME")
 
-### 7. Update `ts_queries.py` to delegate to plugins
+def query_for(kind: str, extension: str):
+    """Return the query string for (kind, extension), or None."""
+    plugin = PLUGINS.get(extension)
+    if plugin is None:
+        return None
+    return plugin.queries().get(kind)
 
-Keep `ts_queries.py` as a thin compatibility layer:
+def valid_kinds_text() -> str:
+    return ", ".join(KINDS)
+```
 
-- `KINDS` stays as-is (the canonical kind names)
-- `QUERIES` is built by collecting `plugin.queries()` from all plugins
-- `query_for(kind, extension)` delegates to the plugin's `queries()`
-- `valid_kinds_text()` stays as-is
-- `TODO_MARKERS` stays as-is (it's language-agnostic)
+The `QUERIES` dict is removed — queries live in the plugins now.
 
-### 8. Tests
+### 3. Update `tools/code_wrap_node.py`
 
-- Test that `PythonPlugin` and `JavaScriptPlugin` are registered.
-- Test that `plugin_for_path("foo.py")` returns the Python plugin.
-- Test that `plugin_for_path("foo.js")` returns the JS plugin.
-- Test that `plugin_for_path("foo.rs")` returns None.
-- Test that `plugin.queries()` returns the correct queries for each
-  language (compare against the current `QUERIES` dict).
-- Test that `plugin.wrap_try_except` produces the same output as the
-  current `_wrap_try_except` / `_wrap_try_except_js` functions.
-- Test that `plugin.validate_transform` produces the same results as
-  the current validation logic.
-- Test that the compatibility layer (`ts_languages.py`, `ts_queries.py`)
-  produces the same results as before (all existing tests pass).
+This is the biggest change. Remove all `spec.extension == ".js"`
+checks and the separate `_wrap_try_except_js` / `_wrap_decorator`
+functions. Replace with plugin method calls:
+
+- Instead of `if spec.extension == ".js": new_source = _wrap_try_except_js(...)`
+  → `new_source = plugin.wrap_try_except(source, node, param)`
+- Instead of `if spec.extension == ".js": return error("decorators not supported")`
+  → `if not plugin.supports_decorator(): return error(...)`
+- Instead of `if target.suffix.lower() == ".py": ast.parse(...)`
+  → `errors = plugin.validate_transform(new_source)`
+
+The tool gets the plugin from `language_for_path(target)` (which now
+returns a `LanguagePlugin`). Remove the `_wrap_try_except`,
+`_wrap_try_except_js`, and `_wrap_decorator` private functions —
+their logic now lives in the plugins.
+
+### 4. Update `tools/code_find_node.py`
+
+- Replace `query_for(kind, spec.extension)` with
+  `plugin.queries().get(kind)` (or keep `query_for` if the
+  compatibility function is still useful — your call).
+- The `_iter_source_files` function should use
+  `supported_extensions()` from the plugin registry instead of
+  `LANGUAGES.keys()`.
+- Remove any direct imports of `LANGUAGES` — use the plugin registry.
+
+### 5. Update `tools/code_find_def.py`
+
+- Same pattern as find_node: use `supported_extensions()` from the
+  plugin registry instead of `LANGUAGES.keys()`.
+- Remove any direct imports of `LANGUAGES`.
+
+### 6. Update `tools/code_outline.py` and `tools/code_symbol_at.py`
+
+- These already use `spec.definition_types` and `spec.kind_labels`
+  which are now plugin attributes. The attribute names are the same,
+  so minimal changes needed — just update imports from `LanguageSpec`
+  to `LanguagePlugin` if they import it directly.
+- Update docstrings that say "currently `.py` only" to say
+  "Python and JavaScript" (or better: "the registered languages").
+
+### 7. Update `tools/code_edit_node.py`
+
+- Same pattern: update imports, remove any `LanguageSpec` references.
+- The `_node_types_for(spec)` function should work with
+  `LanguagePlugin` since it reads `spec.definition_types` and
+  `spec.kind_labels` which are now plugin attributes.
+
+### 8. Update `tools/code/defs.py`
+
+- This module has shared helpers (`definition_name`, `qualified_name`,
+  `iter_definitions`) that take `definition_types` as a parameter.
+  These are language-agnostic and should work unchanged. Verify.
+
+### 9. Update `tools/code/ts_adapter.py`
+
+- The adapter's `_language_for_spec(spec)` function imports the
+  language package by `spec.package`. Since `LanguagePlugin` has the
+  same `package` attribute, this should work unchanged. Verify.
+- The `_parser_for_path(path)` function calls `language_for_path(path)`
+  which now returns a `LanguagePlugin`. Verify the adapter still works.
+
+### 10. Tests
+
+- All existing tests must pass unchanged (this is a refactor).
+- Add a test that verifies the tools work end-to-end with plugins
+  (e.g. `code_outline` on a `.js` file returns the expected entries).
+- Add a test that verifies `code_wrap_node` dispatches to the correct
+  plugin method (Python gets `try/except`, JS gets `try/catch`).
+- Add a test that verifies `code_find_node` gets queries from plugins.
 
 ## Constraints
 
 - This is a pure refactor: no behavior changes. All existing tests
   must pass unchanged.
-- The compatibility layer (`ts_languages.py`, `ts_queries.py`) must
-  keep working so existing tool code doesn't break.
+- The model-facing API does not change (same tool names, same
+  parameters, same output formats).
 - Do not add entries to the file-size allowlist.
 - No new Python file may exceed 500 lines (AGENTS.md).
 - Run the full test suite before completing.

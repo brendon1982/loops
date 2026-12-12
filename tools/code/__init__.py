@@ -16,8 +16,8 @@ Modules
     Parser/tree cache keyed by file path, invalidated when the file's
     mtime or size changes (``get_tree`` / ``invalidate``).
 ``ts_languages``
-    Registry mapping file extensions to language packages and
-    definition node types (``language_for_path``).
+    Thin re-exports over the ``tools.code.languages`` plugin registry
+    (``language_for_path`` / ``spec_for_path``).
 
 Node handle scheme
 ------------------

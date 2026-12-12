@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from tools.code import get_tree, language_for_path
-from tools.code.ts_languages import LANGUAGES
+from tools.code.languages import PLUGINS
 from tools.code_edit_node import code_edit_node
 from tools.code_find_def import code_find_def
 from tools.code_find_node import code_find_node
@@ -37,8 +37,8 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("arrow_function", spec.definition_types)
 
     def test_js_registered_in_languages(self):
-        self.assertIn(".js", LANGUAGES)
-        self.assertEqual(LANGUAGES[".js"].extension, ".js")
+        self.assertIn(".js", PLUGINS)
+        self.assertEqual(PLUGINS[".js"].extension, ".js")
 
 
 class OutlineTests(unittest.TestCase):
