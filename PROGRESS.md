@@ -1,139 +1,148 @@
-# Progress — Goal 61: Workspace-aware language plugin loading
+# Goal 62 progress: Go language plugin
 
-## Done (previous iterations, uncommitted in working tree)
+## Done (previous iterations)
 
-- `tools/code/languages/workspace.py`: `WorkspaceLanguageRegistry(workspace,
-  extensions=None)` with `plugin_for_path`, `plugin_for_extension`,
-  `supported_extensions`, `supported_extensions_text`,
-  `missing_package_message`, plus `default_extensions()`. `None` extensions =
-  all registered plugins. Exported from `tools/code/languages/__init__.py`.
-- `tools/code/ts_languages.py`: `workspace_registry_for(workspace, extensions)`
-  and `unsupported_language_message(tool_name, ext, registry=None, hint="")`
-  (workspace-scoped extension list; distinguishes "registered globally but not
-  enabled in this workspace" → suggests `codeToolsWorkspaceLanguages` from
-  "not registered at all").
-- Lazy loading: `ts_adapter.py` raises `MissingLanguagePackageError`
-  ("Language support for .rs requires tree-sitter-rust. Install it with: pip
-  install tree-sitter-rust") when `importlib.import_module(spec.package)` fails;
-  `parse_file` accepts optional `spec`; `ts_cache.get_tree` accepts optional
-  `spec` and forwards it.
-- Six tool modules (`code_outline`, `code_symbol_at`, `code_find_def`,
-  `code_find_node`, `code_edit_node`, `code_wrap_node`): each takes
-  `registry=None`; with a registry, spec resolution uses
-  `registry.plugin_for_path(target)` and unsupported-extension errors go
-  through `unsupported_language_message(TOOL_NAME, ext, registry, hint=...)`;
-  `get_tree`/`_search_file` receive the spec; `MissingLanguagePackageError`
-  caught → `error: <message>`. `_iter_source_files` iterates
-  `registry.supported_extensions()` when a registry is given. Without a
-  registry, behavior is unchanged.
-- `tools/core/code_dispatch.py`: `code_workspace_languages` keyword; builds
-  `registry = workspace_registry_for(workspace, code_workspace_languages)` once
-  and passes `registry=registry` to all six tool branches.
-- `tools/core/dispatch.py`: `code_workspace_languages: list | None = None`
-  keyword added and forwarded to `_code_dispatch`.
-- `ralphman/loop/settings.py`: `code_workspace_languages: list | None = None`
-  field added.
+- `tools/code/languages/go.py` — full `GoPlugin` implemented: extension
+  `.go`, package `tree_sitter_go`, definition types, kind labels,
+  queries (`long_function`, `todo_comment`; `bare_except` and
+  `class_inheriting` intentionally omitted for Go), `wrap_try_except`
+  (defer/recover idiom), `supports_decorator() -> False`,
+  `validate_transform` via tree-sitter parse errors.
+- `tools/code/languages/__init__.py` — GO registered in `PLUGINS`.
+- `tree-sitter-go==0.25.0` installed in the environment.
+- Reconnaissance of every place that must change (tests, prompts,
+  docstrings) — see "Remaining work" below.
 
-## Done this iteration
+## Done (this iteration)
 
-- **Settings plumbing complete**:
-  - `ralphman/settings/defaults.py`: `"codeToolsWorkspaceLanguages": None`
-    added to `DEFAULTS` (after `codeEditNodeMaxReplacements`).
-  - `ralphman/settings/validation.py`: validates as list-of-non-empty-strings
-    or `None` (mirrors `searchSkipDirs` block; `None` passes through).
-  - `ralphman/scheduler_service/loop_runner.py::_build_loop_settings`:
-    `code_workspace_languages=data.get("codeToolsWorkspaceLanguages")`.
-  - `ralphman/coordinator/defaults.py::_build_loop_settings`:
-    `code_workspace_languages=settings.get("codeToolsWorkspaceLanguages")`.
-  - `ralphman/agent/runner.py::_execute_calls` and `ralphman/loop/steps.py`:
-    pass `code_workspace_languages=state.settings.code_workspace_languages`
-    into `execute_tool`.
-  - `ralphman/tests/test_settings_parity.py`: `"code_workspace_languages"`
-    added to `EXEMPT` (v2-only knob). `ralphman/settings/args.py` and `ralph/`
-    untouched (frozen CLI flag list test).
-- **Fixed circular import**: `tools/code/languages/workspace.py` imported
-  `PLUGINS`/`plugin_for_extension` from `tools.code.languages` at module level
-  while `__init__.py` imports `workspace` — broke every import of the tools
-  package. Fixed by moving those imports inside the functions that use them
-  (`__init__`, `plugin_for_path`, `default_extensions`).
-- **Tests run and passing** (all verified this iteration):
-  - `python -m unittest ralphman.tests.test_settings_parity` — OK (2 tests).
-  - `tests.test_code_tools_dispatch`, `test_code_tools_outline`,
-    `test_code_tools_symbol_at`, `test_code_tools_find_def`,
-    `test_code_tools_find_node`, `test_code_tools_edit_node`,
-    `test_code_tools_wrap_node`, `test_code_tools_languages`,
-    `test_code_tools_foundation` — OK (161 tests).
-  - `tests.test_code_tools_js`, `tests.test_code_tools_plugins_e2e` — OK
-    (33 tests).
-  - `ralphman.tests.test_code_tools_settings`, `ralphman.tests.test_settings_args`
-    — OK (23 tests).
-  - Import smoke test of settings/dispatch/runner modules — OK.
+1. **requirements.txt**: added `tree-sitter-go==0.25.0` (pinned).
+2. **Fixture**: created `tests/fixtures/code_tools/go_sample.go` —
+   struct types (`Greeter`, `LoudGreeter` with embedding), methods,
+   `main`, `doWork`, TODO/FIXME comments, `if err != nil` handling,
+   and non-ASCII content (`héllo`, `wörld`). Verified it parses with
+   no tree-sitter errors.
+3. **Fixed a real bug in `GoPlugin.wrap_try_except`**: the body's
+   `block` field contains a single unnamed `statement_list` node, so
+   the old code treated the whole statement list as one "statement"
+   and produced broken output (the reindented body was dropped and
+   the closing `}` was clobbered). Fixed by descending into
+   `stmt_list.children` (named children only) to get the actual
+   statements, and appending the reindented body after the
+   `}()` line. Verified manually: wrapping `main` in the fixture now
+   produces valid Go (parses with no errors).
 
-## Verified API facts for writing the new tests
+## Done (iteration 3)
 
-- Tool signatures: `code_outline(path, workspace, ..., registry=None)`,
-  `code_symbol_at(path, line, workspace, registry=None)`,
-  `code_find_def(name, workspace, path=None, ..., registry=None)`,
-  `code_find_node(kind, workspace, path=None, ..., registry=None)`,
-  `code_edit_node(path, ..., workspace, ..., registry=None)`,
-  `code_wrap_node(path, ..., workspace, ..., registry=None)`.
-- Dispatch: `make_execute_tool(TOOLS)` → `execute_tool(name, arguments,
-  workspace=..., shell=..., shell_kind=..., timeout=..., max_output=...)`
-  (see `tests/test_code_tools_dispatch.py` for the exact call pattern;
-  `detect_test_shell()` helper there).
-- `LanguagePlugin` is a plain class (no ABC enforcement); a fake plugin can
-  subclass it and set `extension`, `package`, `language_fn`,
-  `definition_types`, `kind_labels`. `MissingLanguagePackageError(extension,
-  package)` message format confirmed in `ts_adapter.py`.
-- Fixtures: `tests/fixtures/code_tools/` (`sample.py`, `defs_sample.py`,
-  `broken.py`, JS fixtures). Existing tests copy fixtures into a temp
-  workspace dir.
-- `ralphman/static/js/settings.js` + `ralphman/tests/settings.test.js` list
-  codeTools keys but are not covered by Python tests; optional, skip.
+1. **Fixed a second real bug in `GoPlugin.wrap_try_except`**:
+   the emitted `}()` line was at the if-block's indent, which closed
+   the *if* block and called it — the func literal's closing `}` was
+   missing, so the wrapped output never parsed. Fixed the f-string to
+   emit `}` (close if) at `body_indent` then `}()` (close func
+   literal + call) at `indent`. Also reworked the splice to replace
+   the whole `block` (from `{` through `}` inclusive; note tree-sitter
+   end points are exclusive of the last char, so `+1` is needed).
+   Verified: wrapping `doWork` in the fixture now produces valid Go
+   (`validate_transform` returns `[]`).
+2. **`tests/test_code_tools_languages.py`**: updated exact lists to
+   `[".go", ".js", ".py"]` / `".go, .js, .py"`; added Go cases —
+   registration (`PLUGINS[".go"]`, `plugin_for_path("foo.go")`,
+   `plugin_for_extension(".go")`), partial queries (long_function +
+   todo_comment present; bare_except/class_inheriting absent),
+   `wrap_try_except` on the fixture (valid Go output), empty-body
+   ValueError, decorator rejection, validate_transform valid + parse
+   error, plugin fields, parse_source smoke test. **All 31 tests
+   pass.**
+3. **`tests/test_code_tools_outline.py` / `test_code_tools_symbol_at.py`**:
+   updated the "supports:" assertion strings to include `.go`.
+   Both suites pass (27 tests).
+4. **`tests/test_code_tools_find_def.py`**: verified — already passes
+   unchanged (the `.go` fixture has no `helper` symbol and parses
+   cleanly, so the skipped-file count is unaffected).
 
-## Done this iteration (final)
+## Done (iteration 4)
 
-- **New test file** `tests/test_code_tools_workspace_registry.py` (18 tests,
-  all passing):
-  - `RegistryRestrictionTests`: restricted extension list, normalization
-    ("py"/"PY"/".py"), empty list, default registry includes `.py`+`.js`,
-    `workspace_registry_for`, `missing_package_message`.
-  - `UnsupportedLanguageMessageTests`: workspace-scoped extension list +
-    `codeToolsWorkspaceLanguages` suggestion for globally-registered-but-
-    disabled extensions; distinct message for unregistered extensions.
-  - `ToolWorkspaceScopingTests`: `code_outline`, `code_symbol_at`,
-    `code_edit_node`, `code_wrap_node` reject a disabled language with the
-    workspace-scoped error; `code_find_def`/`code_find_node` workspace-wide
-    searches never yield disabled-extension files (verified with a temp
-    `js_only.js` fixture; the same search with the full registry finds it).
-  - `LazyLoadingTests`: registry construction + plugin lookup import no
-    `tree_sitter_*` module; `get_tree(path, spec)` with a fake plugin whose
-    package is bogus raises `MissingLanguagePackageError` with the
-    "pip install" hint; `code_outline` surfaces it as `error: Language
-    support for .fake requires ...`.
-- **Bug fix found by the tests**: `unsupported_language_message` used
-  `registry.plugin_for_extension(ext)` to decide "registered globally but
-  disabled" — but that method respects the workspace restriction and always
-  returned None for disabled extensions, so the message wrongly said "No
-  language plugin is registered". Added
-  `WorkspaceLanguageRegistry.is_registered(ext)` (checks the global registry
-  only) and switched `ts_languages.unsupported_language_message` to use it.
-- **Full suite green**: `python run_tests.py` → VERDICT: PASS
-  (python: 138 modules, 1793 tests, 0 failures; js: 18 files, 0 failed).
-  Includes `tests/test_file_size_guardrail.py` (no file >500 lines).
+1. **Fixed the Go struct-name bug** (was remaining-work item 1):
+   `_definition_name` now descends into the nested `type_spec` child
+   when a `type_declaration` has no `name` field. Applied to all four
+   copies: `tools/code/defs.py` (`definition_name`),
+   `tools/code_outline.py`, `tools/code_symbol_at.py`,
+   `tools/code/ts_adapter.py`. Verified: `code_outline("go_sample.go")`
+   now returns `class Greeter (6-8)`, `class LoudGreeter (10-12)`,
+   `method Greet (15-17)`, `method Greet (19-21)`, `function main
+   (23-29)`, `function doWork (31-33)`; `code_symbol_at(..., 7)` →
+   `class Greeter (6-8)`; `code_find_def("Greeter")` → `Greeter
+   go_sample.go:6-8`.
+2. **Verified all remaining tool behaviors on the fixture** (assert
+   against these in tests):
+   - `code_find_node("todo_comment", path="go_sample.go")` → 2 matches
+     (lines 5, 14). Workspace-wide todo_comment includes go_sample.go.
+   - `code_find_node("long_function", min_lines=1)` workspace-wide
+     includes `main go_sample.go:23-29` and `doWork go_sample.go:31-33`.
+   - `code_find_node("bare_except", path=...)` → "No matches for kind
+     'bare_except'"; `class_inheriting` → requires `base` param.
+   - `code_edit_node` dry-run on `function::main` works.
+   - `code_wrap_node` try_except on `function::doWork` and
+     `function::main` produces valid Go (parses cleanly); summary says
+     "defer/recover(r)". Decorator transform → "error: Decorators are
+     not supported in Go...".
+   - **Open question**: `code_wrap_node` with `node_type="method"` on
+     the fixture fails — `code_edit_node._resolve` (imported by
+     `code_wrap_node`) apparently matches on raw tree-sitter node type
+     (handles list shows `method_declaration::Greet`), so "method"
+     never matches Go's `method_declaration`. Was mid-investigation of
+     `_NODE_TYPES`/`_resolve` in `tools/code_edit_node.py` when the
+     iteration ended. Check how JS maps "method" → `method_definition`
+     and whether Go needs the same mapping (or whether the fixture
+     should just be tested with `function` types only).
+3. **Prompts updated (in sync)**: `shared/prompts.py` and
+   `ralphman/settings/defaults.py` now say "Python, JavaScript, or Go
+   file" / "support Python, JavaScript, and Go files". settings.json
+   untouched.
+4. **Stale docstrings updated**: `tools/code_find_def.py`,
+   `tools/code_find_node.py` ("currently ``.py``, ``.js``, and
+   ``.go``"), `tools/code_symbol_at.py` ("currently Python,
+   JavaScript, and Go").
+5. Probe script left at `investigations/go62/probe_method_wrap.py`
+   (run with `PYTHONPATH=. python ...`).
 
-## Next step
+## Done (iteration 5) — COMPLETE
 
-None — goal 61 is complete. Commit and finish.
+1. **Resolved the method-handle question**: the real bug was that Go
+   methods have no enclosing class, so `qualified_name` produced a bare
+   `Greet` for both receivers (ambiguous, and `must_be_method` requires
+   `::`). Added `receiver_type()` (Go method receiver type from the
+   `receiver` field) and prefixed Go methods with it in `qualified_name`
+   — applied to all four copies: `tools/code/defs.py`,
+   `tools/code_outline.py`, `tools/code_symbol_at.py`,
+   `tools/code/ts_adapter.py`. Handles are now
+   `method_declaration::Greeter::Greet` / `LoudGreeter::Greet`, and
+   `code_edit_node`/`code_wrap_node` resolve `method Greeter::Greet`
+   correctly. Outline now shows `method Greeter::Greet (15-17)` etc.
+2. **Wrote `tests/test_code_tools_go.py`** (26 tests, all passing):
+   registry (incl. partial queries, no decorators), outline, symbol_at,
+   find_def (struct, both-receiver methods, workspace-wide), find_node
+   (todo_comment, long_function, absent kinds report no matches),
+   edit_node (function/method/struct replace, unresolved-handle
+   listing, non-ASCII round-trip), wrap_node (try_except on function
+   and method with valid-Go assertions, custom recover var, dry-run
+   no-write, decorator rejection).
+3. **Full test suite green**: `tests` 295 OK, `ralphman` 106 OK,
+   `test_ralph_feeder.py` 27 OK. `test_run_tests_parallel.py` has 2
+   failures, verified pre-existing on the clean tree (git stash check).
+4. Reverted stray harness edits to `GOAL.md` and
+   `goals/goal-67-lazy-chat-window.md` (not part of this goal).
 
-## Notes / gotchas
+## Remaining work
 
-- `tests/test_file_size_guardrail.py`: no file >500 lines, empty allowlist.
-  `tools/core/dispatch.py` is ~460 lines — keep additions minimal there.
-- Existing tests call tools directly without a registry — `registry=None`
-  defaults to global behavior; all confirmed green this iteration.
-- `ts_queries.query_for` uses global `PLUGINS`; fine to leave (tools use
-  `spec.queries()` directly).
-- `ralphman/scheduler_service/loop_runner.py` imports top-level `paths`, which
-  only resolves when run from the scheduler's sys.path — import it via the
-  test suite, not a bare `python -c` from the repo root.
+None — goal complete. Committed.
+
+## Notes
+
+- `code_find_node`/`code_find_def` walk `supported_extensions()` from
+  the registry, so workspace-wide search picks up `.go` automatically
+  once registered — no tool code changes needed beyond docstrings.
+- The wrap output uses 4-space indent levels (matching the fixture's
+  statement indentation); the fixture uses tabs for original body
+  indentation, so reindented lines get "    " + original line. This
+  parses fine (verified).
+- No test asserts the prompt text verbatim, so prompt edits are safe.

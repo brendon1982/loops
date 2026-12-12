@@ -13,6 +13,7 @@ plugin for a file path / extension, or ``None`` if unregistered.
 from pathlib import Path
 
 from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.go import PLUGIN as GO
 from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
 from tools.code.languages.python import PLUGIN as PYTHON
 from tools.code.languages.workspace import (
@@ -22,7 +23,7 @@ from tools.code.languages.workspace import (
 
 #: Registry keyed by lowercase file extension.
 PLUGINS: dict = {
-    p.extension: p for p in (PYTHON, JAVASCRIPT)
+    p.extension: p for p in (PYTHON, JAVASCRIPT, GO)
 }
 
 
@@ -42,6 +43,7 @@ def supported_extensions() -> list:
 
 
 __all__ = [
+    "GO",
     "JAVASCRIPT",
     "PLUGINS",
     "PYTHON",

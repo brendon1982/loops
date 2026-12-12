@@ -100,7 +100,7 @@ def _iter_source_files(root: Path, registry=None):
     Walks once per extension the workspace allows: ``registry``
     (a ``WorkspaceLanguageRegistry``, goal 61) when given, otherwise
     every extension in the global plugin registry
-    (``supported_extensions()``, currently ``.py`` and ``.js``).
+    (``supported_extensions()``, currently ``.py``, ``.js``, and ``.go``).
     Excluded dirs are skipped; files whose extension is not available
     are never yielded.
     """

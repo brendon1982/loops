@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tools.code import get_tree, parse_source
 from tools.code.languages import (
+    GO,
     JAVASCRIPT,
     PLUGINS,
     PYTHON,
@@ -56,21 +57,25 @@ class RegistryTestCase(unittest.TestCase):
     def test_plugins_registered(self):
         self.assertIsInstance(PYTHON, LanguagePlugin)
         self.assertIsInstance(JAVASCRIPT, LanguagePlugin)
+        self.assertIsInstance(GO, LanguagePlugin)
         self.assertIs(PLUGINS[".py"], PYTHON)
         self.assertIs(PLUGINS[".js"], JAVASCRIPT)
+        self.assertIs(PLUGINS[".go"], GO)
 
     def test_plugin_for_path(self):
         self.assertIs(plugin_for_path("foo.py"), PYTHON)
         self.assertIs(plugin_for_path("foo.js"), JAVASCRIPT)
+        self.assertIs(plugin_for_path("foo.go"), GO)
         self.assertIsNone(plugin_for_path("foo.rs"))
 
     def test_plugin_for_extension(self):
         self.assertIs(plugin_for_extension(".py"), PYTHON)
         self.assertIs(plugin_for_extension(".JS"), JAVASCRIPT)
+        self.assertIs(plugin_for_extension(".go"), GO)
         self.assertIsNone(plugin_for_extension(".rs"))
 
     def test_supported_extensions(self):
-        self.assertEqual(supported_extensions(), [".js", ".py"])
+        self.assertEqual(supported_extensions(), [".go", ".js", ".py"])
 
 
 class QueriesTestCase(unittest.TestCase):
@@ -87,6 +92,17 @@ class QueriesTestCase(unittest.TestCase):
         for kind in KINDS:
             self.assertIn(kind, queries, kind)
             self.assertIsInstance(queries[kind], str)
+
+    def test_go_queries_partial(self):
+        # Go has no except/catch clauses and no single-base
+        # inheritance, so only two curated kinds apply.
+        queries = GO.queries()
+        self.assertIn("long_function", queries)
+        self.assertIn("todo_comment", queries)
+        self.assertNotIn("bare_except", queries)
+        self.assertNotIn("class_inheriting", queries)
+        for kind in queries.values():
+            self.assertIsInstance(kind, str)
 
     def test_python_bare_except_query(self):
         self.assertEqual(
@@ -138,6 +154,35 @@ class WrapTryExceptTestCase(unittest.TestCase):
         self.assertIn("} catch (e) {", text)
         self.assertIn("throw e;", text)
 
+    def test_go_wrap(self):
+        path = FIXTURES / "go_sample.go"
+        get_tree(path)
+        source = path.read_bytes()
+        node = _resolve_node(path, "function_declaration")
+        result = GO.wrap_try_except(source, node, "r")
+        text = result.decode("utf-8")
+        self.assertIn("defer func() {", text)
+        self.assertIn("if r := recover(); r != nil {", text)
+        self.assertIn("panic(r)", text)
+        # The result must still be valid Go.
+        self.assertEqual(GO.validate_transform(result), [])
+
+    def test_go_wrap_empty_body_raises(self):
+        path = FIXTURES / "go_sample.go"
+        get_tree(path)
+        source = path.read_bytes()
+        node = _resolve_node(path, "function_declaration")
+        # doWork's body is a single return; wrap it, then wrap the
+        # already-wrapped result again -- still fine. Instead test
+        # the error path with a body-less node: a type declaration.
+        tree = get_tree(path)
+        type_decl = next(
+            c for c in tree.root_node.children
+            if c.type == "type_declaration"
+        )
+        with self.assertRaises(ValueError):
+            GO.wrap_try_except(source, type_decl, "r")
+
 
 class WrapDecoratorTestCase(unittest.TestCase):
     """The Python plugin's decorator transform; JS rejects it."""
@@ -155,6 +200,11 @@ class WrapDecoratorTestCase(unittest.TestCase):
     def test_javascript_decorator_raises(self):
         with self.assertRaises(NotImplementedError):
             JAVASCRIPT.wrap_decorator(b"function f() {}\n", None, "@x")
+
+    def test_go_decorator_not_supported(self):
+        self.assertFalse(GO.supports_decorator())
+        with self.assertRaises(NotImplementedError):
+            GO.wrap_decorator(b"func f() {}\n", None, "@x")
 
 
 class ValidateTransformTestCase(unittest.TestCase):
@@ -186,6 +236,15 @@ class ValidateTransformTestCase(unittest.TestCase):
         errors = JAVASCRIPT.validate_transform(source)
         self.assertTrue(errors)
 
+    def test_go_valid_source(self):
+        source = b"package main\n\nfunc main() {}\n"
+        self.assertEqual(GO.validate_transform(source), [])
+
+    def test_go_parse_error(self):
+        source = b"package main\n\nfunc main( {\n"
+        errors = GO.validate_transform(source)
+        self.assertTrue(errors)
+
 
 class ReExportLayerTestCase(unittest.TestCase):
     """ts_languages / ts_queries re-export the registry correctly."""
@@ -195,7 +254,8 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertIs(ReExportedLanguagePlugin, LanguagePlugin)
         self.assertIs(re_plugin_for_path("foo.py"), PYTHON)
         self.assertIs(re_plugin_for_extension(".js"), JAVASCRIPT)
-        self.assertEqual(re_supported_extensions(), [".js", ".py"])
+        self.assertIs(re_plugin_for_path("foo.go"), GO)
+        self.assertEqual(re_supported_extensions(), [".go", ".js", ".py"])
 
     def test_plugin_fields(self):
         self.assertEqual(PYTHON.extension, ".py")
@@ -211,6 +271,8 @@ class ReExportLayerTestCase(unittest.TestCase):
         )
         self.assertEqual(JAVASCRIPT.extension, ".js")
         self.assertEqual(JAVASCRIPT.package, "tree_sitter_javascript")
+        self.assertEqual(GO.extension, ".go")
+        self.assertEqual(GO.package, "tree_sitter_go")
 
     def test_language_for_path(self):
         self.assertIs(language_for_path("foo.py"), PYTHON)
@@ -223,7 +285,7 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertIsNone(spec_for_path("foo.rs"))
 
     def test_supported_extensions_text(self):
-        self.assertEqual(supported_extensions_text(), ".js, .py")
+        self.assertEqual(supported_extensions_text(), ".go, .js, .py")
 
     def test_plugins_still_work_as_language_specs(self):
         # The plugins must satisfy everything ts_adapter needs.
@@ -231,6 +293,8 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertEqual(tree.root_node.type, "module")
         tree = parse_source(b"function f() {}\n", JAVASCRIPT)
         self.assertEqual(tree.root_node.type, "program")
+        tree = parse_source(b"package main\nfunc main() {}\n", GO)
+        self.assertEqual(tree.root_node.type, "source_file")
 
 
 if __name__ == "__main__":
