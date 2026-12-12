@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Scheduling and eligibility tests for the feature coordinator
+(ralphman/coordinator.py): card eligibility rules, the attention/
+reviewing queue blocks, the FIFO order key, and the scheduler
+integration that drives rollups end to end.
+
+Split out of the former ``test_coordinator.py`` (goal: split by area).
+Shared fixtures live in ``coordinator_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_coordinator_scheduling -v
+"""
+
+import os
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from coordinator_helpers import (  # noqa: E402
+    CoordinatorTestBase,
+    FakeResult,
+    Scheduler,
+)
+
+
+class EligibilityTest(CoordinatorTestBase):
+    def test_plain_cards_always_eligible(self):
+        plain = self.make_card(title="plain")
+        self.assertTrue(self.coordinator.card_eligible(plain))
+
+    def test_feature_scoped_card_eligible_only_when_feature_running(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"])
+        self.assertTrue(self.coordinator.card_eligible(card))
+        self.store.update_feature(feature["id"], status="draft")
+        self.assertFalse(self.coordinator.card_eligible(card))
+
+    def test_attention_feature_blocks_the_whole_queue(self):
+        blocked = self.make_feature(title="blocked", status="attention")
+        other = self.make_feature(title="other")
+        other_card = self.make_card(other["id"])
+        self.assertFalse(self.coordinator.card_eligible(other_card))
+        self.assertTrue(self.coordinator.card_eligible(
+            self.make_card(title="plain")))
+
+    def test_reviewing_feature_blocks_the_whole_queue(self):
+        reviewing = self.make_feature(title="reviewing", status="reviewing")
+        other = self.make_feature(title="other")
+        other_card = self.make_card(other["id"])
+        self.assertFalse(self.coordinator.card_eligible(other_card))
+
+    def test_needs_attention_flag_blocks_the_whole_queue(self):
+        # Goal 21: a failed goal keeps the feature ``running`` but sets
+        # the ``needs_attention`` flag; the flag blocks the whole queue
+        # (same feature and other features), like the status block.
+        feature = self.make_feature()
+        self.store.update_feature(feature["id"], needs_attention=1)
+        goal = self.make_card(feature["id"])
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        other = self.make_feature(title="other")
+        self.assertFalse(self.coordinator.card_eligible(
+            self.make_card(other["id"])))
+        # Plain cards keep today's behaviour: always eligible.
+        self.assertTrue(self.coordinator.card_eligible(
+            self.make_card(title="plain")))
+
+    def test_halt_lifts_when_flag_clears(self):
+        # The flag clears automatically once no ``failed`` cards remain
+        # (refresh_attention); the halt lifts with it — no manual
+        # unblocking action.
+        feature = self.make_feature()
+        failed = self.make_card(feature["id"], title="failed goal",
+                                column="wip")
+        self.store.move_card(failed["id"], "failed", reason="scheduler")
+        self.store.update_feature(feature["id"], needs_attention=1)
+        goal = self.make_card(feature["id"], title="next goal")
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        # The user resolves the failed card; the refresh clears the
+        # flag and the queue unblocks.
+        self.store.move_card(failed["id"], "todo", reason="user")
+        self.coordinator.refresh_attention()
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 0)
+        self.assertTrue(self.coordinator.card_eligible(goal))
+
+    def test_order_key_prefers_older_features_fifo(self):
+        old = self.make_feature(title="old", position=1.0)
+        new = self.make_feature(title="new", position=2.0)
+        old_card = self.make_card(old["id"], title="old card")
+        new_card = self.make_card(new["id"], title="new card")
+        plain = self.make_card(title="plain")
+        self.assertLess(self.coordinator.feature_order_key(old_card),
+                        self.coordinator.feature_order_key(new_card))
+        # Plain cards sort among themselves by their own position.
+        self.assertEqual(self.coordinator.feature_order_key(plain),
+                         (0.0, plain["position"], plain["id"]))
+
+    def test_scheduler_picks_older_feature_first(self):
+        old = self.make_feature(title="old", position=1.0)
+        new = self.make_feature(title="new", position=2.0)
+        old_card = self.make_card(old["id"], title="old card")
+        new_card = self.make_card(new["id"], title="new card")
+        runner_calls = []
+
+        def loop_runner(card, cancel_event):
+            runner_calls.append(card["id"])
+            return FakeResult("complete")
+
+        scheduler = Scheduler(
+            self.store, loop_runner, poll_interval=0.01,
+            eligibility=self.coordinator.card_eligible,
+            order_key=self.coordinator.feature_order_key)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(new_card["id"])["column"]
+                == "done"))
+            # Wait until both cards are done: the assertion below
+            # compares the full call list, so it must not race the
+            # scheduler's second loop iteration.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(old_card["id"])["column"]
+                == "done"))
+        finally:
+            scheduler.stop()
+        # The older feature's goal ran first, even though the newer
+        # feature's card has the lower board position.
+        self.assertEqual(runner_calls, [old_card["id"], new_card["id"]])
+
+
+class SchedulerIntegrationTest(CoordinatorTestBase):
+    def test_scheduler_hooks_drive_rollup_end_to_end(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="todo")
+        self.start_handoff()
+        scheduler = Scheduler(
+            self.store,
+            lambda card_arg, cancel_event: FakeResult("complete"),
+            poll_interval=0.01,
+            eligibility=self.coordinator.card_eligible,
+            order_key=self.coordinator.feature_order_key,
+            on_card_done=self.coordinator.on_card_done,
+            on_card_failed=self.coordinator.on_card_failed)
+        scheduler.start()
+        try:
+            # The goal loop completes; the rollup hook fires inline on
+            # the scheduler thread (publishing the handoff event) and
+            # the consumer thread runs the clean round.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_feature(feature["id"])["status"]
+                == "complete"))
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card["id"])["column"] == "done"))
+        finally:
+            scheduler.stop()
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["outcome"], "clean")
+
+    def test_failed_goal_halts_queue_until_flag_clears(self):
+        # Goal 21: goal 1 of a feature fails; goal 2 of the same
+        # feature must NOT start while the ``needs_attention`` flag is
+        # set. Once the user resolves the failed card (the flag then
+        # clears automatically), the halt lifts and the queue drains.
+        feature = self.make_feature()
+        card1 = self.make_card(feature["id"], title="goal 1")
+        card2 = self.make_card(feature["id"], title="goal 2")
+        self.start_coordinator()
+        calls = []
+
+        def loop_runner(card, cancel_event):
+            calls.append(card["id"])
+            if card["id"] == card1["id"]:
+                return FakeResult("failed", error="boom")
+            return FakeResult("complete")
+
+        scheduler = Scheduler(
+            self.store, loop_runner, poll_interval=0.01,
+            eligibility=self.coordinator.card_eligible,
+            order_key=self.coordinator.feature_order_key,
+            on_card_done=self.coordinator.on_card_done,
+            on_card_failed=self.coordinator.on_card_failed)
+        scheduler.start()
+        try:
+            # Goal 1 fails; the flag is set and the queue halts.
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card1["id"])["column"]
+                == "failed"))
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_feature(feature["id"])
+                ["needs_attention"] == 1))
+            # Goal 2 does not start while the flag is set.
+            time.sleep(0.2)
+            self.assertEqual(calls, [card1["id"]])
+            self.assertEqual(self.store.get_card(card2["id"])["column"],
+                             "todo")
+            # The user resolves the failed goal: the flag clears and
+            # the halt lifts; the queue drains (goal 2 runs — the
+            # resolved card is re-queued at the end of the column, so
+            # goal 2's lower position wins the FIFO pick).
+            self.store.move_card(card1["id"], "todo", reason="user")
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(card2["id"])["column"]
+                == "done"))
+        finally:
+            scheduler.stop()
+        # Goal 2 ran only after the halt lifted (goal 1 first, then
+        # goal 2 — the resolved card is re-queued at the end of the
+        # column, so goal 2's lower position wins the FIFO pick). The
+        # resolved card1 may be re-picked after the assertion window;
+        # only the first two calls are asserted.
+        self.assertEqual(calls[:2], [card1["id"], card2["id"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
