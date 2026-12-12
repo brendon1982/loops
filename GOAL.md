@@ -1,90 +1,193 @@
-# Goal 58: Lazy detail hydration for `<tool-bubble>`
+# Goal 59: Language plugin protocol — extract the base interface
 
-Tool-call and tool-result bubbles are the highest-quantity elements in
-a chat. Today `<tool-bubble>` (ralphman/static/js/tool-bubble.js)
-writes the full payload into a shadow-DOM `<pre>` at construction
-time, even though collapsed bubbles never show it. For large payloads
-(big `read_file` results, long command output) this retains the entire
-text in the DOM for the life of the view and pays serialization cost
-for every message on every render.
+The code tools currently hardcode language-specific knowledge in
+three places: `tools/code/ts_languages.py` (registry + definition
+types), `tools/code/ts_queries.py` (per-language S-expression
+queries), and `tools/code_wrap_node.py` (per-language transform
+logic with `spec.extension == ".js"` checks). This goal extracts a
+`LanguagePlugin` protocol that all language knowledge hangs off,
+without changing any behavior.
 
-This goal makes detail population lazy: the payload string is held on
-the element as a JS property and written into the `<pre>` only on the
-first expansion. Subsequent toggles are free.
+## What to do
 
-## Current behavior (read this first)
+### 1. Create `tools/code/languages/` package
 
-- `tool-bubble.js`: the `detail` setter does
-  `this._detail.textContent = String(value)` immediately; the
-  `expanded` setter only flips `_detail.hidden`. The `detail` getter
-  reads `this._detail.textContent`.
-- Consumers (both must be updated or verified compatible):
-  - `ralphman/static/js/chat-messages.js` — `buildCollapsibleBubble`
-    sets `bubble.summary` then `bubble.detail`, then may set
-    `bubble.expanded = true` to restore expansion state from
-    `state.expandedSeqs`.
-  - `ralphman/static/js/runs.js` (~line 298) — same pattern for the
-    logs view; it listens for `toggle` to mirror chrome onto the list
-    item.
-- The `toggle` CustomEvent contract (bubbles: true, fires on every
-  expansion change including programmatic) must not change.
+Create the package directory with:
 
-## Design
+- `tools/code/languages/__init__.py` — the plugin registry (see step 4)
+- `tools/code/languages/base.py` — the `LanguagePlugin` protocol/ABC
 
-1. **Store, don't write.** The `detail` setter stores the string on
-   the element (e.g. `this._detailText = String(value ?? "")`) and
-   leaves the `<pre>` empty. The `<pre>` starts empty in both states.
-2. **Hydrate on first expand.** In the `expanded` setter, when
-   expanding and `_detailText` is set but the `<pre>` has not been
-   hydrated yet, write the text into the `<pre>` first, then unhide.
-   Collapsing again does not clear the `<pre>` (re-expand stays free).
-3. **Getter contract.** The `detail` getter must keep returning the
-   payload string whether or not hydration has happened: return
-   `this._detailText` (the stored string) rather than reading
-   `_detail.textContent`. This keeps the public property contract
-   identical for both consumers.
-4. **Setting detail while expanded.** If `detail` is assigned after
-   the element is already expanded and hydrated, update the `<pre>`
-   too (or re-hydrate), so the visible content never goes stale.
-   Current call sites always set detail before expanded, but the
-   component should not silently break the invariant.
-5. **Summary is unchanged** — it is one short line and must stay
-   eagerly populated (it is the collapsed-state content).
+### 2. Define the `LanguagePlugin` protocol in `base.py`
 
-## Optional companion optimization (chat view only)
+```python
+class LanguagePlugin:
+    """Everything the code tools need to know about one language."""
 
-`toolResultSummary` in `ralphman/static/js/chat-helpers.js` does
-`content.split("\n")` on every tool result. Replace with a
-single-`indexOf("\n")` scan (first line + line count via a counting
-loop or `match` only when needed) so the full split is avoided. Keep
-the output string byte-identical for all inputs, including empty
-content and single-line content. This is optional but cheap; if it
-proves fiddly, drop it and note why.
+    extension: str              # ".py", ".js", etc.
+    package: str                # "tree_sitter_python", etc.
+    language_fn: str            # "language"
+    definition_types: tuple     # node types that count as definitions
+    kind_labels: tuple          # (node_type, friendly_label) pairs
 
-## Tests
+    def queries(self) -> dict:
+        """Return {kind: s_expression} for the curated query kinds.
+        
+        Kinds with no entry for this language are omitted (the caller
+        skips the file silently for that kind).
+        """
+        ...
 
-There is no JS test harness in this repo (tests/ is Python-only).
-Verify by:
+    def wrap_try_except(self, source: bytes, node, param: str) -> bytes:
+        """Wrap a function body in the language's error-handling idiom.
+        
+        For Python: try/except. For JS: try/catch. For languages
+        without try/catch (e.g. Rust): raise NotImplementedError with
+        a clear message.
+        """
+        ...
 
-1. Manual: open a chat with tool calls and tool results. Confirm
-   collapsed bubbles show the one-line summary; expanding shows the
-   full payload; collapsing and re-expanding is instant.
-2. Manual: expansion-state restore — expand a bubble, reopen the chat
-   (full re-render path), confirm it comes back expanded with content.
-3. Manual: the runs/logs view (`view-logs`) behaves identically —
-   expand/collapse, chrome mirroring (▸/▾ glyph, collapsed class).
-4. Manual: a large tool result (e.g. a long command output) renders
-   collapsed without lag on chat open.
-5. Run the full Python test suite (`run_tests.py`) before completing;
-   it must stay green (no Python changes expected, but the suite is
-   the regression gate).
+    def supports_decorator(self) -> bool:
+        """Whether this language has decorators/attributes."""
+        ...
+
+    def wrap_decorator(self, source: bytes, node, decorator: str) -> bytes:
+        """Add a decorator/attribute above the definition.
+        
+        Only called when supports_decorator() returns True.
+        """
+        ...
+
+    def validate_transform(self, source: bytes) -> list[tuple[int, str]]:
+        """Post-transform validation. Returns list of (line, message).
+        
+        For Python: also run ast.parse (catches indentation errors
+        Tree-sitter misses). For JS: Tree-sitter parse errors only.
+        For other languages: Tree-sitter parse errors only.
+        """
+        ...
+```
+
+Use a plain class (not ABC) so plugins are simple data + methods.
+The protocol is documented but not enforced at runtime — a plugin
+that doesn't implement a method gets a clear error when the tool
+calls it.
+
+### 3. Create `tools/code/languages/python.py`
+
+Move ALL Python-specific knowledge into this plugin:
+
+- `extension = ".py"`
+- `package = "tree_sitter_python"`
+- `language_fn = "language"`
+- `definition_types` — the current tuple from `ts_languages.py`
+- `kind_labels` — the current tuple from `ts_languages.py`
+- `queries()` — the `.py` entries from `ts_queries.py`'s `QUERIES` dict
+- `wrap_try_except()` — move the logic from `code_wrap_node.py`'s
+  `_wrap_try_except` function (the Python branch)
+- `supports_decorator()` → `True`
+- `wrap_decorator()` — move the logic from `code_wrap_node.py`'s
+  `_wrap_decorator` function
+- `validate_transform()` — the `ast.parse` validation currently gated
+  on `.py` in `code_wrap_node.py`
+
+Export a module-level `PLUGIN = PythonPlugin()` instance.
+
+### 4. Create `tools/code/languages/javascript.py`
+
+Move ALL JavaScript-specific knowledge into this plugin:
+
+- `extension = ".js"`
+- `package = "tree_sitter_javascript"`
+- `language_fn = "language"`
+- `definition_types` — the current tuple from `ts_languages.py`
+- `kind_labels` — the current tuple from `ts_languages.py`
+- `queries()` — the `.js` entries from `ts_queries.py`'s `QUERIES` dict
+- `wrap_try_except()` — move the logic from `code_wrap_node.py`'s
+  `_wrap_try_except_js` function
+- `supports_decorator()` → `False`
+- `wrap_decorator()` — not needed (supports_decorator is False), but
+  implement it to raise a clear error if called
+- `validate_transform()` — Tree-sitter parse errors only (no stdlib
+  AST validation for JS)
+
+Export a module-level `PLUGIN = JavaScriptPlugin()` instance.
+
+### 5. Create the registry in `__init__.py`
+
+```python
+from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.python import PLUGIN as PYTHON
+from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
+
+PLUGINS: dict[str, LanguagePlugin] = {
+    p.extension: p for p in (PYTHON, JAVASCRIPT)
+}
+
+def plugin_for_path(path) -> LanguagePlugin | None:
+    """Return the plugin for a file path, or None if unregistered."""
+    ...
+
+def plugin_for_extension(ext: str) -> LanguagePlugin | None:
+    """Return the plugin for a file extension, or None."""
+    ...
+
+def supported_extensions() -> list[str]:
+    """Return sorted list of registered extensions."""
+    ...
+```
+
+Use an explicit list (not auto-discovery) — it's more predictable
+for a loop-built codebase and avoids import-time side effects.
+
+### 6. Update `ts_languages.py` to delegate to the plugin registry
+
+Keep `ts_languages.py` as a **thin compatibility layer** that
+delegates to the plugin registry. This avoids breaking all the
+existing imports in one giant goal:
+
+- `LanguageSpec` becomes a type alias or wrapper around `LanguagePlugin`
+- `LANGUAGES` dict is built from `PLUGINS`
+- `language_for_path()` delegates to `plugin_for_path()`
+- `spec_for_path()` delegates to `plugin_for_path()`
+- `supported_extensions_text()` delegates to `supported_extensions()`
+- `UnsupportedLanguageError` stays as-is
+
+This means existing tool code (`code_outline.py`, `code_find_def.py`,
+etc.) continues to work without changes in this goal. The tools will
+be updated to consume plugins directly in goal 60.
+
+### 7. Update `ts_queries.py` to delegate to plugins
+
+Keep `ts_queries.py` as a thin compatibility layer:
+
+- `KINDS` stays as-is (the canonical kind names)
+- `QUERIES` is built by collecting `plugin.queries()` from all plugins
+- `query_for(kind, extension)` delegates to the plugin's `queries()`
+- `valid_kinds_text()` stays as-is
+- `TODO_MARKERS` stays as-is (it's language-agnostic)
+
+### 8. Tests
+
+- Test that `PythonPlugin` and `JavaScriptPlugin` are registered.
+- Test that `plugin_for_path("foo.py")` returns the Python plugin.
+- Test that `plugin_for_path("foo.js")` returns the JS plugin.
+- Test that `plugin_for_path("foo.rs")` returns None.
+- Test that `plugin.queries()` returns the correct queries for each
+  language (compare against the current `QUERIES` dict).
+- Test that `plugin.wrap_try_except` produces the same output as the
+  current `_wrap_try_except` / `_wrap_try_except_js` functions.
+- Test that `plugin.validate_transform` produces the same results as
+  the current validation logic.
+- Test that the compatibility layer (`ts_languages.py`, `ts_queries.py`)
+  produces the same results as before (all existing tests pass).
 
 ## Constraints
 
-- The `toggle` event contract and the `summary`/`detail`/`expanded`
-  property names must not change.
-- Both consumers (chat-messages.js, runs.js) must be verified against
-  the new behavior; update them only if the contract change requires
-  it (the getter change in step 3 should make both work unchanged).
-- No new dependencies; no new files; no allowlist changes.
-- Commit only when verified; concise commit message.
+- This is a pure refactor: no behavior changes. All existing tests
+  must pass unchanged.
+- The compatibility layer (`ts_languages.py`, `ts_queries.py`) must
+  keep working so existing tool code doesn't break.
+- Do not add entries to the file-size allowlist.
+- No new Python file may exceed 500 lines (AGENTS.md).
+- Run the full test suite before completing.
+- Commit only when the goal is fully achieved and verified.

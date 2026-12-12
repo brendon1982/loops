@@ -1,38 +1,48 @@
-# Progress — Goal 58: Lazy detail hydration for `<tool-bubble>`
+# Goal 59 — Language plugin protocol: COMPLETE
 
-## Status: COMPLETE — all verification green
+## What was done
 
-## Done
+1. **Created `tools/code/languages/` package**:
+   - `base.py` — `LanguagePlugin` protocol class (plain class, not ABC;
+     unimplemented methods raise clear `NotImplementedError`s).
+   - `python.py` — `PythonPlugin` with all Python knowledge: extension,
+     package, definition_types, kind_labels, `queries()` (the `.py`
+     entries), `wrap_try_except` (moved from `code_wrap_node._wrap_try_except`),
+     `supports_decorator() -> True`, `wrap_decorator` (moved from
+     `_wrap_decorator`), `validate_transform` (tree-sitter + `ast.parse`).
+     Exports `PLUGIN = PythonPlugin()`.
+   - `javascript.py` — `JavaScriptPlugin` with all JS knowledge:
+     `wrap_try_except` (moved from `_wrap_try_except_js`),
+     `supports_decorator() -> False`, `wrap_decorator` raises a clear
+     error, `validate_transform` (tree-sitter parse errors only).
+     Exports `PLUGIN = JavaScriptPlugin()`.
+   - `__init__.py` — explicit registry `PLUGINS` keyed by extension,
+     plus `plugin_for_path`, `plugin_for_extension`,
+     `supported_extensions`.
 
-1. **`ralphman/static/js/tool-bubble.js` — lazy hydration implemented:**
-   - `detail` setter stores the string on `this._detailText` and leaves
-     the `<pre>` empty; `_hydrated` flag tracks whether the `<pre>` holds
-     the current text.
-   - `expanded` setter hydrates on first expand (writes `_detailText` into
-     the `<pre>`, then unhides); collapsing does not clear the `<pre>`.
-   - `detail` getter returns `this._detailText` (public contract unchanged).
-   - Setting `detail` while collapsed marks `_hydrated = false` so the next
-     expansion re-hydrates; setting `detail` while expanded updates the
-     `<pre>` immediately.
-   - `toggle` event contract and property names unchanged.
-2. **`ralphman/static/js/chat-helpers.js` — `toolResultSummary` optimized:**
-   replaced `split("\n")` with one `indexOf` scan + charCode line count.
-   Verified byte-identical output vs the old implementation on 14 cases.
-3. **Consumers verified compatible:** chat-messages.js and runs.js both set
-   `summary` then `detail` then optionally `expanded = true` — no changes
-   needed to either.
-4. **`ralphman/tests/runs.test.js` fixed:** the "shows assistant tool call
-   details" test asserted on `events[0].detail`, but `events[0]` is the
-   wrapper `<li>` (runs.js `buildCollapsible` wraps the `<tool-bubble>` in
-   an `li` with head chrome), which has no `detail` property — hence the
-   "Cannot read properties of undefined" failure. Fixed by locating the
-   bubble via `events[0].find((c) => c.tagName === "TOOL-BUBBLE")` (same
-   pattern chat.test.js uses) and asserting on `bubble.detail` /
-   `bubble.fullText`.
-5. **Final verification:**
-   - `node ralphman/tests/runs.test.js` — 31 passed, 0 failed.
-   - Full `python run_tests.py` — VERDICT: PASS; python 1729 tests green,
-     js 18 files 0 failed.
-   - Scratch files `verify_tmp.js` / `dbg_tmp.js` deleted.
+2. **`ts_languages.py` is now a thin compatibility layer**:
+   `LanguageSpec` is a type alias for `LanguagePlugin`; `LANGUAGES`
+   is the plugin registry; `language_for_path` / `spec_for_path` /
+   `supported_extensions_text` delegate to the registry;
+   `UnsupportedLanguageError` unchanged.
 
-Committed as "Goal 58: lazy detail hydration for tool bubbles".
+3. **`ts_queries.py` is now a thin compatibility layer**: `QUERIES`
+   is built by collecting `plugin.queries()` from all plugins;
+   `KINDS`, `TODO_MARKERS`, `query_for`, `valid_kinds_text` unchanged.
+
+4. **Circular-import fix**: plugins import `parse_errors` /
+   `parse_source` lazily inside `validate_transform` (ts_adapter →
+   ts_languages → languages package would otherwise be circular).
+
+5. **Tests**: added `tests/test_code_tools_languages.py` (22 tests)
+   covering registration, lookup, queries parity with `QUERIES`,
+   transform parity with `_wrap_try_except` / `_wrap_try_except_js` /
+   `_wrap_decorator`, validation parity, and compatibility-layer
+   behavior.
+
+## Verification
+
+- `python -m unittest tests.test_code_tools_languages` — 22 tests OK.
+- Full suite (`python run_tests.py`): VERDICT PASS — 136 modules,
+  1764 tests, 0 failures; js 18 files, 0 failed.
+- All new files well under the 500-line limit; no allowlist changes.

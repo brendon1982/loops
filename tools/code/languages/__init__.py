@@ -1,0 +1,48 @@
+"""Language plugin registry.
+
+Each language's knowledge (extension, tree-sitter package, definition
+node types, kind labels, curated queries, transforms, validation)
+hangs off a ``LanguagePlugin`` instance. The registry is an explicit
+list (not auto-discovery) -- it's more predictable for a loop-built
+codebase and avoids import-time side effects.
+
+``plugin_for_path(path)`` / ``plugin_for_extension(ext)`` return the
+plugin for a file path / extension, or ``None`` if unregistered.
+"""
+
+from pathlib import Path
+
+from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
+from tools.code.languages.python import PLUGIN as PYTHON
+
+#: Registry keyed by lowercase file extension.
+PLUGINS: dict = {
+    p.extension: p for p in (PYTHON, JAVASCRIPT)
+}
+
+
+def plugin_for_path(path) -> LanguagePlugin | None:
+    """Return the plugin for ``path``, or None if unregistered."""
+    return PLUGINS.get(Path(path).suffix.lower())
+
+
+def plugin_for_extension(ext: str) -> LanguagePlugin | None:
+    """Return the plugin for a file extension, or None."""
+    return PLUGINS.get(ext.lower())
+
+
+def supported_extensions() -> list:
+    """Return the sorted list of registered extensions."""
+    return sorted(PLUGINS)
+
+
+__all__ = [
+    "JAVASCRIPT",
+    "PLUGINS",
+    "PYTHON",
+    "LanguagePlugin",
+    "plugin_for_extension",
+    "plugin_for_path",
+    "supported_extensions",
+]

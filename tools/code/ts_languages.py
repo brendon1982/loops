@@ -1,92 +1,50 @@
-"""Language registry: file extension -> (language package, definition node types).
+"""Language registry: file extension -> language knowledge.
 
-v1 covers ``.py`` only. Adding ``.js``, ``.html``, or ``.css`` later is a
-one-line entry in ``LANGUAGES`` plus the corresponding language package
-in ``requirements.txt``.
+Thin compatibility layer over the ``tools.code.languages`` plugin
+registry (goal 59). All language-specific knowledge now lives in the
+plugins (``tools/code/languages/python.py``,
+``tools/code/languages/javascript.py``); this module keeps the old
+names (``LANGUAGES``, ``LanguageSpec``, ``language_for_path``,
+``spec_for_path``, ``supported_extensions_text``) working so existing
+tool code does not break. ``LanguageSpec`` is a type alias for
+``LanguagePlugin`` -- the registry values ARE plugin instances.
 
-``language_for_path(path)`` returns a ``LanguageSpec`` and raises
+``language_for_path(path)`` returns a plugin and raises
 ``UnsupportedLanguageError`` (with a clear message) for unknown
 extensions.
 """
 
-from dataclasses import dataclass
 from pathlib import Path
+
+from tools.code.languages import (
+    PLUGINS,
+    LanguagePlugin,
+    plugin_for_path,
+    supported_extensions,
+)
 
 
 class UnsupportedLanguageError(Exception):
     """Raised when no language is registered for a file extension."""
 
 
-@dataclass(frozen=True)
-class LanguageSpec:
-    """What the code tools need to know about one language.
+#: ``LanguageSpec`` is now a ``LanguagePlugin`` (type alias kept for
+#: existing annotations and imports).
+LanguageSpec = LanguagePlugin
 
-    Attributes:
-        extension: File extension including the dot, e.g. ``".py"``.
-        package: Importable language package, e.g. ``"tree_sitter_python"``.
-        language_fn: Name of the callable inside ``package`` that returns
-            the raw language pointer, e.g. ``"language"``.
-        definition_types: Tree-sitter node types that count as
-            "definitions" for outline/qualified-name purposes.
-        kind_labels: Map of tree-sitter node type to the friendly kind
-            label used by ``code_outline`` / ``code_symbol_at`` (e.g.
-            ``"class_definition" -> "class"``).
-    """
-
-    extension: str
-    package: str
-    language_fn: str
-    definition_types: tuple
-    kind_labels: tuple = (
-        ("class_definition", "class"),
-        ("function_definition", "function"),
-    )
-
-
-#: Registry keyed by lowercase file extension. Adding a language is a
-#: one-line entry here (plus its package in requirements.txt).
-LANGUAGES = {
-    ".py": LanguageSpec(
-        extension=".py",
-        package="tree_sitter_python",
-        language_fn="language",
-        definition_types=(
-            "function_definition",
-            "class_definition",
-            "decorated_definition",
-        ),
-    ),
-    ".js": LanguageSpec(
-        extension=".js",
-        package="tree_sitter_javascript",
-        language_fn="language",
-        definition_types=(
-            "function_declaration",
-            "class_declaration",
-            "method_definition",
-            "arrow_function",
-        ),
-        kind_labels=(
-            ("class_declaration", "class"),
-            ("function_declaration", "function"),
-            ("method_definition", "method"),
-            # Arrow functions are listed last so the 'function'
-            # node_type alias in code_edit_node resolves to
-            # function_declaration (the first non-method label).
-            ("arrow_function", "function"),
-        ),
-    ),
-}
+#: Registry keyed by lowercase file extension, built from the plugin
+#: registry. Values are ``LanguagePlugin`` instances.
+LANGUAGES = PLUGINS
 
 
 def spec_for_path(path):
-    """Return the ``LanguageSpec`` for ``path``, or None if unregistered.
+    """Return the plugin for ``path``, or None if unregistered.
 
     Unlike ``language_for_path`` this never raises; callers that need
     to skip files of unknown extensions (e.g. workspace-wide walks)
     use this instead.
     """
-    return LANGUAGES.get(Path(path).suffix.lower())
+    return plugin_for_path(path)
 
 
 def supported_extensions_text() -> str:
@@ -95,19 +53,19 @@ def supported_extensions_text() -> str:
     Used in "unsupported file type" error messages so the list always
     reflects the registry (never a hardcoded extension).
     """
-    return ", ".join(sorted(LANGUAGES))
+    return ", ".join(supported_extensions())
 
 
 def language_for_path(path) -> LanguageSpec:
-    """Return the ``LanguageSpec`` for ``path``.
+    """Return the plugin for ``path``.
 
     Raises:
         UnsupportedLanguageError: if the file extension is not registered.
     """
     ext = Path(path).suffix.lower()
-    spec = LANGUAGES.get(ext)
+    spec = plugin_for_path(path)
     if spec is None:
-        supported = ", ".join(sorted(LANGUAGES))
+        supported = supported_extensions_text()
         raise UnsupportedLanguageError(
             f"No language registered for extension {ext!r} "
             f"(file: {path}). Supported extensions: {supported}."

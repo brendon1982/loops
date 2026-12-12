@@ -1,10 +1,13 @@
 """Curated Tree-sitter queries for the ``code_find_node`` tool.
 
-Each entry maps a curated query kind to a per-language dict of
-hand-written S-expression queries, keyed by file extension. The tool
-selects the query matching each file's extension; the model-facing
-kind names are the same regardless of language. There is deliberately
-NO raw query passthrough: the tool only accepts the kinds listed here.
+Thin compatibility layer over the ``tools.code.languages`` plugin
+registry (goal 59). Each plugin owns its language's S-expression
+queries (``plugin.queries()``); ``QUERIES`` here is built by collecting
+them from every registered plugin, keyed by kind then by file
+extension. The tool selects the query matching each file's extension;
+the model-facing kind names are the same regardless of language. There
+is deliberately NO raw query passthrough: the tool only accepts the
+kinds listed here.
 
 Kinds
 -----
@@ -32,46 +35,23 @@ direct ``identifier`` child is the base name (there is no separate
 ``extends_clause`` node in this grammar version).
 """
 
+from tools.code.languages import PLUGINS
+
 #: The curated query kinds, in canonical order.
 KINDS = ("long_function", "bare_except", "class_inheriting", "todo_comment")
 
 #: Curated Tree-sitter S-expression queries, keyed by kind then by
-#: file extension. A kind with no entry for a file's extension means
-#: that language is not supported for that kind; the caller skips the
-#: file silently.
+#: file extension, collected from every registered plugin. A kind with
+#: no entry for a file's extension means that language is not
+#: supported for that kind; the caller skips the file silently.
 QUERIES = {
-    "long_function": {
-        ".py": (
-            "(function_definition "
-            "  name: (identifier) @name "
-            "  body: (block) @body)"
-        ),
-        ".js": (
-            "(function_declaration "
-            "  name: (identifier) @name "
-            "  body: (statement_block) @body)"
-        ),
-    },
-    "bare_except": {
-        ".py": "(except_clause) @exc",
-        ".js": "(catch_clause) @exc",
-    },
-    "class_inheriting": {
-        ".py": (
-            "(class_definition "
-            "  name: (identifier) @name "
-            "  superclasses: (argument_list (identifier) @base))"
-        ),
-        ".js": (
-            "(class_declaration "
-            "  name: (identifier) @name "
-            "  (class_heritage (identifier) @base))"
-        ),
-    },
-    "todo_comment": {
-        ".py": "(comment) @comment",
-        ".js": "(comment) @comment",
-    },
+    kind: {
+        plugin.extension: query
+        for plugin in PLUGINS.values()
+        for q_kind, query in plugin.queries().items()
+        if q_kind == kind
+    }
+    for kind in KINDS
 }
 
 #: Substrings that mark a comment as a TODO/FIXME note.
