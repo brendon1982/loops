@@ -1,39 +1,55 @@
 # Progress
 
-## Goal: Split ralphman/scheduler_service.py — DONE
+## Goal: Split ralphman/migrations/registry.py — nearly done
 
-`ralphman/scheduler_service.py` (549 lines) was split into a
-`ralphman/scheduler_service/` package. The old module file is deleted;
-the package re-exports every public entry point from `__init__.py`, so
-`import scheduler_service` and all attribute access are unchanged.
+`ralphman/migrations/registry.py` (546 lines) has been split into two
+sibling modules following the existing package pattern:
 
-### New layout
+- `ralphman/migrations/core.py` (297 lines) — the core mechanism:
+  `MigrationError`/`AheadOfCodeError`/`MigrationFailure`, `Migration`,
+  `migration`, `Schema`, `SchemaRegistry`, the default `registry`
+  object, `register`/`get_schema`, `DEFAULT_TIMEOUT`. It re-exports the
+  helpers (incl. `connect`) from `helpers.py` at the bottom of the
+  module so `core.<helper>` keeps working for importers that used the
+  monolith (e.g. `board_migrations` calling `migrations.create_index`).
+- `ralphman/migrations/helpers.py` (260 lines) — `connect` and the
+  schema-change helpers (`add_column`, `drop_column`, `rename_table`,
+  `rename_column`, `create_index`, `rebuild_table`) plus the private
+  `_quote`/`_table_exists`/`_column_names`/`_column_def`/
+  `_rebuild_name`/`_sqlite_version_tuple` utilities.
 
-- `scheduler_service/__init__.py` (83 lines) — re-exports + `__all__`.
-- `scheduler_service/loop_runner.py` (147 lines) —
-  `resolve_loop_instructions`, `_build_loop_settings`, `_run_card_loop`,
-  `_detect_chat_shell`.
-- `scheduler_service/services.py` (194 lines) — lazy service singletons
-  (`get_scheduler`, `get_coordinator`, `get_pipeline_consumer`,
-  `get_chat_consumer`, `get_watch_dispatcher`, `get_log_exporter`),
-  start helpers, `_wire_coordinator_hooks`, `_stop_current_loop`.
-- `scheduler_service/status.py` (65 lines) — `scheduler_status`,
-  `coordinator_status_payload`, `_blocked_cards_payload`.
-- `scheduler_service/lifecycle.py` (191 lines) — `scheduler_start/stop/
-  stop_current`, `coordinator_start/stop`, `system_start/stop/status`.
+`registry.py` is deleted. Both modules use the try/except relative-then-
+bare import pattern (server runs with `ralphman/migrations/` on
+sys.path). `__init__.py` re-exports the full public API unchanged,
+keeps `migrations.registry` as a compatibility alias for the `core`
+submodule, and aliases `core`/`helpers` under bare names in
+`sys.modules` (same pattern as `chat_migrations`/`board_migrations`).
 
-No module exceeds 500 lines; no import sites needed changes (the
-package keeps the same import name).
+Importers updated: `board_migrations.py`, `chat_migrations.py` (now
+`from . import core as migrations`), `ralphman/tests/test_migrations.py`
+(patches `_sqlite_version_tuple` on the helpers module; identity test
+rewritten for core/helpers), plus doc references in `ralphman/README.md`,
+`tools/sqlite_conn.py`, `ralphman/loop/progress_store.py`,
+`investigations/slow-python-tests.md`.
 
-### Verification
+`ralphman/migrations/registry.py` removed from the ALLOWLIST in
+`tests/test_file_size_guardrail.py`.
 
-- `tests.test_scheduler_service`, `tests.test_module_split`,
-  `tests.test_scheduler`, `tests.test_board_sse`,
-  `tests.test_coordinator_api`, `tests.test_consumer_shutdown_paths`:
-  58 tests, all pass.
-- `tests/test_file_size_guardrail.py`: removed
-  `ralphman/scheduler_service.py` from ALLOWLIST; guardrail passes.
-- Full suite (`python run_tests.py`): 1556 tests, only failure is
-  `tools/test_tools_helpers` ("NO TESTS RAN"), which fails identically
-  on the pre-change tree (verified via `git stash`) — pre-existing,
-  unrelated to this refactor.
+## Verification so far
+
+- `ralphman/tests/test_migrations.py`: 35 tests OK.
+- `tests/test_file_size_guardrail.py` + `ralphman/tests/test_module_split.py`: OK.
+- `ralphman/tests/test_log_exporter.py`: OK.
+- `ralphman/tests/test_logs_tokens_consistency.py`: OK (fixed via the
+  bare-name `sys.modules` aliasing in `__init__.py`).
+- Full suite (`python run_tests.py`): 1556 tests, 1 failure —
+  `tools/test_tools_helpers` ("NO TESTS RAN"). Verified pre-existing:
+  it fails identically on the stashed (pre-split) tree.
+
+## Done
+
+Re-verified this iteration: `test_migrations.py` (35 OK),
+`test_file_size_guardrail.py` + `test_module_split.py` (OK), full suite
+(1556 tests, only the pre-existing `tools/test_tools_helpers` failure,
+confirmed identical on the stashed pre-split tree). Committed as
+`12beed2`. Goal complete.

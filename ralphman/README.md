@@ -106,11 +106,14 @@ The automated test suite already redirects everything into temp dirs via
 All SQLite schema changes go through the migrations package in
 `migrations/` — never hand-rolled DDL. The package contains:
 
-* `migrations/registry.py` — the core migration mechanism (the
-  `migration` decorator, `Schema`, `register`, `connect`, and the
-  schema-change helpers). This was `migrations.py` before the package
-  refactor; `migrations/__init__.py` re-exports its public API, so
-  `from ralphman import migrations` keeps working.
+* `migrations/core.py` — the core migration mechanism (the `migration`
+  decorator, `Schema`, `register`). This was `migrations.py` before the
+  package refactor; `migrations/__init__.py` re-exports its public API,
+  so `from ralphman import migrations` keeps working.
+* `migrations/helpers.py` — `connect` and the schema-change helpers
+  (`add_column`, `drop_column`, `rename_table`, `rename_column`,
+  `create_index`, `rebuild_table`). `core.py` and `helpers.py` were
+  split out of the former `migrations/registry.py` monolith.
 * `migrations/chat_migrations.py` — the chat schemas.
 * `migrations/board_migrations.py` — the board and goal schemas.
 
@@ -123,7 +126,7 @@ Importing the package registers the schemas as four schemas:
 * `"goal"` (`data/goals/goal-<id>.db`) — one database per board card:
   goal text, iterations, the event stream and the exporter high-water mark.
 
-The rules (full detail in the `migrations/registry.py` module docstring):
+The rules (full detail in the `migrations/core.py` module docstring):
 
 * Migrations are linear, forward-only and **append-only**: never edit a
   shipped migration — fix a bad one by appending a new migration.

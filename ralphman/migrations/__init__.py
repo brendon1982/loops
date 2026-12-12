@@ -4,11 +4,15 @@
 Layout
 ------
 
-* :mod:`ralphman.migrations.registry` — the core migration mechanism
+* :mod:`ralphman.migrations.core` — the core migration mechanism
   (``Migration``, ``migration``, ``Schema``, ``SchemaRegistry``,
-  ``register``/``get_schema``, ``connect``, and the schema-change
-  helpers). This was ``ralphman/migrations.py`` before the package
-  refactor; its full design notes live in its module docstring.
+  ``register``/``get_schema``). This was ``ralphman/migrations.py``
+  before the package refactor; its full design notes live in its module
+  docstring.
+* :mod:`ralphman.migrations.helpers` — the schema-change helpers
+  (``add_column``, ``drop_column``, ``rename_table``, ``rename_column``,
+  ``create_index``, ``rebuild_table``) and ``connect``. ``core`` and
+  ``helpers`` were split out of the former ``registry.py`` monolith.
 * :mod:`ralphman.migrations.chat_migrations` — the ``"chats"`` and
   ``"chat-messages"`` schemas (the chat view).
 * :mod:`ralphman.migrations.board_migrations` — the ``"board"`` and
@@ -17,8 +21,8 @@ Layout
 Import surface
 --------------
 
-This package re-exports the public API of ``registry`` so existing
-importers keep working unchanged::
+This package re-exports the public API of ``core`` and ``helpers`` so
+existing importers keep working unchanged::
 
     from ralphman import migrations
 
@@ -50,8 +54,15 @@ from __future__ import annotations
 
 import sys
 
-from . import registry
-from .registry import (
+from . import core, helpers
+
+# ``registry`` was the name of the pre-split monolith module; keep it
+# importable (``from ralphman.migrations import registry``) as an alias
+# for the core mechanism module. ``core`` re-exports ``connect`` from
+# ``helpers``, so the alias exposes the full former public surface.
+registry = core
+
+from .core import (
     DEFAULT_TIMEOUT,
     AheadOfCodeError,
     Migration,
@@ -59,17 +70,19 @@ from .registry import (
     MigrationFailure,
     Schema,
     SchemaRegistry,
+    get_schema,
+    register,
+    migration,
+    registry as default_registry,
+)
+from .helpers import (
     add_column,
     connect,
     create_index,
     drop_column,
-    get_schema,
     rebuild_table,
-    register,
     rename_column,
     rename_table,
-    migration,
-    registry as default_registry,
 )
 
 # Importing the schema modules registers their schemas in the default
@@ -95,10 +108,22 @@ if "migrations" not in sys.modules:
 for _bare in ("chat_migrations", "board_migrations"):
     if _bare not in sys.modules:
         sys.modules[_bare] = getattr(_self, _bare)
+# ``core`` and ``helpers`` are the split successors of the former
+# ``registry`` module. The server runs with ``ralphman/migrations/``
+# itself on ``sys.path``, where a bare ``import core`` / ``import
+# helpers`` would otherwise resolve to *different* module objects than
+# the package submodules — two schema registries. Alias the bare names
+# to the same module objects the package attributes point at, so the
+# registry stays single and identity comparisons keep working.
+for _bare in ("core", "helpers"):
+    if _bare not in sys.modules:
+        sys.modules[_bare] = getattr(_self, _bare)
 
 __all__ = [
     "DEFAULT_TIMEOUT",
     "AheadOfCodeError",
+    "core",
+    "helpers",
     "Migration",
     "MigrationError",
     "MigrationFailure",

@@ -98,7 +98,7 @@ class ProgressStore:
     def __init__(self, db_path: str, journal_mode: str = None) -> None:
         self.db_path = db_path
         # ``journal_mode`` is the test-only seam (see
-        # ``tools/sqlite_conn.py`` and ``ralphman/migrations/registry.py``):
+        # ``tools/sqlite_conn.py`` and ``ralphman/migrations/helpers.py``):
         # ``None`` — the production default — keeps WAL; an explicit
         # value (e.g. ``"OFF"``) is for throwaway test databases only.
         # Production call sites never pass the keyword.

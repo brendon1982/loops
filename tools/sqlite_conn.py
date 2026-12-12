@@ -27,7 +27,7 @@ Modes
     the old mode — writes still work, just with the slower per-commit
     fsync cost — and the next uncontended connection flips the file to
     WAL. A transient perf blip, never a correctness issue. The
-    migration registry (``ralphman/migrations/registry.py``) already
+    migration registry (``ralphman/migrations/helpers.py``) already
     treats this pragma as best-effort, so the "WAL enforced on every
     connection" guarantee was never actually held; this makes the two
     connection paths consistent. ``PRAGMA synchronous=NORMAL`` is NOT
@@ -43,7 +43,7 @@ Modes
     path escaping) and opens with ``uri=True``. No pragmas, no writes
     possible — a write attempt fails at the connection level.
 
-The only deliberate exclusion is ``ralphman/migrations/registry.py``'s
+The only deliberate exclusion is ``ralphman/migrations/helpers.py``'s
 ``connect()``: migration connections need autocommit
 (``isolation_level=None``) and their own timeout semantics, with
 transaction control owned by ``Schema.migrate``.

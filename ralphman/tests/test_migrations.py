@@ -22,7 +22,8 @@ from ralphman.migrations import (
     SchemaRegistry,
     migration,
 )
-from ralphman.migrations import registry as _registry_mod
+from ralphman.migrations import core as _core_mod
+from ralphman.migrations import helpers as _helpers_mod
 
 
 def _schema_with_three_migrations():
@@ -358,15 +359,15 @@ class SchemaChangeHelperTests(unittest.TestCase):
     def test_rename_column_fallback_rebuild_path(self):
         # Force the pre-3.25 rebuild path regardless of the installed
         # SQLite version, so the fallback is exercised everywhere.
-        # The helper lives in the registry module; patch it there (the
+        # The helper lives in the helpers module; patch it there (the
         # package __init__ re-exports names, but rename_column reads the
-        # module-level global from registry).
-        original = _registry_mod._sqlite_version_tuple
-        _registry_mod._sqlite_version_tuple = lambda: (3, 24, 0)
+        # module-level global from helpers).
+        original = _helpers_mod._sqlite_version_tuple
+        _helpers_mod._sqlite_version_tuple = lambda: (3, 24, 0)
         try:
             migrations.rename_column(self.conn, "widgets", "name", "label")
         finally:
-            _registry_mod._sqlite_version_tuple = original
+            _helpers_mod._sqlite_version_tuple = original
         self.assertEqual(self._cols(), ["id", "label", "price"])
         self.assertEqual(self._rows(),
                          [(1, "anvil", 5.0), (2, "hammer", 12.0),
@@ -512,24 +513,36 @@ class PackageSurfaceTests(unittest.TestCase):
             self.assertTrue(hasattr(migrations, name),
                             "migrations.%s missing" % name)
 
-    def test_reexports_are_the_registry_objects(self):
-        # The re-exports must be the very same objects as in registry.py,
-        # not copies, so identity comparisons keep working.
-        from ralphman.migrations import registry as reg_mod
-        # ``default_registry`` is the package-level alias for the
-        # registry module's ``registry`` object.
-        aliases = {"default_registry": "registry"}
+    def test_reexports_are_the_core_and_helper_objects(self):
+        # The re-exports must be the very same objects as in core.py /
+        # helpers.py, not copies, so identity comparisons keep working.
+        from ralphman.migrations import core as core_mod
+        from ralphman.migrations import helpers as helpers_mod
+        # ``default_registry`` is the package-level alias for the core
+        # module's ``registry`` object; ``connect`` lives in helpers.
+        aliases = {"default_registry": "registry",
+                   "connect": "connect"}
+        helper_names = {"add_column", "connect", "create_index",
+                        "drop_column", "rebuild_table", "rename_column",
+                        "rename_table"}
         for name in self.EXPECTED_EXPORTS:
             if name in ("board_migrations", "chat_migrations"):
                 continue
-            source = aliases.get(name, name)
             if name == "registry":
-                # ``migrations.registry`` is the submodule itself; the
-                # default registry object is ``migrations.default_registry``.
-                self.assertIs(getattr(migrations, name), reg_mod)
+                # ``migrations.registry`` is the compatibility alias for
+                # the core submodule; the default registry object is
+                # ``migrations.default_registry``.
+                self.assertIs(getattr(migrations, name), core_mod)
                 continue
-            self.assertIs(getattr(migrations, name), getattr(reg_mod, source),
-                          "migrations.%s is not registry.%s" % (name, source))
+            if name in ("core", "helpers"):
+                # The split submodules are re-exported as attributes.
+                self.assertTrue(hasattr(migrations, name))
+                continue
+            source = aliases.get(name, name)
+            mod = helpers_mod if name in helper_names else core_mod
+            self.assertIs(getattr(migrations, name), getattr(mod, source),
+                          "migrations.%s is not %s.%s" % (name, mod.__name__,
+                                                          source))
 
     def test_schema_modules_registered_on_package_import(self):
         # Importing the package alone must register all four schemas.

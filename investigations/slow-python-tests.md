@@ -163,7 +163,7 @@ Result: `add_message` dropped from ~8-16 ms to **~0.05 ms** (~200x), and
   a transaction.
 
 Not changed (not hot): `scheduler_service.py` (one read per card run),
-`migrations/registry.py` (one-time migrations), `log_exporter.py`
+`migrations/core.py` (one-time migrations), `log_exporter.py`
 (read-only, polls every 2 s).
 
 ### 5. Test runner
