@@ -1,49 +1,52 @@
-# Progress
+# PROGRESS
 
-## Goal 35: `code_symbol_at` tool — status: COMPLETE
+## Goal: `code_find_def` tool — COMPLETE
 
-### Done this iteration
+Built the `code_find_def` tool on top of the code-tools foundation
+(goal 33). Additive only; no existing tool, registry, or shared utility
+was modified.
 
-- **`tools/code_symbol_at.py`** (new, ~220 lines): exports `TOOL_NAME`,
-  `TOOL_SPEC`, and `code_symbol_at(path, line, workspace)`. Uses the
-  foundation only (`get_tree`, `language_for_path`, `node_range`,
-  `node_text`, `parse_errors`); no direct `tree_sitter` import. Finds
-  the enclosing chain via `descendant_for_point_range` on the root node,
-  walks up parents, unwraps `decorated_definition` to its inner
-  function/class (with dedupe of the wrapper/inner pair). Output is
-  indented by nesting depth; module-level lines report
-  "line N is module-level code (not inside any definition)". Errors
-  mirror `code_outline`: empty path, workspace escape, missing file,
-  unsupported extension, out-of-range line ("Use code_outline to see
-  the file's structure"), syntax errors reported as a warning with line
-  numbers. Not registered in any registry.
-- **Bug found & fixed during development**: the first version unwrapped
-  `decorated_definition` *during* the parent walk, which ping-ponged
-  forever between the wrapper and its inner node (infinite loop). Fixed
-  by collecting the raw chain first, then unwrapping.
-- **`tests/test_code_tools_symbol_at.py`** (new, 15 tests): class >
-  method chain, private method, class-header line, standalone function,
-  decorated function, module-level lines, out-of-range/zero/non-int
-  line errors, `broken.py` syntax errors with line numbers, and the
-  shared error patterns. All 15 pass.
-- **Demo**: `investigations/code-tools-demo-symbol-at.md` — real output
-  from `ralphman/scheduler.py` lines 1, 77, 125, 186, 265/266 (module
-  level, class header, method body, nested local function) plus the
-  out-of-range error.
-- **Full suite** (`run_tests.py --python-only`): 1599 tests, one
-  failure — `ralphman/tests/test_coordinator_scheduling` — which
-  **passes when re-run in isolation** (10/10, PASS). Looks like a
-  flaky/timing-sensitive test unrelated to this goal (this goal adds
-  files only and touches nothing shared).
+### What was added
 
-### Final verification (this iteration)
+- `tools/code/defs.py` — shared definition-walking helpers
+  (`definition_name`, `qualified_name`, `iter_definitions` with
+  decorated-definition unwrapping). New module; existing tools keep
+  their private copies.
+- `tools/code_find_def.py` — the tool. Exports `TOOL_NAME`, `TOOL_SPEC`,
+  and `code_find_def(name, workspace, path=None, ...)`.
+  - Matches `class_definition` / `function_definition` nodes (methods
+    and decorated definitions included) by exact name on the name node;
+    no substring/fuzzy matching.
+  - Optional `path` restricts to one file or directory; omitted means
+    the whole workspace.
+  - Skips `__pycache__`, `.venv`, `venv`, `node_modules`, `.git`,
+    `vendor`, `vendored`, `third_party` (same list as the file-size
+    guardrail test).
+  - Output: `qualified_name  path:start-end` per match, sorted by path
+    then line; capped at `max_results` (`codeFindDefMaxResults`,
+    default 20) and bounded by `max_bytes` (`codeFindDefMaxBytes`,
+    default 102400), each with a truncation marker reporting the true
+    total.
+  - Files with syntax errors are skipped silently but counted; a
+    "Skipped N file(s) with syntax errors." note is appended.
+  - No-match error is actionable: "No definition named 'X' found.
+    Check spelling, or use code_find_node to search by structure."
+  - Parses via the foundation cache (`tools.code.get_tree`); no direct
+    `tree_sitter` import.
+- `tests/fixtures/code_tools/defs_sample.py` — fixture with a class,
+  methods, standalone/decorated functions, and decoy variables
+  (`FooConfig`, `quux_helper`, `FooRegistry`).
+- `tests/test_code_tools_find_def.py` — 18 tests: exact matches with
+  qualified names and ranges, decoys not matched, no substring
+  matching, `path` restriction (file, directory, escape, missing),
+  actionable no-match error, syntax-error skip note, result cap and
+  byte budget, and a <2s whole-workspace performance test.
+- `investigations/code-tools-demo-find-def.md` — demo output for
+  `EventLog`, `SchedulerService`, `run`, `code_outline`, `get_tree`.
 
-- Full suite re-run (`python run_tests.py --python-only`): **PASS** —
-  1599 tests, 0 failures. The earlier `test_coordinator_scheduling`
-  failure was confirmed flaky (passes in isolation and in the full
-  re-run).
-- `tests/test_code_tools_symbol_at`: PASS, 15 tests.
-- File-size guardrail: PASS.
-- Committed all new files.
+### Verification
 
-Goal 35 is complete.
+- `python -m unittest tests.test_code_tools_find_def` — 18/18 pass.
+- `python run_tests.py` — VERDICT: PASS (128 modules, 1617 tests,
+  0 failures; js 18 files, 0 failed).
+- Tool is NOT registered in any registry (per goal step 5).
