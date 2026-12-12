@@ -7,6 +7,7 @@ poll-and-publish machinery feeding the ``card-<id>`` SSE channels.
 
 from __future__ import annotations
 
+import logging
 import queue
 import sqlite3
 import threading
@@ -54,6 +55,8 @@ _card_poll_thread: threading.Thread | None = None
 _card_poll_stop = threading.Event()
 _card_watch: dict[str, float] = {}   # card_id -> last published seq
 
+logger = logging.getLogger("ralphman.card-poller")
+
 
 def _ensure_card_poller() -> None:
     """Start the card-event poller thread if it is not running."""
@@ -74,28 +77,39 @@ def _stop_card_poller() -> None:
 
 
 def _card_poll_loop() -> None:
-    """Poll watched goal DBs and publish new event rows on the bus."""
-    while not _card_poll_stop.is_set():
-        with _card_poll_lock:
-            watched = list(_card_watch.items())
-        for card_id, last_seq in watched:
-            try:
-                events = _read_goal_events(card_id, after_seq=last_seq,
-                                           limit=None)
-            except (OSError, sqlite3.Error):
-                continue
-            if not events:
-                continue
-            new_seq = events[-1]["seq"]
+    """Poll watched goal DBs and publish new event rows on the bus.
+
+    Crash policy (goal 76): the per-card read keeps its existing
+    swallow (a transient DB error must not wedge the poller), but a
+    ``BaseException`` escaping the loop kills the thread after a
+    critical record naming the subsystem — the death is visible
+    instead of silent (the goal 75 excepthook records it globally too).
+    """
+    try:
+        while not _card_poll_stop.is_set():
             with _card_poll_lock:
-                current = _card_watch.get(card_id)
-                if current is not None and current < new_seq:
-                    _card_watch[card_id] = new_seq
-            for event in events:
-                event_bus_module.bus.publish(
-                    _card_channel(card_id), "card_event", event)
-        if _card_poll_stop.wait(CARD_POLL_INTERVAL):
-            break
+                watched = list(_card_watch.items())
+            for card_id, last_seq in watched:
+                try:
+                    events = _read_goal_events(card_id, after_seq=last_seq,
+                                               limit=None)
+                except (OSError, sqlite3.Error):
+                    continue
+                if not events:
+                    continue
+                new_seq = events[-1]["seq"]
+                with _card_poll_lock:
+                    current = _card_watch.get(card_id)
+                    if current is not None and current < new_seq:
+                        _card_watch[card_id] = new_seq
+                for event in events:
+                    event_bus_module.bus.publish(
+                        _card_channel(card_id), "card_event", event)
+            if _card_poll_stop.wait(CARD_POLL_INTERVAL):
+                break
+    except BaseException:
+        logger.critical("card poller thread died", exc_info=True)
+        raise
 
 
 def _subscribe_card_channel(card_id: str) -> queue.Queue:

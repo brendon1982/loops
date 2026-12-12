@@ -111,6 +111,7 @@ Goal 33 adds the replay capability around that degradation:
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 
@@ -120,6 +121,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
 
 from .constants import REFRESH_INTERVAL, STOP_GRACE_TIMEOUT
+
+logger = logging.getLogger("ralphman.coordinator")
 from .defaults import _default_agent_runner, _default_settings
 from .feature_state import FeatureStateMixin
 from .pipeline import PipelineMixin
@@ -235,23 +238,38 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
             self._thread = None
 
     def _run(self) -> None:
-        """The housekeeping thread body: attention refresh + watch sweep."""
-        while not self._stop_event.is_set():
-            try:
-                self.refresh_attention()
-            except Exception:  # noqa: BLE001 - the thread must stay alive
-                pass
-            # Goal 29 backstop: re-evaluate pending watch subscriptions
-            # so transitions that bypassed the hooks (manual DB moves,
-            # direct store writes) still fire. The sweep is a backstop,
-            # not the primary mechanism — the hook path is.
-            if self._watch_sweep is not None:
+        """The housekeeping thread body: attention refresh + watch sweep.
+
+        Survival policy (goal 76): unchanged — the loop survives a
+        single bad pass (the per-step ``except`` below is the existing
+        contract), but the swallow is no longer silent: each raising
+        step is logged at error level with the subsystem name and
+        traceback. A ``BaseException`` crash kills the thread after a
+        critical record naming the subsystem.
+        """
+        try:
+            while not self._stop_event.is_set():
                 try:
-                    self._watch_sweep()
-                except Exception:  # noqa: BLE001 - the thread must stay alive
-                    pass
-            if self._stop_event.wait(self._refresh_interval):
-                break
+                    self.refresh_attention()
+                except Exception:
+                    logger.error("coordinator: attention refresh raised",
+                                 exc_info=True)
+                # Goal 29 backstop: re-evaluate pending watch
+                # subscriptions so transitions that bypassed the hooks
+                # (manual DB moves, direct store writes) still fire.
+                # The sweep is a backstop, not the primary mechanism —
+                # the hook path is.
+                if self._watch_sweep is not None:
+                    try:
+                        self._watch_sweep()
+                    except Exception:
+                        logger.error("coordinator: watch sweep raised",
+                                     exc_info=True)
+                if self._stop_event.wait(self._refresh_interval):
+                    break
+        except BaseException:
+            logger.critical("coordinator thread died", exc_info=True)
+            raise
 
     # -- helpers ----------------------------------------------------------------
 

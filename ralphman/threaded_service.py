@@ -41,6 +41,7 @@ contort the design.
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 
@@ -118,11 +119,35 @@ class ThreadedService:
         """Runs after the thread is cleared (default: none)."""
 
     def _run(self) -> None:
-        """The service thread body: work, sleep, repeat."""
-        while not self._stop_event.is_set():
-            try:
-                self._work_once()
-            except Exception:  # noqa: BLE001 - the thread must stay alive
-                pass
-            if self._stop_event.wait(self._poll_interval):
-                break
+        """The service thread body: work, sleep, repeat.
+
+        Survival policy (goal 76): the loop survives a single bad work
+        pass — the per-pass ``except`` below is the existing contract
+        (a poisoned event must not wedge the consumer). What changed:
+        the swallow is no longer silent. A raising pass is logged at
+        error level with the subsystem name and traceback, and a
+        non-``Exception`` crash (``BaseException``) kills the thread
+        after a critical record naming the subsystem — the excepthook
+        (goal 75) then records it globally too.
+        """
+        # Strip the "ralphman-" thread-name prefix so the logger name
+        # matches the module loggers ("ralphman.chat-consumer", ...).
+        subsystem = self._thread_name
+        if subsystem.startswith("ralphman-"):
+            subsystem = subsystem[len("ralphman-"):]
+        logger = logging.getLogger("ralphman.%s" % subsystem)
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    self._work_once()
+                except Exception:
+                    logger.error("%s: work pass raised",
+                                 self._abandon_log or self._thread_name,
+                                 exc_info=True)
+                if self._stop_event.wait(self._poll_interval):
+                    break
+        except BaseException:
+            logger.critical("%s thread died",
+                            self._abandon_log or self._thread_name,
+                            exc_info=True)
+            raise

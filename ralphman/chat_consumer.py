@@ -39,8 +39,8 @@ Design (settled per the goal)
 
 from __future__ import annotations
 
+import logging
 import os
-import sys
 
 try:
     from ralphman import chat_classifier
@@ -55,6 +55,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "chat-consumer"
+
+logger = logging.getLogger("ralphman.chat-consumer")
 
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
@@ -131,8 +133,11 @@ class ChatConsumer(ThreadedService):
         try:
             self._classify(chat_id)
         except Exception as exc:  # noqa: BLE001 - the thread must stay alive
-            print("chat consumer: classify for chat %s raised (%s)"
-                  % (chat_id, exc), file=sys.stderr, flush=True)
+            # Goal 76: keep the per-item swallow (a poisoned job must
+            # not wedge the consumer) but log with the subsystem name
+            # and full traceback instead of a bare stderr line.
+            logger.error("chat consumer: classify for chat %s raised",
+                         chat_id, exc_info=True)
 
     def _classify(self, chat_id: str) -> None:
         """Claim, then classify with bounded retries; release on give-up.
@@ -151,9 +156,9 @@ class ChatConsumer(ThreadedService):
         for attempt in range(1, MAX_ATTEMPTS + 1):
             if self._run_classify(chat_id, settings):
                 return
-            print("chat consumer: classification attempt %d/%d failed "
-                  "for chat %s" % (attempt, MAX_ATTEMPTS, chat_id),
-                  file=sys.stderr, flush=True)
+            logger.warning("chat consumer: classification attempt %d/%d "
+                           "failed for chat %s",
+                           attempt, MAX_ATTEMPTS, chat_id)
         # Bounded retries exhausted: release the claim so a later turn
         # can re-enqueue (the goal-2 retry contract, now via the queue).
         chat_classifier.release_claim(self.store, chat_id)

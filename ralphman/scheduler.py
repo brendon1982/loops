@@ -59,6 +59,7 @@ uses without the scheduler knowing about features:
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -77,6 +78,8 @@ POLL_INTERVAL = 1.0
 
 #: Error text used by :meth:`Scheduler.recover` for stale wip cards.
 RECOVERY_ERROR = "loop died with server shutdown"
+
+logger = logging.getLogger("ralphman.scheduler")
 
 
 def publish_card_moved(store, card_id: str) -> None:
@@ -200,6 +203,16 @@ class Scheduler:
         recovered = []
         for card in self.store.list_cards_by_column().get("wip", []):
             now = time.time()
+            # Goal 76: the canned RECOVERY_ERROR text alone hides the
+            # real cause (the loop died with the previous process and
+            # left no per-card trace). Log a warning naming the card so
+            # the operator can correlate with the server log; the real
+            # cause of future crashes is recorded by the goal 75/76
+            # crash logging.
+            logger.warning(
+                "recovery: card %s was left in wip by a dead loop; "
+                "moved to failed (cause unknown, canned error: %r)",
+                card["id"], RECOVERY_ERROR)
             self.store.move_card(card["id"], "failed", reason="recovery",
                                  exit_status="failed", error=RECOVERY_ERROR)
             self._set_card_fields(card["id"], finished_at=now,
@@ -211,14 +224,27 @@ class Scheduler:
     # -- main loop -------------------------------------------------------------
 
     def _run(self) -> None:
-        """The scheduler thread body: poll, run, apply lifecycle, repeat."""
-        while not self._stop_event.is_set():
-            card = self._next_todo_card()
-            if card is None:
-                if self._stop_event.wait(self.poll_interval):
-                    break
-                continue
-            self._run_card(card)
+        """The scheduler thread body: poll, run, apply lifecycle, repeat.
+
+        Crash policy (goal 76): log-and-reraise. An exception escaping
+        the loop kills the thread — deliberately, so the death is
+        visible (the critical record below plus the goal 75 excepthook)
+        instead of the scheduler silently limping on. Startup recovery
+        (:meth:`recover`) already handles the stranded wip card, so a
+        restart is clean. Auto-restart of the loop is future work and
+        deliberately NOT done here.
+        """
+        try:
+            while not self._stop_event.is_set():
+                card = self._next_todo_card()
+                if card is None:
+                    if self._stop_event.wait(self.poll_interval):
+                        break
+                    continue
+                self._run_card(card)
+        except BaseException:
+            logger.critical("scheduler thread died", exc_info=True)
+            raise
 
     def _next_todo_card(self) -> dict | None:
         """Return the lowest-position *eligible* to-do card, or None.
@@ -265,7 +291,12 @@ class Scheduler:
             return False
 
     def _run_card(self, card: dict) -> None:
-        """Move one card to wip, run its loop, apply the lifecycle rules."""
+        """Move one card to wip, run its loop, apply the lifecycle rules.
+
+        An exception escaping here propagates to the outer guard in
+        :meth:`_run` (log-and-reraise); the card is left in ``wip`` and
+        startup recovery owns it.
+        """
         card_id = card["id"]
         self.store.move_card(card_id, "wip", reason="scheduler")
         self._set_card_fields(card_id, started_at=time.time())
@@ -276,11 +307,20 @@ class Scheduler:
             self._current_card_id = card_id
         try:
             result = self._run_in_worker(card, cancel_event)
+        except BaseException:
+            logger.critical("scheduler: card %s todo->wip run crashed",
+                            card_id, exc_info=True)
+            raise
         finally:
             with self._lock:
                 self._cancel_event = None
                 self._current_card_id = None
-        self._apply_result(card_id, result)
+        try:
+            self._apply_result(card_id, result)
+        except BaseException:
+            logger.critical("scheduler: card %s wip->lifecycle apply "
+                            "crashed", card_id, exc_info=True)
+            raise
 
     def _run_in_worker(self, card: dict, cancel_event: threading.Event):
         """Run the loop runner on a worker thread and wait for it.
@@ -306,6 +346,11 @@ class Scheduler:
         self._worker = None
         if "error" in box:
             exc = box["error"]
+            # Goal 76: the error text used to live only on the card row;
+            # log it with the card id and full traceback so the log
+            # carries the context, not just the board.
+            logger.error("scheduler: loop runner raised for card %s",
+                         card["id"], exc_info=exc)
             return _FailedResult("%s: %s" % (type(exc).__name__, exc))
         return box.get("result")
 

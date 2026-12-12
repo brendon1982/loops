@@ -36,8 +36,8 @@ Design (settled per the goal)
 
 from __future__ import annotations
 
+import logging
 import os
-import sys
 
 try:
     from ralphman import events_log
@@ -50,6 +50,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "pipeline-consumer"
+
+logger = logging.getLogger("ralphman.pipeline-consumer")
 
 #: How long the consumer thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
@@ -119,8 +121,11 @@ class PipelineConsumer(ThreadedService):
         try:
             self._run_pipeline(feature_id)
         except Exception as exc:  # noqa: BLE001 - the thread must stay alive
-            print("pipeline consumer: run for feature %s raised (%s)"
-                  % (feature_id, exc), file=sys.stderr, flush=True)
+            # Goal 76: keep the per-item swallow (a poisoned event must
+            # not wedge the consumer) but log with the subsystem name
+            # and full traceback instead of a bare stderr line.
+            logger.error("pipeline consumer: run for feature %s raised",
+                         feature_id, exc_info=True)
 
     def _run_pipeline(self, feature_id: str) -> None:
         """The pipeline run seam (defaults to the coordinator)."""

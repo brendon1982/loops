@@ -1,68 +1,83 @@
-# Goal 75: Global thread excepthook — catch every unguarded thread crash
+# Goal 76: Crash visibility for the long-running subsystem threads
 
-Python calls `threading.excepthook(args)` for **any exception that
-escapes a thread's target function**. Installing one hook at startup
-is the global safety net: every background thread crash in the
-server — scheduler, coordinator, consumers, or anything added later —
-gets recorded, even the ones nobody thought to wrap.
+The server runs several long-lived daemon threads whose bodies have
+no top-level exception handling:
 
-Today the server has no excepthook. A crash in `Scheduler._run`
-(`ralphman/scheduler.py:213-221` — the thread body has no try/except
-at all) kills the daemon thread silently: the process keeps living,
-the scheduler is dead, and the only evidence is a card stranded in
-`wip` that startup recovery later stamps "loop died with server
-shutdown". This goal makes every such crash visible in the log.
+- `Scheduler._run` (`ralphman/scheduler.py:213-221`) — the poll/run
+  loop. An exception escaping `_run_card` kills the thread silently.
+- The coordinator's housekeeping loop (`ralphman/coordinator/`).
+- The pipeline consumer, chat consumer, and watch dispatcher
+  (`ralphman/pipeline_consumer.py`, `ralphman/chat_consumer.py`,
+  `ralphman/watch_dispatcher/`).
+- The card-event poller thread (`ralphman/board_api/cards.py:76-97`).
 
-Depends on goal 74 (logging foundation) — the hook logs through the
-configured logger.
+Goal 75's excepthook catches these globally, but a bare hook record
+is not enough: the operator needs to know **which subsystem died,
+what it was doing, and whether the board reflects it**. This goal
+wraps each thread body so crashes are logged with context and the
+subsystem's state stays honest.
+
+Depends on goals 74 and 75.
 
 ## What to do
 
-### 1. Install a global excepthook at server startup
-
-In the logging setup module from goal 74 (or a small new module),
-add:
+### 1. Wrap `Scheduler._run` in a top-level guard
 
 ```python
-def install_excepthook() -> None:
-    """Log every unhandled thread exception with full traceback."""
-    def _hook(args):
-        logger.critical(
-            "unhandled exception in thread %s",
-            getattr(args.thread, "name", "?"),
-            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
-        )
-    threading.excepthook = _hook
+def _run(self) -> None:
+    try:
+        while not self._stop_event.is_set():
+            ...
+    except BaseException:
+        logger.critical("scheduler thread died", exc_info=True)
+        raise
 ```
 
-Call it from `server.py::main()` right after `setup_logging()`.
+Decide and document the policy: log-and-reraise (thread dies, the
+excepthook also fires) or log-and-continue (the loop survives a
+single bad card). Prefer log-and-reraise for the outer guard — a
+dead scheduler must be visible, and startup recovery already
+handles stranded wip cards. Do NOT silently restart the loop in
+this goal.
 
-Notes:
+Also log context inside `_run_card`'s failure paths: which card id,
+which column transition, and the exception. The existing
+`_run_in_worker` already captures loop-runner exceptions into
+`box["error"]` (`scheduler.py:295-309`) — make sure that error text
+reaches the log, not just the card row.
 
-- Use `logger.critical` (or `error`) so it stands out in the log.
-- Include the thread name — the server's threads are named
-  (`ralphman-scheduler`, `ralphman-loop`, etc.), which is how you
-  will tell which subsystem died.
-- Do not swallow the exception in a way that changes behavior —
-  the hook only logs; Python's default behavior (thread dies) is
-  unchanged. (If you want the hook to also keep the process alive
-  on main-thread exceptions, that is out of scope — threads only.)
+### 2. Wrap the other thread bodies the same way
 
-### 2. Tests
+For the coordinator loop, pipeline consumer, chat consumer, watch
+dispatcher, and card poller: add a top-level try/except that logs
+`critical` with the subsystem name and `exc_info=True`, then
+re-raises (or follows each module's existing survival policy —
+read the surrounding code first; some consumers already swallow
+per-item errors, which is fine — the guard is for the *outer* loop).
 
-Add tests (extend `test_logging_setup.py` or a new
-`test_excepthook.py`):
+### 3. Make recovery honest
 
-- Start a thread whose target raises; assert the excepthook logs a
-  record containing the thread name and the exception type/message
-  (use `assertLogs` or capture the log file).
-- Assert the hook does not re-raise (the thread still dies quietly
-  from Python's perspective — the hook is a logger, not a rescue).
+`Scheduler.recover()` (`scheduler.py:192-209`) stamps stranded wip
+cards with the canned `RECOVERY_ERROR` ("loop died with server
+shutdown"). When recovery moves a card, also log a warning naming
+the card id and that the cause is unknown — the canned message
+alone hides everything. (The real cause will now be in the log from
+goals 75/76 for future crashes.)
+
+### 4. Tests
+
+- A scheduler whose `_run_card` raises kills the thread and logs a
+  critical record with the card id (use a stub store / stub
+  loop_runner).
+- The recovery path logs a warning naming the recovered card.
+- Each wrapped consumer: a raising body produces a log record with
+  the subsystem name.
 
 ## Constraints
 
-- The hook must never itself raise (wrap its body defensively if
-  needed — a broken logger must not crash the process further).
-- No behavior changes beyond logging.
+- No behavior changes beyond logging and the recovery warning —
+  do not add auto-restart logic (out of scope; note it as future
+  work if you think it belongs).
+- Keep each wrapped body's existing per-item error handling intact.
 - Run the full test suite before completing.
 - Commit only when the goal is fully achieved and verified.
