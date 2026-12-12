@@ -50,6 +50,51 @@ DATA_DIR = os.path.join(
 #: Path of the default instance's settings file.
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
 
+#: Tool-usage guidance appended to every default review step's
+#: ``systemPrompt`` (goal: add tool-usage guidance to the review
+#: pipeline prompts). The review steps always supply a non-empty
+#: ``systemPrompt``, so the loop engine's ``DEFAULT_PROMPT`` (which
+#: carries this guidance) is never used by review agents; without the
+#: guidance reviewers fall back to grep/sed chains and fragmented
+#: reads. The text mirrors the chat prompt's guidance (goal 11) so the
+#: two stay consistent. Single source: ``ralphman/data/settings.json``
+#: holds byte-identical copies of the default step prompts (role text +
+#: this guidance); keep them in sync when editing (the settings file is
+#: the live override layer).
+REVIEW_TOOL_GUIDANCE = (
+    "\n"
+    "\n"
+    "Prefer the file tools over shell equivalents: `read_file` (with "
+    "start_line/end_line), `write_file`, and `edit_file` are bounded "
+    "and structured, unlike heredocs or `str.replace` scripts. For "
+    "locating code, use `search_file` with context lines instead of "
+    "grep/sed chains, e.g. "
+    "search_file(pattern=\"wireStream\", path=\"app.js\", "
+    "context_lines=15). Commit to one hypothesis per search: if 2-3 "
+    "searches for the same concept have not found it, stop searching "
+    "and read the likely region directly with `read_file`.\n"
+    "\n"
+    "The code tools support Python, JavaScript, and Go files; for "
+    "those, prefer the Tree-sitter code tools over text search: "
+    "`code_outline` to understand a file's structure (what "
+    "functions/classes it contains) instead of reading the whole "
+    "file; `code_find_def` to find where a symbol is defined; "
+    "`code_find_node` to find code by shape (long functions, bare "
+    "excepts); `code_symbol_at` to check what a line belongs to. To "
+    "edit a function or class, prefer `code_edit_node` over "
+    "`edit_file` - it addresses the whole definition, not exact "
+    "text; the order is `code_outline` (locate) -> `code_edit_node` "
+    "(edit) -> `code_symbol_at` (verify context). `search_file` and "
+    "`read_file` remain the fallback for other file types and plain "
+    "text search.\n"
+    "\n"
+    "Read whole regions, not fragments: when you have read "
+    "fragments of the same file or region more than once, read the "
+    "whole region in one `read_file(path, start_line, end_line)` "
+    "call instead of slicing it with repeated partial reads or "
+    "`sed -n` line ranges."
+)
+
 
 def instance_suffix(instance) -> str:
     """Return the file-name suffix for an instance, or '' for the default.
@@ -171,6 +216,7 @@ DEFAULTS = {
                 "ownership, layering, and public interfaces. Report "
                 "concrete problems with file references; do not restate "
                 "what the change does."
+                + REVIEW_TOOL_GUIDANCE
             ),
             "model": "",
             "maxIterations": 20,
@@ -184,6 +230,7 @@ DEFAULTS = {
                 "missing tests, and rule violations (never claim work "
                 "you did not run, keep changes inside the workspace). "
                 "Report concrete problems with file references."
+                + REVIEW_TOOL_GUIDANCE
             ),
             "model": "",
             "maxIterations": 20,

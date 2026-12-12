@@ -46,6 +46,29 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertIn("search_file", prompt)
         self.assertIn("2-3 searches", prompt)
 
+    def test_review_pipeline_defaults_carry_tool_guidance(self):
+        # The default review step prompts append the tool-usage
+        # guidance (goal: add tool-usage guidance to the review
+        # pipeline prompts): the review steps always supply a
+        # non-empty systemPrompt, so the loop's DEFAULT_PROMPT
+        # guidance never reaches them unless it is in the step text.
+        from settings.defaults import REVIEW_TOOL_GUIDANCE
+        pipeline = loop_settings.default_settings()["reviewPipeline"]
+        for step in pipeline:
+            prompt = step["systemPrompt"]
+            self.assertTrue(prompt.endswith(REVIEW_TOOL_GUIDANCE))
+            for name in ("code_outline", "code_symbol_at",
+                         "code_find_def", "code_find_node",
+                         "code_edit_node"):
+                self.assertIn(name, prompt)
+            self.assertIn("search_file", prompt)
+            self.assertIn("2-3 searches", prompt)
+            self.assertIn("whole region", prompt)
+        # The role-specific text is intact (appended, not replaced).
+        by_name = {step["name"]: step["systemPrompt"] for step in pipeline}
+        self.assertIn("architecture reviewer", by_name["architecture"])
+        self.assertIn("code reviewer", by_name["code"])
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)

@@ -1,48 +1,50 @@
-# Progress
+# Progress — Goal 12: tool-usage guidance in review pipeline prompts
 
-## Iteration 2 (2026-12-08)
+## Done
 
-### Done
+1. **Shared guidance constant** — `ralphman/settings/defaults.py` now
+   defines `REVIEW_TOOL_GUIDANCE`: the tool-usage guidance text
+   (prefer `search_file` with context lines over grep/sed chains;
+   Tree-sitter tools `code_outline` / `code_find_def` / `code_find_node`
+   / `code_symbol_at` / `code_edit_node`; commit to one hypothesis per
+   search — 2-3 searches then read the region; read whole regions, not
+   fragments). Text mirrors the chat prompt's guidance (goal 11) so the
+   two stay consistent.
+2. **Default review step prompts** — `DEFAULTS["reviewPipeline"]`
+   architecture and code steps now append `REVIEW_TOOL_GUIDANCE` to
+   their role-specific text (appended, not substituted).
+3. **Live settings file** — `ralphman/data/settings.json`
+   `reviewPipeline` copies updated to the new default prompts
+   (verified byte-identical to `defaults.py` per step). Note:
+   `ralphman/data/` is gitignored, so this change is not committed.
+4. **Consolidation prompt decision (explicit)** — `_CONSOLIDATION_PROMPT`
+   in `ralphman/coordinator/pipeline.py` deliberately gets **no** tool
+   guidance: the consolidation agent reads the progress record and
+   calls `propose_goal`; it never edits code. The decision is recorded
+   as a comment in `_run_consolidation`.
+5. **Single-source decision** — the settings.json copies are kept as
+   byte-identical copies of the defaults (the settings file is the live
+   override layer; goal 10's pattern for `chatSystemPrompt` was an
+   alias because that key is a single string). The duplication is
+   documented in the `REVIEW_TOOL_GUIDANCE` comment as a known sync
+   burden.
+6. **Tests** — `test_settings_defaults.py` gains
+   `test_review_pipeline_defaults_carry_tool_guidance`: every default
+   step's prompt ends with `REVIEW_TOOL_GUIDANCE`, names all five
+   code tools plus `search_file` / "2-3 searches" / "whole region",
+   and keeps its role text ("architecture reviewer" / "code reviewer").
 
-1. **Settings file copy (goal item 4)**: updated `ralphman/data/settings.json`
-   `chatSystemPrompt` in place to the new default text (chosen: update the
-   key rather than remove it, so the file keeps an explicit copy; the file
-   is gitignored runtime data, so the change lives on disk for the running
-   server and is not part of the commit).
+## Verification
 
-2. **Fixed the loop-side reflection failure**: `ralph/iteration.py` imports
-   `reflection_message` from `ralph/prompts.py` (a separate copy from
-   `shared/prompts.py`), which still had the old single-argument signature —
-   `tests/test_duplicate_flow` and `tests/test_duplicate_tools` failed with
-   `TypeError: reflection_message() got an unexpected keyword argument
-   'target'`. Updated `ralph/prompts.py` `reflection_message` to accept
-   `target: str | None = None` and interpolate a file-target hint (read the
-   whole region in one `read_file` call with the target path) when a target
-   is known. The loop's tool set has no Tree-sitter tools, so the hint
-   there names only `read_file` (unlike the shared/chat version, which also
-   names `code_outline` / `code_symbol_at`).
+- `python run_tests.py --python-only ralphman`: PASS — 102 modules,
+  1041 tests, 0 failures (includes `test_settings_parity`
+  ChannelParityTest, `test_settings_defaults`, `test_settings_validation`,
+  `test_settings_args`, `test_coordinator_rollup`,
+  `test_coordinator_recovery`).
+- settings.json ↔ defaults.py prompt parity checked with a script.
 
-3. **Full suite verified**: `python run_tests.py` — VERDICT: PASS,
-   161 modules / 2028 Python tests / 0 failures, JS 19 files / 0 failed.
-   (One earlier full run showed a single failure in
-   `ralphman/tests/test_data_dir_guardrail`; it passes in isolation and on
-   re-run of the full suite — flaky under parallel load, unrelated to this
-   change.)
+## Notes
 
-### Goal status
-
-All five goal items are complete:
-1. Tree-sitter tool guidance ported into the chat prompt default
-   (`ralphman/settings/defaults.py`).
-2. Fragmented-read rule added to the chat prompt.
-3. Chat-specific parts (tool inventory, chat_rename, title line) kept.
-4. `ralphman/data/settings.json` updated to the new text (documented above).
-5. Tool-aware reflection messages: `shared/prompts.py`
-   (`reflection_message` / `chat_reflection_message` + `target_hint`) and
-   `ralph/prompts.py` (`reflection_message`); callers
-   (`ralphman/chat_engine/turn.py`, `ralph/iteration.py`) pass the target
-   from the duplicate ladder's call metadata.
-
-Tests: prompt-content tests in `test_chat_engine_system.py` and
-`test_settings_defaults.py`; reflection test in
-`test_chat_engine_duplicates.py`; full suite passes.
+- `ralphman/tests/test_server_shutdown.py` fails to import
+  (`server_helpers` not on sys.path) when run standalone — pre-existing,
+  reproduces on a clean stash; the parallel runner discovers it fine.

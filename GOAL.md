@@ -1,82 +1,97 @@
-# Reword the chat system prompt: bring it in line with the loop prompt's tool guidance
+# Goal 12 — Add tool-usage guidance to the review pipeline prompts
 
-The chat system prompt (`chatSystemPrompt` setting / `CHAT_SYSTEM_PROMPT`
-default) is much thinner than the loop prompt (`shared/prompts.py`
-`DEFAULT_PROMPT`). It tells the model to prefer `search_file` over
-grep/sed chains and to stop after 2-3 searches for the same concept, but
-says nothing about the Tree-sitter code tools the chat assistant also
-has (`code_outline`, `code_symbol_at`, `code_find_def`, `code_find_node`,
-`code_edit_node`, `code_wrap_node`). Observed consequence: the assistant
-defaults to `run_command` + `sed` line-range slicing to read code,
-re-reading the same region fragment by fragment, instead of reading the
-whole region once or using the structural tools.
+## Problem
 
-Depends on the single-source goal (the reword edits one canonical copy,
-not two).
+The review pipeline's agents run through the same loop engine as the
+scheduler's goals, but their system prompts come from a different
+source and carry none of the tool-usage guidance the loop prompt has.
 
-## 1. Port the loop prompt's tool guidance
+Trace of where review pipeline prompts come from:
 
-Add to the chat prompt, adapted to the chat's tool set (the chat has the
-board/goal/feature tools and `chat_rename`, which the loop does not; the
-loop has `progress_update`, which the chat does not):
+1. **Review steps** — `settings["reviewPipeline"]` (settings file
+   `ralphman/data/settings.json`, default in
+   `ralphman/settings/defaults.py` `DEFAULTS["reviewPipeline"]`).
+   Each step has a `name` and a `systemPrompt`. Resolution goes
+   through `ralphman.settings.validation.resolve_review_pipeline`
+   (global layer only today; workspace/per-feature layers are
+   documented future work). The step's `systemPrompt` is passed as
+   `instructions` to the agent runner
+   (`ralphman/coordinator/pipeline.py` `_run_step` -> `_invoke_agent`).
+2. **Consolidation agent** — `_CONSOLIDATION_PROMPT`, a hardcoded
+   constant in `ralphman/coordinator/pipeline.py` (not settings).
+3. **Assembly** — the runner calls the loop engine
+   (`ralphman/loop/engine.py` `run_loop`), which builds the system
+   prompt via `ralphman/loop/context.py` `build_system_prompt`:
+   `base = (instructions or "").strip() or DEFAULT_PROMPT`, then
+   appends the guidance section (promptFiles, e.g. AGENTS.md), run
+   context, goal, and progress record.
 
-- Prefer the Tree-sitter code tools over text search for Python,
-  JavaScript, and Go files: `code_outline` to understand a file's
-  structure, `code_find_def` to locate a symbol, `code_find_node` to
-  find code by shape, `code_symbol_at` to check what a line belongs to.
-- Prefer `code_edit_node` over `edit_file` for whole-function/class
-  edits; the order is `code_outline` (locate) -> `code_edit_node` (edit)
-  -> `code_symbol_at` (verify).
-- Keep the existing `search_file`-over-grep guidance and the 2-3-search
-  rule.
+The consequence: because the review steps always supply a non-empty
+`systemPrompt`, the loop's `DEFAULT_PROMPT` (which contains the full
+Tree-sitter tool guidance: `code_outline`, `code_symbol_at`,
+`code_find_def`, `code_find_node`, `code_edit_node`, `code_wrap_node`,
+the prefer-structured-tools-over-shell rule, and the "commit to one
+hypothesis per search" rule) is **never used** by review agents. The
+reviewer prompts are one or two sentences with no tool guidance at
+all — so reviewers fall back to grep/sed chains and fragmented reads,
+the same pathology the chat prompt has (goal 11).
 
-## 2. Add the fragmented-read rule (the observed pathology)
+Note the settings file's `reviewPipeline` copies are currently
+byte-identical to the `defaults.py` copies, so both layers need the
+update (same duplication pattern as goal 10/11).
 
-Add an explicit rule for the slicing behavior: when the assistant has
-read fragments of the same file or region more than once, read the whole
-region in one `read_file(path, start_line, end_line)` call instead of
-slicing it with repeated partial reads. This is the rule whose absence
-produced the repeated `sed -n` slices in the incident that motivated
-this work.
+## Scope
 
-## 3. Keep the chat-specific parts
+1. **Update the default review step prompts** in
+   `ralphman/settings/defaults.py` (`DEFAULTS["reviewPipeline"]`):
+   append the tool-usage guidance to each step's `systemPrompt` —
+   the same guidance text goal 11 adds to the chat prompt (prefer
+   `search_file` with context lines over grep/sed chains; prefer the
+   Tree-sitter tools for Python files: `code_outline` to understand
+   structure, `code_find_def` to locate definitions, `code_find_node`
+   for shape searches, `code_symbol_at` for line context,
+   `code_edit_node` over `edit_file` for whole-definition edits;
+   commit to one hypothesis per search — after 2-3 searches for the
+   same concept, stop and read the likely region directly with
+   `read_file`; when fragments of the same region have been read more
+   than once, read the whole region in one `read_file` call instead
+   of slicing). Keep each step's role-specific text (architecture vs
+   code reviewer) intact; the tool guidance is appended, not
+   substituted.
+2. **Update the live settings file** `ralphman/data/settings.json`
+   `reviewPipeline` copies to match the new defaults (they are
+   currently identical copies; keep them in sync).
+3. **Consider the consolidation prompt** (`_CONSOLIDATION_PROMPT` in
+   `ralphman/coordinator/pipeline.py`): it runs with the same tool
+   set but its job is `propose_goal` calls, not code editing. Decide
+   whether it needs any tool guidance (likely minimal — it does not
+   read code — but the decision should be explicit, not accidental).
+4. **Single-source the review step prompts** if cheap: the
+   defaults.py copies and the settings.json copies are duplicated
+   text. If goal 10's consolidation pattern applies (one canonical
+   constant, settings file as override), apply it here too; otherwise
+   note the duplication as a known sync burden.
+5. **Tests**: update/extend the settings-defaults and pipeline tests
+   that assert on the review step prompts (e.g.
+   `ralphman/tests/test_settings_defaults.py`,
+   `ralphman/tests/coordinator_helpers.py` and the pipeline tests) so
+   they assert the guidance is present in each step's prompt. The
+   settings-parity test (`test_settings_parity.py` ChannelParityTest)
+   must keep passing — reviewPipeline is server-side only and must
+   not leak into the loop CLI settings.
 
-The existing chat-specific guidance stays: the tool inventory sentence
-(commands, files, board, loop runs), the `chat_rename` note, and the
-"current chat's title is provided in the system context" line. The
-reword adds to the prompt, it does not replace the chat-specific
-content with the loop's.
+## Out of scope
 
-## 4. Update the settings file copy
-
-The live `ralphman/data/settings.json` carries its own copy of the
-prompt (it was seeded from the old default). After the reword, update
-the settings file's `chatSystemPrompt` to the new text as well — or
-remove the key so the default applies — so the running server picks up
-the new guidance. Document which was chosen.
-
-## 5. Make the chat reflection message tool-aware (companion change)
-
-`shared/prompts.py` `chat_reflection_message` (and the loop's
-`reflection_message`) say "try a genuinely different action" without
-naming alternatives. When the blocked intent is a read/search on a
-file, the reflection should name the concrete better action: read the
-whole region in one `read_file` call, or use `code_outline` /
-`code_symbol_at`. The duplicate ladder already knows the target file
-and line range from the call arguments (`tools/intent/signature.py`);
-pass them into the message.
-
-## Tests
-
-- `test_settings_defaults.py` (or the context test) asserts the new
-  prompt text contains the Tree-sitter tool names and the
-  fragmented-read rule.
-- The empty-string fallback test still passes (the new text is the
-  default).
-- A reflection-message test: a blocked read intent on a file produces a
-  message naming `read_file` / `code_outline` and the target file.
-- Run the full suite before completing.
+- Changing `resolve_review_pipeline`'s layering (workspace/per-feature
+  overrides remain future work).
+- Changing the loop engine's `build_system_prompt` assembly order.
+- The chat prompt (goal 11) and the loop prompt (already has the
+  guidance).
 
 ## Dependencies
 
-Depends on the chat-prompt single-source goal (edit one canonical copy).
+- Goal 11 (chat prompt tool guidance) — the guidance text should be
+  consistent across chat and review prompts; ideally goal 11 factors
+  the guidance into a shared constant that this goal reuses.
+- Goal 10 (single-source pattern) — if the consolidation lands first,
+  follow the same pattern for the review step prompt duplication.

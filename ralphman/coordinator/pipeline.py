@@ -264,6 +264,12 @@ class PipelineMixin:
     def _run_consolidation(self, feature_id: str, run_id: int,
                            settings: dict, progress_store=None) -> str:
         """Run the consolidation agent; returns the agent result status."""
+        # Deliberate: no tool-usage guidance (goal: review pipeline
+        # prompts). The consolidation agent's job is reading the
+        # progress record and calling ``propose_goal`` — it never
+        # edits code — so the review steps' Tree-sitter/search
+        # guidance does not apply. The prompt already points at
+        # ``progress_update mode 'read'`` for the truncated record.
         step_id = self.store.create_pipeline_step(
             run_id, "consolidation", _CONSOLIDATION_PROMPT)
         sink = PipelineEventSink(
