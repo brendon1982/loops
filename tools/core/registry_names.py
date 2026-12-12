@@ -30,14 +30,25 @@ from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
                    EDIT_FILE_SPEC, SEARCH_FILE_SPEC]
 
-#: The Tree-sitter code tools. Registered in the loop
+#: The Tree-sitter code tools. The full set (including the write tools
+#: ``code_edit_node`` / ``code_wrap_node``) is registered in the loop
 #: registries (``tools/loop_registry.py``, ``tools/loop_registry_v2.py``)
-#: only — the agent building code needs them; the chat, review, and
-#: consolidation registries must never see them. ``ralph/`` (v1) imports
-#: ``tools/loop_registry.py``, so the v1 loop sees them too.
+#: and the chat registry — the agent building code needs them. The
+#: review and consolidation registries must never see the write tools;
+#: they get only the read-only subset (:data:`READONLY_CODE_TOOL_SPECS`).
+#: ``ralph/`` (v1) imports ``tools/loop_registry.py``, so the v1 loop
+#: sees them too.
 CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                    CODE_FIND_DEF_SPEC, CODE_FIND_NODE_SPEC,
                    CODE_EDIT_NODE_SPEC, CODE_WRAP_NODE_SPEC]
+
+#: The read-only Tree-sitter code tools: the four inspection tools the
+#: review and consolidation registries (``tools/review_registry.py``,
+#: ``tools/consolidation_registry.py``) offer. The write tools
+#: (``code_edit_node``, ``code_wrap_node``) stay excluded — reviewers
+#: do not modify the workspace through the code tools.
+READONLY_CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
+                            CODE_FIND_DEF_SPEC, CODE_FIND_NODE_SPEC]
 
 #: The code tool names, for dispatch/metadata routing and so the intent
 #: signatures in ``tools/intent.py`` stay in sync.

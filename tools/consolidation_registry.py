@@ -3,8 +3,9 @@
 The consolidation agent is the last stage of a review
 pipeline run: it reads the round's findings and decides which follow-up
 goals the feature needs. It gets the review registry's tool set (the
-four core tools — no board tools, no ``progress_update``) plus exactly
-one extra tool, ``propose_goal`` (``tools/propose_goal.py``), which
+read-only tools — no board tools, no ``progress_update``, no
+``write_file``/``edit_file``) plus exactly one extra tool,
+``propose_goal`` (``tools/propose_goal.py``), which
 records proposals into board.db. The agent never sees the board.
 
 The review registry (``tools/review_registry.py``) stays pure: this
@@ -24,7 +25,7 @@ from tools.propose_goal import TOOL_SPEC as PROPOSE_GOAL_SPEC
 from tools.review_registry import TOOLS as REVIEW_TOOLS
 
 #: The tools the consolidation agent offers to the model: the review
-#: registry's core tools plus ``propose_goal``.
+#: registry's read-only tools plus ``propose_goal``.
 TOOLS = list(REVIEW_TOOLS) + [PROPOSE_GOAL_SPEC]
 
 execute_tool = make_execute_tool(TOOLS)

@@ -70,15 +70,72 @@ class RegistrySplitTests(unittest.TestCase):
              "code_find_node", "code_edit_node", "code_wrap_node"]
         )
 
-    def test_review_registry_exposes_exactly_the_core_tools(self):
-        """The review registry is core tools only: no board
-        tools, no progress_update."""
+    def test_review_registry_exposes_readonly_tools_only(self):
+        """The review registry is the read-only tools: no board
+        tools, no progress_update, no write_file/edit_file, and only
+        the four read-only code tools (no code_edit_node/code_wrap_node)."""
         names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
         self.assertEqual(
             names,
-            ["run_command", "read_file", "write_file", "edit_file",
-             "search_file"]
+            ["run_command", "read_file", "search_file",
+             "code_outline", "code_symbol_at", "code_find_def",
+             "code_find_node"]
         )
+
+    def test_consolidation_registry_extends_the_review_tools(self):
+        """The consolidation registry is the review registry's tool set
+        plus ``propose_goal`` — it inherits the read-only change."""
+        from tools.consolidation_registry import TOOLS as CONSOLIDATION_TOOLS
+
+        names = [spec["function"]["name"] for spec in CONSOLIDATION_TOOLS]
+        self.assertEqual(
+            names,
+            ["run_command", "read_file", "search_file",
+             "code_outline", "code_symbol_at", "code_find_def",
+             "code_find_node", "propose_goal"]
+        )
+
+    def test_write_tools_not_visible_in_review_registry(self):
+        """write_file, edit_file, and the write code tools are unknown
+        in the review registry even though the dispatch branches exist."""
+        for name in ("write_file", "edit_file",
+                     "code_edit_node", "code_wrap_node"):
+            outcome = self._dispatch(review_execute_tool, name, {})
+            self.assertIn("error: unknown tool", outcome.result)
+            self.assertEqual(outcome.metadata["tool"], name)
+
+    def test_readonly_code_tools_dispatch_in_review_registry(self):
+        """Each read-only code tool executes through the review
+        registry's execute_tool."""
+        (self.workspace / "sample.py").write_text(
+            "class SchedulerService:\n"
+            "    def run(self):\n"
+            "        return 1\n"
+            "\n"
+            "\n"
+            "def helper():\n"
+            "    return 2\n",
+            encoding="utf-8",
+        )
+        outcome = self._dispatch(
+            review_execute_tool, "code_outline", {"path": "sample.py"})
+        self.assertIn("SchedulerService", outcome.result)
+        self.assertIn("helper", outcome.result)
+
+        outcome = self._dispatch(
+            review_execute_tool, "code_symbol_at",
+            {"path": "sample.py", "line": 7})
+        self.assertIn("helper", outcome.result)
+
+        outcome = self._dispatch(
+            review_execute_tool, "code_find_def", {"name": "helper"})
+        self.assertIn("sample.py", outcome.result)
+
+        outcome = self._dispatch(
+            review_execute_tool, "code_find_node",
+            {"kind": "bare_except"})
+        self.assertIsInstance(outcome.result, str)
+        self.assertEqual(outcome.metadata["tool"], "code_find_node")
 
     def test_review_registry_does_not_share_the_tools_list_object(self):
         self.assertIsNot(TOOLS, REVIEW_TOOLS)

@@ -77,6 +77,7 @@ from tools.core.registry_names import FEATURE_CARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
 from tools.core.registry_names import GOAL_CARD_TOOLS
 from tools.core.registry_names import PROGRESS_UPDATE_TOOL_SPEC
+from tools.core.registry_names import READONLY_CODE_TOOL_SPECS
 
 __all__ = [
     "BOARD_TOOLS",
@@ -88,6 +89,7 @@ __all__ = [
     "FEATURE_TOOLS",
     "GOAL_CARD_TOOLS",
     "PROGRESS_UPDATE_TOOL_SPEC",
+    "READONLY_CODE_TOOL_SPECS",
     "ToolOutcome",
     "make_execute_tool",
     "make_tool_metadata",

@@ -1,43 +1,30 @@
 # Progress
 
-## Done
+## Goal: Read-only Tree-sitter code tools for the review registry — DONE
 
-1. **Log record added** (`ralphman/coordinator/publishing.py`):
-   - Added `import logging` and `logger = logging.getLogger("ralphman.coordinator")`
-     (the logger name the sibling modules `core.py` / `feature_state.py` already use).
-   - `publish_reviewable`: kept the swallow and control flow; added
-     `logger.warning(..., exc_info=True)` naming the feature id and card id.
-   - `publish_pipeline`: added `logger.debug(..., exc_info=True)` naming the
-     feature id and event type (deliberate best-effort fallback → debug per AGENTS.md).
-   - `publish_interrupted` (same bare-swallow pattern in the module): added a
-     debug record naming the feature id.
-2. **Docstring corrected**: `publish_reviewable` no longer claims the
-   housekeeping sweep / crash recovery let the user re-trigger the round.
-   It now states plainly that a failed publish strands the feature in
-   `reviewing` with no pipeline queued, that the failure is logged at
-   warning level, and that re-triggering is a deliberate operator action
-   (the `feature_rerun_pipeline` chat tool, once it exists) — never
-   automatic. Sibling docstrings did not repeat the false claim.
-3. **Tests** (`ralphman/tests/test_coordinator_publishing.py`, new, 115 lines):
-   - `test_publish_reviewable_logs_warning_on_failure` — breaks the durable
-     publish (throwaway log whose `publish` raises), asserts no raise and a
-     WARNING record on `ralphman.coordinator` mentioning the feature id.
-   - `test_publish_pipeline_logs_debug_on_failure` /
-     `test_publish_event_row_logs_debug_on_failure` — same for the sibling
-     helpers at DEBUG level.
-   - The break covers every `events_log` module twin (package-qualified vs
-     top-level) and both `board_api` shapes (package vs flat module), so the
-     test passes under both the sequential and parallel runner conventions.
+- `tools/review_registry.py`: `TOOLS` is now `[run_command, read_file,
+  search_file] + READONLY_CODE_TOOL_SPECS` (code_outline, code_symbol_at,
+  code_find_def, code_find_node). `write_file`/`edit_file` removed;
+  `code_edit_node`/`code_wrap_node` excluded. Module docstring updated.
+- `tools/core/registry_names.py`: added `READONLY_CODE_TOOL_SPECS` (the
+  four read tools); updated the `CODE_TOOL_SPECS` comment so the boundary
+  is explicit (write tools stay excluded from review/consolidation).
+- `tools/core/__init__.py`: re-exports `READONLY_CODE_TOOL_SPECS`.
+- `tools/consolidation_registry.py`: inherits the change via
+  `REVIEW_TOOLS` (confirmed intended); docstring/comment updated.
+- Dispatch/metadata routing in `tools/core/` needed no changes (the
+  `code_*` branches are registry-agnostic; `registered` gating keeps
+  unregistered tools unknown). `tools/intent/signature.py` needs no
+  changes: code tools fall through to the canonical-args hash in
+  `operation_key` (same as the loop registries already do).
+- Tests in `tools/test_tools_registries.py`: exact tool-name set for
+  review (read-only set), exact set for consolidation (review +
+  propose_goal), write tools unknown in review registry, and a dispatch
+  smoke test running all four read-only code tools through the review
+  registry's `execute_tool`.
 
 ## Verification
 
-- `python -m unittest tests.test_coordinator_publishing` (from `ralphman/`): OK
-- `python -m unittest discover -s ralphman/tests -t ralphman/tests -p test_coordinator_publishing.py` (parallel-runner convention): OK
-- Existing coordinator tests (recovery/rollup/api/scheduling): 39 tests OK
-- Full suite `python run_tests_parallel.py`: PASS — 156 modules, 1983 tests, 0 failures
-- File sizes: publishing.py 125 lines, test file 115 lines (both < 500)
-
-## Notes
-
-- No changes to recovery, housekeeping, or re-trigger logic — logging and
-  documentation only, per the goal constraints.
+- `python -m unittest tools.test_tools_registries` — 14 tests OK.
+- `python run_tests.py --python-only` — full suite PASS (156 modules,
+  1986 tests, 0 failures).
