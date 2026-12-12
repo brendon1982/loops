@@ -1,46 +1,22 @@
-# PROGRESS
+# Progress
 
-## Goal: Split tools/core.py — COMPLETE
+## Iteration: Create AGENTS.md
 
-`tools/core.py` (827 lines) was split into the `tools/core/` package.
-Pure refactor: no behavior or API changes; `from tools.core import ...`
-keeps working via re-exports in `tools/core/__init__.py`.
+- Skimmed `PROMPT.md` and `shared/prompts.py` to ensure AGENTS.md complements
+  rather than duplicates the base prompt (tool usage, work loop, promise
+  markers, progress record are left to the base prompt).
+- Wrote root-level `AGENTS.md` (~55 lines, well under the ~120-line cap) with
+  bulleted sections covering:
+  1. File size limit (500-line cap for new Python files, split-when-editing
+     guidance, grandfathered allowlist noted, goal 11 enforcement test).
+  2. Pure-refactor discipline (no behavior/API changes, test count unchanged,
+     nothing skipped/deleted, all tests pass).
+  3. Test discipline (narrowest test first, full suite before completing,
+     never weaken assertions).
+  4. Commit hygiene (commit only when done and verified, concise message,
+     never push).
+- Documentation only; no code changes.
 
-### New modules (all under 500 lines)
+## Next step
 
-- `tools/core/__init__.py` (90) — package docstring (design notes moved
-  from the old module docstring) + re-exports of every public name.
-- `tools/core/outcome.py` (23) — the `ToolOutcome` dataclass.
-- `tools/core/registry_names.py` (100) — spec aliases
-  (`CORE_TOOL_SPECS`, `PROGRESS_UPDATE_TOOL_SPEC`,
-  `CHAT_RENAME_TOOL_SPEC`) and tool-name sets (`BOARD_TOOLS`,
-  `FEATURE_TOOLS`, `GOAL_CARD_TOOLS`, `FEATURE_CARD_TOOLS`).
-- `tools/core/board_dispatch.py` (171) — `_BOARD_CORE_DISPATCH`,
-  `_FEATURE_DISPATCH`, `_board_dispatch_with_limits`, `_board_label`,
-  `_feature_label`.
-- `tools/core/dispatch.py` (423) — `make_execute_tool()`.
-- `tools/core/metadata.py` (103) — `make_tool_metadata()`.
-
-### Other changes
-
-- Deleted `tools/core.py`.
-- `tools/intent.py`: updated two doc comments pointing at
-  `tools/core.py::GOAL_CARD_TOOLS` / `::FEATURE_CARD_TOOLS` to
-  `tools/core/registry_names.py::...`.
-- Dropped dead code that had no references anywhere: the unused
-  `_resolve_workspace_path()` helper and unused spec re-exports
-  (`PROPOSE_GOAL_SPEC`, `GOAL_CORE_TOOL_SPECS`,
-  `BOARD_INSIGHT_TOOL_SPECS`, `GOAL_LINK_TOOL_SPECS`,
-  `GOAL_COMMENT_TOOL_SPECS`, `BOARD_QUERY_TOOL_SPECS`,
-  `BOARD_SEARCH_TOOL_SPECS`, `GOAL_TAG_TOOL_SPECS`,
-  `GOAL_WATCH_TOOL_SPECS`, `FEATURE_TOOL_SPECS`,
-  `FEATURE_PIPELINE_TOOL_SPECS`, `FEATURE_WATCH_TOOL_SPECS`).
-  Registries import these specs directly from their own modules.
-- Docstring references to `tools/core.py` in other tool modules left
-  unchanged (still accurate: the package lives at `tools/core/`).
-
-### Verification
-
-- `python -m unittest discover -s tools -t . -p "test_*.py"`: 547 tests, OK.
-- `python run_tests.py`: VERDICT PASS — 86 modules, 1524 tests, 0 failures.
-- No module in `tools/core/` exceeds 500 lines (max: dispatch.py, 423).
+- Commit the change and complete the goal.
