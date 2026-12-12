@@ -106,7 +106,8 @@ def evaluate_call(state: DuplicateState | None, *,
     return DuplicateDecision(ACTION_RUN)
 
 
-def command_key(name: str, arguments: dict) -> str:
+def command_key(name: str, arguments: dict,
+                shell_kind: str = "cmd") -> str:
     """Duplicate-detection key for one tool call.
 
     `run_command` uses the semantic intent signature, so commands that
@@ -114,5 +115,7 @@ def command_key(name: str, arguments: dict) -> str:
     structured file tools use an exact hash of the canonical arguments,
     so distinct operations (different line ranges, content, or edit
     hunks) are never treated as duplicates of each other.
+
+    ``shell_kind`` selects the shell parser for ``run_command`` keys.
     """
-    return operation_key(name, arguments)
+    return operation_key(name, arguments, shell_kind=shell_kind)

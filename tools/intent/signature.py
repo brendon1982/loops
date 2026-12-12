@@ -10,7 +10,8 @@ from tools.intent.cards import feature_intent
 from tools.intent.shell import shell_intent
 
 
-def intent_signature(name: str, arguments: dict) -> str:
+def intent_signature(name: str, arguments: dict,
+                     shell_kind: str = "cmd") -> str:
     """Build the intent signature for one tool call.
 
     Falls back to the tool name plus a normalised command prefix when the
@@ -28,7 +29,7 @@ def intent_signature(name: str, arguments: dict) -> str:
         return f"search:{_norm_path(path) or '*'}:{pattern}"
     if name == "run_command":
         command = str(arguments.get("command", "")).strip()
-        return shell_intent(command)
+        return shell_intent(command, shell_kind=shell_kind)
     if name.startswith("board_") or name.startswith("goal_"):
         return board_intent(name, arguments)
     if name.startswith("feature_") or name == "pipeline_events":
@@ -56,7 +57,8 @@ def canonical_json(arguments: dict) -> str:
 _LADDER_EXEMPT_TOOLS = frozenset({"progress_update"})
 
 
-def operation_key(name: str, arguments: dict) -> str | None:
+def operation_key(name: str, arguments: dict,
+                  shell_kind: str = "cmd") -> str | None:
     """Duplicate-detection key for one tool call.
 
     `run_command` uses the semantic intent signature, so commands that
@@ -76,7 +78,7 @@ def operation_key(name: str, arguments: dict) -> str | None:
             or name.startswith("board_") \
             or name.startswith("goal_") \
             or name.startswith("feature_") or name == "pipeline_events":
-        return intent_signature(name, arguments)
+        return intent_signature(name, arguments, shell_kind=shell_kind)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
     return f"{name}:{digest[:16]}"
 

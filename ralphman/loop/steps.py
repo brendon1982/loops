@@ -220,7 +220,8 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                 command = ""
                 key = None
             else:
-                key = command_key(name, arguments)
+                key = command_key(name, arguments,
+                                  shell_kind=state.shell_kind)
                 decision_state = (duplicate_states.get(key)
                                   if key is not None else None)
                 decision = evaluate_call(decision_state,

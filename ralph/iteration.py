@@ -196,7 +196,8 @@ def run_iteration(
                         command = ""
                         key = None
                     else:
-                        key = command_key(name, arguments)
+                        key = command_key(name, arguments,
+                                          shell_kind=shell_kind)
                         state = duplicate_states.get(key) if key is not None else None
                         decision = evaluate_call(state, thresholds=thresholds)
                         if decision.action in (ACTION_BLOCK, ACTION_STOP):

@@ -217,7 +217,7 @@ class ShellIntentTests(unittest.TestCase):
         "`&&`-packed commands classify every segment, not just the head."""
         self.assertEqual(
             shell_intent("cat GOAL.md && ls tests"),
-            "read:GOAL.md+read:ls",
+            "read:GOAL.md+read:tests",
         )
         self.assertEqual(
             shell_intent("pytest tests && git status"),
@@ -244,6 +244,15 @@ class ShellIntentTests(unittest.TestCase):
             shell_intent("cat GOAL.md ; ls"),
             "read:GOAL.md+read:ls",
         )
+
+    def test_ls_without_args_keys_on_program(self):
+        # ``ls`` with no arguments keys on the program name.
+        self.assertEqual(shell_intent("ls"), "read:ls")
+
+    def test_ls_with_dir_arg_keys_on_dir(self):
+        # ``ls tests`` keys on the directory argument (the text parser
+        # and the Tree-sitter parser agree on this).
+        self.assertEqual(shell_intent("ls tests"), "read:tests")
 
     def test_separator_inside_quotes_does_not_split(self):
         self.assertEqual(shell_intent("echo \"a && b\" > f.txt"), "append:f.txt")

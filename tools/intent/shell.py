@@ -116,10 +116,13 @@ def _classify_shell(tokens: list[str]) -> tuple[str, str]:
     # `python -c "..."` / `node -e "..."`: the primary target is the first
     # file path mentioned inside the inline script.
     if program in {"python", "python3", "node"} and rest and rest[0] in {"-c", "-e"}:
-        script = rest[1] if len(rest) > 1 else ""
+        script = " ".join(rest[1:])
         match = re.search(r"[\w./\\-]+\.[A-Za-z][\w]*", script)
-        target = match.group(0).replace("\\", "/") if match else ""
-        return "read", target or program
+        if match:
+            return "read", match.group(0).replace("\\", "/")
+        # No file path in the inline script: key on the program alone
+        # (``read:python``) so slices of inline scripts collapse.
+        return "read", program
 
     if program in _READ_COMMANDS:
         target = _first_path(rest)
@@ -154,6 +157,14 @@ def _classify_shell(tokens: list[str]) -> tuple[str, str]:
 
     if program in {"ls", "dir", "find", "grep", "rg", "tree", "wc", "stat", "file"}:
         target = _first_path(rest)
+        if not target:
+            # No path argument: the first non-flag argument is the
+            # search pattern (``grep hello``) — key on it so that
+            # ``grep hello`` and ``grep world`` differ.
+            target = next(
+                (t.strip("\"'") for t in rest if not t.startswith("-")),
+                program,
+            )
         return "read", target or program
 
     if program in _TEST_RUNNERS:
@@ -302,17 +313,81 @@ def _normalise_prefix(command: str) -> str:
     return prefix or command
 
 
-def shell_intent(command: str) -> str:
+def _ts_intent(command: str, shell_kind: str) -> str | None:
+    """Tree-sitter intent key for posix/powershell, or None to fall back.
+
+    Returns ``None`` when the grammar package is unavailable (the
+    caller falls back to the text-based parser). Returns the prefix
+    key when the parse produces ERROR/MISSING nodes.
+    """
+    try:
+        from tools.intent.shell_parser import (
+            parse_shell_command,
+            segments_from_tree,
+        )
+        parsed = parse_shell_command(command, shell_kind)
+    except ImportError:
+        return None
+    if parsed is None:
+        return None
+    segments = segments_from_tree(parsed[1], shell_kind)
+    if segments is None:
+        # Unparseable command: prefix key, not a crash.
+        return f"other:{_normalise_prefix(command)}"
+    return _segments_key(command, segments)
+
+
+def _segments_key(command: str,
+                  segments: list[tuple[list[str], str]]) -> str:
+    """Build the ``<kind>:<target>`` key from CST segments.
+
+    Each segment is ``(tokens, redirect_target)``. A leading ``cd``
+    segment is dropped (the tool pins cwd anyway). Redirection targets
+    classify as ``append``. Signatures are sorted and joined with ``+``
+    so segment order does not affect the key. When nothing is
+    classifiable, the key falls back to the normalised prefix.
+    """
+    if len(segments) > 1:
+        while segments and segments[0][0][:1] == ["cd"]:
+            segments = segments[1:]
+    classified: list[tuple[str, str]] = []
+    for tokens, redirect in segments:
+        if not tokens:
+            continue
+        if tokens[0] == "cd":
+            continue
+        kind, target = _classify_shell(tokens)
+        if redirect:
+            kind, target = "append", redirect
+        if not target:
+            continue
+        classified.append((kind, target))
+    if not classified:
+        return f"other:{_normalise_prefix(command)}"
+    signatures = [f"{kind}:{target}" for kind, target in classified]
+    if len(signatures) == 1:
+        return signatures[0]
+    return "+".join(sorted(signatures))
+
+
+def shell_intent(command: str, shell_kind: str = "cmd") -> str:
     """Parse a shell command into ``<kind>:<target>``.
 
-    Chained commands (``&&``, ``||``, ``;`` outside quotes) are split
-    into segments; each is classified and the signatures are sorted and
-    joined with ``+`` so chain order does not affect the key. A leading
-    ``cd <path>`` segment is stripped first. When no segment yields a
-    real target (everything is unparseable), the key falls back to the
-    normalised prefix of the whole command, as before.
+    ``shell_kind`` selects the parser: ``posix``/``powershell`` use the
+    Tree-sitter grammars (via ``tools.intent.shell_parser``) and key on
+    ALL pipeline and chain segments; ``cmd`` uses the text-based parser
+    below. Chained commands (``&&``, ``||``, ``;`` outside quotes) are
+    split into segments; each is classified and the signatures are
+    sorted and joined with ``+`` so chain order does not affect the key.
+    A leading ``cd <path>`` segment is stripped first. When no segment
+    yields a real target (everything is unparseable), the key falls back
+    to the normalised prefix of the whole command, as before.
     """
     command = command.strip()
+    if shell_kind in {"posix", "powershell"}:
+        ts_key = _ts_intent(command, shell_kind)
+        if ts_key is not None:
+            return ts_key
     segments = _split_chain(command)
     if not segments:
         return f"other:{_normalise_prefix(command)}"

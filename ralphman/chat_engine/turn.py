@@ -250,7 +250,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         label = tool_metadata(name, arguments).get("label", name)
                     except Exception:  # noqa: BLE001 - label is cosmetic
                         label = name
-                    key = command_key(name, arguments)
+                    key = command_key(name, arguments,
+                                      shell_kind=shell_kind)
                     state = duplicate_states.get(key)
                     decision = evaluate_call(state, thresholds=thresholds)
                     if decision.action in (ACTION_BLOCK, ACTION_STOP):

@@ -110,7 +110,8 @@ def evaluate_call(state: DuplicateState | None, *,
     return DuplicateDecision(ACTION_RUN)
 
 
-def command_key(name: str, arguments: dict) -> str | None:
+def command_key(name: str, arguments: dict,
+                shell_kind: str = "cmd") -> str | None:
     """Duplicate-detection key for one tool call.
 
     `run_command` uses the semantic intent signature, so commands that
@@ -122,5 +123,9 @@ def command_key(name: str, arguments: dict) -> str | None:
     Returns ``None`` for tools exempt from the ladder (see
     ``tools/intent.py::_LADDER_EXEMPT_TOOLS``): the caller must skip
     duplicate bookkeeping for those.
+
+    ``shell_kind`` selects the shell parser for ``run_command`` keys
+    (``posix``/``powershell`` use Tree-sitter; ``cmd`` uses the
+    text-based parser).
     """
-    return operation_key(name, arguments)
+    return operation_key(name, arguments, shell_kind=shell_kind)
