@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The feature coordinator: drives the feature lifecycle (goal 14).
+"""The :class:`Coordinator` class: the feature lifecycle brain.
 
 The coordinator is the brain of the feature-level work — a sibling of
 the goal scheduler (:mod:`ralphman.scheduler`), not a rewrite of it.
@@ -101,47 +101,51 @@ Goal 33 adds the replay capability around that degradation:
 
 from __future__ import annotations
 
-import os
+import sys
 import threading
-import time
 
 try:
     from ralphman import board as board_module
     from ralphman import events_log
-    from ralphman.agent.runner import run_agent
     from ralphman.agent.sinks import PipelineEventSink
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
     import events_log
-    from agent.runner import run_agent
     from agent.sinks import PipelineEventSink
 
-try:
-    from ralphman import board_api as board_api_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board_api as board_api_module
+from .constants import (
+    GOAL_TEXT_TEMPLATE,
+    RECOVERY_ERROR,
+    REFRESH_INTERVAL,
+    STOP_GRACE_TIMEOUT,
+)
+from .defaults import (
+    _build_loop_settings,
+    _consolidation_registry,
+    _default_agent_runner,
+    _default_settings,
+    _default_workspace,
+    _max_pipeline_rounds,
+    _resolve_pipeline,
+    _review_registry,
+)
+from .publishing import (
+    publish_event_row,
+    publish_interrupted,
+    publish_pipeline,
+    publish_reviewable,
+)
 
-#: How long the coordinator's housekeeping thread sleeps between
-#: attention-flag refreshes.
-REFRESH_INTERVAL = 2.0
-
-#: Bounded drain grace period (seconds, goal 35): the housekeeping
-#: thread checks the stop event between sweeps, so a well-behaved
-#: thread exits within one refresh interval. A thread still alive after
-#: the grace period is abandoned (logged) instead of blocking shutdown
-#: forever.
-STOP_GRACE_TIMEOUT = 5.0
-
-#: Error text used by :meth:`Coordinator.recover` for stale runs.
-RECOVERY_ERROR = "pipeline run died with server shutdown"
-
-#: The durable event type published for every stale run recovered at
-#: startup (goal 33, Option A): the UI/agent sees what happened and a
-#: re-run is one action away. The round is never auto-re-queued.
-PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
-
-#: The goal text template for materialized proposals.
-GOAL_TEXT_TEMPLATE = "{title}\n\n{body}\n\nRationale: {rationale}"
+#: The consolidation agent's system prompt (the review registry plus
+#: ``propose_goal``; the agent never sees the board).
+_CONSOLIDATION_PROMPT = (
+    "You are the consolidation agent for a feature review pipeline. "
+    "The review steps have finished; their findings are in the "
+    "workspace. Decide which concrete follow-up goals the feature "
+    "needs and record each one with the propose_goal tool (title, "
+    "body, rationale). Call propose_goal zero times when the round "
+    "is clean. Do not restate the findings; propose goals."
+)
 
 
 class Coordinator:
@@ -164,7 +168,7 @@ class Coordinator:
 
     def __init__(self, store, *, agent_runner=None,
                  settings_provider=None, board_path: str = None,
-                 workspace=None, refresh_interval: float = REFRESH_INTERVAL,
+                 workspace=None, refresh_interval: float = None,
                  cancel_event: threading.Event = None,
                  watch_sweep=None):
         self.store = store
@@ -177,7 +181,7 @@ class Coordinator:
         self._settings_provider = settings_provider or _default_settings
         self._board_path = board_path
         self._workspace = workspace
-        self._refresh_interval = refresh_interval
+        self._refresh_interval = refresh_interval or REFRESH_INTERVAL
         self._cancel_event = cancel_event or threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -305,7 +309,7 @@ class Coordinator:
             for run in stale:
                 self.store.finish_pipeline_run(
                     run["id"], "failed", outcome=RECOVERY_ERROR)
-                self._publish_interrupted(feature_id, run)
+                publish_interrupted(feature_id, run)
             self.store.update_feature(feature_id, needs_attention=1)
             self._note_attention(feature_id, RECOVERY_ERROR)
             recovered.append(feature_id)
@@ -323,62 +327,7 @@ class Coordinator:
         except Exception:  # noqa: BLE001 - hygiene is best-effort
             pass
 
-    def _publish_interrupted(self, feature_id: str, run: dict) -> None:
-        """Publish the durable ``pipeline.interrupted`` event (goal 33).
-
-        The event rides the feature's channel (the UI reconciles from
-        the feature view) and the board channel (wrapped as
-        ``{type, data}``, the ``scheduler_status`` convention), so the
-        board view sees the interruption without a second
-        subscription. Best-effort: recovery must never die because the
-        publish hiccuped.
-        """
-        payload = {
-            "type": PIPELINE_INTERRUPTED_EVENT,
-            "featureId": feature_id,
-            "runId": run["id"],
-            "round": run.get("round"),
-            "outcome": RECOVERY_ERROR,
-        }
-        try:
-            # Publish directly on the durable log (the feature channel
-            # plus the board channel, the ``{type, data}``
-            # convention). Deliberately NOT via
-            # ``board_api._publish_pipeline``: the board_api module may
-            # be a distinct import object whose default log differs
-            # from the coordinator's ``events_log`` (goal 33), and the
-            # durable row is the point of the event.
-            events_log.publish(
-                events_log.FEATURE_CHANNEL_PREFIX + feature_id,
-                PIPELINE_INTERRUPTED_EVENT, payload)
-            events_log.publish(
-                events_log.BOARD_CHANNEL, PIPELINE_INTERRUPTED_EVENT,
-                {"type": PIPELINE_INTERRUPTED_EVENT,
-                 "data": payload})
-        except Exception:  # noqa: BLE001 - recovery never dies here
-            pass
-
     # -- scheduler hooks (cheap; called inline on the scheduler thread) --------
-
-    def _publish_reviewable(self, feature_id: str, card: dict) -> None:
-        """Publish the ``feature.reviewable`` handoff event (goal 32).
-
-        Best-effort: the durable publish is the handoff to the
-        pipeline consumer; when it fails the feature stays
-        ``reviewing`` and the user can re-trigger the round (the
-        housekeeping sweep and crash recovery both see a stale
-        ``reviewing`` feature). The hook must never raise into the
-        scheduler.
-        """
-        try:
-            events_log.publish(
-                events_log.FEATURE_REVIEWABLE_TOPIC,
-                events_log.FEATURE_REVIEWABLE_TOPIC,
-                {"type": events_log.FEATURE_REVIEWABLE_TOPIC,
-                 "featureId": feature_id,
-                 "cardId": card.get("id")})
-        except Exception:  # noqa: BLE001 - the hook must not raise
-            pass
 
     def on_card_done(self, card: dict) -> None:
         """Rollup detection after a goal card reached ``done``.
@@ -403,7 +352,7 @@ class Coordinator:
         total = rollup["total"]
         if total > 0 and rollup["done"] == total:
             self.set_feature_status(feature_id, "reviewing")
-            self._publish_reviewable(feature_id, card)
+            publish_reviewable(feature_id, card)
 
     def on_card_failed(self, card: dict) -> None:
         """Flag the card's feature ``attention`` after a failure.
@@ -590,7 +539,7 @@ class Coordinator:
             self._current_feature_id = feature_id
             self._current_run_id = run_id
             self._current_round = round_number
-        self._publish_pipeline("pipeline_run_started", feature_id, {
+        publish_pipeline("pipeline_run_started", feature_id, {
             "featureId": feature_id, "runId": run_id,
             "round": round_number, "status": "running"})
         try:
@@ -611,7 +560,7 @@ class Coordinator:
             return None
         run = self.store.get_pipeline_run(run_id)
         run["outcome"] = outcome
-        self._publish_pipeline("pipeline_run_finished", feature_id, {
+        publish_pipeline("pipeline_run_finished", feature_id, {
             "featureId": feature_id, "runId": run_id,
             "round": round_number, "status": run["status"],
             "outcome": run["outcome"]})
@@ -703,7 +652,7 @@ class Coordinator:
             run_id, step.get("name", "review"), step.get("systemPrompt", ""))
         sink = PipelineEventSink(
             self._board_db_path(), run_id, step_id,
-            on_event=lambda row: self._publish_event_row(
+            on_event=lambda row: publish_event_row(
                 feature_id, run_id, row))
         goal_text = self._review_goal_text(feature_id, run_id, step)
         result = self._invoke_agent(
@@ -724,7 +673,7 @@ class Coordinator:
             tokens=getattr(result, "tokens", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
-        self._publish_pipeline("pipeline_step_finished", feature_id, {
+        publish_pipeline("pipeline_step_finished", feature_id, {
             "featureId": feature_id, "runId": run_id, "stepId": step_id,
             "name": step.get("name", "review"), "status": result.status,
             "error": result.error or None})
@@ -737,7 +686,7 @@ class Coordinator:
             run_id, "consolidation", _CONSOLIDATION_PROMPT)
         sink = PipelineEventSink(
             self._board_db_path(), run_id, step_id,
-            on_event=lambda row: self._publish_event_row(
+            on_event=lambda row: publish_event_row(
                 feature_id, run_id, row))
         # Bind the propose_goal context for the duration of the run.
         self._proposal_context = (feature_id, run_id)
@@ -761,7 +710,7 @@ class Coordinator:
             tokens=getattr(result, "tokens", None),
             steps=getattr(result, "steps", None),
             error=result.error or None)
-        self._publish_pipeline("pipeline_step_finished", feature_id, {
+        publish_pipeline("pipeline_step_finished", feature_id, {
             "featureId": feature_id, "runId": run_id, "stepId": step_id,
             "name": "consolidation", "status": result.status,
             "error": result.error or None})
@@ -799,7 +748,7 @@ class Coordinator:
                 feature_id=feature_id)
             self.store.mark_proposal_materialized(proposal["id"],
                                                   card["id"])
-            self._publish_pipeline("proposal_materialized", feature_id, {
+            publish_pipeline("proposal_materialized", feature_id, {
                 "featureId": feature_id, "proposalId": proposal["id"],
                 "cardId": card["id"], "title": proposal["title"]})
 
@@ -863,35 +812,19 @@ class Coordinator:
                           payload: dict) -> None:
         """Publish one pipeline event on the feature's SSE channel.
 
-        Best-effort: a pipeline run must never die because the event
-        bus hiccuped (the UI reconciles from the paged endpoints and
-        the board refresh regardless).
+        Thin wrapper over :func:`.publishing.publish_pipeline` kept so
+        instance-level monkeypatching (tests) keeps working.
         """
-        try:
-            board_api_module._publish_pipeline(feature_id, event_type,
-                                               payload)
-        except Exception:  # noqa: BLE001 - publishing is best-effort
-            pass
+        publish_pipeline(feature_id, event_type, payload)
 
     def _publish_event_row(self, feature_id: str, run_id: int,
                            row: dict) -> None:
         """Publish one raw ``pipeline_events`` row for live transcripts.
 
-        The row dict comes from the sink's ``on_event`` callback; the
-        payload carries the camelCase shape the board UI reads
-        (``stepId``, ``seq``, ``kind``, ``payload``, ``iteration``).
+        Thin wrapper over :func:`.publishing.publish_event_row` kept so
+        instance-level monkeypatching (tests) keeps working.
         """
-        self._publish_pipeline("pipeline_event", feature_id, {
-            "featureId": feature_id,
-            "runId": run_id,
-            "stepId": row.get("step_id"),
-            "seq": row.get("seq"),
-            "iteration": row.get("iteration"),
-            "kind": row.get("kind"),
-            "step": row.get("step"),
-            "payload": row.get("payload"),
-            "created": row.get("created"),
-        })
+        publish_event_row(feature_id, run_id, row)
 
     def _flag_failed_run(self, feature_id: str, run_status: str,
                          note: str) -> None:
@@ -926,112 +859,3 @@ class Coordinator:
         note_line = "%s %s" % (marker, note)
         updated = ("%s\n\n%s" % (description, note_line)).strip()
         self.store.update_feature(feature_id, description=updated)
-
-
-#: The consolidation agent's system prompt (the review registry plus
-#: ``propose_goal``; the agent never sees the board).
-_CONSOLIDATION_PROMPT = (
-    "You are the consolidation agent for a feature review pipeline. "
-    "The review steps have finished; their findings are in the "
-    "workspace. Decide which concrete follow-up goals the feature "
-    "needs and record each one with the propose_goal tool (title, "
-    "body, rationale). Call propose_goal zero times when the round "
-    "is clean. Do not restate the findings; propose goals."
-)
-
-
-def _default_agent_runner(goal_text, instructions, sink, settings,
-                          cancel_event, *, model=None, max_iterations=None,
-                          max_steps=None, registry=None,
-                          proposal_context=None, workspace=None):
-    """The production agent runner: :func:`ralphman.agent.runner.run_agent`."""
-    return run_agent(
-        goal_text, instructions, sink, settings, cancel_event,
-        workspace=workspace if workspace is not None else _default_workspace(),
-        model=model, max_iterations=max_iterations, max_steps=max_steps,
-        registry=registry, proposal_context=proposal_context)
-
-
-def _default_workspace():
-    try:
-        import paths
-        return paths.ROOT_DIR
-    except Exception:  # noqa: BLE001 - the cwd is the fallback
-        return os.getcwd()
-
-
-def _default_settings() -> dict:
-    """The production settings provider: the server's settings store."""
-    try:
-        import chat_api
-        return chat_api.get_settings()
-    except Exception:  # noqa: BLE001 - defaults keep the run alive
-        return {}
-
-
-def _resolve_pipeline(settings: dict, feature) -> list:
-    """Resolve the review pipeline through the settings layer."""
-    try:
-        from ralphman.settings import resolve_review_pipeline
-        return resolve_review_pipeline(settings, feature=feature)
-    except Exception:  # noqa: BLE001 - an empty pipeline is legal
-        return []
-
-
-def _max_pipeline_rounds(settings: dict) -> int:
-    try:
-        return max(1, int(settings.get("maxPipelineRounds", 5)))
-    except (TypeError, ValueError):
-        return 5
-
-
-def _build_loop_settings(settings: dict):
-    """Build a loop ``Settings`` for agent runs from the settings dict.
-
-    Mirrors ``scheduler_service._build_loop_settings`` (the same knobs,
-    the same API-key convention) so pipeline runs share the server's
-    configured caps and timeouts.
-    """
-    from ralphman.loop.settings import Settings
-
-    try:
-        import paths
-        board_path = paths.BOARD_DB_FILE
-        root = paths.ROOT_DIR
-    except Exception:  # noqa: BLE001 - the defaults are fine
-        board_path = None
-        root = None
-    return Settings(
-        base_url=settings.get("baseUrl", "http://localhost:8080/v1"),
-        api_key=(os.environ.get("RALPH_API_KEY")
-                 or os.environ.get("OPENAI_API_KEY", "")),
-        model=settings.get("model", ""),
-        max_iterations=int(settings.get("maxIterations", 10)),
-        max_steps=int(settings.get("maxSteps", 25)),
-        command_timeout=float(settings.get("commandTimeout", 120.0)),
-        max_output=int(settings.get("maxOutput", 8000)),
-        max_tokens=int(settings.get("maxTokens", 16384)),
-        poll_interval=float(settings.get("pollInterval", 0.25)),
-        kill_grace_timeout=float(settings.get("killGraceTimeout", 5.0)),
-        taskkill_timeout=float(settings.get("taskkillTimeout", 10.0)),
-        max_write_size=int(settings.get("maxWriteSize", 1_000_000)),
-        max_edit_hunks=int(settings.get("maxEditHunks", 50)),
-        search_skip_dirs=list(settings.get(
-            "searchSkipDirs", [".git", "__pycache__", "node_modules", ".ralph"])),
-        search_context_lines=int(settings.get("searchContextLines", 5)),
-        search_max_matches=int(settings.get("searchMaxMatches", 20)),
-        search_line_max_chars=int(settings.get("searchLineMaxChars", 500)),
-        progress_limit=int(settings.get("progressPromptLimit", 20000)),
-        interval=float(settings.get("interval", 1)),
-        board_path=board_path,
-    )
-
-
-def _review_registry():
-    from tools import review_registry
-    return review_registry
-
-
-def _consolidation_registry():
-    from tools import consolidation_registry
-    return consolidation_registry
