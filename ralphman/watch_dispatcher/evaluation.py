@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Evaluation mixin: authoritative-state condition checks and firing.
+
+:class:`EvaluationMixin` re-reads the current state from the DB (the
+card's column, the feature's status) before firing a pending
+subscription — never trusting the event payload alone (the goal's
+authoritative-state rule). Firing is idempotent: one conditional
+UPDATE per subscription. Also holds the housekeeping sweep backstop,
+the subscription queries and the authoritative-state reads.
+"""
+
+from __future__ import annotations
+
+import time
+
+from ._common import watch_support
+
+
+class EvaluationMixin:
+    """Condition evaluation, the idempotent fire, and the sweep backstop."""
+
+    # -- evaluation (authoritative state, idempotent fire) --------------------
+
+    def evaluate_goal(self, card_id: str) -> int:
+        """Evaluate the pending goal subscriptions for one card.
+
+        Re-reads the card's column from the DB (never trusts the event
+        payload), fires every pending subscription whose condition is
+        satisfied, and expires the pending ones when the card is gone.
+        Returns the number of subscriptions fired.
+        """
+        fired = 0
+        for sub in self._pending_for("goal", card_id):
+            card = self._card(card_id)
+            if card is None:
+                # Lazy expiry (goal 28): the watched goal was deleted.
+                self._expire(sub["id"])
+                continue
+            if not self._goal_satisfied(sub["condition"], card["column"]):
+                continue
+            if self._fire(sub):
+                fired += 1
+                self._deliver(sub, card)
+        return fired
+
+    def evaluate_feature(self, feature_id: str) -> int:
+        """Evaluate the pending feature subscriptions for one feature.
+
+        Same authoritative-state rule as :meth:`evaluate_goal`: the
+        feature's status is re-read from the DB before firing.
+        """
+        fired = 0
+        for sub in self._pending_for("feature", feature_id):
+            feature = self._feature(feature_id)
+            if feature is None:
+                self._expire(sub["id"])
+                continue
+            if not self._feature_satisfied(sub["condition"],
+                                           feature["status"]):
+                continue
+            if self._fire(sub):
+                fired += 1
+                self._deliver(sub, feature)
+        return fired
+
+    def _goal_satisfied(self, condition: str, column: str) -> bool:
+        """The goal condition vocabulary (tools.watch_support)."""
+        if condition == "done":
+            return column == "done"
+        if condition == "failed":
+            return column == "failed"
+        # 'any': the goal leaves 'wip' (reaches done or failed).
+        return column in ("done", "failed")
+
+    def _feature_satisfied(self, condition: str, status: str) -> bool:
+        """The feature condition vocabulary (tools.watch_support)."""
+        if condition == "complete":
+            return status == "complete"
+        if condition == "attention":
+            return status == "attention"
+        # 'left_running': any terminal-ish move out of 'running'.
+        return status in ("complete", "attention", "draft", "reviewing")
+
+    # -- the fire (idempotent) ------------------------------------------------
+
+    def _fire(self, sub: dict) -> bool:
+        """Mark one pending subscription ``fired``; True when it fired.
+
+        One conditional UPDATE (``WHERE status = 'pending'``): a
+        duplicate event for an already-fired subscription fires
+        nothing (the goal's idempotency rule).
+        """
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                cur = conn.execute(
+                    "UPDATE watch_subscriptions SET status = ?, "
+                    "fired_at = ? WHERE id = ? AND status = ?",
+                    (watch_support.STATUS_FIRED, time.time(), sub["id"],
+                     watch_support.STATUS_PENDING))
+                return cur.rowcount == 1
+        except Exception:  # noqa: BLE001 - a broken fire is not fatal
+            return False
+
+    def _expire(self, sub_id: int) -> None:
+        """Mark one pending subscription ``expired`` (best-effort)."""
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                conn.execute(
+                    "UPDATE watch_subscriptions SET status = ? "
+                    "WHERE id = ? AND status = ?",
+                    (watch_support.STATUS_EXPIRED, sub_id,
+                     watch_support.STATUS_PENDING))
+        except Exception:  # noqa: BLE001 - expiry is best-effort
+            pass
+
+
+    # -- the sweep backstop ------------------------------------------------------
+
+    def sweep(self) -> int:
+        """Re-evaluate every pending subscription (housekeeping backstop).
+
+        The coordinator's housekeeping thread calls this periodically,
+        so transitions that bypassed the hooks (manual DB moves,
+        direct store writes) still fire. The sweep is a backstop, not
+        the primary mechanism — the hook path is. Returns the number
+        of subscriptions fired.
+        """
+        fired = 0
+        for sub in self._pending_subscriptions():
+            if sub["target_kind"] == "goal":
+                fired += self.evaluate_goal(sub["target_id"])
+            else:
+                fired += self.evaluate_feature(sub["target_id"])
+        # Goal 33 delivery replay: a subscription fired by a process
+        # that died before the notification pair was stored is
+        # delivered exactly once here (the pair is the marker).
+        fired += self._deliver_fired()
+        return fired
+
+    # -- subscription queries ----------------------------------------------------
+
+    def _pending_subscriptions(self) -> list:
+        """Every pending subscription row, oldest first."""
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                rows = conn.execute(
+                    "SELECT id, chat_id, target_kind, target_id, condition, "
+                    "status, created, fired_at FROM watch_subscriptions "
+                    "WHERE status = ? ORDER BY id",
+                    (watch_support.STATUS_PENDING,)).fetchall()
+            return [dict(row) for row in rows]
+        except Exception:  # noqa: BLE001 - an empty sweep is not fatal
+            return []
+
+    def _pending_for(self, target_kind: str, target_id: str) -> list:
+        """The pending subscriptions for one target, oldest first."""
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                rows = conn.execute(
+                    "SELECT id, chat_id, target_kind, target_id, condition, "
+                    "status, created, fired_at FROM watch_subscriptions "
+                    "WHERE target_kind = ? AND target_id = ? "
+                    "AND status = ? ORDER BY id",
+                    (target_kind, target_id,
+                     watch_support.STATUS_PENDING)).fetchall()
+            return [dict(row) for row in rows]
+        except Exception:  # noqa: BLE001 - an empty result is not fatal
+            return []
+
+    # -- authoritative-state reads ------------------------------------------------
+
+    def _card(self, card_id: str):
+        try:
+            return self.store.get_card(card_id)
+        except Exception:  # noqa: BLE001 - a vanished card counts as gone
+            return None
+
+    def _feature(self, feature_id: str):
+        try:
+            return self.store.get_feature(feature_id)
+        except Exception:  # noqa: BLE001 - a vanished feature counts as gone
+            return None
