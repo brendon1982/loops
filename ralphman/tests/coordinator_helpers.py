@@ -97,7 +97,7 @@ class FakeAgentRunner:
                  cancel_event, *, model=None, max_iterations=None,
                  max_steps=None, progress_steps=None, registry=None,
                  proposal_context=None, workspace=None,
-                 progress_store=None):
+                 progress_store=None, progress_round=None):
         with self._lock:
             call = {
                 "goal_text": goal_text,
@@ -113,6 +113,7 @@ class FakeAgentRunner:
                 "proposal_context": proposal_context,
                 "workspace": workspace,
                 "progress_store": progress_store,
+                "progress_round": progress_round,
             }
             index = len(self.calls)
             self.calls.append(call)

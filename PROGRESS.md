@@ -1,30 +1,56 @@
-# Goal 15 — Progress record: round-scoped rows — COMPLETE
+# PROGRESS — Goal 16: coordinator round wiring
 
-## What was done
+## Done
 
-- **Migration 7** (`ralphman/migrations/goal_migrations.py`): rebuilds
-  `progress` as `(id, round, text, updated)` with `PRIMARY KEY (id,
-  round)`. `ALTER TABLE ADD COLUMN` alone was insufficient — `id` was
-  `INTEGER PRIMARY KEY` (rowid alias), so a second round row with
-  `id = 1` violated uniqueness. The rebuild copies existing rows with
-  `round = 1` (lossless; no blob splitting).
-- **`ProgressStore`** (`ralphman/loop/progress_store.py`): every API
-  method takes an optional `round`. `round=None` reads return the
-  concatenated view under `## Round N` headers (a lone bare round-1
-  row renders byte-identically — the compatibility contract);
-  `round=N` reads return that row's stored text verbatim. Writes with
-  `round=None` land in round 1; `_mutate` is round-scoped inside one
-  `BEGIN IMMEDIATE` with the existing busy-timeout retry loop.
-- **Loop side: zero changes** — `loop_runner.py` untouched; the loop's
-  record lives in round 1.
-- **Tests**: new `TestRounds` class in
-  `ralphman/loop/tests/test_progress_store.py` (8 round-scoped tests);
-  migration step-up test in `test_board_migrations_goal_upgrade.py`;
-  version bumps in `test_board_migrations_goal_registration.py`.
-  Comment guardrail: goal numbers removed from comments/docstrings.
+- **Round header** (`ralphman/coordinator/pipeline.py` `_execute_round`):
+  `progress_store.append("## Round %d" % round_number, round=round_number)`
+  — the header lands in the round's own row; the store's concatenated
+  view strips the duplicate header (goal 15's `_strip_round_header`),
+  so the `round=None` view stays byte-identical.
+- **Round threading**: `_execute_round` → `_run_step(..., round_number)`
+  → `_invoke_agent(..., progress_round=...)` → agent runner.
+  Consolidation deliberately passes no round (concatenated view, goal 17).
+- **Runner** (`ralphman/agent/runner.py`): new `progress_round` kwarg on
+  `run_agent` + `_AgentState`; the per-iteration prompt read is now
+  `read_for_prompt(limit=..., round=state.progress_round)`.
+- **Steps wiring** (`ralphman/agent/steps.py`): `progress_read` /
+  `progress_write` callables are now round-scoped lambdas when
+  `progress_round` is set (`read(round=...)` / `replace(text, round=...)`);
+  `None` keeps the no-round behaviour. `tools/progress_update.py`
+  untouched (store-agnostic, as the goal requires).
+- **`_default_agent_runner`** (`ralphman/coordinator/defaults.py`) and
+  `FakeAgentRunner` (`ralphman/tests/coordinator_helpers.py`) accept and
+  record `progress_round`.
+- **Tests**:
+  - `test_coordinator_progress_record.py::test_record_persists_across_two_rounds`
+    extended: round-2 responder writes via `round=call["progress_round"]`;
+    asserts two round rows (round 1's row untouched by round 2), the
+    concatenated view still shows both rounds in order under headers,
+    review steps carry `progress_round=1`, consolidation carries `None`.
+  - `test_runner_progress.py`: new
+    `test_round_scoped_wiring_reads_and_writes_only_its_round` — with
+    `progress_round=2`, the `progress_update` write lands in round 2's
+    row only and the prompt carries only round 2's text.
 
-## Verification
+## Verified
 
-- `bash run_tests.sh`: PASS — 161 modules, 2038 tests, 0 failures.
-- `test_coordinator_progress_record.py::test_record_persists_across_two_rounds`
-  passes unchanged.
+- `python -m unittest tests.test_coordinator_progress_record
+  agent.tests.test_runner_progress agent.tests.test_runner_progress_phase`
+  → 8 tests OK.
+
+## Full suite
+
+- `python -m unittest discover -s tests -p "test_*.py"` (from
+  `ralphman/`): 967 tests, 1 failure —
+  `test_sse.SSEHandlerTest.test_chat_connection_receives_no_board_events`
+  (`subscriber_count("board")` 1 != 0). Verified **pre-existing**:
+  the identical failure reproduces on the clean tree (Goal 15 commit,
+  changes stashed), and the module passes in isolation
+  (`discover -p "test_s*.py"` → 185 OK). It is a cross-test event-bus
+  subscriber leak, unrelated to goal 16 (no coordinator/progress code
+  involved). Not fixed here — out of scope.
+- All goal-16-relevant tests pass.
+
+## Done (final)
+
+- Ready to commit.

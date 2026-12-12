@@ -113,6 +113,9 @@ class _AgentState:
     #: The per-feature progress record store (pipeline runs only).
     #: ``None`` keeps the minimal prompt with no progress section.
     progress_store: ProgressStore | None = None
+    #: The round the run's progress wiring is scoped to (goal 16):
+    #: ``None`` keeps the no-round (concatenated-view) behaviour.
+    progress_round: int | None = None
 
     def now(self) -> float:
         return time.time()
@@ -168,6 +171,7 @@ def run_agent(
     registry=None,
     proposal_context=None,
     progress_store: ProgressStore | None = None,
+    progress_round: int | None = None,
 ) -> AgentResult:
     """Run one bounded agent session until completion, failure, or stop.
 
@@ -205,7 +209,11 @@ def run_agent(
     prompt-capped text under ``## Progress record``, and the
     ``progress_update`` tool executes against the store. ``None``
     (standalone runs, tests) keeps the minimal prompt with no progress
-    section.
+    section. ``progress_round`` (optional, from the coordinator) scopes
+    the run's progress wiring to one round's row (goal 16): the
+    prompt-capped read and the ``progress_update`` tool's write both
+    target that round only. ``None`` keeps the no-round
+    (concatenated-view) behaviour.
 
     ``progress_steps`` (optional, from the step config) reserves the
     last N steps of each iteration as a dedicated end-of-iteration
@@ -246,6 +254,7 @@ def run_agent(
                       else settings.max_steps),
         progress_steps=progress_steps,
         progress_store=progress_store,
+        progress_round=progress_round,
         execute_tool=registry.execute_tool,
         tool_metadata=registry.tool_metadata,
         tool_specs=list(registry.TOOLS),
@@ -271,7 +280,8 @@ def run_agent(
             # ``progress_update`` calls since the last prompt.
             progress_text = (
                 state.progress_store.read_for_prompt(
-                    limit=state.settings.progress_limit)
+                    limit=state.settings.progress_limit,
+                    round=state.progress_round)
                 if state.progress_store is not None else None
             )
             system_prompt = _build_system_prompt(

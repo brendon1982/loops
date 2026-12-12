@@ -89,6 +89,38 @@ class TestProgressRecord(RunnerTestBase):
         self.assertIn("SENTINEL-PROGRESS-UPDATE",
                       prompt2["payload"]["content"])
 
+    def test_round_scoped_wiring_reads_and_writes_only_its_round(self):
+        # Goal 16: with ``progress_round`` set, the run's wiring is
+        # round-scoped — the prompt-capped read and the
+        # ``progress_update`` write both target that round's row only.
+        # The tool itself stays store-agnostic; the round dimension
+        # lives entirely in the wiring callables.
+        self.progress_store.append("Round 1 text", round=1)
+        self.progress_store.append("Round 2 text", round=2)
+
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "progress_update",
+                          {"content": "SENTINEL-ROUND-SCOPED"})]},
+            {"content": "done", "tool_calls": []},
+        ])
+        result = self.run_agent(chat, sink,
+                                progress_store=self.progress_store,
+                                progress_round=2)
+
+        self.assertEqual(result.status, "complete")
+        # The write landed in round 2's row, not round 1's.
+        self.assertIn("SENTINEL-ROUND-SCOPED", self.progress_store.read(round=2))
+        self.assertNotIn("SENTINEL-ROUND-SCOPED",
+                         self.progress_store.read(round=1))
+        # The prompt carried only round 2's text (the round-scoped
+        # read), not the concatenated view.
+        prompt = sink.find("system_prompt", 1)
+        self.assertIsNotNone(prompt)
+        self.assertIn("Round 2 text", prompt["payload"]["content"])
+        self.assertNotIn("Round 1 text", prompt["payload"]["content"])
+
     def test_no_store_keeps_the_minimal_prompt(self):
         # Without a progress store there is no progress section and no
         # ``progress_update`` write path (the tool reports the error).

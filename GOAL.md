@@ -1,91 +1,73 @@
-# Goal 15 — Progress record: round-scoped rows (schema + store API)
+# Goal 16 — Progress record: coordinator round wiring
 
 ## Problem
 
-The pipeline's per-feature progress record is a single-row text blob
-(`progress(id=1, text, updated)` in the goal schema). Every review
-round appends a `## Round N` section to the same string, so the
-stored blob grows without bound across rounds — only the prompt view
-is capped (head+tail truncation at `PROMPT_LIMIT`). A feature that
-runs many rounds accumulates a large `text` value, and "condensing
-older rounds" relies entirely on agent discipline.
+Goal 15 adds a round dimension to `ProgressStore` (one row per
+round, round-scoped reads/writes, `round=None` = concatenated view).
+The coordinator still writes everything through the no-round API:
+`pipeline.py` appends the `## Round N` header to the shared blob and
+passes the same store to every review step and to consolidation, so
+all agents write into one ever-growing string.
 
-This goal adds a `round` dimension to the record: one row per round,
-with the store API scoped by round. The loop's goal DBs share the
-same `GOAL_SCHEMA`, so the loop must keep working unchanged — its
-record simply lives in round 1.
+This goal wires the coordinator to the round-scoped API so each
+round's content lands in its own row.
 
 ## Scope
 
-1. **Schema migration** in `ralphman/migrations/goal_migrations.py`
-   (next migration number after the current head):
-   - Add a `round INTEGER NOT NULL DEFAULT 1` column to the
-     `progress` table (or restructure to `progress(id, round, text,
-     updated)` with `(id, round)` unique — pick whichever keeps the
-     existing single-row reads simplest; the row id can stay 1 for
-     round 1 and the round column can be the discriminator).
-   - Existing rows default to round 1 — lossless, no content split
-     required. Splitting an existing blob by `## Round N` headers is
-     explicitly out of scope.
-2. **`ProgressStore` API** (`ralphman/loop/progress_store.py`):
-   - `read(round=None)`, `append(section, round=None)`,
-     `replace(text, round=None)`, `read_for_prompt(round=None)`,
-     `append_note(section)` (unchanged — notes go to round 1 / the
-     default round).
-   - `round=None` means "the concatenated view of all rounds, under
-     `## Round N` headers" — this is the compatibility contract:
-     every existing caller that passes no round must see exactly the
-     text it sees today.
-   - `_mutate` becomes round-scoped: read-modify-write of the target
-     row inside one `BEGIN IMMEDIATE` transaction (keep the existing
-     busy-timeout retry loop).
-   - `read_for_prompt`'s head+tail truncation operates on the
-     concatenated view; the head cut may snap to round boundaries
-     (the existing `## ` section snapping already covers this if
-     round headers are `## Round N`).
-3. **Loop side: zero changes.** `ralphman/scheduler_service/
-   loop_runner.py` opens `ProgressStore(goal_db)` and the loop
-   engine/notes/state/steps call the existing no-round API. The
-   round parameter must be optional everywhere so the loop is
-   untouched. Verify, don't change.
+1. **Round header** (`ralphman/coordinator/pipeline.py` line ~176):
+   the `progress_store.append("## Round %d" % round_number)` call
+   becomes a round-scoped write (e.g. `append(header, round=N)` or a
+   dedicated `start_round(N)` method on the store if that reads
+   better — prefer the existing `append` with the round parameter to
+   keep the store API minimal).
+2. **Review steps**: `_run_step` / `_invoke_agent` pass the current
+   round through to the agent runner so the step's `progress_update`
+   wiring (`ralphman/agent/steps.py` — `progress_read` /
+   `progress_write` callables) is round-scoped: the step reads and
+   writes only its round's row. The runner itself
+   (`ralphman/agent/runner.py`) should not need changes if the
+   wiring passes round-scoped callables — verify, don't change.
+3. **Consolidation**: for this goal, consolidation keeps the
+   concatenated view (`round=None`) — it sees all rounds as today.
+   Round-aware consolidation is goal 17.
+4. **The `progress_update` tool** (`tools/progress_update.py`): no
+   changes. The tool is store-agnostic (it takes `read`/`write`
+   callables); the round scoping lives in the wiring callables. The
+   agent never learns rounds exist.
 
-## Compatibility contract (must hold)
+## Compatibility contract
 
-- A store opened on a pre-migration database migrates on
-  construction (the store already migrates `GOAL_SCHEMA` in
-  `__init__`) and reads/writes round 1 as before.
+- With one round, behavior is byte-identical to today.
 - `test_coordinator_progress_record.py::
-  test_record_persists_across_two_rounds` must pass unchanged — it
-  asserts the concatenated view across rounds.
-- `ralphman/loop/tests/test_progress_store.py` must pass unchanged.
+  test_record_persists_across_two_rounds` must pass unchanged: the
+  concatenated view across rounds is preserved (round 1 content +
+  round 2 content, in order, under their headers).
+- The loop's goal DBs are untouched (the loop never passes a round).
 
 ## Tests
 
-- New round-scoped tests in `ralphman/loop/tests/test_progress_store.py`:
-  append to round 2 does not touch round 1; `read(round=1)` returns
-  only round 1; `read()` (None) returns the concatenated view with
-  `## Round N` headers; `replace(text, round=2)` rewrites only round
-  2; `read_for_prompt` truncation on a multi-round record keeps the
-  head+tail contract.
-- Migration test: a database with an existing single-row record
-  migrates and reads back identically (round 1).
-- Run the full suite before completing (the migration touches the
-  shared goal schema used by the loop's goal DBs).
+- Extend `ralphman/tests/test_coordinator_progress_record.py`:
+  after two rounds, the store holds two rows; round 1's row is
+  unchanged by round 2's writes; the concatenated `read()` still
+  shows both rounds in order.
+- Extend `ralphman/agent/tests/test_runner_progress*.py` if the
+  round-scoped wiring changes what a step's `progress_update`
+  writes (it should now land in the step's round row, not the
+  shared blob).
+- Run the full suite before completing.
 
 ## Out of scope
 
-- Coordinator wiring (goal 16) and consolidation view changes
-  (goal 17).
+- Consolidation round-awareness / condensation (goal 17).
 - A `step` dimension (per-agent records) — the record is per round,
-  not per step; per-step is a future additive option, not this goal.
-- Splitting existing blobs by round headers.
+  not per step.
+- Changes to `tools/progress_update.py`.
 
 ## Dependencies
 
-- None. This is the foundation; goals 16-17 build on it.
+- Goal 15 (round-scoped store API).
 
 ## Loop budget
 
-Target: ~10 iterations / ~50 steps. The migration and store changes
-are small and mechanical; most of the budget is tests and the full
-suite run.
+Target: ~10 iterations / ~50 steps. The wiring is a handful of call
+sites; most of the budget is tests and the full suite run.

@@ -71,18 +71,22 @@ class ProgressRecordLifecycleTest(CoordinatorTestBase):
             paths.DATA_DIR, "review-progress", "%s.db" % feature["id"])
         self.assertTrue(os.path.exists(record_path))
 
-        # Round 2: the record still holds round 1's text plus the new
-        # ``## Round 2`` header. NOTE: the fake runner's call index
-        # accumulates across rounds (round 2's calls are indices 3+),
-        # so the responder counts its own calls instead of checking
-        # the global index.
+        # Round 2: the record still holds round 1's text plus round 2's
+        # own row. NOTE: the fake runner's call index accumulates
+        # across rounds (round 2's calls are indices 3+), so the
+        # responder counts its own calls instead of checking the
+        # global index. The write is round-scoped (goal 16): the
+        # coordinator passes the current round as ``progress_round``,
+        # and the responder writes through the round-scoped API the
+        # same way the runner's ``progress_update`` wiring does.
         round2_calls = []
 
         def round2_responder(index, call):
             round2_calls.append(index)
             if len(round2_calls) == 1:  # the lint review step
                 call["progress_store"].append(
-                    "Round 2 finding: SENTINEL-ROUND-2")
+                    "Round 2 finding: SENTINEL-ROUND-2",
+                    round=call["progress_round"])
             return None
 
         runner.responder = round2_responder
@@ -90,7 +94,12 @@ class ProgressRecordLifecycleTest(CoordinatorTestBase):
         self.coordinator.run_pipeline(feature["id"])
 
         from ralphman.loop.progress_store import ProgressStore
-        record = ProgressStore(record_path).read()
+        store = ProgressStore(record_path)
+
+        # The concatenated view (``round=None``) still shows both
+        # rounds in order, each under its header — the compatibility
+        # contract with the pre-round-dimension blob.
+        record = store.read()
         self.assertIn("## Round 1", record)
         self.assertIn("SENTINEL-ROUND-1", record)
         self.assertIn("## Round 2", record)
@@ -98,6 +107,15 @@ class ProgressRecordLifecycleTest(CoordinatorTestBase):
         # Round 1's section comes before round 2's (append semantics).
         self.assertLess(record.index("## Round 1"),
                         record.index("## Round 2"))
+
+        # Round-scoped rows (goal 16): the store holds one row per
+        # round; round 2's writes did not touch round 1's row.
+        round1_row = store.read(round=1)
+        self.assertIn("SENTINEL-ROUND-1", round1_row)
+        self.assertNotIn("SENTINEL-ROUND-2", round1_row)
+        round2_row = store.read(round=2)
+        self.assertIn("SENTINEL-ROUND-2", round2_row)
+        self.assertNotIn("SENTINEL-ROUND-1", round2_row)
 
         # Every agent call received a store, and both rounds' stores
         # point at the same record file (one record per feature, not
@@ -107,6 +125,13 @@ class ProgressRecordLifecycleTest(CoordinatorTestBase):
                             for c in runner.calls))
         paths_seen = {c["progress_store"].db_path for c in runner.calls}
         self.assertEqual(paths_seen, {record_path})
+
+        # The review steps' wiring is round-scoped: each step call
+        # carries its round (the consolidation call — no round — keeps
+        # the concatenated view, goal 17).
+        review_rounds = [c["progress_round"] for c in runner.calls[:2]]
+        self.assertEqual(review_rounds, [1, 1])
+        self.assertIsNone(runner.calls[2]["progress_round"])
 
 
 if __name__ == "__main__":

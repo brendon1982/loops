@@ -22,7 +22,7 @@ def _default_agent_runner(goal_text, instructions, sink, settings,
                           cancel_event, *, model=None, max_iterations=None,
                           max_steps=None, progress_steps=None, registry=None,
                           proposal_context=None, workspace=None,
-                          progress_store=None):
+                          progress_store=None, progress_round=None):
     """The production agent runner: :func:`ralphman.agent.runner.run_agent`."""
     return run_agent(
         goal_text, instructions, sink, settings, cancel_event,
@@ -30,7 +30,7 @@ def _default_agent_runner(goal_text, instructions, sink, settings,
         model=model, max_iterations=max_iterations, max_steps=max_steps,
         progress_steps=progress_steps,
         registry=registry, proposal_context=proposal_context,
-        progress_store=progress_store)
+        progress_store=progress_store, progress_round=progress_round)
 
 
 def _default_workspace():

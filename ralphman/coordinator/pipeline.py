@@ -172,13 +172,18 @@ class PipelineMixin:
             return "cap"
 
         # -- the round header in the progress record -----------------------
+        # Round-scoped (goal 16): the header lands in this round's own
+        # row, not the shared blob. The store's concatenated view
+        # (``round=None``) strips the duplicate header, so the view
+        # stays byte-identical to the pre-round-dimension blob.
         if progress_store is not None:
-            progress_store.append("## Round %d" % round_number)
+            progress_store.append("## Round %d" % round_number,
+                                  round=round_number)
 
         # -- the review steps, in order ------------------------------------
         for step in pipeline:
             status = self._run_step(feature_id, run_id, step, settings,
-                                    progress_store)
+                                    progress_store, round_number)
             if self._shutting_down:
                 # Shutdown cancelled the run mid-step. Leave
                 # the run row ``running`` for startup recovery (goal
@@ -226,8 +231,15 @@ class PipelineMixin:
         return "findings"
 
     def _run_step(self, feature_id: str, run_id: int, step: dict,
-                  settings: dict, progress_store=None) -> str:
-        """Run one review step; returns the agent result status."""
+                  settings: dict, progress_store=None,
+                  round_number: int = None) -> str:
+        """Run one review step; returns the agent result status.
+
+        ``round_number`` (optional) scopes the step's progress-record
+        wiring to the round's row (goal 16): the runner reads and
+        writes only that round's text. ``None`` keeps the no-round
+        (concatenated-view) behaviour.
+        """
         step_id = self.store.create_pipeline_step(
             run_id, step.get("name", "review"), step.get("systemPrompt", ""))
         sink = PipelineEventSink(
@@ -247,6 +259,7 @@ class PipelineMixin:
             registry=_review_registry(),
             proposal_context=None,
             progress_store=progress_store,
+            progress_round=round_number,
         )
         # The step's ``tokens`` column is a token count — the
         # runner's summed usage, never its iteration count.
@@ -309,7 +322,7 @@ class PipelineMixin:
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
                       settings: dict, model, max_iterations, max_steps,
                       progress_steps, registry, proposal_context,
-                      progress_store=None):
+                      progress_store=None, progress_round=None):
         """One agent run through the injected runner (or the default)."""
         from ralphman.loop.settings import Settings as LoopSettings
 
@@ -324,7 +337,7 @@ class PipelineMixin:
             max_steps=max_steps, progress_steps=progress_steps,
             registry=registry,
             proposal_context=proposal_context, workspace=workspace,
-            progress_store=progress_store)
+            progress_store=progress_store, progress_round=progress_round)
 
     # -- progress record -------------------------------------------------------
 
