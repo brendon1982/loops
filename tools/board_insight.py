@@ -360,8 +360,8 @@ def goal_events(store, goal_id: str, iteration: int = None,
 
     goal_db = goal.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
-        return "error: no goal database for goal %s (%s)" % (
-            goal_id, goal_db or "(missing goal_db)")
+        # Never echo the database path in tool results.
+        return "error: no goal database for goal %s" % goal_id
 
     where = []
     params: list = []

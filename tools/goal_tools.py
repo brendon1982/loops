@@ -378,10 +378,14 @@ def _fmt_goal_line(goal: dict) -> str:
 
 
 def _fmt_goal_record(goal: dict) -> str:
-    """The full catalogue record of one goal, one field per line."""
+    """The full catalogue record of one goal, one field per line.
+
+    Path-bearing fields (``goal_db``) are deliberately omitted: tool
+    results must never expose database names or filesystem paths.
+    """
     lines = []
     for key in ("id", "title", "description", "column", "position",
-                "workspace", "instance", "goal_db", "created", "updated",
+                "workspace", "instance", "created", "updated",
                 "started_at", "finished_at", "exit_status", "error"):
         value = goal.get(key)
         if key in ("created", "updated", "started_at", "finished_at"):

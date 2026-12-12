@@ -1,41 +1,38 @@
 # Progress
 
-## Goal: Split ralphman/tests/test_board.py by feature — DONE
+## Goal: Split ralphman/board_api.py into route groups
 
-The `ralphman/board/` package split (goal 01) had already landed, so the
-tests were split by the same responsibility groups.
+### This iteration
 
-### What was done
+- Diagnosed the `test_coordinator.PipelineEventPublishTest` failure
+  flagged in the previous iteration: stashed the split and ran the full
+  suite on the pre-split tree — the same test fails identically
+  (`no pipeline_event publishes on the feature channel: []`). The
+  failure is **pre-existing** and unrelated to the board_api split.
+- Re-verified the split: `test_board_api` (62), `test_features_api`
+  (33), `test_pipeline_api` (17), `test_module_split` (14) — all pass.
+- Full suite from `ralphman/`: 798 tests, only the pre-existing
+  coordinator failure.
+- All `board_api/` modules are under 500 lines (max: routes.py at 421).
 
-- Inventoried `ralphman/tests/test_board.py` (1,514 lines, 157 tests in
-  5 classes: `BoardStoreTest`, `LoopConfigSeedTest`, `BlockedCardsTest`,
-  `FeatureStoreTest`, `JournalModeSeamTest`).
-- The repo's convention is flat `test_*.py` modules in `ralphman/tests/`
-  (discovered by `run_tests_parallel.py` via `os.listdir`), so the tests
-  were split into sibling modules rather than a subdirectory. Shared
-  fixtures already live in `db_template.py` (`BoardTemplateMixin`) — no
-  new conftest/helper module was needed.
-- New modules (test names unchanged, pure move):
-  - `test_board_cards.py` — card CRUD, per-goal databases, movement,
-    reordering, listing, blocked cards (36 tests, 331 lines)
-  - `test_board_history.py` — card/board history (8 tests, 130 lines)
-  - `test_board_search.py` — FTS index: card/goal/comment rows,
-    rebuild/bootstrap (17 tests, 224 lines)
-  - `test_board_tags.py` — tags (13 tests, 153 lines)
-  - `test_board_links.py` — links + cycle detection (23 tests, 243 lines)
-  - `test_board_comments.py` — comments (8 tests, 101 lines)
-  - `test_board_seed.py` — loop_config prompt seeding (5 tests, 136 lines)
-  - `test_board_features.py` — feature CRUD/scoping/rollup/deletion
-    (31 tests, 273 lines)
-  - `test_board_feature_search.py` — feature FTS + pipeline indexing
-    (14 tests, 204 lines)
-  - `test_board_journal_mode.py` — journal_mode seam (2 tests, 72 lines)
-- Deleted the original `test_board.py`.
+### Current state
 
-### Verification
+The `ralphman/board_api/` package split is complete and verified:
 
-- Per-module counts sum to 157 (36+8+17+13+23+8+5+31+14+2), matching the
-  original `Ran 157 tests ... OK`.
-- `python run_tests_parallel.py`: PASS — 79 modules, 1524 tests, 0
-  failures.
-- No new test file exceeds 500 lines (largest: 331).
+- `_common.py` (138) — id validation, channel names, publish helpers,
+  query parser, `board_module`/`sqlite_conn` resolution
+- `goal_db.py` (144) — goal-DB text/event/iterations/progress readers
+- `cards.py` (282) — card CRUD/move/stop + card-event poller
+- `tags.py` (95) — card tags, links, comments
+- `features.py` (250) — feature CRUD/move/stop/history + board history
+- `pipeline.py` (130) — read-only pipeline views
+- `routes.py` (421) — the `handle_*` HTTP route bodies
+- `__init__.py` (156) — re-exports every public name the monolith had
+
+Importers updated (`server.py`, `sse.py`, `coordinator.py`,
+`processes.py`, `scheduler_service.py`, `tools/*`). The public
+registration entry point is unchanged.
+
+### Next step
+
+Commit and finish.

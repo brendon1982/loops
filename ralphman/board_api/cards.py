@@ -1,0 +1,283 @@
+"""Card endpoints for the :mod:`board_api` package.
+
+Extracted from the original ``board_api.py`` monolith: card CRUD,
+movement, stop, the paged event/iteration readers, and the card-event
+poll-and-publish machinery feeding the ``card-<id>`` SSE channels.
+"""
+
+from __future__ import annotations
+
+import queue
+import sqlite3
+import threading
+
+import events as event_bus_module
+import paths
+
+from ._common import (
+    CARD_CHANNEL_PREFIX,
+    _card_channel,
+    _publish_board,
+    _publish_goal_transition,
+    board_module,
+    validate_card_id,
+)
+from .goal_db import (
+    _read_goal_events,
+    _read_goal_iterations,
+    _read_goal_progress,
+    _read_goal_text,
+    _write_goal_text,
+)
+
+#: How often the card-event poller checks watched goal databases.
+CARD_POLL_INTERVAL = 0.5
+
+# -- card-event poller -------------------------------------------------------
+#
+# Design decision (documented per the goal): the ``card-<id>`` SSE channel
+# is fed by **poll-and-publish from the server**, not by the engine.
+# The v2 loop engine writes events straight into the goal database and
+# stays free of any server dependency; a daemon thread in the server
+# polls each watched goal DB for rows past a high-water mark and
+# publishes them on the bus. The poller starts lazily on the first
+# ``card-<id>`` subscription and stops when the last one unsubscribes.
+#
+# Future work (noted during goal 34, deliberately out of scope there):
+# this DB polling could become a consumer of the durable queue
+# (goal 27) instead — the engine would publish card events on a topic
+# and the server would consume them. The poller works and the payoff
+# is smallest, so it stays as-is for now.
+
+_card_poll_lock = threading.Lock()
+_card_poll_thread: threading.Thread | None = None
+_card_poll_stop = threading.Event()
+_card_watch: dict[str, float] = {}   # card_id -> last published seq
+
+
+def _ensure_card_poller() -> None:
+    """Start the card-event poller thread if it is not running."""
+    global _card_poll_thread
+    with _card_poll_lock:
+        if _card_poll_thread is not None and _card_poll_thread.is_alive():
+            return
+        _card_poll_stop.clear()
+        _card_poll_thread = threading.Thread(
+            target=_card_poll_loop, name="ralphman-card-poller",
+            daemon=True)
+        _card_poll_thread.start()
+
+
+def _stop_card_poller() -> None:
+    """Signal the poller to stop (called when no card channels remain)."""
+    _card_poll_stop.set()
+
+
+def _card_poll_loop() -> None:
+    """Poll watched goal DBs and publish new event rows on the bus."""
+    while not _card_poll_stop.is_set():
+        with _card_poll_lock:
+            watched = list(_card_watch.items())
+        for card_id, last_seq in watched:
+            try:
+                events = _read_goal_events(card_id, after_seq=last_seq,
+                                           limit=None)
+            except (OSError, sqlite3.Error):
+                continue
+            if not events:
+                continue
+            new_seq = events[-1]["seq"]
+            with _card_poll_lock:
+                current = _card_watch.get(card_id)
+                if current is not None and current < new_seq:
+                    _card_watch[card_id] = new_seq
+            for event in events:
+                event_bus_module.bus.publish(
+                    _card_channel(card_id), "card_event", event)
+        if _card_poll_stop.wait(CARD_POLL_INTERVAL):
+            break
+
+
+def _subscribe_card_channel(card_id: str) -> queue.Queue:
+    """Subscribe to a card channel, starting the poller if needed."""
+    q = event_bus_module.bus.subscribe(_card_channel(card_id))
+    with _card_poll_lock:
+        if card_id not in _card_watch:
+            # Start from the current high-water mark: the client is
+            # expected to fetch older events via the paged endpoint.
+            try:
+                events = _read_goal_events(card_id, after_seq=0, limit=None)
+                _card_watch[card_id] = events[-1]["seq"] if events else 0
+            except (OSError, sqlite3.Error):
+                _card_watch[card_id] = 0
+    _ensure_card_poller()
+    return q
+
+
+def _unsubscribe_card_channel(card_id: str, q: queue.Queue) -> None:
+    """Unsubscribe from a card channel; stop the poller when idle."""
+    event_bus_module.bus.unsubscribe(_card_channel(card_id), q)
+    with _card_poll_lock:
+        if not any(name.startswith(CARD_CHANNEL_PREFIX)
+                   for name in event_bus_module.bus.channels()):
+            _card_watch.clear()
+            _stop_card_poller()
+
+
+# -- card endpoints -----------------------------------------------------------
+
+def board_snapshot() -> dict:
+    """All cards grouped by column, each list ordered by position."""
+    return paths.get_board_store().list_cards_by_column()
+
+
+def create_board_card(title: str, description: str = "",
+                      goal_text: str = "", feature_id: str = None) -> dict:
+    """Create a backlog card, its goal DB, and its goal text row.
+
+    The goal text is split into the goal table's title/body/prompt
+    columns: the first line becomes ``title``, the rest ``body``. When
+    ``feature_id`` is given the card is scoped to that feature (the
+    feature must exist; the store raises FeatureNotFoundError -> 404).
+    """
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Card title must not be empty.")
+    store = paths.get_board_store()
+    card = store.create_card(title, description=description or "",
+                             feature_id=feature_id)
+    _write_goal_text(card["goal_db"], title, goal_text or "",
+                     card_id=card["id"])
+    _publish_board("card_created", {"card": card})
+    return card
+
+
+def get_board_card(card_id: str) -> dict:
+    """Card metadata plus its goal text and progress record."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)  # raises CardNotFoundError -> 404
+    card["goal"] = _read_goal_text(card["goal_db"])
+    card["progress"] = _read_goal_progress(card["goal_db"])
+    return card
+
+
+def update_board_card(card_id: str, title: str = None,
+                      description: str = None,
+                      goal_text: str = None) -> dict:
+    """Edit a card. Only backlog cards are editable (409 otherwise)."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)
+    if card["column"] != "backlog":
+        raise ValueError("Only backlog cards can be edited.")
+    if title is not None or description is not None:
+        card = store.update_card(card_id, title=title,
+                                 description=description)
+    if goal_text is not None:
+        # The goal row's title follows the card's (possibly just edited)
+        # title; the goal text supplies the body.
+        _write_goal_text(card["goal_db"], card["title"], goal_text,
+                         card_id=card_id)
+        card["goal"] = _read_goal_text(card["goal_db"])
+    _publish_board("card_updated", {"card": card})
+    return card
+
+
+def delete_board_card(card_id: str) -> None:
+    """Delete a card and its goal DB. Wip cards are refused (409)."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)
+    if card["column"] == "wip":
+        raise ValueError("Cannot delete a card while it is in wip.")
+    store.delete_card(card_id)
+    _publish_board("card_deleted", {"cardId": card_id})
+    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # path for goal transitions (the dispatcher re-reads the state;
+    # a deleted card expires its pending subscriptions).
+    _publish_goal_transition(card_id)
+
+
+def move_board_card(card_id: str, column: str = None,
+                    position: float = None) -> dict:
+    """Move a card to another column and/or position.
+
+    Validation: unknown card -> 404 (CardNotFoundError); invalid column
+    -> 400 (ValueError from the store); moving a wip card manually is
+    refused -> 409 (only the scheduler moves cards in/out of wip).
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)
+    if card["column"] == "wip":
+        raise ValueError("A wip card cannot be moved manually; "
+                         "only the scheduler moves cards in/out of wip.")
+    if column is None:
+        column = card["column"]
+    if position is None:
+        card = store.move_card(card_id, column, reason="user")
+    else:
+        position = float(position)
+        if column == card["column"]:
+            # Pure reordering within the same column: no history row.
+            card = store.reorder(card_id, position)
+        else:
+            card = store.move_card(card_id, column, position=position,
+                                   reason="user")
+    _publish_board("card_moved", {"card": card})
+    # Internal topic (goal 27 taxonomy): the watch machinery's hook
+    # path for goal transitions (the dispatcher re-reads the column
+    # from the DB — the payload is only a hint).
+    _publish_goal_transition(card["id"])
+    return card
+
+
+def stop_board_card(card_id: str) -> tuple[bool, str]:
+    """Stop the running loop for a wip card (the scheduler keeps running)."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)
+    if card["column"] != "wip":
+        return False, "Only wip cards can be stopped."
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    if sched.current_card_id != card_id:
+        return False, "No loop is running for this card."
+    if not sched.stop_current():
+        return False, "No loop is running."
+    _publish_board("card_stop_requested", {"cardId": card_id})
+    return True, "Loop stop requested."
+
+
+def card_events(card_id: str, after_seq: int = 0, limit: int = 200) -> dict:
+    """Paged event stream from the card's goal DB, oldest first."""
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)
+    events = _read_goal_events(card_id, after_seq=after_seq, limit=limit)
+    last_seq = events[-1]["seq"] if events else after_seq
+    return {"cardId": card_id, "afterSeq": after_seq,
+            "lastSeq": last_seq, "events": events}
+
+
+def card_iterations(card_id: str) -> list[dict]:
+    """The goal DB's ``iterations`` rows, oldest first.
+
+    Each row is ``{number, status, started, finished, steps, tokens}``.
+    ``tokens`` is the iteration's summed token usage (prompt +
+    completion across every model call), recorded by the loop engine;
+    it is NULL when no model call in the iteration reported usage.
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)  # raises CardNotFoundError -> 404
+    return _read_goal_iterations(card.get("goal_db"))
+
+
+def card_history(card_id: str) -> list[dict]:
+    """Full movement history for one card, oldest first."""
+    validate_card_id(card_id)
+    paths.get_board_store()  # existence of the store; history survives deletion
+    return paths.get_board_store().card_history(card_id)

@@ -238,8 +238,8 @@ def _resolve_db_path(store, db: str):
             goal_id, type(exc).__name__, exc)
     goal_db = goal.get("goal_db")
     if not goal_db or not os.path.isfile(goal_db):
-        return None, "error: no goal database for goal %s (%s)" % (
-            goal_id, goal_db or "(missing goal_db)")
+        # Never echo the database path in tool results.
+        return None, "error: no goal database for goal %s" % goal_id
     return goal_db, None
 
 

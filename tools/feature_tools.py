@@ -224,10 +224,14 @@ def _fmt_feature_line(feature: dict) -> str:
 
 
 def _fmt_feature_record(feature: dict) -> str:
-    """The full feature record, one field per line."""
+    """The full feature record, one field per line.
+
+    Path-bearing fields (``worktree_path``) are deliberately omitted:
+    tool results must never expose filesystem paths.
+    """
     lines = []
     for key in ("id", "title", "description", "status", "position",
-                "needs_attention", "worktree_path", "created", "updated"):
+                "needs_attention", "created", "updated"):
         value = feature.get(key)
         if key in ("created", "updated"):
             value = _fmt_time(value)
