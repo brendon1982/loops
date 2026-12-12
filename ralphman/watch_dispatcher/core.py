@@ -76,6 +76,8 @@ consumer keeps working unchanged.
 from __future__ import annotations
 
 from ._common import (
+    _CARD_EVENTS,
+    _FEATURE_EVENTS,
     CONSUMER_NAME,
     POLL_INTERVAL,
     STOP_GRACE_TIMEOUT,
