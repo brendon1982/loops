@@ -22,10 +22,18 @@ existing split convention (the `board_api/` package pattern):
 - `ralphman/coordinator/publishing.py` (111 lines) — the best-effort
   durable/SSE publish helpers: `publish_pipeline`,
   `publish_event_row`, `publish_reviewable`, `publish_interrupted`.
-- `ralphman/coordinator/core.py` (860 lines) — the `Coordinator`
-  class itself (lifecycle thread, crash recovery, scheduler hooks,
-  eligibility/ordering, feature status transitions, pipeline
-  execution, materialization) plus the `_CONSOLIDATION_PROMPT`.
+- `ralphman/coordinator/core.py` (288 lines) — the `Coordinator`
+  class: constructor, housekeeping thread lifecycle
+  (`start`/`stop`/`_run`/`is_running`), and the small store/settings
+  helpers; composes the two mixins below.
+- `ralphman/coordinator/feature_state.py` (274 lines) — the
+  `FeatureStateMixin`: scheduler hooks (`on_card_done`/`on_card_failed`),
+  attention refresh, eligibility/ordering hooks, feature status
+  transitions, crash recovery (`recover`).
+- `ralphman/coordinator/pipeline.py` (356 lines) — the
+  `PipelineMixin`: `run_pipeline` and the round execution (review
+  steps → consolidation → materialization), the agent invocation
+  seam, goal-text builders, and the `_CONSOLIDATION_PROMPT`.
 
 Pure refactor: no behavior or API changes. The instance-level
 `_publish_pipeline` / `_publish_event_row` methods are kept as thin
@@ -45,9 +53,19 @@ Verified:
 - Full suite (`python run_tests.py`): 86 modules, 1524 tests,
   0 failures — VERDICT: PASS.
 
-Note: `core.py` is 860 lines — over the ~500-line target. The class
-is one cohesive state machine (shared `self._lock` / `_stop_event` /
-`_pipeline_lock` / `_current_*` state threaded through every method);
-further splitting would fragment the class body without reducing
-coupling. The constants/defaults/publishing extraction removed ~180
-lines of module-level code; the remaining bulk is the class itself.
+Every module in the package is under 500 lines (largest: 356).
+The class body is composed from the two mixins rather than split
+into free functions, so the public class API (`Coordinator` with all
+its methods, including the private ones tests monkeypatch) is
+byte-for-byte the same surface as before.
+
+## Current state / next step
+
+The mixin split (feature_state/pipeline) was verified after the
+first commit: coordinator tests (46 + 18) OK and the full suite
+(1524 tests) PASS with the final layout. The mixin-split changes to
+`core.py`, `feature_state.py`, `pipeline.py`, and `PROGRESS.md` are
+still uncommitted in the working tree (the earlier commit contains
+the pre-mixin layout). Next iteration: commit the working-tree
+changes with a message describing the mixin split, then output
+`<promise>COMPLETE</promise>`.
