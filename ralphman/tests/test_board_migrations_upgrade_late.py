@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Step-up tests for the later board schema eras (v10-v12) and the
+whole-schema invariants (idempotent migrate, fresh == step-up) for
+ralphman/board_migrations.py.
+
+Split out of the former ``test_board_migrations.py`` (goal: split by
+area; the early-era step-ups live in ``test_board_migrations_upgrade.py``).
+The shared harness lives in ``board_migrations_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_board_migrations_upgrade_late -v
+"""
+
+import os
+import sqlite3
+import unittest
+
+from board_migrations_helpers import (  # noqa: F401
+    BoardMigrationsTestCase,
+    migrations,
+    board_migrations,
+    _user_version,
+    _tables,
+    _columns,
+    _indexes,
+)
+
+
+class BoardSchemaLateTests(BoardMigrationsTestCase):
+    def test_step_up_from_version_10(self):
+        """A database at v10 (pre-pipeline) steps up and gains the
+        pipeline tables — with existing card data untouched."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-10.
+            partial = migrations.Schema("board", schema.migrations[:10])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 10)
+            self.assertNotIn("pipeline_runs", _tables(conn))
+            self.assertNotIn("pipeline_steps", _tables(conn))
+            self.assertNotIn("pipeline_events", _tables(conn))
+            self.assertNotIn("goal_proposals", _tables(conn))
+            # Existing data survives the step-up untouched.
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, created, updated) "
+                "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
+
+            # Step up with the full schema: the pipeline migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 13)
+            self.assertIn("pipeline_runs", _tables(conn))
+            self.assertIn("pipeline_steps", _tables(conn))
+            self.assertIn("pipeline_events", _tables(conn))
+            self.assertIn("goal_proposals", _tables(conn))
+            self.assertEqual(_columns(conn, "pipeline_runs"), [
+                "id", "feature_id", "round", "status", "started",
+                "finished", "outcome"])
+            self.assertEqual(_columns(conn, "pipeline_steps"), [
+                "id", "run_id", "name", "system_prompt", "status",
+                "started", "finished", "tokens", "steps", "error"])
+            self.assertEqual(_columns(conn, "pipeline_events"), [
+                "seq", "run_id", "step_id", "iteration", "kind", "step",
+                "payload", "created"])
+            self.assertEqual(_columns(conn, "goal_proposals"), [
+                "id", "feature_id", "run_id", "title", "body",
+                "rationale", "status", "created", "materialized_card_id"])
+            for index in ("idx_pipeline_runs_feature_id",
+                          "idx_pipeline_steps_run_id",
+                          "idx_pipeline_events_run_id",
+                          "idx_goal_proposals_feature_id",
+                          "idx_goal_proposals_run_id"):
+                self.assertIn(index, _indexes(conn))
+            # The pre-existing card is untouched.
+            row = conn.execute(
+                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("c1", "Old card"))
+            # The tables are usable: a run, a step, an event, and a
+            # proposal round-trip; the proposal status CHECK rejects
+            # unknown statuses.
+            conn.execute(
+                "INSERT INTO pipeline_runs (feature_id, round, status, "
+                "started) VALUES ('f1', 1, 'running', 1.0)")
+            run_id = conn.execute(
+                "SELECT id FROM pipeline_runs WHERE feature_id = 'f1'").\
+                fetchone()[0]
+            conn.execute(
+                "INSERT INTO pipeline_steps (run_id, name, system_prompt) "
+                "VALUES (?, 'architecture', 'review it')", (run_id,))
+            step_id = conn.execute(
+                "SELECT id FROM pipeline_steps WHERE run_id = ?",
+                (run_id,)).fetchone()[0]
+            conn.execute(
+                "INSERT INTO pipeline_events (run_id, step_id, iteration, "
+                "kind, step, payload, created) "
+                "VALUES (?, ?, 1, 'model_message', 1, '{}', 1.0)",
+                (run_id, step_id))
+            conn.execute(
+                "INSERT INTO goal_proposals (feature_id, run_id, title, "
+                "created) VALUES ('f1', ?, 'New goal', 1.0)", (run_id,))
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO goal_proposals (feature_id, run_id, "
+                    "title, status, created) "
+                    "VALUES ('f1', ?, 'Bad', 'nope', 1.0)", (run_id,))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_11(self):
+        """A database at v11 (pre-event-queue) steps up and gains the
+        durable event-queue tables — with existing card data untouched."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-11.
+            partial = migrations.Schema("board", schema.migrations[:11])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 11)
+            self.assertNotIn("events_log", _tables(conn))
+            self.assertNotIn("event_cursors", _tables(conn))
+            # Existing data survives the step-up untouched.
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, created, updated) "
+                "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
+
+            # Step up with the full schema: the event-queue migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 13)
+            self.assertIn("events_log", _tables(conn))
+            self.assertIn("event_cursors", _tables(conn))
+            self.assertEqual(_columns(conn, "events_log"), [
+                "seq", "channel", "payload", "created"])
+            self.assertEqual(_columns(conn, "event_cursors"), [
+                "consumer", "last_seq", "updated"])
+            self.assertIn("idx_events_log_created", _indexes(conn))
+            # The pre-existing card is untouched.
+            row = conn.execute(
+                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("c1", "Old card"))
+            # The tables are usable: a log row with an autoincrement seq,
+            # and a per-consumer cursor upsert.
+            conn.execute(
+                "INSERT INTO events_log (channel, payload, created) "
+                "VALUES ('board', '{}', 1.0)")
+            conn.execute(
+                "INSERT INTO events_log (channel, payload, created) "
+                "VALUES ('board', '{}', 1.0)")
+            seqs = [r[0] for r in conn.execute(
+                "SELECT seq FROM events_log ORDER BY seq")]
+            self.assertEqual(seqs, [1, 2])
+            conn.execute(
+                "INSERT INTO event_cursors (consumer, last_seq, updated) "
+                "VALUES ('consumer-a', 2, 1.0)")
+            row = conn.execute(
+                "SELECT last_seq FROM event_cursors "
+                "WHERE consumer = 'consumer-a'").fetchone()
+            self.assertEqual(row[0], 2)
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_12(self):
+        """A database at v12 (pre-watch-subscriptions) steps up and gains
+        the watch_subscriptions table — with existing card data
+        untouched."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-12.
+            partial = migrations.Schema("board", schema.migrations[:12])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 12)
+            self.assertNotIn("watch_subscriptions", _tables(conn))
+            # Existing data survives the step-up untouched.
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, created, updated) "
+                "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
+
+            # Step up with the full schema: the watch migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 13)
+            self.assertIn("watch_subscriptions", _tables(conn))
+            self.assertEqual(_columns(conn, "watch_subscriptions"), [
+                "id", "chat_id", "target_kind", "target_id", "condition",
+                "status", "created", "fired_at"])
+            self.assertIn("idx_watch_subscriptions_target", _indexes(conn))
+            self.assertIn("idx_watch_subscriptions_chat_id",
+                          _indexes(conn))
+            # The pre-existing card is untouched.
+            row = conn.execute(
+                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("c1", "Old card"))
+            # The table is usable: a pending subscription with an
+            # autoincrement id, and the CHECK constraints reject
+            # unknown kinds and statuses.
+            conn.execute(
+                "INSERT INTO watch_subscriptions "
+                "(chat_id, target_kind, target_id, condition, created) "
+                "VALUES ('chat-1', 'goal', 'g1', 'any', 1.0)")
+            row = conn.execute(
+                "SELECT id, status, fired_at FROM watch_subscriptions "
+                "WHERE chat_id = 'chat-1'").fetchone()
+            self.assertEqual((row[0], row[1], row[2]), (1, "pending", None))
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO watch_subscriptions "
+                    "(chat_id, target_kind, target_id, condition, "
+                    "created) VALUES ('chat-1', 'card', 'g1', 'any', 1.0)")
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO watch_subscriptions "
+                    "(chat_id, target_kind, target_id, condition, "
+                    "status, created) VALUES ('chat-1', 'goal', 'g1', "
+                    "'any', 'nope', 1.0)")
+        finally:
+            conn.close()
+
+    def test_migrate_twice_is_a_noop(self):
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            before = conn.execute(
+                "SELECT type, name, sql FROM sqlite_master "
+                "ORDER BY type, name").fetchall()
+            schema.migrate(conn)
+            after = conn.execute(
+                "SELECT type, name, sql FROM sqlite_master "
+                "ORDER BY type, name").fetchall()
+            self.assertEqual(before, after)
+        finally:
+            conn.close()
+
+    def test_fresh_build_equals_step_up(self):
+        schema = board_migrations.BOARD_SCHEMA
+        fresh = self._connect()
+        try:
+            schema.migrate(fresh)
+            stepped_path = os.path.join(self.tmpdir, "stepped.db")
+            # Migration-style connection (autocommit); the journal-mode
+            # seam keeps the throwaway database off WAL.
+            stepped = migrations.connect(stepped_path, journal_mode="OFF")
+            try:
+                for m in schema.migrations:
+                    partial = migrations.Schema("board", [m])
+                    partial.migrate(stepped)
+                fresh_master = fresh.execute(
+                    "SELECT type, name, sql FROM sqlite_master "
+                    "ORDER BY type, name").fetchall()
+                stepped_master = stepped.execute(
+                    "SELECT type, name, sql FROM sqlite_master "
+                    "ORDER BY type, name").fetchall()
+                self.assertEqual(fresh_master, stepped_master)
+                self.assertEqual(_user_version(fresh), _user_version(stepped))
+            finally:
+                stepped.close()
+        finally:
+            fresh.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

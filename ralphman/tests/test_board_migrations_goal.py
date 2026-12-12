@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Step-up tests for the goal schema (ralphman/board_migrations.py).
+
+Split out of the former ``test_board_migrations.py`` (goal: split by
+area). Follows the pattern in test_migrations.py: fresh databases run
+all migrations from 0; older versions are simulated and stepped up.
+The shared harness lives in ``board_migrations_helpers.py``.
+
+Run with:  python -m unittest ralphman.tests.test_board_migrations_goal -v
+"""
+
+import unittest
+
+from board_migrations_helpers import (  # noqa: F401
+    BoardMigrationsTestCase,
+    migrations,
+    board_migrations,
+    _tables,
+    _columns,
+)
+
+
+class GoalSchemaTests(BoardMigrationsTestCase):
+    tmp_prefix = "ralphman-goal-mig-test-"
+    db_name = "goal-x.db"
+
+    def test_fresh_database_runs_all_migrations(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            self.assertEqual(schema.current_version(conn), 0)
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertEqual(_tables(conn),
+                             ["events", "exported", "goal", "iterations",
+                              "progress"])
+            self.assertEqual(_columns(conn, "goal"),
+                             ["id", "title", "body", "prompt"])
+            self.assertEqual(_columns(conn, "iterations"), [
+                "number", "status", "started", "finished", "steps", "tokens"])
+            self.assertEqual(_columns(conn, "events"), [
+                "seq", "iteration", "kind", "step", "payload", "created"])
+            self.assertEqual(_columns(conn, "exported"), ["id", "last_seq"])
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_4(self):
+        """A database at v4 (pre-progress) steps up and gains the table."""
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-4.
+            partial = migrations.Schema("goal", schema.migrations[:4])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 4)
+            self.assertNotIn("progress", _tables(conn))
+
+            # Step up with the full schema: the progress migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 5)
+            self.assertIn("progress", _tables(conn))
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+            # The table is usable: the single-row progress record.
+            conn.execute(
+                "INSERT INTO progress (id, text, updated) "
+                "VALUES (1, 'did the thing', 1.0)")
+            row = conn.execute(
+                "SELECT text FROM progress WHERE id = 1").fetchone()
+            self.assertEqual(row[0], "did the thing")
+        finally:
+            conn.close()
+
+    def test_step_up_is_idempotent_at_latest(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            version = schema.current_version(conn)
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), version)
+        finally:
+            conn.close()
+
+    def test_events_seq_is_autoincrement(self):
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            conn.execute("INSERT INTO events (kind) VALUES ('a')")
+            conn.execute("INSERT INTO events (kind) VALUES ('b')")
+            seqs = [r[0] for r in conn.execute(
+                "SELECT seq FROM events ORDER BY seq")]
+            self.assertEqual(seqs, [1, 2])
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
