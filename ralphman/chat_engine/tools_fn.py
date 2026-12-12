@@ -64,6 +64,10 @@ def _make_compact_fn(store, chat_id: str):
     ``error:`` results); on success returns the stored record plus a
     ``stripped_chars`` estimate (the character count of the stripped
     tool results) for the confirmation message.
+
+    On success it also publishes ``compaction_recorded`` on the chat's
+    bus channel (goal 68) so every connected tab can flag the stripped
+    tool results in place instead of waiting for a full chat refetch.
     """
     def compact(summary: str) -> dict:
         messages = store.list_messages(chat_id)
@@ -99,6 +103,22 @@ def _make_compact_fn(store, chat_id: str):
             len(str(m.get("content") or ""))
             for m in tool_messages if m["tool_call_id"] in set(ids))
         record = store.record_compaction(chat_id, ids, summary)
+        # Goal 68: publish the moment the compaction is recorded so every
+        # connected tab can flag the stripped tool results in place — the
+        # ``compacted`` display flag otherwise only appears on a full chat
+        # fetch. Same shared-bus path as ``chat_updated`` (goal 1), so a
+        # second tab receives it even though it did not start the turn.
+        # A publish failure must never break the turn: the record is
+        # already stored and the full-fetch flagging path stays the
+        # source of truth on refetch.
+        try:
+            import events as events_module
+            events_module.bus.publish(chat_id, "compaction_recorded", {
+                "chatId": chat_id,
+                "toolCallIds": ids,
+            })
+        except Exception:  # noqa: BLE001 - the compaction itself succeeded
+            pass
         record["stripped_chars"] = stripped_chars
         return record
 

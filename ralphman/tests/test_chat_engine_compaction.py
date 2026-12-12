@@ -432,6 +432,89 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
             self.assertEqual(old.get("tool_call_id"),
                              new.get("tool_call_id"))
 
+    # -- Goal 68: the compaction_recorded event ---------------------------
+
+    def _compact_turn_responses(self):
+        """Turn-2 responses: one compact call over the seeded results."""
+        return [
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "summary": "both files were missing",
+                             })},
+            }]},
+            {"content": "compacted"},
+        ]
+
+    def test_compaction_recorded_event_published_on_success(self):
+        # Goal 68: the moment record_compaction succeeds, the engine
+        # publishes compaction_recorded on the chat's bus channel with
+        # the recorded ids in chronological order — so every connected
+        # tab can flag the stripped tool results in place.
+        import events as event_bus_module
+        responses1 = [
+            {"content": "", "tool_calls": [
+                {"id": "call1", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing.txt"}'}},
+                {"id": "call2", "type": "function",
+                 "function": {"name": "read_file",
+                              "arguments": '{"path": "missing2.txt"}'}},
+            ]},
+            {"content": "turn one done"},
+        ]
+        chat_fn1, _ = fake_chat_fn(responses1)
+        self._turn(chat_fn1, text="first turn")
+        chat_fn2, _ = fake_chat_fn(self._compact_turn_responses())
+        # Subscribe BEFORE the turn so the event cannot be missed.
+        q = event_bus_module.bus.subscribe(self.chat["id"])
+        try:
+            result = self._turn(chat_fn2, text="second turn")
+        finally:
+            event_bus_module.bus.unsubscribe(self.chat["id"], q)
+        self.assertEqual(result["reply"], "compacted")
+        # Exactly one compaction_recorded event, with the recorded ids
+        # in chronological order.
+        events = []
+        while not q.empty():
+            events.append(q.get_nowait())
+        recorded = [e for e in events if e["type"] == "compaction_recorded"]
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["chatId"], self.chat["id"])
+        self.assertEqual(recorded[0]["payload"]["chatId"], self.chat["id"])
+        self.assertEqual(recorded[0]["payload"]["toolCallIds"],
+                         ["call1", "call2"])
+
+    def test_compaction_recorded_event_not_published_on_refusal(self):
+        # Goal 68: a refused compact (nothing compactable) records
+        # nothing, so no event is published.
+        import events as event_bus_module
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "summary": "whatever",
+                             })},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        q = event_bus_module.bus.subscribe(self.chat["id"])
+        try:
+            self._turn(chat_fn, text="only turn")
+        finally:
+            event_bus_module.bus.unsubscribe(self.chat["id"], q)
+        recorded = []
+        while not q.empty():
+            event = q.get_nowait()
+            if event["type"] == "compaction_recorded":
+                recorded.append(event)
+        self.assertEqual(recorded, [])
+
 
 if __name__ == "__main__":
     unittest.main()
