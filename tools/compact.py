@@ -107,6 +107,4 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     saved = stripped_chars - summary_chars
     saved_note = (f" (~{saved} characters saved)" if saved > 0
                   else " (no net character savings)")
-    return (f"compacted {len(ids)} tool result(s)\n"
-            f"summary: {summary}\n"
-            f"{saved_note}")
+    return f"compacted {len(ids)} tool result(s){saved_note}"

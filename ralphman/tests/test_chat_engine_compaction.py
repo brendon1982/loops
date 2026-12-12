@@ -198,12 +198,11 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         self.assertEqual(percents, [78, 78, 16])
         self.assertLess(percents[-1], percents[0])
 
-    def test_compact_tool_records_compaction_and_echoes_summary(self):
-        # Goal F2: the engine wires chat_id + the compact callable into
-        # every execute_tool call. A compact tool call on an earlier
-        # turn's tool result records the compaction (goal F1's store
-        # API) and the tool result message carries the summary; the
-        # stored messages are never deleted or modified.
+    def test_compact_tool_records_compaction_without_echoing_summary(self):
+        # Goal F2: a compact tool call on an earlier turn's tool result
+        # records the compaction (goal F1's store API); the result
+        # carries only confirmation metadata (the summary survives in
+        # the tool-call arguments); stored messages are never modified.
         # Turn 1: two read_file calls produce two tool results.
         responses1 = [
             {"content": "", "tool_calls": [
@@ -242,13 +241,14 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
                          ["call1", "call2"])
         self.assertEqual(compactions[0]["summary"],
                          "both files were missing")
-        # The tool result message carries the summary; nothing errored.
+        # The result carries confirmation metadata, not the summary.
         messages = self.store.list_messages(self.chat["id"])
-        tool_messages = [m for m in messages if m["role"] == "tool"]
-        compact_result = [m for m in tool_messages
-                          if m["tool_call_id"] == "callc1"][0]
-        self.assertIn("both files were missing", compact_result["content"])
+        compact_result = [m for m in messages if m["role"] == "tool"
+                          and m["tool_call_id"] == "callc1"][0]
         self.assertIn("2 tool result(s)", compact_result["content"])
+        self.assertIn("saved", compact_result["content"])
+        self.assertNotIn("both files were missing",
+                         compact_result["content"])
         self.assertNotIn("error", compact_result["content"])
         # The assistant message carrying the compact call stays intact.
         assistant_with_call = [m for m in messages
@@ -315,7 +315,8 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         compact_result = [m for m in messages if m["role"] == "tool"
                           and m["tool_call_id"] == "callc1"][0]
         self.assertNotIn("error", compact_result["content"])
-        self.assertIn("the file was missing", compact_result["content"])
+        self.assertIn("1 tool result(s)", compact_result["content"])
+        self.assertNotIn("the file was missing", compact_result["content"])
 
     def test_mid_turn_compaction_strips_the_next_model_call(self):
         # Goal F3: a compact tool call mid-turn takes effect on the
@@ -383,14 +384,13 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
                               and any(c["id"] == "callc1"
                                       for c in m.get("tool_calls") or [])]
         self.assertEqual(len(compact_assistants), 1)
-        # The compact result itself is not in the API list yet: it was
-        # appended to the in-memory list *before* the rebuild, and the
-        # rebuild reads the store (the result is persisted after the
-        # loop). It reaches the model on the next turn's build.
+        # The compact result is not in the API list yet: the rebuild
+        # reads the store, and the result is persisted after the loop.
+        # It reaches the model on the next turn's build.
         compact_results = [m for m in third if m["role"] == "tool"
                            and m.get("tool_call_id") == "callc1"]
         self.assertEqual(len(compact_results), 0)
-        # The next turn sees the summary anchored in the compact result.
+        # The next turn sees the compact result (metadata only).
         chat_fn3, calls3 = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn3, text="third turn")
         third_turn_tools = [m for m in calls3["messages"]
@@ -400,11 +400,10 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         anchored = [m for m in third_turn_tools
                     if m.get("tool_call_id") == "callc1"]
         self.assertEqual(len(anchored), 1)
-        self.assertIn("the file was missing", anchored[0]["content"])
+        self.assertIn("1 tool result(s)", anchored[0]["content"])
+        self.assertNotIn("the file was missing", anchored[0]["content"])
         # The stored transcript is unchanged: every message from before
-        # the turn is still there, byte-identical, plus the new ones
-        # (user + 2x assistant + 1x tool: callc1, and the third turn's
-        # user + assistant).
+        # the turn is still there, byte-identical, plus the new ones.
         after = self.store.list_messages(self.chat["id"])
         self.assertEqual(len(after), len(before) + 6)
         for old, new in zip(before, after[:len(before)]):

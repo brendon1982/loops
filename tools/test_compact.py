@@ -54,7 +54,7 @@ def _execute(name, arguments, **kwargs):
 class ToolFunctionTests(unittest.TestCase):
     """The pure tool function: summary shape, cap, confirmation text."""
 
-    def test_happy_path_confirmation_carries_summary(self):
+    def test_happy_path_confirmation_omits_summary(self):
         seen = []
 
         def compact_fn(summary):
@@ -66,8 +66,11 @@ class ToolFunctionTests(unittest.TestCase):
         result = compact("c1", compact_fn, {"summary": "stuff"})
         self.assertEqual(seen, ["stuff"])
         self.assertIn("2 tool result(s)", result)
-        self.assertIn("stuff", result)
         self.assertIn("saved", result)
+        # The summary is not echoed back: it survives in the preserved
+        # tool-call arguments, so echoing it would duplicate tokens.
+        self.assertNotIn("stuff", result)
+        self.assertNotIn("summary:", result)
         self.assertNotIn("error", result)
 
     def test_missing_wiring_reports_error(self):
@@ -266,7 +269,10 @@ class ChatRegistryDispatchTests(unittest.TestCase):
         outcome = _execute(TOOL_NAME, {"summary": "stuff"},
                            chat_id=self.chat_id, compact_fn=self.compact_fn)
         self.assertNotIn("error", outcome.result)
-        self.assertIn("stuff", outcome.result)
+        self.assertIn("3 tool result(s)", outcome.result)
+        self.assertIn("saved", outcome.result)
+        # The summary is not echoed back into the result.
+        self.assertNotIn("stuff", outcome.result)
         self.assertEqual(
             self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
             ["A", "B", "C"])
