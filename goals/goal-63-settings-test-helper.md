@@ -1,4 +1,4 @@
-# Goal: Extract the settings validation-test helper in settings.test.js
+# Goal 63: Extract the settings validation-test helper in settings.test.js
 
 `dup_lint.py` flagged 16 near-identical test blocks in
 `ralphman/tests/settings.test.js` (the "rejects ..." validation tests,
