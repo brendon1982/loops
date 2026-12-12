@@ -55,6 +55,13 @@
               <label for="setting-progress-prompt-limit">Progress prompt limit (chars)</label>
               <input id="setting-progress-prompt-limit" type="number" min="1000">
               <small class="hint">Character cap on the progress record injected into the prompt.</small>
+            </section>
+            <section class="settings-section">
+              <h3>Loop prompt</h3>
+              <label for="setting-loop-prompt">Loop prompt</label>
+              <textarea id="setting-loop-prompt" rows="10"
+                        placeholder="(the loop's instruction text; must not be empty)"></textarea>
+              <small class="hint">Instruction text the loop agent starts each iteration with.</small>
               <label for="setting-prompt-files">Prompt files</label>
               <input id="setting-prompt-files" type="text"
                      placeholder="AGENTS.md">
@@ -65,13 +72,6 @@
               <label for="setting-project-guidance-hint">Project guidance hint</label>
               <input id="setting-project-guidance-hint" type="text">
               <small class="hint">Preamble line injected above the prompt-file sections.</small>
-            </section>
-            <section class="settings-section">
-              <h3>Loop prompt</h3>
-              <label for="setting-loop-prompt">Loop prompt</label>
-              <textarea id="setting-loop-prompt" rows="10"
-                        placeholder="(the loop's instruction text; must not be empty)"></textarea>
-              <small class="hint">Instruction text the loop agent starts each iteration with.</small>
             </section>
             <section class="settings-section">
               <h3>Tool limits</h3>
