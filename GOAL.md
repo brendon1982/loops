@@ -1,71 +1,62 @@
-# Goal: `code_outline` tool — structural map of a source file
+# Goal: `code_symbol_at` tool — what definition encloses a line?
 
-Build the `code_outline` tool on top of the code-tools foundation
+Build the `code_symbol_at` tool on top of the code-tools foundation
 (goal 33). This goal adds new modules only; it changes no existing
 behavior.
 
 ## What the tool does
 
-`code_outline(path)` returns a compact structural map of a Python
-file: every class, function, and method with its qualified name,
-kind, and 1-based inclusive line range. This is the "table of
-contents" the agent uses instead of reading whole files.
+`code_symbol_at(path, line)` answers "what am I looking at?": given a
+1-based line number, return the chain of enclosing definitions
+(class > method > function) plus the innermost definition's name,
+kind, and line range. This turns a stack-trace line or a test failure
+line into instant context.
 
 ## Design requirements (optimized for a small model)
 
-- Parameters: `path` only. No language parameter — the language is
-  auto-detected from the file extension via the foundation's
-  `language_for_path()`.
-- Output format: one line per definition, compact and predictable:
-  `KIND qualified_name (start-end)`, e.g.
-  `class SchedulerService (10-85)`,
-  `method SchedulerService::run (23-40)`,
-  `function standalone (90-95)`.
-  No signatures, no docstrings, no body text — token economy is the
-  point.
-- Performance budget: outlining a 500-line file must complete in
-  under 50 ms and produce under 30 lines of output.
-- Settings: respects `codeOutlineMaxEntries` (goal 42) as the cap on
-  definitions returned. Also respects `codeToolsMaxFileSize` (goal 42)
-  — files above the threshold are not parsed.
+- Parameters: `path` (string), `line` (integer, 1-based). No language
+  parameter — auto-detected from extension.
+- Output format: compact and predictable:
+  ```
+  line 42 is inside:
+    class SchedulerService (10-85)
+      method SchedulerService::run (23-40)
+  ```
+  Indented by nesting depth. If the line is not inside any definition
+  (e.g. module-level code), say so explicitly:
+  "line 5 is module-level code (not inside any definition)".
 - Error behavior (every error message must include an actionable next
   step):
-  - Unsupported extension: "Unsupported file type '.xyz'. code_outline
-    supports: .py. Use read_file for other file types."
-  - File has syntax errors: report the parse errors with line numbers
-    (via the foundation's `parse_errors` helper) and still return the
-    outline of whatever parsed successfully, prefixed with a warning.
-  - File not found: standard not-found message.
+  - Line out of range: "line 9999 is beyond the end of the file
+    (N lines). Use code_outline to see the file's structure."
+  - Unsupported extension / file not found / syntax errors: same
+    patterns as `code_outline` (goal 34).
+- Performance budget: under 50 ms for a 500-line file.
 
 ## Steps
 
-1. Create `tools/code_outline.py` exporting `TOOL_NAME`, `TOOL_SPEC`
-   (same dict shape as `tools/read_file.py`'s spec), and the
-   implementation function. Keep it under 500 lines; split into
-   `tools/code/` helper modules if needed.
-2. Implement using the foundation: `get_tree(path)` from the cache,
-   walk the tree collecting definition nodes per the language
-   registry's definition-node list, build qualified names by walking
-   up parents.
-3. Write tests (`tests/test_code_tools_outline.py`) using the
-   committed fixtures from goal 33 (`tests/fixtures/code_tools/`):
-   - `sample.py` produces exactly the expected outline entries with
-     correct line ranges.
-   - `broken.py` returns a partial outline plus a syntax-error
-     warning.
-   - Unknown extension produces the actionable error message.
-   - Performance: outlining a generated ~500-line file stays under
-     the budget (assert on output line count; timing assertion is
-     optional but welcome).
+1. Create `tools/code_symbol_at.py` exporting `TOOL_NAME`, `TOOL_SPEC`
+   (same dict shape as other tool specs), and the implementation.
+   Keep under 500 lines; share helpers with `code_outline` via
+   `tools/code/` modules if useful (but do not modify goal 34's
+   module's public behavior).
+2. Implement using the foundation: `get_tree(path)`, then
+   `descendant_for_point_range` (or equivalent via the adapter) at the
+   requested line, walk up parents collecting definition nodes.
+3. Write tests (`tests/test_code_tools_symbol_at.py`) using the
+   committed fixtures from goal 33:
+   - A line inside a method returns the full class > method chain.
+   - A line inside a standalone function returns just the function.
+   - A module-level line reports "not inside any definition".
+   - Out-of-range line produces the actionable error.
+   - `broken.py` reports syntax errors with line numbers.
 4. Run the narrowest tests first, then the full suite
    (`run_tests.py`). All must pass.
-5. Do NOT register the tool in any registry yet (registration is a
-   separate later goal). The tool module exists and is tested, but is
-   not wired into `tools/core/registry_names.py` or dispatch.
-6. Write a short demo: run the tool's implementation function against
-   two real repo files (e.g. `ralphman/scheduler.py` and a test file)
-   and save the output to `investigations/code-tools-demo-outline.md`
-   with a one-paragraph note on output quality.
+5. Do NOT register the tool in any registry yet.
+6. Write a short demo: run the tool against a few real lines from
+   `ralphman/scheduler.py` (pick lines inside a class, inside a
+   method, and at module level) and save output to
+   `investigations/code-tools-demo-symbol-at.md`.
 7. Update `PROGRESS.md`, commit, and output
    `<promise>COMPLETE</promise>`.
 
@@ -76,5 +67,4 @@ contents" the agent uses instead of reading whole files.
 - Do not add entries to the file-size allowlist. Every new file under
   500 lines.
 - Do not import `tree_sitter` directly; use the foundation's adapter.
-- Python only for this goal (the language registry already restricts
-  to `.py`).
+- Python only for this goal.
