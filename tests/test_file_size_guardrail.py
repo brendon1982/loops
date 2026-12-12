@@ -38,9 +38,7 @@ EXCLUDED_DIRS = {
 
 # Legacy oversized files (grandfathered). See module docstring: this list
 # only shrinks; do not add new entries.
-ALLOWLIST = {
-    "ralphman/events_log.py",
-}
+ALLOWLIST = set()
 
 
 def iter_python_files():

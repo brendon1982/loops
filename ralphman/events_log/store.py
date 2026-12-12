@@ -1,102 +1,12 @@
 #!/usr/bin/env python3
-"""Durable event queue: a SQLite-backed producer-consumer log (goal 27).
+"""The :class:`EventLog` durable producer-consumer log (goal 27).
 
-The in-memory :mod:`events` bus is a UI transport (SSE fan-out); this
-module adds the durable signal channel the watch machinery (goal 28+),
-the scheduler-coordinator handoff (goal 32), and replay-based recovery
-(goal 33) need: "this transition just happened, here is the payload",
-delivered at-least-once and surviving restarts.
-
-Storage
--------
-
-Two tables in the board database (``data/board.db``, migration 12 of
-the ``board`` schema):
-
-* ``events_log`` — the append-only log: autoincrement ``seq`` (primary
-  key, the global ordering), ``channel`` (the topic name), ``payload``
-  (JSON text), ``created`` (REAL, indexed for age-based pruning).
-* ``event_cursors`` — one row per consumer name with a ``last_seq``
-  high-water mark.
-
-Key decisions (documented per the goal)
----------------------------------------
-
-* **Cursor model: per-consumer cursors.** A single global cursor would
-  force every consumer to share one delivery position — the first
-  consumer to advance it would blind the others. Per-consumer cursors
-  (keyed by consumer name in ``event_cursors``) let independent
-  consumers read the same events at their own pace; at-least-once
-  delivery means a consumer that crashes before advancing its cursor
-  simply re-reads the events it did not acknowledge.
-* **Chat-channel events stay in-memory.** They are high-volume and
-  UI-oriented; the UI already refetches full state from the API, so
-  they never enter the durable log. Only the topics below are durable.
-* **Pruning: age + row count, cursors reset — never stuck.** Rows
-  older than ``RETENTION_DAYS`` days, and rows beyond the newest
-  ``MAX_ROWS`` rows, are deleted. A consumer whose cursor falls behind
-  the pruned window is *reset* to the oldest surviving ``seq`` (its
-  cursor is clamped forward, never left pointing at deleted rows): the
-  consumer misses the pruned history but keeps receiving everything
-  from the reset point on. The log is a signal channel, not an archive.
-
-Topic taxonomy
---------------
-
-Durable topics (written to ``events_log`` by the retrofit sites in
-:mod:`board_api`):
-
-* ``board`` — board-scoped lifecycle events (``card_created``,
-  ``card_updated``, ``card_deleted``, ``card_moved``,
-  ``card_stop_requested``, ``feature_created``, ``feature_moved``,
-  ``feature_updated``, ``feature_deleted``, ``feature_stop_requested``,
-  ``scheduler_status``, ``coordinator_status``). The ``type`` field of
-  the payload names the specific event.
-* ``feature-<id>`` — one feature's pipeline events (``pipeline_event``,
-  ``pipeline_run_started``, ``pipeline_run_finished``,
-  ``pipeline_step_finished``, ``proposal_materialized``, ...).
-* ``pipeline.finished`` — internal topic: emitted whenever a pipeline
-  run finishes (the coordinator's ``pipeline_run_finished``), so the
-  watch machinery can subscribe to "any pipeline finished" without
-  knowing feature ids.
-* ``goal.transition`` / ``feature.transition`` — internal topics for
-  state transitions the watch machinery needs (goal 28+). Producers
-  publish them through :func:`publish_transition`; nothing emits them
-  yet beyond the retrofit sites' natural equivalents.
-* ``feature.reviewable`` — the scheduler-to-coordinator handoff
-  (goal 32): the coordinator's rollup hook publishes it when a
-  feature's cards are all done (``running -> reviewing``); the
-  pipeline consumer thread reads it and runs the review pipeline off
-  the scheduler thread.
-* ``pipeline.interrupted`` — crash recovery (goal 33): the
-  coordinator's ``recover()`` publishes it for every stale ``running``
-  pipeline run it fails at startup, so the UI/agent can see what
-  happened and a re-run is one action away (the user still decides —
-  the round is never auto-re-queued).
-
-UI-only topics (in-memory bus only, never durable): the chat channels
-(``<chat-id>`` with ``chat_updated`` / ``turn_error``) and the
-``card-<id>`` goal-event channel (fed by the card poller from the
-per-card goal databases).
-
-Atomicity rule
---------------
-
-A producer writes the durable row and the bus fan-out in one step:
-:func:`publish` inserts the log row inside one transaction and only
-then fans the event out on the in-memory bus, so a consumer never sees
-a transition the log missed. If the row write fails, nothing is
-published anywhere (the producer's own error handling decides whether
-that is fatal).
-
-Usage::
-
-    import events
-
-    seq = events.publish("board", "card_moved", {"card": card})
-    for row in events.read_events("consumer-a"):
-        ...
-    events.ack("consumer-a", row["seq"])
+One :class:`EventLog` instance per board database file: producers
+append rows to ``events_log`` (and fan events out on the in-memory
+bus), consumers read past their per-consumer cursor in
+``event_cursors`` and acknowledge with a high-water mark, and
+retention prunes rows beyond the age/row-count window. See the
+:mod:`events_log` package docstring for the full design notes.
 """
 
 from __future__ import annotations
@@ -113,49 +23,23 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     # The workspace root is not on sys.path in server mode; add it so
     # ``tools`` (which must stay importable without ralphman/) resolves.
     import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__)))))
     from tools import sqlite_conn
 
 try:
     import events as event_bus_module
 except ImportError:  # running with ralphman/ itself on sys.path
     import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
     import events as event_bus_module
 
-#: Retention: rows older than this many days are pruned.
-RETENTION_DAYS = 7
-
-#: Retention: at most this many rows are kept (the newest survive).
-MAX_ROWS = 100_000
-
-#: Internal topics for state transitions the watch machinery needs.
-GOAL_TRANSITION_TOPIC = "goal.transition"
-FEATURE_TRANSITION_TOPIC = "feature.transition"
-PIPELINE_FINISHED_TOPIC = "pipeline.finished"
-
-#: The scheduler-to-coordinator handoff topic (goal 32): published when
-#: a feature's rollup condition is met (all cards done, feature
-#: ``running -> reviewing``). The pipeline consumer thread reads it and
-#: runs the review pipeline off the scheduler thread.
-FEATURE_REVIEWABLE_TOPIC = "feature.reviewable"
-
-#: The chat-classification handoff topic (goal 34): the turn worker
-#: publishes it after a chat's first turn completes (cheap guards only,
-#: no claim); the chat consumer thread reads it, claims the chat with
-#: ``claim_classification`` and runs the one-shot title call with
-#: bounded retries. Durable, so a restart mid-classification retries
-#: instead of leaving the chat unclassified forever.
-CHAT_CLASSIFY_TOPIC = "chat.classify"
-
-#: The board channel name (kept in sync with board_api.BOARD_CHANNEL).
-BOARD_CHANNEL = "board"
-
-#: The feature pipeline channel prefix (board_api.FEATURE_CHANNEL_PREFIX).
-FEATURE_CHANNEL_PREFIX = "feature-"
-
-#: How often (at most) a publish triggers a prune sweep, in seconds.
-PRUNE_INTERVAL_SECONDS = 300.0
+from .constants import (
+    MAX_ROWS,
+    PRUNE_INTERVAL_SECONDS,
+    RETENTION_DAYS,
+)
 
 #: The process-wide default database path (``data/board.db``), resolved
 #: lazily through ``paths`` when available so tests can reconfigure.
@@ -169,7 +53,7 @@ def _default_db_path() -> str:
         import paths
         return paths.BOARD_DB_FILE
     except ImportError:
-        here = os.path.dirname(os.path.abspath(__file__))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         return os.path.join(here, "data", "board.db")
 
 
@@ -471,53 +355,3 @@ class _suppress:
 
     def __exit__(self, exc_type, exc, tb):
         return exc_type is not None and issubclass(exc_type, sqlite3.Error)
-
-
-# -- module-level default store ------------------------------------------------
-#
-# One EventLog per database path; the helpers below use the default
-# (``paths.BOARD_DB_FILE`` when available). ``set_default_log`` lets
-# tests point the helpers at a throwaway database.
-
-_default_log: EventLog | None = None
-
-
-def get_default_log() -> EventLog:
-    """The process-wide default log (created lazily)."""
-    global _default_log
-    if _default_log is None:
-        _default_log = EventLog()
-    return _default_log
-
-
-def set_default_log(log: EventLog | None) -> None:
-    """Replace (or clear, with ``None``) the process-wide default log."""
-    global _default_log
-    _default_log = log
-
-
-def publish(channel: str, event_type: str, payload: dict) -> int:
-    """Durable publish on the default log (row + bus fan-out)."""
-    return get_default_log().publish(channel, event_type, payload)
-
-
-def publish_transition(topic: str, payload: dict) -> int:
-    """Durable state-transition publish on the default log."""
-    return get_default_log().publish_transition(topic, payload)
-
-
-def read_events(consumer: str, after_seq: int = None, channel: str = None,
-                limit: int = None) -> list[dict]:
-    """Read events after the consumer's cursor on the default log."""
-    return get_default_log().read_events(consumer, after_seq=after_seq,
-                                         channel=channel, limit=limit)
-
-
-def ack(consumer: str, seq: int) -> None:
-    """Advance ``consumer``'s cursor on the default log."""
-    get_default_log().ack(consumer, seq)
-
-
-def reset_lagging_cursors() -> dict:
-    """Startup cursor hygiene on the default log (goal 33)."""
-    return get_default_log().reset_lagging_cursors()
