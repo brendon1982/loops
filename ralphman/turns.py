@@ -63,7 +63,7 @@ class TurnManager:
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}
         self._completions: dict[str, list] = {}
-        # The chat-level stop flag store (goal 19): an injectable seam
+        # The chat-level stop flag store: an injectable seam
         # exposing ``set_stop_flag`` / ``clear_stop_flag`` /
         # ``is_stop_set`` (the ChatStore surface). ``None`` resolves
         # lazily to the process-wide chat store (``paths.get_chat_store()``)
@@ -72,7 +72,7 @@ class TurnManager:
         # mirror would go stale across processes sharing the DB).
         self._stop_store = stop_store
 
-    # -- chat-level stop flag (goal 19) ---------------------------------------
+    # -- chat-level stop flag -------------------------------------------------
 
     def _resolve_stop_store(self):
         """The stop-flag store, resolved lazily (see ``__init__``)."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Goal 19 tests for the watch dispatcher: chat-level stop + orphan sweep.
+"""Watch dispatcher tests: chat-level stop + orphan sweep.
 
 Split out of ``test_watch_dispatcher.py`` (the module hit the 500-line
 file-size guardrail). Shares the fixture lifecycle via

@@ -30,9 +30,11 @@ from .base import (
 )
 from .compactions import CompactionOperations
 from .messages import MessageOperations
+from .stop_flags import StopFlagOperations
 
 
-class ChatStore(MessageOperations, CompactionOperations):
+class ChatStore(MessageOperations, CompactionOperations,
+                StopFlagOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
@@ -366,42 +368,6 @@ class ChatStore(MessageOperations, CompactionOperations):
         self._flush_now()
         return self.get_chat(chat_id)
 
-    # -- chat-level stop flag (goal 19) ------------------------------------
-
-    def set_stop_flag(self, chat_id: str) -> None:
-        """Set the chat's durable stop flag (idempotent).
-
-        The chat-level stop: while the flag is set the watch dispatcher
-        suppresses resume turns for the chat. Cleared only by an
-        explicit user action (:meth:`clear_stop_flag`), never
-        automatically — an automatic clear would resurrect the loop the
-        user just stopped.
-        """
-        self._ensure_open()
-        with self._catalogue() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO chat_stop_flags (chat_id, created) "
-                "VALUES (?, ?)",
-                (chat_id, time.time()),
-            )
-        self._flush_now()
-
-    def clear_stop_flag(self, chat_id: str) -> None:
-        """Clear the chat's stop flag (idempotent; no row is an error)."""
-        self._ensure_open()
-        with self._catalogue() as conn:
-            conn.execute(
-                "DELETE FROM chat_stop_flags WHERE chat_id = ?", (chat_id,))
-        self._flush_now()
-
-    def is_stop_set(self, chat_id: str) -> bool:
-        """Whether the chat's stop flag is set."""
-        with self._catalogue() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM chat_stop_flags WHERE chat_id = ?",
-                (chat_id,)).fetchone()
-        return row is not None
-
     def delete_chat(self, chat_id: str) -> None:
         """Delete a chat from the catalogue and remove its message database.
 
@@ -412,7 +378,7 @@ class ChatStore(MessageOperations, CompactionOperations):
         self.get_chat(chat_id)  # existence check
         with self._catalogue() as conn:
             conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
-            # Goal 19: the stop flag is chat-scoped state; deleting the
+            # The stop flag is chat-scoped state; deleting the
             # chat deletes its flag too (no orphan rows).
             conn.execute("DELETE FROM chat_stop_flags WHERE chat_id = ?",
                          (chat_id,))

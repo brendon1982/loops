@@ -108,7 +108,7 @@ class ChatEndpointsTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
-        # Goal 19: reset the module-global turn manager's stop-flag seam
+        # Reset the module-global turn manager's stop-flag seam
         # so the lazy default resolves THIS test's freshly configured
         # chat store (a previous test's tearDown may have left the seam
         # pointing at a store that has since been closed).
@@ -134,7 +134,7 @@ class ChatEndpointsTest(unittest.TestCase):
             setattr(server, name, value)
         if paths.chat_store is not None:
             paths.chat_store.close()
-        # Goal 19: clear the module-global turn manager's stop-flag seam
+        # Clear the module-global turn manager's stop-flag seam
         # BEFORE the store above is closed - leaving it pointed at a
         # closed store would break the next test (which resets the seam
         # to None in setUp, letting the lazy default resolve its own

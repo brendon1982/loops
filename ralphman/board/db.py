@@ -160,7 +160,7 @@ class DbMixin:
     def cancel_pending_for_chat(self, chat_id: str) -> int:
         """Mark every pending watch subscription for ``chat_id`` cancelled.
 
-        The eager cleanup path of chat deletion (goal 19): the chat is
+        The eager cleanup path of chat deletion: the chat is
         about to be deleted, so its pending subscriptions must never
         fire (an orphaned pending subscription would be re-evaluated on
         every sweep and dropped at fire time). Returns the number of

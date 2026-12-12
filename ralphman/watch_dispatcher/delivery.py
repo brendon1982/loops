@@ -44,7 +44,7 @@ class DeliveryMixin:
         except Exception:  # noqa: BLE001 - the chat is gone
             self._log_drop(sub, "chat deleted before delivery")
             return
-        # Chat-level stop (goal 19): while the chat's stop flag is set
+        # Chat-level stop: while the chat's stop flag is set
         # the fired subscription is NOT delivered — no resume turn is
         # started. The subscription stays ``fired`` and the sweep's
         # delivery replay (:meth:`_deliver_fired`) re-delivers it once
@@ -264,7 +264,7 @@ class DeliveryMixin:
                 except Exception:  # noqa: BLE001 - the chat is gone
                     self._log_drop(sub, "chat deleted before delivery")
                     continue
-                # Chat-level stop (goal 19): the user stopped the chat
+                # Chat-level stop: the user stopped the chat
                 # while notifications were queued — drop the queue.
                 # The subscriptions stay ``fired``; the sweep's replay
                 # re-delivers them once the flag is cleared.
@@ -431,7 +431,7 @@ class DeliveryMixin:
             except Exception:  # noqa: BLE001 - the chat is gone
                 self._log_drop(sub, "chat deleted before delivery")
                 continue
-            # Chat-level stop (goal 19): a stopped chat's fired
+            # Chat-level stop: a stopped chat's fired
             # subscriptions wait here until the user clears the flag
             # (the replay runs on every sweep, so delivery resumes
             # automatically once the flag is gone).

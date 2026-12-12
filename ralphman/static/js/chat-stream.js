@@ -153,7 +153,7 @@ function createChatStreamModule(deps) {
       if (callbacks.setWatchPending) {
         callbacks.setWatchPending(Boolean(payload.watchPending));
       }
-      // Goal 19: the durable chat-level stop flag reconciles here too
+      // The durable chat-level stop flag reconciles here too
       // (the Stop button stays visible while the flag is set).
       if (callbacks.setStopFlagged) {
         callbacks.setStopFlagged(Boolean(payload.stopFlagged));

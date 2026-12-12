@@ -96,7 +96,7 @@ function createEventStream(deps) {
           // call in the persisted history) so the composer reconciles
           // after a dropped SSE connection.
           watchPending: Boolean(chat.watchPending),
-          // Goal 19: the chat-level stop flag (durable) so the Stop
+          // The chat-level stop flag (durable) so the Stop
           // button reconciles after a dropped SSE connection.
           stopFlagged: Boolean(chat.stopFlagged),
         });

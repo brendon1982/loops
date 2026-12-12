@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the Goal 19 watch endpoints: cancel-watch, the
+"""Unit tests for the watch endpoints: cancel-watch, the
 chat-level stop flag, and the eager subscription cleanup on deletion.
 
 Covers ``POST /api/chats/<id>/cancel-watch``, ``POST /api/chats/<id>/stop``
@@ -212,7 +212,7 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
         status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
                                 "POST", {"text": "ping"})
         # The route maps the guard's ValueError to 400 (same contract as
-        # the pre-Goal-19 watch-pending rejection); the flag clear is
+        # the watch-pending rejection); the flag clear is
         # what matters here.
         self.assertEqual(status, 400)
         self.assertIn("watch", body["error"])

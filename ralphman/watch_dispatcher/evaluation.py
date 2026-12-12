@@ -162,7 +162,7 @@ class EvaluationMixin:
         """
         fired = 0
         for sub in self._pending_subscriptions():
-            # Lazy backstop (goal 19): a pending subscription whose
+            # Lazy backstop: a pending subscription whose
             # chat no longer exists is cancelled here — the eager path
             # (delete_chat) normally cancels first, but orphans created
             # by paths that bypass it (direct DB writes, a crash between
@@ -173,7 +173,7 @@ class EvaluationMixin:
                 self._cancel(sub["id"])
                 continue
             if self.turn_manager.is_stop_set(sub["chat_id"]):
-                # Chat-level stop (goal 19): the user stopped the chat;
+                # Chat-level stop: the user stopped the chat;
                 # its pending subscriptions are not evaluated (a fired
                 # condition would otherwise deliver a resume turn the
                 # user just stopped). They stay pending and are

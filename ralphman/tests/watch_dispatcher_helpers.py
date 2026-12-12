@@ -65,7 +65,7 @@ class WatchDispatcherFixtureMixin(BoardTemplateMixin):
             with self.resume_lock:
                 self.resume_calls.append(chat_id)
 
-        # Goal 19: the module-global turn manager's stop-flag seam is
+        # The module-global turn manager's stop-flag seam is
         # repointed at this test's chat store — the lazy default would
         # resolve ``paths.get_chat_store()`` (the production catalogue)
         # and leak stop flags across tests.

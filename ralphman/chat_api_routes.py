@@ -66,7 +66,7 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
-        # Goal 19: stop is chat-level — the helper returns True
+        # Stop is chat-level — the helper returns True
         # whenever the chat is in a stoppable state (turn running, a
         # watch pending, or the stop flag already set), not only while
         # a turn is running.

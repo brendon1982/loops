@@ -37,7 +37,7 @@ function createChatModule(deps) {
     // disabled and the waiting indicator shows; the server rejects
     // sends in this state anyway.
     watchPending: false,
-    // Goal 19: the chat-level stop flag (server-provided stopFlagged on
+    // The chat-level stop flag (server-provided stopFlagged on
     // the chat record). While true the Stop button stays visible: the
     // dispatcher suppresses resume turns for this chat until the user
     // clears the flag (a new message or cancel-watch).
@@ -68,7 +68,7 @@ function createChatModule(deps) {
   // state.turnRunning stay in state, not duplicated) and the callbacks
   // the stream handlers drive. wire() calls streamModule.wireStream().
 
-  // Goal 19: the Stop button is visible whenever the chat is in a
+  // The Stop button is visible whenever the chat is in a
   // stoppable state — a turn is running, a watch is pending, or the
   // chat-level stop flag is set — not only while a turn is running
   // (the gap between resume turns is exactly when the old guard left
@@ -100,7 +100,7 @@ function createChatModule(deps) {
     if (el.chatWatchPending) {
       setHidden(el.chatWatchPending, !state.watchPending);
     }
-    // Goal 19: the Cancel watch button pairs with the waiting
+    // The Cancel watch button pairs with the waiting
     // indicator — the escape hatch while a watch is pending.
     if (el.btnCancelWatch) {
       setHidden(el.btnCancelWatch, !state.watchPending);
@@ -116,7 +116,7 @@ function createChatModule(deps) {
     updateComposerEnabled();
   }
 
-  // Goal 19: mirror the server's chat-level stop flag into the UI
+  // Mirror the server's chat-level stop flag into the UI
   // (chat open + reconnect reconcile). The flag is durable; the Stop
   // button stays visible while it is set.
   function setStopFlagged(flagged) {
@@ -292,7 +292,7 @@ function createChatModule(deps) {
         // Watch parking: the server computes watchPending from the persisted
         // history (dangling watch call); mirror it into the composer UI.
         setWatchPending(chat.watchPending);
-        // Goal 19: the durable chat-level stop flag (Stop button state).
+        // The durable chat-level stop flag (Stop button state).
         setStopFlagged(chat.stopFlagged);
         setMessage("");
         // Attach the shared event stream to the newly opened chat and reset
@@ -350,7 +350,7 @@ function createChatModule(deps) {
   }
 
   // Ask the server to stop the chat: cancel the running turn (if any)
-  // AND set the chat-level stop flag (goal 19 — the flag suppresses
+  // AND set the chat-level stop flag (the flag suppresses
   // future resume turns; the server returns 200 whenever the chat is
   // in a stoppable state, not only while a turn is running).
   async function stop() {
@@ -367,7 +367,7 @@ function createChatModule(deps) {
     }
   }
 
-  // Goal 19: the escape hatch while a watch is pending — cancel the
+  // The escape hatch while a watch is pending — cancel the
   // chat's pending watch. The server appends the synthetic tool result
   // against the dangling call (the history closes) and clears the
   // stop flag; the returned record is re-rendered so the waiting
