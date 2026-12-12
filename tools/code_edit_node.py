@@ -39,7 +39,11 @@ from tools.code import (
     parse_source,
 )
 from tools.code.defs import definition_name, iter_definitions, qualified_name
-from tools.code.ts_languages import LANGUAGES, UnsupportedLanguageError
+from tools.code.ts_languages import (
+    LANGUAGES,
+    UnsupportedLanguageError,
+    supported_extensions_text,
+)
 
 TOOL_NAME = "code_edit_node"
 
@@ -104,12 +108,39 @@ TOOL_SPEC = {
 #: Default cap on lines in ``new_text`` (``codeEditNodeMaxReplacements``).
 DEFAULT_MAX_REPLACEMENT_LINES = 50
 
-#: Friendly node_type -> (tree-sitter node type, must-be-method).
+#: Friendly node_type -> (tree-sitter node type, must-be-method), for
+#: Python. Other languages derive their mapping from the registry's
+#: ``kind_labels`` (see ``_node_types_for``).
 _NODE_TYPES = {
     "class": ("class_definition", False),
     "function": ("function_definition", False),
     "method": ("function_definition", True),
 }
+
+
+def _node_types_for(spec):
+    """Return the friendly node_type -> (ts type, must-be-method) map.
+
+    Python uses the fixed ``_NODE_TYPES`` map. For other languages the
+    map is derived from the registry's ``kind_labels``: each ts type
+    maps to its friendly label, and a ts type whose label is
+    ``"method"`` must have ``::`` in its qualified name.
+    """
+    if spec.package == "tree_sitter_python":
+        return _NODE_TYPES
+    mapping = {}
+    for ts_type, label in spec.kind_labels:
+        mapping[label] = (ts_type, label == "method")
+    # ``function`` is an alias for the FIRST function-like label (JS
+    # ``function_declaration``), so both 'function' and 'method' work
+    # for every language. Class and method labels must not win the
+    # alias: later function-like ones (e.g. ``arrow_function``) must
+    # not overwrite it either.
+    for ts_type, label in spec.kind_labels:
+        if label not in ("class", "method"):
+            mapping["function"] = (ts_type, False)
+            break
+    return mapping
 
 
 def _friendly_kind(node_type: str, qual: str) -> str:
@@ -119,9 +150,13 @@ def _friendly_kind(node_type: str, qual: str) -> str:
     return "method" if "::" in qual else "function"
 
 
-def _all_handles(source: bytes, definition_types):
-    """Return the sorted ``"node_type::qualified_name"`` handle list."""
-    tree = parse_source(source, language_for_path(Path("x.py")))
+def _all_handles(source: bytes, spec):
+    """Return the sorted ``"node_type::qualified_name"`` handle list.
+
+    ``spec`` is the ``LanguageSpec`` of the file the source came from.
+    """
+    definition_types = spec.definition_types
+    tree = parse_source(source, spec)
     handles = set()
     for node in iter_definitions(tree.root_node, definition_types):
         name = definition_name(node)
@@ -132,15 +167,17 @@ def _all_handles(source: bytes, definition_types):
     return sorted(handles)
 
 
-def _resolve(source: bytes, definition_types, node_type: str, qual: str):
+def _resolve(source: bytes, spec, node_type: str, qual: str):
     """Resolve the handle in ``source``.
 
+    ``spec`` is the ``LanguageSpec`` of the file the source came from.
     Returns ``(node, tree)``. Raises ``HandleResolutionError`` with an
     actionable message (ambiguity lists the conflicting lines; not
     found lists the handles that DO exist).
     """
-    tree = parse_source(source, language_for_path(Path("x.py")))
-    ts_type, must_be_method = _NODE_TYPES[node_type]
+    definition_types = spec.definition_types
+    tree = parse_source(source, spec)
+    ts_type, must_be_method = _node_types_for(spec)[node_type]
     matches = []
     for node in iter_definitions(tree.root_node, definition_types):
         if node.type != ts_type:
@@ -154,7 +191,7 @@ def _resolve(source: bytes, definition_types, node_type: str, qual: str):
         raise HandleResolutionError(
             f"No '{node_type} {qual}' in this file. Use code_outline "
             f"to see the file's structure.",
-            available=_all_handles(source, definition_types),
+            available=_all_handles(source, spec),
         )
     if len(matches) > 1:
         lines = ", ".join(str(node_range(node)[0]) for node in matches)
@@ -270,11 +307,19 @@ def code_edit_node(
     try:
         spec = language_for_path(target)
     except UnsupportedLanguageError:
-        supported = ", ".join(sorted(LANGUAGES))
+        supported = supported_extensions_text()
         ext = target.suffix.lower()
         return (
             f"error: Unsupported file type '{ext}'. code_edit_node "
             f"supports: {supported}. Use edit_file for other file types."
+        )
+
+    node_types = _node_types_for(spec)
+    if node_type not in node_types:
+        return (
+            f"error: node_type must be one of "
+            f"{', '.join(repr(k) for k in node_types)}, got "
+            f"{node_type!r}."
         )
 
     try:
@@ -289,10 +334,8 @@ def code_edit_node(
             f"NOT modified. Convert it to UTF-8 first."
         )
 
-    definition_types = spec.definition_types
     try:
-        node, tree = _resolve(source, definition_types, node_type,
-                              qualified_name)
+        node, tree = _resolve(source, spec, node_type, qualified_name)
     except HandleResolutionError as exc:
         return f"error: {exc}"
 

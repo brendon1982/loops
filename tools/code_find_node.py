@@ -45,8 +45,13 @@ from pathlib import Path
 
 from tools.code import get_tree, node_range, node_text, parse_errors, query_nodes
 from tools.code.defs import qualified_name
-from tools.code.ts_languages import language_for_path
-from tools.code.ts_queries import KINDS, QUERIES, TODO_MARKERS, valid_kinds_text
+from tools.code.ts_languages import LANGUAGES, spec_for_path
+from tools.code.ts_queries import (
+    KINDS,
+    TODO_MARKERS,
+    queries_for,
+    valid_kinds_text,
+)
 
 TOOL_NAME = "code_find_node"
 
@@ -127,12 +132,22 @@ EXCLUDED_DIRS = {
 }
 
 
-def _iter_python_files(root: Path):
-    """Yield every ``.py`` file under ``root``, skipping excluded dirs."""
-    for path in sorted(root.rglob("*.py")):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
-            continue
-        yield path
+def _iter_source_files(root: Path):
+    """Yield every registered-language file under ``root``.
+
+    Walks once per registered extension in ``LANGUAGES`` (currently
+    ``.py`` and ``.js``), skipping excluded dirs. Files whose
+    extension is not registered are never yielded.
+    """
+    seen = set()
+    for ext in sorted(LANGUAGES):
+        for path in root.rglob(f"*{ext}"):
+            if path in seen:
+                continue
+            seen.add(path)
+            if any(part in EXCLUDED_DIRS for part in path.parts):
+                continue
+            yield path
 
 
 def _statement_children(node):
@@ -145,32 +160,39 @@ def _statement_children(node):
 
 
 def _except_detail(node):
-    """Classify an ``except_clause`` node.
+    """Classify an ``except_clause`` (Python) or ``catch_clause`` (JS).
 
     Returns ``(is_bare, is_pass_only, detail)`` where ``is_bare`` means
     the clause has no exception type and ``is_pass_only`` means its
-    body is exactly one ``pass`` statement.
+    body is exactly one ``pass`` (Python) / ``return null;`` (JS)
+    statement.
     """
+    is_js = node.type == "catch_clause"
     is_bare = True
     body = None
     for child in node.children:
-        if child.type == "block":
+        if child.type in ("block", "statement_block"):
             body = child
-        elif child.type not in ("except", ":"):
+        elif child.type not in ("except", ":", "catch", "(", ")"):
             is_bare = False
     is_pass_only = False
     if body is not None:
         stmts = _statement_children(body)
-        is_pass_only = len(stmts) == 1 and stmts[0].type == "pass_statement"
+        if len(stmts) == 1:
+            if stmts[0].type == "pass_statement":
+                is_pass_only = True
+            elif is_js and stmts[0].type == "return_statement":
+                is_pass_only = node_text(stmts[0]).strip() == "return null;"
     start, _ = node_range(node)
-    detail = "except:" if is_bare else "except <type>:"
+    keyword = "catch" if is_js else "except"
+    detail = f"{keyword}:" if is_bare else f"{keyword} <type>:"
     if is_pass_only:
         detail += " body is pass"
     return is_bare, is_pass_only, f"line {start}: {detail}"
 
 
 def _search_file(path: Path, kind: str, base: str | None,
-                 min_lines: int, definition_types):
+                 min_lines: int, spec):
     """Return ``(matches, skipped)`` for one file.
 
     ``matches`` is a list of ``(qualified_name, start, end, detail)``
@@ -185,8 +207,9 @@ def _search_file(path: Path, kind: str, base: str | None,
     if parse_errors(tree):
         return [], True
 
+    definition_types = spec.definition_types
     matches = []
-    for _, captures in query_nodes(tree, QUERIES[kind]):
+    for _, captures in query_nodes(tree, queries_for(spec)[kind]):
         if kind == "long_function":
             name_node = captures["name"][0]
             body_node = captures["body"][0]
@@ -280,18 +303,21 @@ def code_find_node(
         else:
             return f"error: no such file or directory: {path}"
 
-    definition_types = language_for_path(Path("x.py")).definition_types
-
     results = []
     skipped = 0
     for root in roots:
         if root.is_file():
-            files = [root]
+            files = [(root, spec_for_path(root))]
         else:
-            files = _iter_python_files(root)
-        for file_path in files:
+            files = [
+                (file_path, spec_for_path(file_path))
+                for file_path in _iter_source_files(root)
+            ]
+        for file_path, spec in files:
+            if spec is None:
+                continue
             matches, was_skipped = _search_file(
-                file_path, kind, base, min_lines, definition_types
+                file_path, kind, base, min_lines, spec
             )
             if was_skipped:
                 skipped += 1

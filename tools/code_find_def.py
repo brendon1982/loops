@@ -33,7 +33,7 @@ from pathlib import Path
 
 from tools.code import get_tree, node_range, parse_errors
 from tools.code.defs import definition_name, iter_definitions, qualified_name
-from tools.code.ts_languages import language_for_path
+from tools.code.ts_languages import LANGUAGES, spec_for_path
 
 TOOL_NAME = "code_find_def"
 
@@ -92,12 +92,22 @@ EXCLUDED_DIRS = {
 }
 
 
-def _iter_python_files(root: Path):
-    """Yield every ``.py`` file under ``root``, skipping excluded dirs."""
-    for path in sorted(root.rglob("*.py")):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
-            continue
-        yield path
+def _iter_source_files(root: Path):
+    """Yield every registered-language file under ``root``.
+
+    Walks once per registered extension in ``LANGUAGES`` (currently
+    ``.py`` and ``.js``), skipping excluded dirs. Files whose
+    extension is not registered are never yielded.
+    """
+    seen = set()
+    for ext in sorted(LANGUAGES):
+        for path in root.rglob(f"*{ext}"):
+            if path in seen:
+                continue
+            seen.add(path)
+            if any(part in EXCLUDED_DIRS for part in path.parts):
+                continue
+            yield path
 
 
 def _search_file(path: Path, name: str, definition_types):
@@ -170,18 +180,21 @@ def code_find_def(
         else:
             return f"error: no such file or directory: {path}"
 
-    definition_types = language_for_path(Path("x.py")).definition_types
-
     results = []
     skipped = 0
     for root in roots:
         if root.is_file():
-            files = [root]
+            files = [(root, spec_for_path(root))]
         else:
-            files = _iter_python_files(root)
-        for file_path in files:
+            files = [
+                (file_path, spec_for_path(file_path))
+                for file_path in _iter_source_files(root)
+            ]
+        for file_path, spec in files:
+            if spec is None:
+                continue
             matches, was_skipped = _search_file(file_path, name,
-                                                definition_types)
+                                                spec.definition_types)
             if was_skipped:
                 skipped += 1
                 continue

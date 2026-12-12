@@ -40,7 +40,11 @@ from tools.code import (
     node_text,
     parse_errors,
 )
-from tools.code.ts_languages import LANGUAGES, UnsupportedLanguageError
+from tools.code.ts_languages import (
+    LANGUAGES,
+    UnsupportedLanguageError,
+    supported_extensions_text,
+)
 
 TOOL_NAME = "code_symbol_at"
 
@@ -76,11 +80,16 @@ TOOL_SPEC = {
     },
 }
 
-#: Map tree-sitter node types to the symbol kind label.
-_KIND_LABELS = {
-    "class_definition": "class",
-    "function_definition": "function",
-}
+def _kind_label(node_type: str, spec):
+    """Return the friendly kind label for a node type, or None.
+
+    The mapping comes from the language's ``kind_labels`` registry
+    entry; node types not listed have no label and are skipped.
+    """
+    for ts_type, label in spec.kind_labels:
+        if ts_type == node_type:
+            return label
+    return None
 
 
 def _definition_name(node):
@@ -172,7 +181,7 @@ def code_symbol_at(
     try:
         spec = language_for_path(target)
     except UnsupportedLanguageError:
-        supported = ", ".join(sorted(LANGUAGES))
+        supported = supported_extensions_text()
         ext = target.suffix.lower()
         return (
             f"error: Unsupported file type '{ext}'. code_symbol_at "
@@ -194,6 +203,7 @@ def code_symbol_at(
 
     definition_types = spec.definition_types
     chain = _enclosing_definitions(tree.root_node, line, definition_types)
+    chain = [node for node in chain if _kind_label(node.type, spec)]
 
     lines = []
     errors = parse_errors(tree)
@@ -216,7 +226,7 @@ def code_symbol_at(
         name = _definition_name(node)
         if name is None:
             continue
-        kind = _KIND_LABELS.get(node.type)
+        kind = _kind_label(node.type, spec)
         if kind is None:
             continue
         qual = _qualified_name(node, definition_types)

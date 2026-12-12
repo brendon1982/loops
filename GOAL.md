@@ -1,44 +1,131 @@
-# Goal 53: Goal dialog — always open read-only; Edit is explicit
+# Goal 54: Enable JavaScript in the code-tools foundation
 
-Currently the goal dialog auto-opens in edit mode for backlog cards
-(`open()` sets `state.editingGoal = card.column === "backlog"`), so the
-user sees three text boxes and a Save button before clicking anything.
-The agreed policy: **every goal opens read-only**, and editing is an
-explicit action via the Edit button (backlog cards only — the server
-already refuses edits to non-backlog cards with 409, and
-`toggleEdit()` already guards on `card.column !== "backlog"`).
+The code tools (`code_outline`, `code_symbol_at`, `code_find_def`,
+`code_find_node`, `code_edit_node`, `code_wrap_node`) currently only
+support `.py` files. This goal adds JavaScript (`.js`) support to the
+foundation layer and fixes hardcoded Python assumptions in the tool
+modules so that all tools work on `.js` files.
 
-## Changes
+## What to do
 
-- `open()` in `ralphman/static/js/board-goal-dialog.js`: set
-  `state.editingGoal = false` unconditionally.
-- The Edit button stays visible only for backlog cards (hide it for
-  other columns, or keep it and let the existing guard no-op — prefer
-  hiding it so the UI is honest about what is editable).
-- While editing, the button should read "Cancel" (or similar) so the
-  toggle is self-explanatory; clicking it closes the form and
-  discards unsaved changes. Save remains the only way to commit.
-- After a successful save, the form closes (current behaviour) and the
-  read-only view refreshes from the updated card.
+### 1. Add `tree-sitter-javascript` to requirements
 
-## Interaction with goals 50 and 51
+- Add `tree-sitter-javascript==0.25.0` to `requirements.txt` (pinned,
+  same style as the existing `tree-sitter-python==0.25.0` entry).
+- Verify it installs and imports cleanly:
+  `python -c "import tree_sitter_javascript; print('ok')"`.
 
-This goal depends on goal 50 (edit-form bugfix) and goal 51 (labelled
-read-only blocks) being complete — the read-only view must be coherent
-before it becomes the default. If either is not done, write the blocker
-to PROGRESS.md and output `<promise>BLOCKED</promise>`.
+### 2. Register `.js` in the language registry
 
-## Tests
+In `tools/code/ts_languages.py`, add a `.js` entry to the `LANGUAGES`
+dict:
 
-Update `ralphman/tests/board-goal-dialog.test.js`:
+```python
+".js": LanguageSpec(
+    extension=".js",
+    package="tree_sitter_javascript",
+    language_fn="language",
+    definition_types=(
+        "function_declaration",
+        "class_declaration",
+        "method_definition",
+        "arrow_function",
+    ),
+),
+```
 
-- "opening a backlog goal shows the edit form with its values" must
-  change: opening a backlog goal now shows the **read-only** view; the
-  edit form is hidden until Edit is clicked.
-- Add a test: click Edit on a backlog goal → form appears populated
-  (title, description, goal body); click Cancel/Edit again → form
-  hides.
-- Keep the save-path test working (it may need to click Edit first).
-- Run the JS board tests and the full suite (Python + JS via the
-  project runner) before completing.
+These are the Tree-sitter JS node types that represent definitions
+(verified against tree-sitter-javascript 0.25.0). Note: JS has no
+`decorated_definition` equivalent — decorators don't exist in JS.
+
+### 3. Fix hardcoded `.py` file iteration in `code_find_def` and `code_find_node`
+
+Both `tools/code_find_def.py` and `tools/code_find_node.py` have a
+`_iter_python_files(root)` function that uses `rglob("*.py")`. This
+must become language-aware:
+
+- Replace `_iter_python_files` with a function that iterates all
+  registered extensions from `LANGUAGES` (e.g. `rglob` for each
+  extension in `LANGUAGES.keys()`).
+- The function should still respect the existing exclusion list
+  (`.git`, `__pycache__`, `node_modules`, `.ralph` — same as
+  `searchSkipDirs` in settings).
+- Both tools currently hardcode `language_for_path(Path("x.py"))` to
+  get `definition_types` for workspace-wide searches. This must change:
+  when searching a workspace, the tool should use the definition types
+  appropriate to each file's language, or iterate per-language. The
+  simplest correct approach: for workspace-wide searches, group files
+  by extension and use the corresponding `LanguageSpec.definition_types`
+  for each group.
+
+### 4. Fix `Path("x.py")` dummy in `code_edit_node`
+
+In `tools/code_edit_node.py`, the helper functions `_all_handles` and
+`_resolve` use `language_for_path(Path("x.py"))` as a dummy to get
+`definition_types`. This is a latent bug — it works only because the
+only registered language is Python. Change these helpers to accept
+`definition_types` as a parameter (or the `LanguageSpec` directly) so
+they work for any language. The caller already has the correct spec
+from `language_for_path(target)`.
+
+### 5. Update `code_wrap_node`'s Python-specific validation gate
+
+In `tools/code_wrap_node.py`, the `ast.parse` validation is already
+gated on `target.suffix.lower() == ".py"`. This is correct — JS files
+don't need stdlib AST validation (Tree-sitter's JS parser is strict
+enough). No change needed here, but verify the gate works correctly
+for `.js` files (i.e. the `ast.parse` block is skipped).
+
+### 6. Add JS fixture files
+
+Create `tests/fixtures/code_tools/sample.js` with a structure that
+mirrors `sample.py`:
+
+```javascript
+/** Sample JavaScript file for the code-tools tests. */
+
+class SchedulerService {
+    /** Schedules things. */
+    run(job) {
+        return job.execute();
+    }
+
+    _cleanup() {
+        // Private helper.
+    }
+}
+
+function helper(x) {
+    return x + 1;
+}
+
+const decorated = () => {
+    return null;
+};
+
+const MESSAGE = "héllo — wörld ✓ 日本語";
+```
+
+Also create `tests/fixtures/code_tools/queries_sample.js` for the
+find_node query tests (goal 55 will use this — create it here so the
+fixture exists, but the query tests themselves are goal 55's scope).
+
+### 7. Add tests
+
+- Test that `language_for_path("foo.js")` returns the JS spec.
+- Test that `code_outline` works on `sample.js` (returns the expected
+  definitions).
+- Test that `code_symbol_at` works on `sample.js`.
+- Test that `code_find_def` finds a symbol in a `.js` file.
+- Test that `code_edit_node` can resolve a handle in a `.js` file.
+- Test that workspace-wide `code_find_def` / `code_find_node` iterate
+  both `.py` and `.js` files.
+
+## Constraints
+
+- This goal is additive: do not change the behavior of existing Python
+  file handling. All existing Python tests must pass unchanged.
+- Do not add entries to the file-size allowlist.
 - No new Python file may exceed 500 lines (AGENTS.md).
+- Run the full test suite before completing.
+- Commit only when the goal is fully achieved and verified.

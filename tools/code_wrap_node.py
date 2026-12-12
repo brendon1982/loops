@@ -45,7 +45,11 @@ from tools.code import (
     parse_source,
 )
 from tools.code.defs import definition_name, iter_definitions, qualified_name
-from tools.code.ts_languages import LANGUAGES, UnsupportedLanguageError
+from tools.code.ts_languages import (
+    LANGUAGES,
+    UnsupportedLanguageError,
+    supported_extensions_text,
+)
 from tools.code_edit_node import _NODE_TYPES, _resolve, splice_range
 
 TOOL_NAME = "code_wrap_node"
@@ -299,7 +303,7 @@ def code_wrap_node(
     try:
         spec = language_for_path(target)
     except UnsupportedLanguageError:
-        supported = ", ".join(sorted(LANGUAGES))
+        supported = supported_extensions_text()
         ext = target.suffix.lower()
         return (
             f"error: Unsupported file type '{ext}'. code_wrap_node "
@@ -318,10 +322,8 @@ def code_wrap_node(
             f"NOT modified. Convert it to UTF-8 first."
         )
 
-    definition_types = spec.definition_types
     try:
-        node, tree = _resolve(source, definition_types, node_type,
-                              qualified_name)
+        node, tree = _resolve(source, spec, node_type, qualified_name)
     except HandleResolutionError as exc:
         return f"error: {exc}"
 
@@ -356,8 +358,7 @@ def code_wrap_node(
                 f"Check the transform parameters and retry."
             )
 
-    new_node = _resolve(new_source, definition_types, node_type,
-                        qualified_name)[0]
+    new_node = _resolve(new_source, spec, node_type, qualified_name)[0]
     new_start, new_end = node_range(new_node)
     if transform == "try_except":
         summary = (
