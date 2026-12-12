@@ -1,48 +1,37 @@
-# Progress: per-step progress-phase settings for the review pipeline
+# Progress
 
-## Status: COMPLETE
+## Goal: split ralphman/agent/runner.py before the progress-phase change
 
-All goal items landed and verified with the full suite
-(`python run_tests.py`: 156 modules, 1991 tests, 0 failures; JS: 19
-files, 0 failed).
+Status: DONE (uncommitted, ready for final commit).
 
-## What landed
+### What was done
 
-1. **Settings schema** (`ralphman/settings/validation.py`,
-   `ralphman/settings/defaults.py`):
-   - Per-step optional `progressSteps`: non-negative int (0 disables
-     the phase), must be < the step's `maxSteps` when both are set.
-   - Both default pipeline steps carry `"progressSteps":
-     DEFAULT_PROGRESS_STEPS` (= 5, from `shared.constants`).
-   - No new global cap: the reviewer record reuses the loop's
-     `progressPromptLimit` (20000) — the goal said "if needed".
-2. **Flow-through** (`ralphman/coordinator/pipeline.py`,
-   `ralphman/coordinator/defaults.py`):
-   - `_run_step` passes `progress_steps=step.get("progressSteps")`;
-     `_run_consolidation` passes `progress_steps=None`.
-   - `_invoke_agent` accepts `progress_steps` and forwards it to the
-     runner; `_default_agent_runner` accepts and forwards it to
-     `run_agent`.
-3. **Runner acceptance** (`ralphman/agent/runner.py`):
-   - `run_agent` accepts `progress_steps: int | None = None` and stores
-     it on `_AgentState` (new field, documented as ignored for now —
-     phase logic is a later goal).
-4. **Tests**:
-   - `test_settings_validation.py`: bad types, negative, zero allowed,
-     `>= maxSteps` rejection, `maxSteps - 1` accepted.
-   - `test_settings_defaults.py`: default steps carry
-     `progressSteps == 5`.
-   - `test_coordinator_rollup.py::StepProgressStepsTest`: step's
-     `progressSteps` reaches `FakeAgentRunner.calls[i]["progress_steps"]`
-     (docs step and consolidation get `None`).
-   - `ralphman/agent/tests/test_runner_caps.py`:
-     `progress_steps=3` accepted, behavior unchanged.
-   - `coordinator_helpers.py::FakeAgentRunner` records `progress_steps`.
-   - Parity test: no change needed — `reviewPipeline` is server-side
-     only and not covered by `ChannelParityTest`; suite passes.
-5. **UI parity**: not included — the goal text does not mention the UI.
+- Created `ralphman/agent/steps.py` (192 lines) mirroring the loop
+  package's `engine.py` / `steps.py` separation. It holds:
+  - `_chat_accepts_tool_specs` (chat-client capability probe)
+  - `_run_iteration` (per-iteration step loop)
+  - `_execute_calls` (assistant-turn tool-call executor)
+  - `_AgentState` is imported under `TYPE_CHECKING` only (avoids the
+    circular import, since `runner` re-exports from `steps`).
+- `ralphman/agent/runner.py` shrank from 485 to 317 lines. It keeps
+  `run_agent`, `_AgentState`, `AgentResult`, `_build_system_prompt`,
+  `_make_default_chat`, `_stopped`, and the STATUS_* constants.
+- Re-exported `_run_iteration`, `_execute_calls`,
+  `_chat_accepts_tool_specs` from `runner.py` (with `# noqa: F401`) so
+  existing imports keep working — no API changes.
+- Removed the now-unused `json`, `normalize_tool_calls`, and
+  `accumulate` imports from `runner.py`.
 
-## Notes
+### Verification
 
-- `nul` untracked file in the workspace is a stray Windows artifact,
-  not part of this change; left alone.
+- `python run_tests.py` (full suite): PASS — 156 python modules,
+  1991 tests, 0 failures; JS 19 files, 0 failed. Test count unchanged.
+- `python -c "import ralphman.agent.runner"` confirms the re-exports
+  resolve to `ralphman.agent.steps`.
+- `dup_lint.py` parse_errors=1 is pre-existing (intentional broken
+  fixture `tests/fixtures/code_tools/broken.py`), unrelated.
+- Both files well under the 500-line limit.
+
+### Next iteration
+
+- Commit everything with a concise message, then output COMPLETE.

@@ -17,19 +17,26 @@ the events into board.db.
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shared.normalization import normalize_tool_calls, normalize_tool_result
-from shared.token_usage import accumulate
 from tools import consolidation_registry, review_registry
 
 from ralphman.loop.state import resolve_shell
 from ralphman.loop.settings import Settings
 from ralphman.loop.sinks import EventSink
+
+# Re-exported for backwards compatibility: the iteration step loop and
+# tool-call executor live in :mod:`ralphman.agent.steps` (mirroring the
+# loop package's ``engine.py`` / ``steps.py`` split), but existing
+# imports from this module keep working.
+from ralphman.agent.steps import (  # noqa: F401
+    _chat_accepts_tool_specs,
+    _execute_calls,
+    _run_iteration,
+)
 
 #: Agent run exit statuses. Shaped like ``LoopResult`` so callers treat
 #: both uniformly: ``complete`` (the agent finished), ``failed`` (error
@@ -284,22 +291,6 @@ def run_agent(
     )
 
 
-def _chat_accepts_tool_specs(chat) -> bool:
-    """True when the chat client accepts a ``tool_specs`` keyword.
-
-    The production client binds the registry's tool specs per call (the
-    consolidation run needs the consolidation registry's specs); fake
-    test clients take only the message list, so the runner adapts.
-    """
-    import inspect
-
-    try:
-        signature = inspect.signature(chat)
-    except (TypeError, ValueError):
-        return False
-    return "tool_specs" in signature.parameters
-
-
 def _build_system_prompt(goal_text: str, instructions: str,
                          shell_label: str) -> str:
     """The agent's system prompt: instructions + goal + shell context.
@@ -324,162 +315,3 @@ def _stopped(state: _AgentState, iteration: int) -> AgentResult:
     state.emit(iteration, "stopped", None, {"reason": "cancel requested"})
     return AgentResult(STATUS_STOPPED, iterations=iteration,
                        steps=state.steps, tokens=state.tokens)
-
-
-def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
-                   chat) -> dict:
-    """Run one iteration; returns a dict with ``status`` and details.
-
-    Statuses: ``complete`` (text reply, no tool calls), ``stopped``
-    (cancelled), ``empty`` (blank reply), ``step_limit`` (the step cap
-    was exhausted).
-    """
-    settings = state.settings
-    messages: list[dict] = [
-        {"role": "system", "content": system_prompt},
-        {
-            "role": "user",
-            "content": (
-                "Begin. Inspect the current workspace, then work toward "
-                "the goal. Use the tools for every action."
-            ),
-        },
-    ]
-
-    # The production client binds the registry's tool specs per call;
-    # fake test clients take only the message list, so the runner adapts.
-    chat_kwargs = {}
-    if _chat_accepts_tool_specs(chat):
-        chat_kwargs["tool_specs"] = state.tool_specs
-
-    for step in range(1, state.max_steps + 1):
-        if state.cancelled():
-            return {"status": "stopped"}
-        state.steps += 1
-
-        message = chat(messages, **chat_kwargs)
-        content = (message.get("content") or "").strip()
-        calls = normalize_tool_calls(message.get("tool_calls") or [], step)
-
-        usage = message.get("usage")
-        state.emit(iteration, "model_message", step, {
-            "content": content,
-            "tool_calls": calls,
-            "usage": usage,
-        })
-
-        # Accumulate the run's token total (goal T2): completion tokens
-        # only — prompt tokens are the running context, re-sent on every
-        # call, and are never summed. Calls whose usage is missing or
-        # malformed are skipped.
-        total = accumulate(state._token_total, usage)
-        if total is not None:
-            state._token_total = total
-            state.tokens = total["completion"]
-
-        if calls:
-            messages.append({
-                "role": "assistant",
-                "content": content or None,
-                "tool_calls": calls,
-            })
-            _execute_calls(state, iteration, step, messages, calls)
-            continue
-
-        if content:
-            return {"status": "complete", "final": content}
-
-        state.emit(iteration, "empty_response", step, {})
-        return {"status": "empty", "final": ""}
-
-    state.emit(iteration, "step_limit", None,
-               {"max_steps": state.max_steps})
-    return {"status": "step_limit", "final": ""}
-
-
-def _execute_calls(state: _AgentState, iteration: int, step: int,
-                   messages: list[dict], calls: list[dict]) -> None:
-    """Execute one assistant turn's tool calls, appending tool results."""
-    for call in calls:
-        if state.cancelled():
-            return
-        call_id = call["id"]
-        name = call["function"]["name"]
-        raw_arguments = call["function"]["arguments"]
-
-        try:
-            arguments = json.loads(raw_arguments or "{}")
-            if not isinstance(arguments, dict):
-                raise ValueError("arguments must be a JSON object")
-            command = state.tool_metadata(name, arguments).get(
-                "label", name)
-        except (json.JSONDecodeError, ValueError) as exc:
-            result = f"error: tool arguments are not valid JSON: {exc}"
-            exit_code = None
-            elapsed = 0.0
-            timed_out = False
-            command = ""
-        else:
-            state.emit(iteration, "tool_call", step, {
-                "call_id": call_id,
-                "name": name,
-                "command": command,
-                "arguments": arguments,
-            })
-            outcome = state.execute_tool(
-                name,
-                arguments,
-                workspace=state.workspace,
-                shell=state.shell,
-                shell_kind=state.shell_kind,
-                timeout=state.settings.command_timeout,
-                max_output=state.settings.max_output,
-                cancel_check=state.cancelled,
-                poll_interval=state.settings.poll_interval,
-                kill_grace_timeout=state.settings.kill_grace_timeout,
-                taskkill_timeout=state.settings.taskkill_timeout,
-                max_write_size=state.settings.max_write_size,
-                max_hunks=state.settings.max_edit_hunks,
-                search_skip_dirs=state.settings.search_skip_dirs,
-                search_context_lines=state.settings.search_context_lines,
-                search_max_matches=state.settings.search_max_matches,
-                search_line_max_chars=state.settings.search_line_max_chars,
-                code_tools_enabled=state.settings.code_tools_enabled,
-                code_outline_max_file_size=(
-                    state.settings.code_tools_max_file_size),
-                code_outline_max_entries=(
-                    state.settings.code_outline_max_entries),
-                code_find_def_max_results=(
-                    state.settings.code_find_def_max_results),
-                code_find_def_max_bytes=(
-                    state.settings.code_find_def_max_bytes),
-                code_find_node_max_results=(
-                    state.settings.code_find_node_max_results),
-                code_edit_node_max_replacement_lines=(
-                    state.settings.code_edit_node_max_replacements),
-                code_dry_run_default=(
-                    state.settings.code_tools_dry_run_default),
-                code_workspace_languages=(
-                    state.settings.code_workspace_languages),
-                board_path=state.settings.board_path,
-                proposal_context=state.proposal_context,
-            )
-            result = outcome.result
-            exit_code = outcome.exit_code
-            elapsed = outcome.duration_s
-            timed_out = outcome.timed_out
-            state.emit(iteration, "tool_result", step, {
-                "call_id": call_id,
-                "name": name,
-                "command": command,
-                "exit_code": exit_code,
-                "duration_s": round(elapsed, 3),
-                "timed_out": timed_out,
-                "result": result,
-            })
-
-        messages.append({
-            "role": "tool",
-            "tool_call_id": call_id,
-            "content": result,
-        })
