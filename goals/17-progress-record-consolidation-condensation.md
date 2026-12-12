@@ -1,4 +1,4 @@
-# Goal 16 — Progress record: round-aware consolidation + condensation
+# Goal 17 — Progress record: round-aware consolidation + condensation
 
 ## Problem
 
@@ -71,8 +71,8 @@ enforced condensation so the stored record stays bounded.
 
 ## Dependencies
 
-- Goal 14 (round-scoped store API).
-- Goal 15 (coordinator round wiring).
+- Goal 15 (round-scoped store API).
+- Goal 16 (coordinator round wiring).
 
 ## Loop budget
 

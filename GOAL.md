@@ -1,66 +1,98 @@
-# Goal 13 — Reword the duplicate-loop reflection nudge to "stuck in a loop"
+# Goal 13 — Fix the coordinator test event-log leak (top-level `events_log` never set)
 
 ## Problem
 
-When the duplicate ladder blocks a repeated tool call, the engine injects
-a reflection nudge as a user message to unstack the agent. There are two
-wordings today:
+Coordinator tests still write durable event rows into the real
+`ralphman/data/board.db`. The pasted evidence (seq 83304/83305,
+`feature-pipeline_run_finished` + board mirror, featureId
+`afbdec20946c419695b4dbe56162c831`, runId 1, round 1, outcome clean)
+is test-generated: the feature id does not exist in the features
+table, and the events are pipeline run events from coordinator
+pipeline tests.
 
-- **Loop** — `shared/prompts.py::reflection_message` opens with
-  "You are stuck. You have run this command repeatedly and received the
-  same result:".
-- **Chat** — `shared/prompts.py::chat_reflection_message` opens with
-  "You are repeating yourself. This tool call has produced the same
-  result multiple times and was blocked:".
+Root cause (confirmed by running the actual imports):
 
-Empirically, the "You are repeating yourself" phrasing unstucks the agent
-far less often than the "You are stuck" phrasing. The framing matters:
-"repeating yourself" reads as a complaint about the *form* of the output,
-while "stuck in a loop" names the *state* the agent is in and invites it
-to change approach.
+1. `coordinator_helpers.CoordinatorTestBase.setUp` sets the default
+   event log on two objects: `coordinator_module.events_log` (the
+   package-qualified twin `ralphman.events_log`) and
+   `_pkg_events_log` (also the twin). It **never sets the top-level
+   `events_log` module**.
+2. `board_api._common` binds the **top-level** `events_log`
+   (verified: `board_api._common.events_log is events_log` → True).
+   The helper's own comment says the helper's alias and
+   `board_api._common` "bind the *top-level* `events_log` object" —
+   but the helper only sets the twin, not the top-level.
+3. Leak path: coordinator pipeline → `publishing.publish_pipeline` →
+   `board_api_module._publish_pipeline` → `events_log.publish` →
+   `get_default_log()` on the **top-level** module → lazily creates
+   `EventLog()` over `paths.BOARD_DB_FILE` = real
+   `ralphman/data/board.db`.
+4. Verified by simulation: after `CoordinatorTestBase.setUp`,
+   `board_api._common.get_default_log().db_path` resolves to the
+   real `ralphman/data/board.db`.
+
+This explains the `feature-pipeline_*`, `feature-proposal_materialized`,
+`board`-channel mirror, `goal.transition`, and `card_moved` events
+landing in the real database — all published via
+`board_api._publish_pipeline` / `_publish_board` /
+`_publish_goal_transition`, all of which use the top-level
+`events_log`.
 
 ## Scope
 
-1. **Reword both reflection messages** in `shared/prompts.py` so they
-   open with the "stuck in a loop" framing:
-   - `reflection_message`: keep the existing "You are stuck." opening
-     (it already uses the better framing) — no change needed unless the
-     wording can be made consistent with the chat variant.
-   - `chat_reflection_message`: replace "You are repeating yourself."
-     with "You seem to be stuck in a loop." and keep the rest of the
-     message (the blocked-command block and the numbered guidance)
-     intact.
-2. **Keep the frozen v1 loop copies in sync or explicitly exempt them.**
-   `ralph/prompts.py` holds byte-identical copies of both functions
-   (`reflection_message` at line ~89, `chat_reflection_message` at
-   line ~69). The v1 loop is documented as frozen; decide explicitly
-   whether the wording change applies there too. If it does not, note
-   the divergence in the module docstring so the next reader does not
-   treat it as drift.
-3. **Update the tests that assert on the wording**:
-   - `ralphman/tests/test_chat_engine_duplicates.py` asserts
-     `"You are repeating yourself"` in the injected user message —
-     update the expected string.
-   - `tests/test_duplicate_flow.py` asserts the loop reflection starts
-     with `"You are stuck."` — update if that wording changes.
-   - Grep for any other assertion on these phrases before finishing.
+1. **Fix `coordinator_helpers.CoordinatorTestBase`**
+   (`ralphman/tests/coordinator_helpers.py`): in `setUp`, also set
+   the default log on the **top-level** `events_log` module (the one
+   `board_api._common` binds), alongside the existing twin sets. In
+   `tearDown`, clear it the same way. One import + two lines each.
+2. **Audit the other test bases for the same gap.** Any test base
+   that sets the default log on the twin but not the top-level (or
+   vice versa) has the same leak. Check at minimum:
+   `scheduler_helpers.py` (sets top-level — verify it also covers
+   the twin if needed), `db_template.py`, `board_api` test bases,
+   `consumer_shutdown` bases. The invariant: **every test base that
+   can trigger a publish must set the default log on every
+   `events_log` module object that production code can bind** —
+   top-level `events_log`, `ralphman.events_log` (the twin), and any
+   other alias.
+3. **Add a regression test** that would have caught this: a test
+   that runs a coordinator pipeline publish and asserts the durable
+   row landed in the test's temp `board.db`, not the real one. The
+   simplest form: in a `CoordinatorTestBase` subclass, trigger a
+   pipeline publish, then assert
+   `board_api._common.events_log.get_default_log().db_path` is the
+   temp path (or that the real data dir's `board.db` mtime/size is
+   unchanged). Keep it cheap — no full pipeline run needed if a
+   direct `board_api._publish_pipeline` call suffices.
+
+## Compatibility contract
+
+- The fix is test-only; no production code changes.
+- Existing coordinator tests must pass unchanged (the temp log is
+  already correct for the twin; adding the top-level set only
+  redirects publishes that were leaking).
+- `test_coordinator_progress_record.py::
+  test_record_persists_across_two_rounds` and the rest of the
+  coordinator suite must stay green.
+
+## Tests
+
+- New regression test (see scope item 3).
+- Run the full coordinator test modules
+  (`test_coordinator_*.py`) plus `test_board_api_*.py` before
+  completing.
+- Run the full suite before completing.
 
 ## Out of scope
 
-- Changing the duplicate ladder thresholds or the warn/block/stop texts
-  in `shared/duplicates.py` (the "warning: this command and result have
-  now occurred N times" and "error: duplicate command blocked" lines).
-- Changing `STOPPED_DUPLICATE_REPLY` in `ralphman/chat_engine/context.py`
-  (that message is shown to the user, not injected to unstack the model).
-- Changing when the reflection is injected (once per iteration/turn,
-  after a blocked call).
+- Stripping the guardrail (separate goal 14).
+- The progress-record round work (goals 14-16 in `goals/future/`).
 
-## Verification
+## Dependencies
 
-- Run the narrowest tests first:
-  `python -m unittest ralphman.tests.test_chat_engine_duplicates` and
-  `python -m unittest tests.test_duplicate_flow`.
-- Run the full suite with `run_tests_parallel.py` before completing.
-- Confirm no test was weakened: the assertions should still check that
-  the reflection is injected as a user message with the command echoed
-  in it — only the opening phrase changes.
+- None. This is the root-cause fix for the observed leak.
+
+## Loop budget
+
+Target: ~10 iterations / ~50 steps. The fix is two lines; most of
+the budget is the audit of other test bases and the regression test.

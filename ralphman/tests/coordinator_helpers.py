@@ -43,6 +43,14 @@ events_log = coordinator_module.events_log  # noqa: E402
 # The two objects have separate ``_default_log`` globals, so the test
 # base must set the default on both.
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+# ``board_api._common`` does a plain ``import events_log`` and always
+# binds the *top-level* module object — the one whose lazily-created
+# default log points at the real ``ralphman/data/board.db``. The
+# coordinator's pipeline publishes go through
+# ``board_api._publish_pipeline``, so the test base must set the
+# default log on this module too, or every publish leaks a durable
+# row into the real database.
+import events_log as _top_events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from coordinator import (  # noqa: E402
@@ -141,6 +149,12 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         # the consumer never sees them.
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(self.log)
+        # ``board_api._common`` binds the top-level ``events_log``
+        # module; without this set, ``board_api._publish_pipeline``
+        # (reached via ``publishing.publish_pipeline``) lazily creates
+        # a default log over the real data/board.db and the durable
+        # rows leak out of the test.
+        _top_events_log.set_default_log(self.log)
         self.settings = {
             "reviewPipeline": [
                 {"name": "lint", "systemPrompt": "Check the lint."},
@@ -169,6 +183,7 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         events_log.set_default_log(None)
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(None)
+        _top_events_log.set_default_log(None)
         self.coordinator.stop()
         super().tearDown()
 

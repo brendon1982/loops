@@ -1,8 +1,8 @@
-# Goal 15 — Progress record: coordinator round wiring
+# Goal 16 — Progress record: coordinator round wiring
 
 ## Problem
 
-Goal 14 adds a round dimension to `ProgressStore` (one row per
+Goal 15 adds a round dimension to `ProgressStore` (one row per
 round, round-scoped reads/writes, `round=None` = concatenated view).
 The coordinator still writes everything through the no-round API:
 `pipeline.py` appends the `## Round N` header to the shared blob and
@@ -29,7 +29,7 @@ round's content lands in its own row.
    wiring passes round-scoped callables — verify, don't change.
 3. **Consolidation**: for this goal, consolidation keeps the
    concatenated view (`round=None`) — it sees all rounds as today.
-   Round-aware consolidation is goal 16.
+   Round-aware consolidation is goal 17.
 4. **The `progress_update` tool** (`tools/progress_update.py`): no
    changes. The tool is store-agnostic (it takes `read`/`write`
    callables); the round scoping lives in the wiring callables. The
@@ -58,14 +58,14 @@ round's content lands in its own row.
 
 ## Out of scope
 
-- Consolidation round-awareness / condensation (goal 16).
+- Consolidation round-awareness / condensation (goal 17).
 - A `step` dimension (per-agent records) — the record is per round,
   not per step.
 - Changes to `tools/progress_update.py`.
 
 ## Dependencies
 
-- Goal 14 (round-scoped store API).
+- Goal 15 (round-scoped store API).
 
 ## Loop budget
 

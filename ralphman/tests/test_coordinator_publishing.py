@@ -33,6 +33,11 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import publishing
 
+try:
+    from ralphman import board_api as board_api_module
+except ImportError:  # running with ralphman/ itself on sys.path
+    import board_api as board_api_module
+
 
 class _BoomLog:
     """A durable log whose ``publish`` always raises."""
@@ -110,6 +115,47 @@ class PublishFailureLoggingTest(CoordinatorTestBase):
         joined = "\n".join(cap.output)
         self.assertIn(feature["id"], joined)
         self.assertIn("pipeline_event", joined)
+
+
+class PublishLeakRegressionTest(CoordinatorTestBase):
+    """Regression: coordinator publishes must not leak into the real db.
+
+    ``board_api._common`` binds the *top-level* ``events_log`` module
+    object, whose lazily-created default log points at the real
+    ``ralphman/data/board.db``. Before the coordinator test base set
+    the default log on that module too, every pipeline publish from a
+    coordinator test wrote durable rows into the real database (the
+    ``feature-pipeline_run_finished`` / board-mirror leak). This test
+    pins the invariant: after ``CoordinatorTestBase.setUp``, the
+    default log every candidate module resolves is this test's temp
+    log, and a real ``publish_pipeline`` call lands its durable rows
+    in the temp db.
+    """
+
+    def test_pipeline_publish_lands_in_temp_board_db(self):
+        feature = self.make_feature()
+        # Every module object production code can bind must resolve
+        # the temp default log — not a lazily-created one over the
+        # real data/board.db.
+        common = getattr(board_api_module, "_common", None)
+        self.assertIsNotNone(common, "board_api._common must exist")
+        for module in (common.events_log, events_log, _pkg_events_log):
+            if module is None:
+                continue
+            default = module.get_default_log()
+            self.assertIsNotNone(
+                default,
+                "default log must be set on %r after setUp" % (module,))
+            self.assertEqual(default.db_path, self.board_path)
+        # A real publish through the coordinator's helper must land
+        # durable rows in the temp db (feature channel + board mirror).
+        publishing.publish_pipeline(feature["id"], "pipeline_step",
+                                    {"featureId": feature["id"]})
+        rows = self.log.recent_rows(limit=50, channel="feature-" + feature["id"])
+        self.assertEqual([row["type"] for row in rows], ["pipeline_step"])
+        board_rows = self.log.recent_rows(limit=50, channel="board")
+        self.assertEqual([row["type"] for row in board_rows],
+                         ["pipeline_step"])
 
 
 if __name__ == "__main__":

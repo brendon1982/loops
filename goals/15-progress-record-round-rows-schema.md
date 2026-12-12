@@ -1,4 +1,4 @@
-# Goal 14 — Progress record: round-scoped rows (schema + store API)
+# Goal 15 — Progress record: round-scoped rows (schema + store API)
 
 ## Problem
 
@@ -74,15 +74,15 @@ record simply lives in round 1.
 
 ## Out of scope
 
-- Coordinator wiring (goal 15) and consolidation view changes
-  (goal 16).
+- Coordinator wiring (goal 16) and consolidation view changes
+  (goal 17).
 - A `step` dimension (per-agent records) — the record is per round,
   not per step; per-step is a future additive option, not this goal.
 - Splitting existing blobs by round headers.
 
 ## Dependencies
 
-- None. This is the foundation; goals 15-16 build on it.
+- None. This is the foundation; goals 16-17 build on it.
 
 ## Loop budget
 
