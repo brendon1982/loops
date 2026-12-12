@@ -1,100 +1,83 @@
-# Goal 56: JavaScript support for `code_wrap_node` + prompt updates
+# Goal 57: `content-visibility: auto` on chat messages
 
-This goal adds JavaScript-appropriate transforms to `code_wrap_node`
-and updates the prompt guidance to mention JavaScript support. It
-depends on goals 54 and 55 being complete.
+Chat threads can grow to thousands of messages after compaction cycles.
+The scroll/render lag comes from the browser laying out and painting
+every message element. This goal applies the native CSS containment
+technique `content-visibility: auto` to chat message elements so the
+browser skips layout, paint, and style recalc for off-screen messages
+entirely. No JavaScript changes; the DOM stays fully intact (all
+messages remain in the DOM and in the scroll area, per the product
+requirement).
 
-## What to do
+## Background
 
-### 1. Add JS-appropriate wrap transforms
+`content-visibility: auto` makes the browser skip rendering work for
+elements that are far outside the viewport. Paired with
+`contain-intrinsic-size`, the element still occupies a plausible slice
+of scroll space, and the `auto` keyword makes the browser remember the
+last-rendered size of each element so scrollbars stay stable even with
+variable-height content (markdown, code blocks, tool bubbles).
 
-The current `code_wrap_node` supports two transforms:
-- `try_except`: wraps a function body in `try: / except Exception:`
-- `decorator`: adds a `@decorator` line above a `def`
+Browser support: Chrome/Edge (long-standing), Firefox 125+, Safari 18+.
+Older browsers simply ignore the declarations — graceful degradation.
 
-For JavaScript:
-- `try_except` → should emit `try { ... } catch (e) { ... }` syntax
-  for `.js` files. The transform logic should detect the file language
-  and emit the correct syntax.
-- `decorator` → JavaScript has no decorators. For `.js` files, this
-  transform should return a clear error: "Decorators are not supported
-  in JavaScript. Use code_edit_node to add wrapper logic manually."
+## Change
 
-Implementation approach:
-- In `_wrap_try_except`, check the file extension (or the
-  `LanguageSpec`) and emit Python or JS syntax accordingly.
-- In `_wrap_decorator`, check the file extension and return the error
-  message for non-Python files.
-- The `except_clause` parameter for `try_except` in JS should map to
-  the catch parameter name (default: `e`). The error message should
-  explain this mapping.
+In `ralphman/static/css/chat.css`, add to the `.chat-message` rule
+(the shared base class every message wrapper carries — see
+`buildCollapsibleBubble` and `appendMessage` in
+`ralphman/static/js/chat-messages.js`):
 
-### 2. Update the tool description
-
-In `tools/code_wrap_node.py`, update the `TOOL_SPEC` description to
-mention that:
-- `try_except` works for both Python and JavaScript (emits the
-  correct syntax per language).
-- `decorator` is Python-only.
-
-### 3. Update prompt guidance
-
-Update both prompt files to mention JavaScript support:
-
-**`shared/prompts.py`** (board DB / v2 loop prompt):
-- Change "list the functions/classes in a Python file" to "list the
-  functions/classes in a Python or JavaScript file" (or similar).
-- Update the Tree-sitter guidance paragraph to mention that the code
-  tools support Python and JavaScript files.
-
-**`ralphman/settings/defaults.py`** (`loopPrompt` default):
-- Same changes as above, keeping the two prompts in sync.
-
-**Note**: The user's `settings.json` may have an older prompt persisted.
-Do NOT modify `settings.json` — only update the code defaults. The user
-can update their settings through the UI if needed.
-
-### 4. Add JS fixture files for wrap_node
-
-Create `tests/fixtures/code_tools/wrap_sample.js`:
-
-```javascript
-/** Sample JavaScript file for code_wrap_node tests. */
-
-function unprotected() {
-    return riskyOperation();
+```css
+.chat-message {
+  /* existing declarations unchanged */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
 }
-
-class Service {
-    handle(request) {
-        return process(request);
-    }
-}
-
-const safe = () => {
-    return doWork();
-};
 ```
 
-### 5. Add tests
+Notes and constraints:
 
-- Test that `code_wrap_node(transform="try_except")` on a `.js` file
-  produces valid `try { ... } catch (e) { ... }` syntax.
-- Test that `code_wrap_node(transform="try_except", except_clause="Error")`
-  on a `.js` file produces `catch (Error) { ... }` (or whatever the
-  correct JS syntax is — verify).
-- Test that `code_wrap_node(transform="decorator")` on a `.js` file
-  returns a clear error message.
-- Test that the transformed JS source parses cleanly (no Tree-sitter
-  errors).
-- Test that existing Python wrap_node tests still pass unchanged.
+- **Do not change any existing declarations** in the rule; this is
+  purely additive.
+- The `auto 200px` form is required (not a bare `200px`): the `auto`
+  keyword enables the browser's size caching, which keeps scroll
+  position and scrollbar length stable across re-renders. 200px is a
+  starting estimate; adjust only if manual testing shows scrollbar
+  jitter, and record the chosen value and rationale in the commit
+  message.
+- Consider whether the same treatment should apply to the runs/logs
+  view list items (`runs.js` renders event lists that can also grow
+  large). If the runs view has an analogous per-item class in
+  `ralphman/static/css/runs.css`, apply the same two declarations
+  there. If the structure makes that risky (e.g. items are measured
+  programmatically), skip it and note the decision in the commit
+  message — the chat view is the required scope.
+- Do NOT apply `content-visibility` to the scroll container itself
+  (`.chat-messages`) or to the assistant wrapper's inner bubbles in a
+  way that breaks the stick-to-bottom logic in `dom.js`
+  (`isAtBottom`/`scrollBottom` read `scrollHeight`/`scrollTop`). The
+  per-message application above is the safe scope.
+
+## Verification
+
+There is no JS test harness for CSS in this repo. Verify by:
+
+1. Manual check: open a chat with many messages (or synthesize one by
+   replaying a long chat), confirm scrolling is smooth and the
+   scrollbar does not jump when scrolling quickly through history.
+2. Confirm stick-to-bottom still works: with the view pinned to the
+   bottom, a new streamed message keeps the view pinned; scrolling up
+   during a stream is not interrupted.
+3. Confirm expansion state restore still works: expand a tool bubble,
+   trigger a full re-render (reopen the chat), confirm it is still
+   expanded.
+4. Run the full test suite (`run_tests.py`) before completing — the
+   change is CSS-only, but the suite must stay green.
 
 ## Constraints
 
-- This goal depends on goals 54 and 55. If those are not complete,
-  report BLOCKED and do not proceed.
-- Do not change the behavior of existing Python wrap_node transforms.
-- Do not add entries to the file-size allowlist.
-- No new Python file may exceed 500 lines (AGENTS.md).
-- Run the full test suite before completing.
-- Commit only when the goal is fully achieved and verified.
+- CSS-only change (plus possibly `runs.css`); no JS behavior changes.
+- No new files; no allowlist changes.
+- Commit only when verified; concise commit message describing the
+  technique and the chosen `contain-intrinsic-size` value.

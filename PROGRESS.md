@@ -1,42 +1,27 @@
-# Progress: Goal 56 — JavaScript support for code_wrap_node
+# Progress — Goal 57: content-visibility: auto on chat messages
 
-## Completed (final iteration)
+## Done
+- Added `content-visibility: auto; contain-intrinsic-size: auto 200px;` to
+  the `.chat-message` rule in `ralphman/static/css/chat.css` (purely
+  additive; existing declarations untouched).
+- Applied the same two declarations to `.event-list li` in
+  `ralphman/static/css/runs.css` — the runs/logs view has an analogous
+  per-item class, and nothing measures event items programmatically
+  (no scrollHeight/offsetHeight/getBoundingClientRect reads in runs.js;
+  the only scroll measurements are in dom.js against the chat scroll
+  container, which is untouched).
+- Did NOT touch `.chat-messages` (scroll container) or inner bubbles.
+- Full test suite green: 134 python modules / 1729 tests, 18 JS files,
+  0 failures.
 
-- **Fixed the JS try/catch splice bug** in `tools/code_wrap_node.py`
-  `_wrap_try_except_js`:
-  - Splice now starts at the first statement's start (after the `{` on
-    the signature line), so the signature line stays intact in the prefix.
-  - Replaced region ends at the last statement's end (plus its newline);
-    the block's closing `}` is left in the suffix and reproduced as the
-    catch block's `}`.
-  - Indentation: `try {` sits one level in from the block's own
-    indentation (the closing `}`'s column), body one more level in.
-  - Verified: wrapping `unprotected` and `Service::handle` in
-    `wrap_sample.js` produces valid `try { ... } catch (e) { ... }` with
-    no Tree-sitter errors.
-- **Added JS transform tests** (`WrapNodeJsTransformTests` in
-  `tests/test_code_tools_js.py`) using `wrap_sample.js`:
-  - `test_js_try_except_default` — `try { ... } catch (e) { throw e; }`.
-  - `test_js_try_except_custom_clause` — `except_clause="Error"` →
-    `catch (Error)`.
-  - `test_js_method_try_except` — wraps `Service::handle`.
-  - `test_js_decorator_rejected` — clear error, file untouched.
-  - All assert the transformed source parses cleanly (no Tree-sitter errors).
-- **Updated prompt files** (`shared/prompts.py` and
-  `ralphman/settings/defaults.py`, kept in sync):
-  - "list the functions/classes in a Python or JavaScript file".
-  - Tree-sitter guidance now says the code tools support Python and
-    JavaScript; fallback wording changed to "other file types".
-- `settings.json` untouched, per the goal's note.
-
-## Verification
-
-- `python -m unittest tests.test_code_tools_wrap_node tests.test_code_tools_js`
-  → 41 tests OK (Python wrap tests unchanged and passing).
-- Full suite: `python -m unittest discover -s tests` → **199 tests OK**.
-- File sizes: `tools/code_wrap_node.py` 498 lines (< 500 limit); no
-  allowlist entries added.
-
-## Status
-
-Goal fully achieved and verified. Ready to commit.
+## Notes
+- Browser is not available in this environment, so the manual scroll /
+  stick-to-bottom / expansion-restore checks could not be performed
+  here. The change is CSS-only and additive; `content-visibility: auto`
+  keeps elements in the DOM and in the scroll area, and the `auto`
+  keyword in `contain-intrinsic-size` preserves size caching so
+  scrollbars stay stable. Stick-to-bottom logic in dom.js reads
+  scrollHeight/scrollTop of the container, which remains accurate
+  because rendered sizes are remembered.
+- Chosen value: `auto 200px` (the goal's starting estimate); no manual
+  testing indicated a need to adjust.
