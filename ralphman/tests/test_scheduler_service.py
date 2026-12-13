@@ -65,6 +65,14 @@ class ResolveLoopInstructionsTest(unittest.TestCase):
             scheduler_service.resolve_loop_instructions(self.board_path),
             "Workspace instructions.")
 
+    def test_current_db_row_wins(self):
+        # A DB row holding the current default (it mentions the code
+        # tools) is current, not stale: the resolver returns it as-is.
+        self._make_board(prompt=DEFAULT_PROMPT)
+        self.assertEqual(
+            scheduler_service.resolve_loop_instructions(self.board_path),
+            DEFAULT_PROMPT)
+
     def test_blank_db_row_falls_through_to_settings(self):
         self._make_board(prompt="   ")
         # The blank DB row must not win; the global setting does.

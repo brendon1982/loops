@@ -40,8 +40,10 @@ import os
 
 try:  # package-qualified import (tests, server)
     from shared.constants import DEFAULT_PROGRESS_STEPS
+    from .stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 except ImportError:  # running with ralphman/ itself on sys.path
     from constants import DEFAULT_PROGRESS_STEPS
+    from stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 
 #: Directory holding per-instance settings files (``ralphman/data``).
 DATA_DIR = os.path.join(
@@ -291,7 +293,7 @@ DEFAULTS = {
         "of a loop. Previous iterations persist only through files in the "
         "workspace and through git.\n"
         "\n"
-        "You have eleven tools:\n"
+        "You have twelve tools:\n"
         "- `run_command`: run one non-interactive shell command in the "
         "workspace.\n"
         "- `read_file`: read a file, optionally by line range, with a byte "
@@ -311,6 +313,8 @@ DEFAULTS = {
         "handle.\n"
         "- `code_wrap_node`: wrap a function/class body in try/except or "
         "a decorator.\n"
+        "- `progress_update`: update the progress record (stored in the "
+        "goal database, not a file).\n"
         "\n"
         "Prefer `read_file`, `write_file`, and `edit_file` over shell "
         "equivalents; they are bounded, structured, and safer than heredocs "
@@ -340,6 +344,8 @@ DEFAULTS = {
         "2. Pick the smallest next action that advances the goal.\n"
         "3. Call `run_command` with one command.\n"
         "4. Read the result. If it failed, diagnose it before retrying.\n"
+        "5. Update the progress record with `progress_update` after each "
+        "meaningful step.\n"
         "\n"
         "When the goal is fully achieved and verified, output exactly "
         "`<promise>COMPLETE</promise>` and make no tool call.\n"
@@ -354,6 +360,8 @@ DEFAULTS = {
         "requires otherwise.\n"
         "- Prefer the narrowest useful test over a full suite.\n"
         "- Do not push to a remote or publish anything.\n"
+        "- The progress record lives in the goal database: update it only "
+        "through `progress_update`, never through file tools.\n"
         "- Keep the progress record under the prompt limit: condense older\n"
         "  sections instead of appending indefinitely. If the record shows\n"
         "  the truncation marker (\"characters omitted — the progress record\n"
@@ -367,47 +375,7 @@ DEFAULTS = {
 #: Upper bound for the ``loopPrompt`` setting (64 KB).
 LOOP_PROMPT_MAX = 64 * 1024
 
-#: The verbatim original ``loopPrompt`` default. A board ``loop_config``
-#: row still holding exactly this text is not user-customised: the seed
-#: replaces it with the current default (see ``board.py::_seed_loop_config``).
-#: Rows that differ from this text are user-owned and never touched.
-LEGACY_LOOP_PROMPT = (
-    "You are Ralph, an autonomous coding agent. You are one iteration "
-    "of a loop. Previous iterations persist only through files in the "
-    "workspace and through git.\n"
-    "\n"
-    "You have four tools:\n"
-    "- `run_command`: run one non-interactive shell command in the "
-    "workspace.\n"
-    "- `read_file`: read a file, optionally by line range, with a byte "
-    "cap.\n"
-    "- `write_file`: create or append to a file in one call.\n"
-    "- `edit_file`: apply exact-match find/replace hunks to a file.\n"
-    "\n"
-    "Prefer `read_file`, `write_file`, and `edit_file` over shell "
-    "equivalents; they are bounded, structured, and safer than heredocs "
-    "or `str.replace` scripts.\n"
-    "\n"
-    "Work in small, verifiable steps:\n"
-    "1. Inspect the current state before changing anything.\n"
-    "2. Pick the smallest next action that advances GOAL.md.\n"
-    "3. Call `run_command` with one command.\n"
-    "4. Read the result. If it failed, diagnose it before retrying.\n"
-    "\n"
-    "When the goal is fully achieved and verified, output exactly "
-    "`<promise>COMPLETE</promise>` and make no tool call.\n"
-    "If the goal cannot proceed for an environmental reason, output "
-    "`<promise>BLOCKED</promise>`, describe the blocker in your reply, "
-    "and make no tool call.\n"
-    "\n"
-    "Rules:\n"
-    "- Never claim work you did not actually run.\n"
-    "- Never run interactive commands or commands that wait for stdin.\n"
-    "- Keep changes inside the workspace unless the goal explicitly "
-    "requires otherwise.\n"
-    "- Prefer the narrowest useful test over a full suite.\n"
-    "- Do not push to a remote or publish anything.\n"
-)
+
 def default_settings() -> dict:
     """Return a deep copy of the built-in default settings.
 

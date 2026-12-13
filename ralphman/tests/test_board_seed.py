@@ -117,21 +117,57 @@ class LoopConfigSeedTest(BoardTemplateMixin, unittest.TestCase):
         BoardStore(self.board_path, loop_prompt=legacy,
                    journal_mode="OFF")
         self.assertEqual(self._prompt_row()[1], legacy)
-        BoardStore(self.board_path, journal_mode="OFF")
+        # Reopen with an explicit current default: the stale row is
+        # replaced by it.
+        BoardStore(self.board_path, loop_prompt="Current default.",
+                   journal_mode="OFF")
         row = self._prompt_row()
-        self.assertNotEqual(row[1], loop_settings.LEGACY_LOOP_PROMPT)
-        self.assertIn("Keep the progress record under the prompt limit",
-                      str(row[1]))
+        self.assertEqual(row[1], "Current default.")
+
+    def test_stale_six_tool_row_is_replaced_on_seed(self):
+        # A row still holding a known-stale intermediate default (the
+        # six-tool text, which predates the code tools) is not
+        # user-customised: reopening the board replaces it with the
+        # current default.
+        try:
+            import settings as loop_settings
+        except ImportError:
+            import ralphman.settings as loop_settings
+        stale = next(
+            text.strip()
+            for text in loop_settings.STALE_LOOP_PROMPTS
+            if "You have six tools" in text
+        )
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt=stale,
+                   journal_mode="OFF")
+        self.assertEqual(self._prompt_row()[1], stale)
+        # Reopen with an explicit current default: the stale row is
+        # replaced by it.
+        BoardStore(self.board_path, loop_prompt="Current default.",
+                   journal_mode="OFF")
+        row = self._prompt_row()
+        self.assertEqual(row[1], "Current default.")
 
     def test_customised_row_is_never_replaced(self):
-        # A row that differs from the legacy default is user-owned and
-        # must survive a reopen untouched.
+        # A row that differs from every known-stale default is
+        # user-owned and must survive a reopen untouched.
         self._delete_prompt_row()
         BoardStore(self.board_path, loop_prompt="My own prompt.",
                    journal_mode="OFF")
         self._set_prompt_row("My own prompt.")
         BoardStore(self.board_path, journal_mode="OFF")
         self.assertEqual(self._prompt_row()[1], "My own prompt.")
+
+    def test_custom_prompt_without_code_tools_is_never_replaced(self):
+        # A custom prompt that merely omits the code tools is still
+        # user prose: only verbatim known-stale defaults are replaced.
+        self._delete_prompt_row()
+        BoardStore(self.board_path, loop_prompt="Custom, no code tools.",
+                   journal_mode="OFF")
+        self._set_prompt_row("Custom, no code tools.")
+        BoardStore(self.board_path, journal_mode="OFF")
+        self.assertEqual(self._prompt_row()[1], "Custom, no code tools.")
 
 
 if __name__ == "__main__":

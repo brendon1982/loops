@@ -315,7 +315,13 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         try:
             self.assertTrue(self._wait_subscribed(channel))
             # The high-water mark is taken at subscribe time, so the
-            # event row must be written AFTER subscribing.
+            # event row must be written AFTER the poller watch entry
+            # exists; otherwise a slow subscribe thread could take the
+            # mark after the row is written and the poller would skip it.
+            self.assertTrue(
+                self._wait_for(
+                    lambda: card["id"] in board_api._card_watch),
+                "card was never added to the poller watch list")
             self._write_goal_event(card, kind="iteration",
                                    payload={"note": "hello"})
             self.assertTrue(self._wait_for(
@@ -343,7 +349,12 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
             self.assertTrue(self._wait_subscribed(channel))
             self.assertTrue(self._wait_subscribed("board"))
             # The high-water mark is taken at subscribe time, so the
-            # event row must be written AFTER subscribing.
+            # event row must be written AFTER the poller watch entry
+            # exists (see the polled-goal-events test).
+            self.assertTrue(
+                self._wait_for(
+                    lambda: card["id"] in board_api._card_watch),
+                "card was never added to the poller watch list")
             self._write_goal_event(card, payload={"note": "overlay"})
             board_api.move_board_card(card["id"], column="todo")
             self.assertTrue(self._wait_for(

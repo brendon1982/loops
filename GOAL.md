@@ -1,65 +1,108 @@
-# Goal 13B — Verify the nudge is live at every assembly point (no removals)
+# Goal 15 — Fix the stale board DB loop prompt
 
 ## Problem
 
-The registry-driven tool-precedence nudge (built and wired into all four
-prompt assembly points by the preceding goal) is now appended to every
-prompt that uses a tool registry. The hardcoded tool-guidance paragraphs
-are still present alongside it — deliberate duplication, kept as a
-fallback so the loop agent never works with zero tool guidance while the
-nudge is being proven out.
+The loop's instruction text is resolved in this order
+(`ralphman/scheduler_service/loop_runner.py::resolve_loop_instructions`):
 
-Before the hardcoded paragraphs can be removed (a later goal), we need
-evidence that the nudge actually reaches the live loop and that the
-agent is responding to it.
+1. Board DB `loop_config` row (workspace layer) — **wins**
+2. Global `loopPrompt` setting
+3. `shared/prompts.py::DEFAULT_PROMPT`
+
+The board DB row (`ralphman/data/board.db`, table `loop_config`, id=1)
+currently holds a stale prompt that says "You have six tools" and never
+mentions the Tree-sitter code tools. It shadows the other two layers
+(which do mention them). Because the row differs from
+`LEGACY_LOOP_PROMPT` (the old four-tool text), the seed logic in
+`ralphman/board/cards.py::_seed_loop_config` treats it as user-owned and
+never replaces it.
+
+Goals 13A/13B add a registry-driven nudge block that is appended at prompt
+build time, which mitigates this. But the base prompt text should also
+be accurate: a prompt that says "You have six tools" when the model
+actually receives twelve is confusing and wastes the model's trust.
 
 ## What to do
 
-**This goal removes nothing.** It adds verification only:
+### 1. Update the board DB `loop_config` row
 
-1. **Assembly-point checks**: add tests (or a small verification script)
-   confirming the nudge is present in prompts built from all four
-   assembly points:
-   - v1 loop: `ralph/context.py::build_system_prompt`
-   - v2 loop: `ralphman/loop/context.py::build_system_prompt`
-   - review/consolidation agent: `ralphman/agent/runner.py::_build_system_prompt`
-   - chat: `ralphman/chat_engine/context.py::build_chat_messages`
-   Including the read-only variant for the review registry (no
-   code_edit_node/code_wrap_node/write_file/edit_file mentioned).
+Update the row in `ralphman/data/board.db` to match the current
+`shared/prompts.py::DEFAULT_PROMPT` (or the `loopPrompt` setting text,
+whichever is the intended current default). The row should:
+- List all tools the loop registry actually offers (run_command,
+  read_file, write_file, edit_file, search_file, code_outline,
+  code_symbol_at, code_find_def, code_find_node, code_edit_node,
+  code_wrap_node, progress_update).
+- Include the code-tools guidance paragraph (or a pointer to the nudge
+  block that Goals 13A/13B add).
+- Be consistent with `shared/prompts.py::DEFAULT_PROMPT`.
 
-2. **Live-log inspection**: inspect recent `.ralph/` iteration logs
-   (JSONL transcripts + system prompt files) to confirm:
-   - The nudge block appears in the system prompt of recent loop runs.
-   - Code-tool usage is trending upward (compare tool-call counts before
-     and after the nudge landed). This is evidence, not a hard gate —
-     report the numbers.
+Write a small migration script or use the existing seed mechanism. The
+cleanest approach: update `_seed_loop_config` so that when the current
+row matches a known-stale pattern (e.g., contains "You have six tools"
+or "You have five tools"), it is replaced with the current default. This
+is similar to the existing `LEGACY_LOOP_PROMPT` check but for the
+intermediate stale versions.
 
-3. **Document the removal checklist**: write down (in this goal's
-   completion notes or a comment-free doc) exactly which hardcoded
-   paragraphs the removal goal must delete, so the follow-up goal is
-   mechanical:
-   - `shared/prompts.py::DEFAULT_PROMPT` — "Prefer the file tools over
-     shell equivalents..." paragraph + code-tools paragraph.
-   - `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE` — entire
-     constant (it also references `code_edit_node`, which the review
-     registry does not register).
-   - `ralphman/settings/defaults.py::chatSystemPrompt` default — the
-     duplicated paragraphs.
-   - `ralphman/data/settings.json` — live copies of the review step
-     prompts and `chatSystemPrompt`.
-   - The "read whole regions, not fragments" guidance must survive
-     somewhere (nudge file-tools section or base prompt).
+Alternative (simpler): just UPDATE the row directly in the DB as a
+one-time fix, and add a test that the seed logic replaces known-stale
+prompts. Choose whichever is more maintainable.
+
+### 2. Update `LEGACY_LOOP_PROMPT` handling
+
+The current `LEGACY_LOOP_PROMPT` in `ralphman/settings/defaults.py` is
+the original four-tool prompt. The seed logic replaces the row only when
+it matches this exact text. Add a second known-stale pattern (the
+six-tool prompt) so the seed replaces it too. Or: change the seed logic
+to replace the row whenever it does NOT contain "code_outline" (i.e.,
+any prompt that predates the code tools is considered stale).
+
+The second approach is more robust: any prompt text that doesn't mention
+the code tools is stale, because the code tools are now part of every
+loop registry. But be careful: a user might have intentionally written a
+custom prompt without code tools. The safest heuristic: replace only
+when the row matches a known-stale pattern (the six-tool text or the
+five-tool text), not any arbitrary custom prompt.
+
+### 3. Update the `loopPrompt` setting default
+
+The `loopPrompt` default in `ralphman/settings/defaults.py` says "You
+have eleven tools" (missing progress_update). Update it to match the
+actual tool count and include all tools. This is the fallback when the
+DB row is empty/missing.
+
+### 4. Update `shared/prompts.py::DEFAULT_PROMPT`
+
+Ensure DEFAULT_PROMPT lists all twelve tools accurately and the
+code-tools paragraph is consistent with the nudge block from Goals 13A/13B. If
+03 removes the code-tools paragraph from DEFAULT_PROMPT (letting the
+nudge carry it), make sure DEFAULT_PROMPT still lists the tools in the
+"You have N tools" section.
+
+### 5. Tests
+
+- Test that `_seed_loop_config` replaces a known-stale six-tool prompt
+  with the current default.
+- Test that `_seed_loop_config` does NOT replace a genuinely custom
+  prompt (one that doesn't match any known-stale pattern).
+- Test that `resolve_loop_instructions` returns the DB row when it's
+  current (not stale).
+- Update any existing tests that assert on prompt text or tool counts.
 
 ## Constraints
 
-- **No removals in this goal.** The duplication is intentional insurance.
-- Do not weaken or delete existing tests.
+- Do NOT break the existing seed logic for genuinely custom prompts.
+- The DB update must be safe: use the existing `_board()` context
+  manager, not raw sqlite3.
 - Follow AGENTS.md: no goal/file numbers in comments, full test suite
   before completing.
+- This goal depends on Goals 13A/13B being done first (or at least the nudge
+  generator existing), so the DEFAULT_PROMPT text is consistent.
 
 ## Verification
 
 - `python run_tests.py` (full suite) passes.
-- The new assembly-point checks pass for all four points.
-- A short report of the live-log inspection (nudge present? code-tool
-  usage trend?) is included in the goal's completion notes.
+- Query the board DB: `SELECT prompt FROM loop_config WHERE id=1` and
+  verify it mentions code tools.
+- Run a loop iteration and check the system prompt in `.ralph/` logs
+  contains the code-tools guidance.

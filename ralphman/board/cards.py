@@ -29,9 +29,10 @@ class CardsMixin:
         exists. The seed value is ``loop_prompt`` when given, otherwise
         the global ``loopPrompt`` setting (via ``paths`` when available,
         falling back to the module default). An existing row is never
-        overwritten — except when it still holds the verbatim original
-        default (``settings.LEGACY_LOOP_PROMPT``): such a row is not
-        user-customised, so the seed replaces it with the current default.
+        overwritten — except when it still holds a known-stale default
+        verbatim (any text in ``settings.STALE_LOOP_PROMPTS``): such a
+        row is not user-customised, so the seed replaces it with the
+        current default.
         """
         if loop_prompt is None:
             loop_prompt = self._default_loop_prompt()
@@ -45,33 +46,40 @@ class CardsMixin:
                     "VALUES (1, ?, ?)",
                     (loop_prompt, time.time()),
                 )
-            elif str(row[1] or "").strip() == self._legacy_loop_prompt().strip():
+            elif str(row[1] or "").strip() in self._stale_loop_prompts():
                 conn.execute(
                     "UPDATE loop_config SET prompt = ?, updated = ? "
                     "WHERE id = 1",
                     (loop_prompt, time.time()),
                 )
 
-    @staticmethod
-    def _legacy_loop_prompt() -> str:
-        """The verbatim original default prompt, or ``None``.
 
-        ``None`` when the settings module is unreachable: without the
-        legacy text no row can be recognised as un-customised, so the
-        seed simply leaves every existing row alone.
+    @staticmethod
+    def _stale_loop_prompts() -> frozenset:
+        """The set of known-stale default prompts (stripped), or empty.
+
+        A ``loop_config`` row whose text matches one of these verbatim
+        is a stale default, not user prose, so the seed replaces it.
+        An empty set when the settings module is unreachable: without
+        the stale texts no row can be recognised as un-customised, so
+        the seed simply leaves every existing row alone.
         """
         try:
             try:
                 import settings as loop_settings
             except ImportError:
                 import ralphman.settings as loop_settings
-            return str(loop_settings.LEGACY_LOOP_PROMPT).strip()
+            return frozenset(
+                str(text).strip()
+                for text in loop_settings.STALE_LOOP_PROMPTS
+            )
         except Exception:  # noqa: BLE001 - seeding must never fail
             # The fallback stays, but log at debug so the
-            # skipped legacy check is findable.
-            logger.debug("board seed: legacy loop prompt unavailable",
+            # skipped stale check is findable.
+            logger.debug("board seed: stale loop prompts unavailable",
                          exc_info=True)
-            return None
+            return frozenset()
+
 
     @staticmethod
     def _default_loop_prompt() -> str:
