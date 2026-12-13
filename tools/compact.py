@@ -46,7 +46,7 @@ TOOL_NAME = "compact"
 
 #: Character cap on the summary. A few KB: the summary replaces the
 #: stripped results, so it must stay small.
-MAX_SUMMARY_CHARS = 4000
+MAX_SUMMARY_CHARS = 8000
 
 
 TOOL_SPEC = {
