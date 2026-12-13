@@ -1,115 +1,99 @@
-# Goal 18: Spec-driven nudge descriptions
+# Goal 19: Fix the classification-drain test race
 
-## Problem
+## The failure
 
-`tools/nudge.py` has a hardcoded `TOOL_DESCRIPTIONS` dict (name -> one-line
-capability text) that is the source for the tool-precedence nudge block.
-This is a second description source that can drift from the tool specs:
-
-- A tool rename or addition that updates the spec but not the table silently
-  degrades the nudge to the generic fallback line ("run the X tool") in ALL
-  four prompt assembly points (v1 loop, v2 loop, agent runner, chat).
-- The full descriptions already live on each tool's `TOOL_SPEC`; the nudge
-  table duplicates a condensed version of them with no enforcement that the
-  two stay in sync.
-
-## Design decision (agreed with user)
-
-Make the internal `TOOL_SPEC` dict the single source of truth:
-
-- Each spec gains a top-level `short_description` key (sibling of `type` and
-  `function`) holding the one-line capability text currently in
-  `TOOL_DESCRIPTIONS`.
-- Each spec MAY gain a top-level `nudge_section` key (`"code"` or `"file"`)
-  to drive section membership/ordering in the nudge.
-- The API-bound spec is DERIVED from the internal spec by stripping internal
-  keys, so internal details never bleed into the API tool schema.
-- The nudge generator reads names and descriptions from the specs; the
-  hardcoded table is deleted.
-
-## Changes
-
-### 1. Tool specs (`tools/*.py`)
-
-Add to every tool spec (all 12: the 5 core, the 6 code tools, and
-progress_update):
-
-- `short_description`: one line, capability framing only (no references to
-  other tools by name). Move the existing text from `TOOL_DESCRIPTIONS` in
-  `tools/nudge.py` into the corresponding spec.
-- `nudge_section`: `"code"` for the six code tools, `"file"` for read_file /
-  write_file / edit_file / search_file. Omit for tools that should not appear
-  in the nudge (e.g. progress_update, run_command — run_command is described
-  by the nudge's fixed closing section, not the table).
-
-### 2. Derivation helper (`tools/core/`)
-
-Add `api_spec(spec)` (e.g. in `tools/core/metadata.py` or a new
-`tools/core/api_spec.py`):
+`ralphman/tests/test_consumer_shutdown_pipeline.py::ClassificationDrainTest::test_shutdown_mid_classification_leaves_job_retryable`
+fails intermittently (~1 in 8 runs when repeated; shows up reliably under
+full-suite load). The failing assertion is at the end of the test:
 
 ```python
-def api_spec(spec):
-    """Derive the API-bound tool schema from an internal spec.
-
-    Strips internal-only keys (short_description, nudge_section, ...) so
-    only 'type' and 'function' reach the model.
-    """
-    return {"type": spec["type"], "function": spec["function"]}
+rows = self.log.read_events(chat_consumer.CONSUMER_NAME,
+                            channel=events_log.CHAT_CLASSIFY_TOPIC)
+self.assertTrue(any(
+    (row.get("payload") or {}).get("chatId") == chat_id
+    for row in rows))
 ```
 
-### 3. Apply derivation at every API boundary
+It asserts the durable `chat.classify` event is still queued (un-acked)
+after shutdown, so a restart re-reads it.
 
-All four paths currently serialize specs raw:
+## Root cause (already diagnosed — do not re-investigate from scratch)
 
-- `shared/api_client.py` (~line 144): apply `api_spec()` to each tool before
-  building the payload.
-- `ralph/api.py` (~line 86): v1 island — cannot import `shared`. Import
-  `api_spec` from `tools.core` (the `tools` import is grandfathered for v1
-  files; if `ralph/api.py` is not on the grandfathered list, add a local
-  2-line copy with a comment pointing at the shared one).
-- `ralphman/agent/runner.py` (~line 151): apply before passing `tools=`.
-- `ralphman/chat_engine/turn.py` (~line 202): apply before passing `tools=`.
+The test's synchronization gate waits on the wrong signal:
 
-### 4. Nudge generator (`tools/nudge.py`)
+1. The test publishes the classify event, starts the consumer, and waits
+   for the blocking `classify_fn` fake to be entered (job in flight).
+2. `stop(timeout=0.2)` is called. The bounded drain expires (the in-flight
+   job holds the thread) and the thread is abandoned — but the abandoned
+   daemon thread keeps running.
+3. The test's `finally` block waits for `not self.chat_consumer.is_running`.
+   **But** `ThreadedService.stop()` (ralphman/threaded_service.py) sets
+   `self._thread = None` immediately after the bounded join, regardless of
+   whether the thread actually exited. `is_running` (line ~101) returns
+   `self._thread is not None and self._thread.is_alive()` — so it flips to
+   `False` the moment `stop()` returns, while the abandoned thread is still
+   mid-classification.
+4. The abandoned thread finishes classification, `_handle_event` returns
+   `HANDLED`, and `consume_rows` (ralphman/consumer_loop.py) calls
+   `log.ack(consumer, seq)` — advancing the `chat-consumer` cursor past the
+   event.
+5. The test then calls `read_events`, which defaults to reading after the
+   consumer's stored cursor (`event_cursors.last_seq`). If the ack landed
+   between step 3 and step 5, the cursor is past the event, `read_events`
+   returns nothing, and the assertion fails.
 
-- Change `tool_precedence_nudge(tool_names, languages_text)` to
-  `tool_precedence_nudge(specs, languages_text)`.
-- Read name from `spec["function"]["name"]`, one-liner from
-  `spec["short_description"]` (generic fallback if missing), section from
-  `spec.get("nudge_section")` falling back to the existing `_CODE_TOOLS` /
-  `_FILE_TOOLS` name tuples for specs that don't declare it.
-- Delete `TOOL_DESCRIPTIONS`.
+The window is tiny, which is why the test passes in isolation most of the
+time and fails under load.
 
-### 5. Call sites (all four)
+## The fix
 
-Simplify from `[spec["function"]["name"] for spec in TOOLS]` to passing the
-specs directly:
+Make the test's gate observe the abandoned thread's actual completion
+instead of `is_running`. The test already controls the job's lifetime via
+the `gate` event and the blocking `classify_fn` fake — use that:
 
-- `ralph/iteration.py` (~line 43)
-- `ralphman/loop/context.py` (~line 86)
-- `ralphman/agent/runner.py` (~line 366)
-- `ralphman/chat_engine/context.py` (~line 207) — chat currently passes
-  `_CHAT_TOOL_NAMES` derived from `_CHAT_TOOL_SPECS`; pass the specs instead.
+- Have the blocking fake (or a wrapper around it) record when the
+  classification job actually finishes (e.g. set a `finished` event after
+  `gate.wait()` returns and the fake returns).
+- In the `finally` block, wait for that `finished` event (bounded timeout)
+  instead of / in addition to `not self.chat_consumer.is_running`.
+- Only then assert on `read_events`.
+
+Important: the assertion's intent is "the event is still queued for
+restart" — i.e. the consumer died before acking. Do NOT weaken the
+assertion (e.g. by reading with `after_seq=0` to bypass the cursor) — that
+changes what the test proves. The fix must make the timing deterministic:
+the abandoned thread's ack must not be able to land between the gate and
+the assertion. If the abandoned thread will always ack once it finishes
+(the job completed successfully), then the test's premise needs rethinking:
+the scenario it wants to prove is "shutdown mid-classification leaves the
+job retryable" — the retryability comes from the claim guard plus the
+un-acked event. If the job completes before shutdown, the event IS acked
+and the premise doesn't hold. Read the test's docstring and the sibling
+test `test_shutdown_with_queued_job_leaves_event_unacked` carefully, and
+restructure so the shutdown genuinely happens while the job is in flight
+and the ack cannot complete before the assertion. The blocking fake holds
+the thread until `gate.set()` — so the shutdown happens while the job is
+blocked; the question is what happens after `gate.set()` releases it.
+Consider: keep the job blocked through the assertion (don't set the gate
+until after the read_events assertion), or assert before releasing the
+gate. Choose whichever preserves the test's stated intent with the fewest
+changes.
 
 ## Constraints
 
-- Island guard (`tests/test_v1_island.py`) must still pass.
-- No behavior change to dispatch (`tools/core/dispatch.py` only reads
-  `spec["function"]["name"]` — unaffected by extra top-level keys).
-- The nudge output must be IDENTICAL before and after this goal (same names,
-  same one-liners, same order) — this is a source-of-truth migration, not a
-  wording change.
-- No goal/file numbers in comments.
-- New Python files must stay under 500 lines.
+- Pure test fix: no production code changes unless the diagnosis proves a
+  production bug (e.g. `stop()` nulling the thread handle too early is
+  arguably fine — it's the documented abandon policy — but if you conclude
+  otherwise, justify it in PROGRESS.md).
+- Do not weaken, skip, or delete the test. The same assertions must hold.
+- Do not add sleeps as "fixes" — the gate must be event-driven.
+- Follow AGENTS.md: no goal/file numbers in comments, full suite must pass.
 
 ## Verification
 
-1. Full test suite passes.
-2. Guard test: every spec in every registry (core, code, readonly-code,
-   chat) has a `short_description`; no internal keys (`short_description`,
-   `nudge_section`) appear in any API payload.
-3. Live check: build the API payload for one call and assert each tool entry
-   contains only `type` and `function` keys.
-4. Snapshot check: render the nudge for each registry before and after the
-   change; outputs must match exactly.
-5. Island guard tests pass.
+1. Run the test module 20 times in a row: `python -m unittest
+   ralphman.tests.test_consumer_shutdown_pipeline` — must be 20/20 OK.
+2. Run the full suite (`python run_tests.py`) — must pass, including this
+   module.
+3. Run the module under load if practical (e.g. alongside the full suite)
+   to confirm the race window is closed.

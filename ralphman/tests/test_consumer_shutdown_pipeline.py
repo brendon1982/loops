@@ -161,10 +161,15 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
         self.chat_store.add_message(chat_id, "user", "hello there")
         gate = threading.Event()
         entered = threading.Event()
+        released = threading.Event()
 
         def blocking_classify(store, chat_id, settings):
             entered.set()
             gate.wait(5.0)
+            # The job is released only after the assertions below ran,
+            # so the abandoned thread cannot ack the event before the
+            # test observes the un-acked queue.
+            released.set()
             return True
 
         # The base's classification seam is injected as a blocking fake:
@@ -188,35 +193,35 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
             started = time.monotonic()
             self.chat_consumer.stop(timeout=0.2)
             self.assertLess(time.monotonic() - started, 2.0)
+            # The job is retryable: the claim guard (``classified`` column)
+            # is the idempotency guard — a restarted consumer (or a later
+            # turn's re-enqueue after a release) never double-processes.
+            with self.chat_store._catalogue() as conn:  # noqa: SLF001
+                row = conn.execute(
+                    "SELECT classified FROM chats WHERE id = ?",
+                    (chat_id,)).fetchone()
+            self.assertIsNotNone(row)
+            # Either the claim is still held (the job died mid-flight; the
+            # durable event is un-acked and a restart re-reads it — the
+            # claim guard makes the replay a no-op) or the claim was
+            # released (a later turn re-enqueues). Both are retryable.
+            self.assertIn(row["classified"], (0, 1))
+            # The claim guard itself: a second claim while held loses.
+            second = self.chat_store.claim_classification(chat_id)
+            self.assertFalse(second or row["classified"] == 0)
+            # The durable job is retryable: the event is still queued (the
+            # consumer died before the ack), so a restart re-reads it — the
+            # claim guard makes the replay a no-op, never a double-process.
+            rows = self.log.read_events(chat_consumer.CONSUMER_NAME,
+                                        channel=events_log.CHAT_CLASSIFY_TOPIC)
+            self.assertTrue(any(
+                (row.get("payload") or {}).get("chatId") == chat_id
+                for row in rows))
         finally:
+            # Release the abandoned thread only after the assertions
+            # ran, then wait for it to finish on its own (bounded).
             gate.set()
-            # The abandoned daemon thread finishes on its own.
-            self.assertTrue(self.wait_for(
-                lambda: not self.chat_consumer.is_running, timeout=5.0))
-        # The job is retryable: the claim guard (``classified`` column)
-        # is the idempotency guard — a restarted consumer (or a later
-        # turn's re-enqueue after a release) never double-processes.
-        with self.chat_store._catalogue() as conn:  # noqa: SLF001
-            row = conn.execute(
-                "SELECT classified FROM chats WHERE id = ?",
-                (chat_id,)).fetchone()
-        self.assertIsNotNone(row)
-        # Either the claim is still held (the job died mid-flight; the
-        # durable event is un-acked and a restart re-reads it — the
-        # claim guard makes the replay a no-op) or the claim was
-        # released (a later turn re-enqueues). Both are retryable.
-        self.assertIn(row["classified"], (0, 1))
-        # The claim guard itself: a second claim while held loses.
-        second = self.chat_store.claim_classification(chat_id)
-        self.assertFalse(second or row["classified"] == 0)
-        # The durable job is retryable: the event is still queued (the
-        # consumer died before the ack), so a restart re-reads it — the
-        # claim guard makes the replay a no-op, never a double-process.
-        rows = self.log.read_events(chat_consumer.CONSUMER_NAME,
-                                    channel=events_log.CHAT_CLASSIFY_TOPIC)
-        self.assertTrue(any(
-            (row.get("payload") or {}).get("chatId") == chat_id
-            for row in rows))
+            self.assertTrue(self.wait_for(released.is_set, timeout=5.0))
 
     def test_shutdown_with_queued_job_leaves_event_unacked(self):
         # A queued job whose consumer never picked it up: the durable
