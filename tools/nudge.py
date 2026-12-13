@@ -110,6 +110,13 @@ def tool_precedence_nudge(tool_names: list[str],
             "%d. File tools — the most efficient way to work with "
             "files:" % number)
         sections.extend(_tool_line(name) for name in files)
+        if "read_file" in files:
+            sections.append(
+                "Read whole regions, not fragments: when you have read "
+                "fragments of the same file or region more than once, "
+                "read the whole region in one "
+                "`read_file(path, start_line, end_line)` call instead "
+                "of slicing it with repeated partial reads.")
 
     if has_run:
         number += 1

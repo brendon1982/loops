@@ -6,6 +6,7 @@ Split out of the former ``ralphman/tests/test_settings.py``.
 Run with:  python -m unittest ralphman.tests.test_settings_defaults -v
 """
 
+import json
 import os
 import sys
 import unittest
@@ -35,41 +36,73 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["interval"], 1)
         self.assertIn("RalphMan chat", defaults["chatSystemPrompt"])
 
-    def test_chat_system_prompt_default_carries_tool_guidance(self):
-        # The reworded default chat prompt names the Tree-sitter code
-        # tools and the fragmented-read rule (goal: reword the chat
-        # system prompt to match the loop prompt's tool guidance).
+    def test_chat_system_prompt_default_carries_no_hardcoded_tool_guidance(self):
+        # The default chat prompt keeps only its role text: the
+        # registry-driven tool-precedence nudge is appended at prompt
+        # build time and is the single source of tool guidance, so the
+        # old hardcoded paragraphs must not live in the default.
         prompt = loop_settings.default_settings()["chatSystemPrompt"]
-        for name in ("code_outline", "code_symbol_at", "code_search_def",
-                     "code_search_node", "code_edit_node"):
-            self.assertIn(name, prompt)
-        self.assertIn("read_file(path, start_line, end_line)", prompt)
-        self.assertIn("whole region", prompt)
-        self.assertIn("search_file", prompt)
-        self.assertIn("2-3 searches", prompt)
+        self.assertIn("RalphMan chat", prompt)
+        self.assertIn("shared task board", prompt)
+        self.assertIn("chat_rename", prompt)
+        self.assertNotIn("Prefer the file tools over shell equivalents",
+                         prompt)
+        self.assertNotIn("Tree-sitter code tools", prompt)
+        self.assertNotIn("2-3 searches", prompt)
 
-    def test_review_pipeline_defaults_carry_tool_guidance(self):
-        # The default review step prompts append the tool-usage
-        # guidance (goal: add tool-usage guidance to the review
-        # pipeline prompts): the review steps always supply a
-        # non-empty systemPrompt, so the loop's DEFAULT_PROMPT
-        # guidance never reaches them unless it is in the step text.
-        from settings.defaults import REVIEW_TOOL_GUIDANCE
+    def test_review_pipeline_defaults_carry_role_text_only(self):
+        # The default review step prompts keep their role text only;
+        # the tool-precedence nudge (generated from the review
+        # registry's read-only tool specs) carries the tool guidance.
         pipeline = loop_settings.default_settings()["reviewPipeline"]
         for step in pipeline:
             prompt = step["systemPrompt"]
-            self.assertTrue(prompt.endswith(REVIEW_TOOL_GUIDANCE))
-            for name in ("code_outline", "code_symbol_at",
-                         "code_search_def", "code_search_node",
-                         "code_edit_node"):
-                self.assertIn(name, prompt)
-            self.assertIn("search_file", prompt)
-            self.assertIn("2-3 searches", prompt)
-            self.assertIn("whole region", prompt)
-        # The role-specific text is intact (appended, not replaced).
+            self.assertNotIn("Prefer the file tools over shell equivalents",
+                             prompt)
+            self.assertNotIn("Tree-sitter code tools", prompt)
+            self.assertNotIn("2-3 searches", prompt)
         by_name = {step["name"]: step["systemPrompt"] for step in pipeline}
         self.assertIn("architecture reviewer", by_name["architecture"])
         self.assertIn("code reviewer", by_name["code"])
+
+    def test_no_prompt_source_carries_the_old_tool_guidance(self):
+        # The registry-driven tool-precedence nudge is the single
+        # source of tool guidance: no prompt source may still carry
+        # the old hardcoded paragraphs. The live settings file is
+        # checked too (it is the override layer); when it is absent
+        # the check covers the defaults only.
+        markers = (
+            "Prefer the file tools over shell equivalents",
+            "Prefer `read_file`, `write_file`, and `edit_file` over shell",
+            "Tree-sitter code tools over text search",
+            "2-3 searches",
+            "Read whole regions, not fragments",
+        )
+        defaults = loop_settings.default_settings()
+        sources = {
+            "chatSystemPrompt": defaults["chatSystemPrompt"],
+            "loopPrompt": defaults["loopPrompt"],
+        }
+        for step in defaults["reviewPipeline"]:
+            sources["reviewPipeline:%s" % step["name"]] = step["systemPrompt"]
+        settings_file = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data", "settings.json")
+        if os.path.exists(settings_file):
+            with open(settings_file, encoding="utf-8") as f:
+                live = json.load(f)
+            for key in ("chatSystemPrompt", "loopPrompt"):
+                if isinstance(live.get(key), str):
+                    sources["settings.json:%s" % key] = live[key]
+            for step in live.get("reviewPipeline", []):
+                if isinstance(step.get("systemPrompt"), str):
+                    sources["settings.json:reviewPipeline:%s"
+                             % step.get("name")] = step["systemPrompt"]
+        for name, text in sources.items():
+            for marker in markers:
+                self.assertNotIn(
+                    marker, text,
+                    "%s still carries the old guidance: %r" % (name, marker))
 
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
