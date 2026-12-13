@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
-const { loadClientModules, assembleIndexHtml, STATIC_JS } = require("./load.js");
+const { loadClientModules, assembleIndexHtml, STATIC_JS, STATIC_DIR } = require("./load.js");
 
 const INDEX_HTML = assembleIndexHtml();
 
@@ -211,6 +211,31 @@ describe("Health screen", () => {
     expect(values).toEqual(["3", "ok"]);
   });
 
+  it("lays each row out as a summary header stacked above the data region", async () => {
+    setup();
+    await mod.refresh();
+    const row = rows()[0];
+    // The row is a vertical stack: the summary line first, then the
+    // data region — not a single flex row that collapses the payload
+    // into a narrow column.
+    expect(row.children[0].hasClass("health-row-summary")).toBeTruthy();
+    expect(row.children[1].hasClass("health-row-data")).toBeTruthy();
+    expect(row.children).toHaveLength(2);
+  });
+
+  it("groups each key/value pair into one grid cell so pairs can wrap", async () => {
+    setup();
+    await mod.refresh();
+    const row = rows()[0];
+    const pairs = row.querySelectorAll(".health-data-pair");
+    expect(pairs).toHaveLength(2);
+    // Each pair holds exactly its own key and value, in order.
+    expect([...pairs[0].children].map((c) => c.textContent))
+      .toEqual(["queue_depth", "3"]);
+    expect([...pairs[1].children].map((c) => c.textContent))
+      .toEqual(["last_run", "ok"]);
+  });
+
   it("iterates whatever keys the endpoint returns (no hardcoded fields)", async () => {
     setup(healthFixture({
       subsystems: {
@@ -337,6 +362,29 @@ describe("Health screen", () => {
   });
 
   // -- no subscriptions, no polling -------------------------------------------
+
+  // -- layout contract (css/lists.css) ---------------------------------------
+
+  it("the health row overrides the shared flex row with a vertical stack", () => {
+    // The shared .item-list li rule lays rows out as a horizontal flex
+    // row; without the override the summary and the data payload sit
+    // side by side and the payload collapses into a narrow column.
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-row\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("display: block");
+  });
+
+  it("the data grid wraps responsively across the full row width", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-row-data\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("display: grid");
+    // auto-fit + minmax: pairs fill the available width and wrap into
+    // more columns on wide screens instead of one narrow column.
+    expect(body[1]).toContain("repeat(auto-fit");
+    expect(body[1]).toContain("minmax(");
+  });
 
   it("the module source sets up no EventSource, interval or timeout", () => {
     const source = fs.readFileSync(path.join(STATIC_JS, "health-view.js"), "utf-8");

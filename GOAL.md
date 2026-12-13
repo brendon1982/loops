@@ -1,64 +1,67 @@
-# Goal 37 — Surface last-published timestamp on the health screen
+# Goal 38 — Health screen UX polish (layout)
 
 ## Objective
 
-Make the "last received / last published at" information prominent on
-the health screen. The aggregator already tracks `published_at` per
-subsystem and the screen already renders a relative time ("3s ago"),
-but it is small, muted, and easy to miss. Surface it clearly so an
-operator can instantly see how fresh each subsystem's heartbeat is —
-this is the primary signal for detecting a zombie (a subsystem whose
-heartbeat has gone quiet).
+Fix the health screen's layout. The content is currently squished up
+into the right-hand side of the screen and does not look good. Give it
+a proper layout that uses the available width, reads cleanly, and
+matches the visual quality of the other screens (events, runs, board).
 
 ## Current state
 
-- The aggregator snapshot carries `published_at` (unix seconds) and a
-  `stale` flag per subsystem (`ralphman/health/aggregator.py`).
-- The health screen (`ralphman/static/js/health-view.js`) renders a
-  relative time via `formatAgo()` in a small muted span
-  (`.health-row-published`, `font-size: 0.75rem`, `color: var(--muted)`
-  in `ralphman/static/css/lists.css:116`).
-- A stale subsystem gets a "(stale)" suffix in warn color.
+- The health screen is `ralphman/static/js/health-view.js`, styled by
+  `ralphman/static/css/lists.css` (`.health-row-*` classes) and
+  `ralphman/static/css/status.css` (`.health-verdict-badge`,
+  `.status.*`).
+- Each subsystem row carries: name, status badge, last-publish time,
+  and an arbitrary key/value data payload rendered generically.
+- The reported problem: content is squished to the right-hand side —
+  the row layout is not using the screen width well.
 
-## What to improve
+## What to investigate and fix
 
-- Make the last-publish time **more prominent** — it should be one of
-  the first things read per row, not a footnote. Options (pick what
-  fits the existing layout):
-  - Increase its size / weight so it reads at a glance.
-  - Show **both** the relative time ("3s ago") and the absolute
-    timestamp (e.g. "22:14:07") so the operator can correlate with
-    other logs.
-  - Show the **age against the staleness threshold** (e.g. "3s ago
-    (threshold 120s)") so it is obvious how much headroom remains
-    before the subsystem would be flagged wedged. The aggregator
-    exposes `stale_threshold()` per subsystem — surface it if it is
-    not already in the snapshot; if it is not, add it to the snapshot
-    payload (small backend addition).
-- Keep the stale flag visually distinct (it already is).
-- Ensure a subsystem that has **never** published renders clearly
-  ("never" — already handled by `formatAgo`, but verify it is
-  prominent, not a tiny muted word).
+- **Diagnose the squishing first**: inspect the row container and the
+  data-payload layout. Likely causes:
+  - The row uses a flex/grid layout that collapses the data column, or
+    the data key/value list is in a narrow fixed-width column.
+  - The row container is not stretching to the screen width (missing
+    `width: 100%` / `flex: 1` / grid `1fr` on the right element).
+  - The data payload is rendered in a narrow sidebar-style column
+    instead of flowing across the available width.
+- **Fix the layout** so:
+  - The subsystem name, status, and last-publish time form a clear
+    left-aligned header per row.
+  - The arbitrary data payload uses the remaining width sensibly —
+    e.g. a responsive grid of key/value pairs that wraps, or a
+    multi-column layout on wide screens. It should not be a single
+    narrow column hugging one edge.
+  - The aggregate verdict banner at the top is well-positioned and
+    readable.
+- **Match the other screens' visual quality**: spacing, typography,
+  and color usage should be consistent with the events/runs screens.
+  Reuse existing CSS variables (`--muted`, `--ok`, `--warn`, etc.) and
+  the existing status badge classes rather than inventing new ones.
+- **Responsive**: the layout should degrade gracefully on narrower
+  screens (the data grid should wrap, not overflow).
 
 ## Scope boundaries
 
-- Frontend-focused. The only backend change permitted is adding the
-  staleness threshold to the snapshot payload if it is not already
-  there (check `aggregator.py` `snapshot()` first).
-- Do not change the aggregator's staleness logic or thresholds.
-- Do not change the bus or publisher cadence.
+- Frontend + CSS only. Do not change the endpoint, aggregator, bus, or
+  publisher cadence.
+- Do not change what data is rendered (the generic key/value
+  iteration) — only how it is laid out.
+- Keep the load-once + refresh behavior.
 
 ## Tests
 
-- Frontend tests (existing JS test pattern): the last-publish time
-  renders prominently; absolute timestamp shown when available;
-  threshold shown when available; "never" renders for a subsystem with
-  no publish; stale flag still distinct.
-- If the snapshot payload changes (threshold added), update the
-  aggregator/endpoint tests.
+- Frontend tests (existing JS test pattern): the row layout renders
+  the expected structure (header + data region); the verdict banner
+  renders; no regression in status color-coding or stale flag.
+- If there is a visual/screenshot test harness, update it; otherwise
+  rely on structural DOM assertions.
 
 ## Constraints
 
-- Follow existing screen conventions (load-once + refresh).
+- Reuse existing CSS variables and status classes; no new dependencies.
 - No goal/file numbers in comments (AGENTS.md).
 - Full suite must pass before completing.

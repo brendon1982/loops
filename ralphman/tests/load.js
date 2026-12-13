@@ -128,4 +128,4 @@ function loadClientModules() {
   return Object.assign(context, context.__exports);
 }
 
-module.exports = { loadClientModules, STATIC_JS, assembleIndexHtml };
+module.exports = { loadClientModules, STATIC_JS, STATIC_DIR, assembleIndexHtml };

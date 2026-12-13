@@ -128,9 +128,10 @@ function createHealthViewModule(deps) {
     }
   }
 
-  // One subsystem row: name, status badge, the prominent last-publish
-  // time (relative + absolute + staleness headroom, with the staleness
-  // flag surfaced) and the arbitrary data payload as a key/value list.
+  // One subsystem row: a left-aligned summary line (name, status badge,
+  // the prominent last-publish time with the staleness flag surfaced)
+  // stacked above the arbitrary data payload, which fills the row's
+  // full width as a responsive grid of key/value pairs.
   function buildSubsystemRow(name, report) {
     const info = report || {};
     const status = info.effective_status || info.status || "unknown";
@@ -163,9 +164,11 @@ function createHealthViewModule(deps) {
     return h("li", { class: "health-row" }, summary, buildDataList(info.data));
   }
 
-  // The arbitrary payload as a key/value list. No field is hardcoded:
-  // whatever keys the endpoint returns become rows, in the order it
-  // returned them.
+  // The arbitrary payload as a grid of key/value pairs. No field is
+  // hardcoded: whatever keys the endpoint returns become pairs, in the
+  // order it returned them. Each pair is one grid cell, so the pairs
+  // wrap across the row's full width instead of collapsing into a
+  // single narrow column.
   function buildDataList(data) {
     if (!data || typeof data !== "object") {
       return h("div", { class: "health-row-data" },
@@ -178,8 +181,9 @@ function createHealthViewModule(deps) {
     }
     const dl = h("dl", { class: "health-row-data" });
     for (const key of keys) {
-      dl.appendChild(h("dt", { class: "health-data-key", text: key }));
-      dl.appendChild(h("dd", { class: "health-data-value", text: healthDataText(data[key]) }));
+      dl.appendChild(h("div", { class: "health-data-pair" },
+        h("dt", { class: "health-data-key", text: key }),
+        h("dd", { class: "health-data-value", text: healthDataText(data[key]) })));
     }
     return dl;
   }

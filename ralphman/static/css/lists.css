@@ -102,17 +102,26 @@
   font-size: 0.75rem;
 }
 
-/* Health screen rows: a summary line (name, status badge, last publish
-   time) plus the subsystem's arbitrary data payload as a key/value
-   list. The publish time is prominent (it is the primary freshness
-   signal): relative time first, then the absolute clock time and the
-   staleness threshold as muted context. The stale flag is rendered
-   inline after them. */
+/* Health screen rows: a left-aligned summary line (name, status badge,
+   last publish time) plus the subsystem's arbitrary data payload as a
+   responsive grid of key/value pairs. The row overrides the shared
+   .item-list li flex row with a vertical stack so the summary and the
+   data grid each use the full panel width instead of collapsing into
+   one narrow column. The publish time is prominent (it is the primary
+   freshness signal): relative time first, then the absolute clock time
+   and the staleness threshold as muted context; the stale flag is
+   rendered inline after them. */
+.health-row {
+  display: block;
+  cursor: default;
+}
+
 .health-row-summary {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .health-row-name { font-weight: 600; white-space: nowrap; }
@@ -127,12 +136,23 @@
 .health-row-threshold { font-size: 0.75rem; }
 .health-row-stale { color: var(--warn); font-weight: 600; }
 
+/* The data payload flows across the full row width as a grid of
+   key/value pairs. Each pair is one grid cell (auto-fit columns), so
+   pairs wrap into multiple columns on wide screens and stack on
+   narrow ones instead of overflowing. */
 .health-row-data {
-  margin: 0.25rem 0 0;
+  margin: 0.35rem 0 0;
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.25rem 1rem;
   font-size: 0.75rem;
+}
+
+.health-data-pair {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .health-data-key { color: var(--muted); overflow-wrap: anywhere; }
