@@ -118,7 +118,15 @@ class FeatureStateMixin:
             publish_reviewable(feature_id, card)
 
     def on_card_failed(self, card: dict) -> None:
-        """Flag the card's feature ``attention`` after a failure.
+        """Post-failure hook (the halt flag is already set atomically).
+
+        The scheduler sets the feature's ``needs_attention`` flag in
+        the same transaction as the move to ``failed`` (the atomic
+        failure lifecycle), so this hook has no write left to make.
+        It stays a diagnostic probe: a vanished feature row is
+        logged with the feature id (the same contract as
+        :meth:`on_card_done`), because a failed attention flag is
+        exactly what needs to be visible after the fact.
 
         The feature stays in its current status (``running`` — the
         goal loop's ``wip`` column is the card's, not the feature's);
@@ -130,14 +138,13 @@ class FeatureStateMixin:
         if not feature_id:
             return
         try:
-            self.store.update_feature(feature_id, needs_attention=1)
+            self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - the feature may be gone
-            # The swallow stays, but log with the feature id —
-            # a failed attention flag is exactly what needs to be
-            # visible after the fact.
-            logger.warning("coordinator: on_card_failed could not flag "
+            # The swallow stays (the feature may legitimately be
+            # gone), but log with the feature id so a real store
+            # failure is diagnosable.
+            logger.warning("coordinator: on_card_failed could not load "
                            "feature %s", feature_id, exc_info=True)
-            return
 
     def refresh_attention(self) -> None:
         """Clear ``needs_attention`` when no ``failed`` cards remain.
@@ -171,7 +178,7 @@ class FeatureStateMixin:
 
     # -- eligibility (installed on the scheduler) -----------------------------
 
-    def card_eligible(self, card: dict) -> bool:
+    def card_eligible(self, card: dict, snapshot: dict = None) -> bool:
         """The scheduler eligibility hook (settled rules, see docstring).
 
         Plain cards (no ``feature_id``) are always eligible. While any
@@ -184,10 +191,23 @@ class FeatureStateMixin:
         position pick then prefers the lowest-position feature's goals
         (feature position is the primary ordering key the wiring layer
         applies).
+
+        ``snapshot`` is the scheduler's consistent pick snapshot (see
+        :meth:`~ralphman.board.BoardStore.todo_pick_snapshot`): when
+        given, the halt state and the card's feature status are read
+        from it instead of fresh per-card queries, so the whole pick
+        observes one instant. Without it the rules are evaluated
+        against the store directly (standalone use).
         """
         feature_id = card.get("feature_id")
         if not feature_id:
             return True
+        if snapshot is not None:
+            if snapshot.get("queue_blocked"):
+                return False
+            if card.get("feature_needs_attention"):
+                return False
+            return card.get("feature_status") == "running"
         for feature in self.store.list_features():
             if feature["status"] in ("attention", "reviewing"):
                 return False
@@ -199,7 +219,18 @@ class FeatureStateMixin:
             return False
         return feature["status"] == "running"
 
-    def feature_order_key(self, card: dict):
+    def queue_blocked(self, snapshot: dict) -> bool:
+        """The scheduler's global-halt gate (whole-queue block).
+
+        True when any feature is in ``attention``/``reviewing`` or has
+        the ``needs_attention`` flag set — the same rule
+        :meth:`card_eligible` applies per card, read from the
+        scheduler's consistent pick snapshot so the halt state and
+        the pick observe one instant.
+        """
+        return bool(snapshot.get("queue_blocked"))
+
+    def feature_order_key(self, card: dict, snapshot: dict = None):
         """The scheduler's ordering key for one eligible card.
 
         ``(feature_position, card_position, card_id)`` for
@@ -208,10 +239,24 @@ class FeatureStateMixin:
         and ``(0.0, card_position, card_id)`` for plain cards, which
         keep today's behaviour (plain cards sort among themselves by
         their own position; the scheduler's default pick applies).
+
+        ``snapshot`` is the scheduler's consistent pick snapshot (see
+        :meth:`~ralphman.board.BoardStore.todo_pick_snapshot`): when
+        given, the feature position is read from the card's snapshot
+        row instead of a fresh per-card query, so the whole pick
+        observes one instant. Without it the key is evaluated against
+        the store directly (standalone use).
         """
         feature_id = card.get("feature_id")
         if not feature_id:
             return (0.0, card["position"], card["id"])
+        if snapshot is not None:
+            position = card.get("feature_position")
+            if position is None:
+                # A vanished feature sorts last (same rule as the
+                # store-read path below).
+                position = float("inf")
+            return (position, card["position"], card["id"])
         try:
             position = self.store.get_feature(feature_id)["position"]
         except Exception:  # noqa: BLE001 - treat a vanished feature as last

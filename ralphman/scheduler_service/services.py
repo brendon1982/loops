@@ -195,6 +195,7 @@ def _wire_coordinator_hooks(scheduler) -> None:
     scheduler.on_card_failed = coordinator.on_card_failed
     scheduler.eligibility = coordinator.card_eligible
     scheduler.order_key = coordinator.feature_order_key
+    scheduler.queue_blocked = coordinator.queue_blocked
 
 
 def _stop_current_loop() -> bool:

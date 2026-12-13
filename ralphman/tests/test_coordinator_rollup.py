@@ -449,8 +449,12 @@ class FailureFlagTest(CoordinatorTestBase):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="wip")
         self.start_coordinator()
-        self.coordinator.on_card_failed(
-            self.store.move_card(card["id"], "failed", reason="scheduler"))
+        # The failure lifecycle is atomic: the halt flag is set in the
+        # same transaction as the move to ``failed`` (the scheduler's
+        # failure path), so no observer can see "failed but flag unset".
+        self.store.move_card(
+            card["id"], "failed", reason="scheduler",
+            flag_feature_attention=feature["id"])
         self.assertEqual(
             self.store.get_feature(feature["id"])["needs_attention"], 1)
         # The user resolves the failed card (moves it back to todo).

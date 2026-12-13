@@ -33,9 +33,17 @@ Feature-coordinator hooks (all optional; the scheduler stays
 feature-agnostic): ``eligibility(card) -> bool`` gates each todo card
 after dependency gating; ``order_key(card) -> tuple`` replaces the
 ``(position, id)`` pick key (FIFO by feature position);
-``on_card_done`` / ``on_card_failed`` run inline on the scheduler
-thread right after the lifecycle move, so the coordinator's rollup
-detection and attention flagging are immediate (no polling).
+``queue_blocked() -> bool`` reports a global halt (any feature needs
+attention) — when True the pick returns None without consulting the
+per-card hooks; ``on_card_done`` / ``on_card_failed`` run inline on
+the scheduler thread right after the lifecycle move, so the
+coordinator's rollup detection and attention flagging are immediate
+(no polling).
+
+The pick reads all of its inputs (todo column, dependency gating,
+feature positions, halt state) from one consistent snapshot
+(:meth:`~ralphman.board.BoardStore.todo_pick_snapshot`), so a
+concurrent write can never make the pick observe mixed instants.
 
 Health publishing: with a ``health_bus``, every loop pass publishes a
 heartbeat (``healthy``, or ``degraded`` when the pass raised) — see
@@ -44,6 +52,7 @@ heartbeat (``healthy``, or ``degraded`` when the pass raised) — see
 
 from __future__ import annotations
 
+import inspect
 import logging
 import threading
 import time
@@ -59,14 +68,49 @@ POLL_INTERVAL = 1.0
 #: Error text used by :meth:`Scheduler.recover` for stale wip cards.
 RECOVERY_ERROR = "loop died with server shutdown"
 
+#: The pick snapshot the per-card hooks are consulted with. Set by
+#: :meth:`Scheduler._next_todo_card` for the duration of one pick and
+#: None outside it, so a hook called standalone (no pick in flight)
+#: evaluates against the store directly. Hooks that accept the
+#: snapshot read the pick's inputs from it (one consistent instant);
+#: hooks that do not accept it are called with the snapshot as a
+#: second positional argument only when they declare it.
+_PICK_SNAPSHOT = None
+
+
+def _hook_accepts_snapshot(hook) -> bool:
+    """True when ``hook`` declares a second (snapshot) parameter.
+
+    The scheduler passes the pick snapshot to hooks that accept it so
+    they read the pick's inputs from one consistent instant; hooks
+    with the original single-card signature keep being called with
+    just the card (their own store reads).
+    """
+    try:
+        sig = inspect.signature(hook)
+    except (TypeError, ValueError):
+        return False
+    params = [p for p in sig.parameters.values()
+              if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(params) >= 2
+
 logger = logging.getLogger("ralphman.scheduler")
 
 
-# Publish helpers split out for the file-size limit; re-exported.
+# Helpers split out for the file-size limit; re-exported.
 from scheduler_publish import publish_card_moved  # noqa: F401
 from scheduler_health import (  # noqa: F401
     publish_scheduler_heartbeat,
     scheduler_health_data,
+)
+from scheduler_lifecycle import (  # noqa: F401
+    FailedResult,
+    apply_result,
+    notify_done,
+    notify_failed,
+    run_in_worker,
+    set_card_fields,
+    stamp_inflight_card,
 )
 
 
@@ -85,7 +129,8 @@ class Scheduler:
 
     def __init__(self, store, loop_runner, poll_interval: float = POLL_INTERVAL,
                  eligibility=None, order_key=None, on_card_done=None,
-                 on_card_failed=None, health_bus=None):
+                 on_card_failed=None, health_bus=None,
+                 queue_blocked=None):
         self.store = store
         self.loop_runner = loop_runner
         self.poll_interval = poll_interval
@@ -101,6 +146,10 @@ class Scheduler:
         self.order_key = order_key
         self.on_card_done = on_card_done
         self.on_card_failed = on_card_failed
+        # Optional global-halt hook: when it reports the queue is
+        # halted (any feature needs attention), the pick returns None
+        # without consulting the per-card hooks.
+        self.queue_blocked = queue_blocked
         self._thread: threading.Thread | None = None
         self._worker: threading.Thread | None = None
         self._stop_event = threading.Event()
@@ -235,35 +284,9 @@ class Scheduler:
             raise
 
     def _stamp_inflight_card(self, exc: BaseException) -> None:
-        """Move the in-flight card to ``failed`` with a one-line error.
+        """Move the in-flight card to ``failed`` (see :mod:`scheduler_lifecycle`)."""
+        stamp_inflight_card(self, exc)
 
-        When the scheduler thread dies while a card is in flight, this
-        guard stamps the card immediately with ``"<ExcType>: <message>"``
-        (one line; the full traceback stays in the critical log record),
-        so the board shows the real cause right away instead of waiting
-        for the next startup recovery.
-
-        Best-effort by design: if the crash *was* a database failure
-        the reporting write fails too, so the whole stamp is wrapped —
-        on failure a warning is logged and the log-only path stands.
-        The guard must never raise; startup recovery (:meth:`recover`)
-        remains the backstop for process-level deaths.
-        """
-        with self._lock:
-            card_id = self._current_card_id
-            self._current_card_id = None
-        if card_id is None:
-            return
-        error = "%s: %s" % (type(exc).__name__, exc)
-        try:
-            self.store.move_card(card_id, "failed", reason="scheduler",
-                                 exit_status="failed", error=error)
-            self._set_card_fields(card_id, finished_at=time.time(),
-                                  exit_status="failed", error=error)
-            publish_card_moved(self.store, card_id)
-        except Exception as stamp_exc:  # noqa: BLE001 - never raise here
-            logger.warning("could not stamp in-flight card %s: %s",
-                           card_id, stamp_exc)
 
     def _next_todo_card(self) -> dict | None:
         """Return the lowest-position *eligible* to-do card, or None.
@@ -272,27 +295,69 @@ class Scheduler:
         at a card not in ``done``; blocked cards are skipped in favour
         of lower-priority eligible ones. When every todo card is
         blocked the scheduler stays idle (None).
+
+        All pick inputs come from one consistent snapshot
+        (:meth:`~ralphman.board.BoardStore.todo_pick_snapshot`): the
+        todo column, the blocked set, the feature positions, and the
+        global halt state are read in a single pass, so a concurrent
+        write can never make the pick observe mixed instants (a stale
+        feature position could otherwise rank a just-failed card
+        first and re-run it).
         """
-        todo = self.store.list_cards_by_column().get("todo", [])
+        snapshot = self.store.todo_pick_snapshot()
+        todo = snapshot["cards"]
         if not todo:
             return None
-        blocked_ids = {entry["id"] for entry in self.store.blocked_cards()}
-        eligible = [c for c in todo if c["id"] not in blocked_ids]
-        if self.eligibility is not None:
-            eligible = [c for c in eligible if self._eligible(c)]
-        if not eligible:
+        # A global halt (any feature needs attention) blocks the whole
+        # queue; the per-card hooks are not consulted.
+        if self._queue_blocked(snapshot):
             return None
-        # The ordering hook may reorder the pick (feature ordering is
-        # FIFO by feature position); without a hook the plain
-        # (position, id) pick applies.
-        if self.order_key is not None:
-            return min(eligible, key=self._order_key)
-        return min(eligible, key=lambda c: (c["position"], c["id"]))
+        blocked_ids = snapshot["blocked_ids"]
+        eligible = [c for c in todo if c["id"] not in blocked_ids]
+        # The per-card hooks are consulted with the snapshot installed
+        # (module-level, reset in ``finally``) so they read the pick's
+        # inputs from one consistent instant instead of fresh
+        # per-card queries.
+        global _PICK_SNAPSHOT
+        _PICK_SNAPSHOT = snapshot
+        try:
+            if self.eligibility is not None:
+                eligible = [c for c in eligible if self._eligible(c)]
+            if not eligible:
+                return None
+            # The ordering hook may reorder the pick (feature ordering
+            # is FIFO by feature position); without a hook the plain
+            # (position, id) pick applies.
+            if self.order_key is not None:
+                return min(eligible, key=self._order_key)
+            return min(eligible, key=lambda c: (c["position"], c["id"]))
+        finally:
+            _PICK_SNAPSHOT = None
+
+    def _queue_blocked(self, snapshot: dict) -> bool:
+        """Consult the global-halt hook; a raising hook means "not halted".
+
+        The hook is the coordinator's whole-queue gate; an exception
+        from it must never crash the scheduler, so a broken hook
+        degrades to the pre-hook behaviour (per-card gating only).
+        """
+        hook = self.queue_blocked
+        if hook is None:
+            return False
+        try:
+            return bool(hook(snapshot))
+        except Exception:  # noqa: BLE001 - the scheduler must stay alive
+            logger.warning("scheduler: queue_blocked hook failed; "
+                           "treating the queue as not halted", exc_info=True)
+            return False
 
     def _order_key(self, card: dict):
         """Consult the ordering hook; a raising hook falls back to position."""
+        hook = self.order_key
         try:
-            return self.order_key(card)
+            if _hook_accepts_snapshot(hook):
+                return hook(card, _PICK_SNAPSHOT)
+            return hook(card)
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
             # The fallback stays, but a broken hook is logged
             # so the silent reorder is diagnosable.
@@ -308,8 +373,11 @@ class Scheduler:
         exception from it must never crash the scheduler, so a broken
         hook degrades to skipping the card.
         """
+        hook = self.eligibility
         try:
-            return bool(self.eligibility(card))
+            if _hook_accepts_snapshot(hook):
+                return bool(hook(card, _PICK_SNAPSHOT))
+            return bool(hook(card))
         except Exception:  # noqa: BLE001 - the scheduler must stay alive
             # A broken hook silently skipping cards looks like
             # "the board is flaky" — log it with the card id.
@@ -360,104 +428,22 @@ class Scheduler:
                             "crashed", card_id, exc_info=True)
             raise
 
-    def _run_in_worker(self, card: dict, cancel_event: threading.Event):
-        """Run the loop runner on a worker thread and wait for it.
-
-        The runner executes on a separate thread so ``stop()`` can
-        cancel the loop and still join the scheduler thread promptly:
-        the scheduler thread blocks on the worker, the worker observes
-        the cancel event, and both finish before ``stop()`` returns.
-        The worker's liveness rides on the health heartbeat.
-        """
-        box: dict = {}
-
-        def target():
-            try:
-                box["result"] = self.loop_runner(card, cancel_event)
-            except BaseException as exc:  # noqa: BLE001 - reported as failure
-                box["error"] = exc
-
-        worker = threading.Thread(target=target, name="ralphman-loop",
-                                  daemon=True)
-        self._worker = worker
-        worker.start()
-        worker.join()
-        self._worker = None
-        if "error" in box:
-            exc = box["error"]
-            # Log with the card id and full traceback so the log
-            # carries the context, not just the card row.
-            logger.error("scheduler: loop runner raised for card %s",
-                         card["id"], exc_info=exc)
-            return _FailedResult("%s: %s" % (type(exc).__name__, exc))
-        return box.get("result")
-
     def _apply_result(self, card_id: str, result) -> None:
-        """Move the card per the engine's exit status.
+        """Move the card per the engine's exit status (see :mod:`scheduler_lifecycle`)."""
+        apply_result(self, card_id, result)
 
-        The in-flight marker is cleared only AFTER the lifecycle move
-        succeeds — a crash before/at the move must leave the marker set
-        so the guard in _run stamps the card with the real error.
-        """
-        status = getattr(result, "status", None)
-        now = time.time()
-        if status == "complete":
-            self._cards_completed += 1
-            self.store.move_card(card_id, "done", reason="scheduler",
-                                 exit_status="complete")
-            self._set_card_fields(card_id, finished_at=now,
-                                  exit_status="complete", error=None)
-            publish_card_moved(self.store, card_id)
-            self._notify_done(card_id)
-            with self._lock:
-                self._current_card_id = None
-        elif status == "stopped":
-            self._cards_failed += 1
-            self.store.move_card(card_id, "failed", reason="stop",
-                                 exit_status="stopped")
-            self._set_card_fields(card_id, finished_at=now,
-                                  exit_status="stopped", error=None)
-            publish_card_moved(self.store, card_id)
-            self._notify_failed(card_id)
-            with self._lock:
-                self._current_card_id = None
-        else:
-            error = getattr(result, "error", "") or "loop failed"
-            self._cards_failed += 1
-            self.store.move_card(card_id, "failed", reason="scheduler",
-                                 exit_status="failed", error=error)
-            self._set_card_fields(card_id, finished_at=now,
-                                  exit_status="failed", error=error)
-            publish_card_moved(self.store, card_id)
-            self._notify_failed(card_id)
-            with self._lock:
-                self._current_card_id = None
+    def _run_in_worker(self, card: dict, cancel_event: threading.Event):
+        """Run the loop runner on a worker thread (see :mod:`scheduler_lifecycle`)."""
+        return run_in_worker(self, card, cancel_event)
 
     def _notify_done(self, card_id: str) -> None:
-        """Call the ``on_card_done`` hook (coordinator rollup).
-
-        Runs inline on the scheduler thread after the lifecycle move;
-        a raising hook is logged, never fatal.
-        """
-        hook = self.on_card_done
-        if hook is None:
-            return
-        try:
-            hook(self.store.get_card(card_id))
-        except Exception:  # noqa: BLE001 - the scheduler must stay alive
-            logger.warning("scheduler: on_card_done hook failed for card %s",
-                           card_id, exc_info=True)
+        """Call the ``on_card_done`` hook (see :mod:`scheduler_lifecycle`)."""
+        notify_done(self, card_id)
 
     def _notify_failed(self, card_id: str) -> None:
-        """Call the ``on_card_failed`` hook (attention flag)."""
-        hook = self.on_card_failed
-        if hook is None:
-            return
-        try:
-            hook(self.store.get_card(card_id))
-        except Exception:  # noqa: BLE001 - the scheduler must stay alive
-            logger.warning("scheduler: on_card_failed hook failed for card %s",
-                           card_id, exc_info=True)
+        """Call the ``on_card_failed`` hook (see :mod:`scheduler_lifecycle`)."""
+        notify_failed(self, card_id)
+
 
     # -- internals -------------------------------------------------------------
 
@@ -466,35 +452,14 @@ class Scheduler:
         return scheduler_health_data(self)
 
     def _set_card_fields(self, card_id: str, **fields) -> None:
-        """Update started_at/finished_at/exit_status/error on a card row.
-
-        These lifecycle fields are not part of the public
-        ``update_card`` surface, so they are written directly through
-        the store's connection.
-        """
-        allowed = ("started_at", "finished_at", "exit_status", "error")
-        sets = []
-        params = []
-        for name, value in fields.items():
-            if name not in allowed:
-                raise ValueError("Cannot set field: %s" % name)
-            sets.append("%s = ?" % name)
-            params.append(value)
-        if not sets:
-            return
-        sets.append("updated = ?")
-        params.append(time.time())
-        params.append(card_id)
-        with self.store._board() as conn:
-            conn.execute("UPDATE cards SET %s WHERE id = ?" % ", ".join(sets),
-                         params)
+        """Update lifecycle fields on a card row (see :mod:`scheduler_lifecycle`)."""
+        set_card_fields(self, card_id, **fields)
 
 
-class _FailedResult:
-    """Fallback result when the loop runner raised an exception."""
 
-    def __init__(self, error: str):
-        self.status = "failed"
-        self.error = error
-        self.iterations = 0
-        self.final = ""
+class _FailedResult(FailedResult):
+    """Fallback result when the loop runner raised an exception.
+
+    Re-exported from :mod:`scheduler_lifecycle`; the alias keeps the
+    private name importable from this module.
+    """

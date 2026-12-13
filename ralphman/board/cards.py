@@ -227,7 +227,8 @@ class CardsMixin:
 
     def move_card(self, card_id: str, column: str, position: float = None,
                   reason: str = "user", exit_status: str = None,
-                  error: str = None) -> dict:
+                  error: str = None,
+                  flag_feature_attention: str = None) -> dict:
         """Move a card to ``column``, optionally at ``position``.
 
         When ``position`` is None the card is appended to the end of the
@@ -241,6 +242,13 @@ class CardsMixin:
         ``recovery``, or ``stop``); any other reason is a manual move
         and raises ``ValueError``. The card must be stopped first
         (``goal_stop``) before it can be moved manually.
+
+        ``flag_feature_attention`` (a feature id) makes the move
+        atomic with the halt: the feature's ``needs_attention`` flag
+        is set in the same transaction as the card move. Without it,
+        "card failed but flag unset" is observable between the move
+        and a separate hook write, and a user move can interleave
+        with the pending flag write.
         """
         column = self._validate_column(column)
         if reason not in REASONS:
@@ -265,6 +273,12 @@ class CardsMixin:
             self._record_history(conn, card_id, card["column"], column,
                                  reason, exit_status=exit_status,
                                  error=error, when=now)
+            if flag_feature_attention is not None:
+                conn.execute(
+                    "UPDATE features SET needs_attention = 1, updated = ? "
+                    "WHERE id = ?",
+                    (now, flag_feature_attention),
+                )
         return self.get_card(card_id)
 
     def reorder(self, card_id: str, position: float) -> dict:
@@ -305,3 +319,63 @@ class CardsMixin:
         for card in self.list_cards():
             grouped[card["column"]].append(card)
         return grouped
+
+    def todo_pick_snapshot(self) -> dict:
+        """Return the scheduler's pick inputs from ONE consistent read.
+
+        The pick path (todo column, dependency gating, feature
+        eligibility, feature ordering) used to read each input on a
+        separate connection; under concurrent writes the reads can
+        observe mixed instants, so a pick can pair a card with a stale
+        feature position or miss a card that just became eligible.
+        This method reads everything the pick needs in a single
+        connection and a single read pass:
+
+        ``{"cards": [...], "blocked_ids": set(), "queue_blocked": bool}``
+
+        * ``cards`` — the todo cards (full card fields) each carrying
+          ``feature_position``, ``feature_status``, and
+          ``feature_needs_attention`` (None for plain cards; None for
+          a feature-scoped card whose feature row is gone).
+        * ``blocked_ids`` — todo cards whose ``depends_on`` links are
+          not all in ``done`` (same rule as :meth:`blocked_cards`).
+        * ``queue_blocked`` — True when any feature is in
+          ``attention``/``reviewing`` or has ``needs_attention`` set:
+          the whole queue is halted regardless of the individual
+          cards.
+        """
+        with self._board() as conn:
+            rows = conn.execute(
+                "SELECT %s, f.position AS feature_position, "
+                "f.status AS feature_status, "
+                "f.needs_attention AS feature_needs_attention "
+                "FROM cards AS c LEFT JOIN features AS f "
+                "ON f.id = c.feature_id "
+                "WHERE c.column = 'todo' "
+                "ORDER BY c.position ASC, c.id ASC"
+                % ", ".join("c." + name for name in _CARD_FIELDS),
+            ).fetchall()
+            link_rows = conn.execute(
+                "SELECT cl.from_id FROM card_links AS cl "
+                "LEFT JOIN cards AS dep ON dep.id = cl.to_id "
+                "WHERE cl.kind = 'depends_on' AND cl.from_id IN (%s) "
+                "AND (dep.id IS NULL OR dep.column != 'done')"
+                % ",".join("?" for _ in rows),
+                tuple(row["id"] for row in rows),
+            ).fetchall()
+            blocker = conn.execute(
+                "SELECT 1 FROM features WHERE status IN "
+                "('attention', 'reviewing') OR needs_attention = 1 "
+                "LIMIT 1").fetchone()
+        cards = []
+        for row in rows:
+            card = {name: row[name] for name in _CARD_FIELDS}
+            card["feature_position"] = row["feature_position"]
+            card["feature_status"] = row["feature_status"]
+            card["feature_needs_attention"] = row["feature_needs_attention"]
+            cards.append(card)
+        return {
+            "cards": cards,
+            "blocked_ids": {row["from_id"] for row in link_rows},
+            "queue_blocked": blocker is not None,
+        }

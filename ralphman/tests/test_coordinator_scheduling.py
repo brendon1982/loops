@@ -12,7 +12,7 @@ Run with:  python -m unittest ralphman.tests.test_coordinator_scheduling -v
 
 import os
 import sys
-import time
+import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -184,6 +184,23 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             order_key=self.coordinator.feature_order_key,
             on_card_done=self.coordinator.on_card_done,
             on_card_failed=self.coordinator.on_card_failed)
+        # Event-driven halt gate: the scheduler's own pick decision is
+        # observed directly instead of sleeping and hoping. Every pick
+        # is recorded; once the halt condition holds (the flag is set),
+        # the next pick that observes it sets the event, so the test
+        # waits for the actual halt observation instead of a fixed
+        # sleep — deterministic under load.
+        halt_observed = threading.Event()
+        orig_next = scheduler._next_todo_card
+
+        def gated_next_todo_card():
+            card = orig_next()
+            if (self.store.get_feature(feature["id"])["needs_attention"]
+                    and not halt_observed.is_set()):
+                halt_observed.set()
+            return card
+
+        scheduler._next_todo_card = gated_next_todo_card
         scheduler.start()
         try:
             # The first card fails; the flag is set and the queue halts.
@@ -193,8 +210,11 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_feature(feature["id"])
                 ["needs_attention"] == 1))
-            # The second card does not start while the flag is set.
-            time.sleep(0.2)
+            # The second card does not start while the flag is set:
+            # wait for the scheduler to actually observe the halt on a
+            # pick (event-driven, no sleep), then assert no second
+            # card was ever picked.
+            self.assertTrue(halt_observed.wait(5.0))
             self.assertEqual(calls, [card1["id"]])
             self.assertEqual(self.store.get_card(card2["id"])["column"],
                              "todo")
