@@ -1,51 +1,37 @@
-# Progress — Goal 27 (Health screen, frontend)
+# Progress — Goal 28 (health publishing: chat_consumer)
 
-## Status: COMPLETE (all work done and verified; ready to commit)
+## Status: COMPLETE — full suite green, ready to commit
 
-## What was built
+## Summary
 
-- **`ralphman/static/js/health-view.js`** (new): the Health screen module.
-  - Load-once + manual Refresh (events-view pattern): fetches
-    `api.health()` on first show, re-fetches only on the Refresh button;
-    no SSE, no polling.
-  - Aggregate verdict badge at the top (healthy/degraded/wedged,
-    color-coded) plus the snapshot generation time.
-  - One row per subsystem: name, status badge (color-coded via
-    `healthStatusClass`), relative last-publish time ("3s ago" via
-    `formatAgo`), the `stale` flag surfaced inline ("(stale)"), and the
-    arbitrary `data` payload rendered generically as a `<dl>` key/value
-    list — no subsystem fields are hardcoded.
-  - Empty snapshot renders "No subsystems reporting." gracefully.
-  - Registered via `registerView("health", ...)` with viewId
-    `health-view`, guarded load-once refresh/onShow, no intervals.
-- **`ralphman/static/js/api.js`**: added `health()` → `GET /api/health`.
-- **`ralphman/static/partials/view-health.html`** (new) + wired into
-  `index.html` (after view-events) and `partials/nav.html` (Health
-  button after Events).
-- **`partials/foot.html`**: added the `health-view.js` script tag.
-- **CSS**: status badge colors in `css/status.css` (healthy=green
-  `--ok`, degraded=amber `--warn`, wedged=red `--danger`, unknown=
-  muted); row/data-list styles in `css/lists.css`.
-- **Tests**:
-  - `ralphman/tests/load.js`: loads health-view.js and exports
-    `createHealthViewModule`.
-  - `ralphman/tests/health-view.test.js` (new, 18 tests): nav button +
-    registry entry, load-once/refresh flow, error state, aggregate
-    verdict + color-coding, per-subsystem rows, generic data-key
-    iteration, staleness flag, empty snapshot, no-EventSource/interval/
-    timeout source contract.
-  - Updated existing tests for the new view: `main.test.js` (eight
-    views, health viewId), `css.test.js` (8 view sections, 8
-    btn-clusters), `nav.test.js` / `settings.test.js` (health view in
-    the el maps).
+The chat consumer now publishes heartbeats to the health bus via a
+shared-base design:
 
-## Verification (run this iteration)
+- `ThreadedService` gained an optional `health_bus`, a `_health_data()`
+  hook (default `{}`), and best-effort `_publish_heartbeat()` called
+  after every pass in `_run()` — `healthy` on a clean pass, `degraded`
+  with error detail when the pass raised. A wedged pass simply stops
+  the heartbeats; the aggregator's staleness detection flags it.
+- `ChatConsumer` supplies `_health_data()`: `cursor`, `latest_seq`,
+  `lag`, `last_message_id`, `last_processed_seq`, `jobs_acked`.
+  Lookup failures degrade to `None` fields with a debug log.
+- `get_chat_consumer()` wires `paths.health_bus` into the consumer.
+- Goals 29–32 only need to pass a bus and override `_health_data()`.
 
-- `node ralphman/tests/run-all.js` → 20/20 test files passed.
-- `python run_tests.py` → VERDICT: PASS (181 modules, 2195 tests,
-  0 failures; js: 20 files, 0 failed).
+## This iteration
 
-## Next step
+- Fixed the mypy contract-guardrail failure: annotated
+  `_last_message_id: str | None` and `_last_processed_seq: int | None`
+  in `ChatConsumer.__init__` (mypy inferred `None` from the bare
+  assignment).
+- `test_consumer_shutdown_dispatcher` failure was a pre-existing
+  flake (watch-dispatcher drain thread racing shutdown); it passes on
+  re-run and is unrelated to this change.
+- Full suite: `python run_tests_parallel.py` → **PASS**, 182 modules,
+  2203 tests, 0 failures.
 
-None — goal fully achieved. Remaining action for the loop: commit the
-workspace changes with a descriptive message.
+## Notes
+
+- `data/hello_world.txt` is untracked and unrelated to this goal; left
+  uncommitted.
+- Tests run from repo root as `python -m unittest ralphman.tests.<mod>`.

@@ -1,63 +1,74 @@
-# Goal 27 — Health screen (frontend)
+# Goal 28 — Health publishing: chat_consumer
 
 ## Objective
 
-Build a health screen that surfaces the `/api/health` endpoint (goal
-26) in the UI, following the existing screen pattern (the events view
-is the closest precedent: load-once + manual refresh, no SSE needed).
+Wire the chat consumer as the first subsystem to publish to the health
+bus (goal 25). This is the vertical-slice template: every subsequent
+subsystem goal (29+) follows the same shape.
+
+## Why this subsystem first
+
+The chat consumer is the one that exhibited the zombie-thread failure
+(cursor frozen at 83665 while the log advanced; 4 duplicate classify
+jobs unread; watchdog blind because `is_alive()` passed). Publishing a
+heartbeat from it is the direct fix for that blind spot: when the
+consumer wedges, heartbeats stop, and the aggregator (goal 26) flags it
+as `wedged`.
 
 ## Design
 
-### The screen
+- Give `ChatConsumer` (or its `ThreadedService` base, if a shared
+  heartbeat is cleaner — see "shared vs per-subsystem" below) a
+  `HealthPublisher` and publish a heartbeat on each work pass.
+- **Status**: `healthy` on a normal pass. If a pass raises or the
+  consumer detects it is falling behind, publish `degraded` with
+  detail.
+- **Arbitrary data** to publish (informational, displayed by the health
+  screen):
+  - `cursor` — the consumer's current cursor
+  - `latest_seq` — the log's latest seq (lag = latest_seq - cursor)
+  - `lag` — the computed lag
+  - `last_message_id` / `last_processed_seq` — the last event the
+    consumer processed (the user explicitly asked for "last message ID"
+    style data)
+  - any other cheap, useful counters (e.g. jobs processed this pass)
+- **Heartbeat cadence**: publish on every work pass. A consumer that
+  legitimately runs a long pass should still heartbeat — consider
+  publishing a heartbeat *before* the long work and *after*, or a
+  separate lightweight cadence, so a long pass is not mistaken for a
+  wedge. Coordinate the staleness threshold (goal 26) with the
+  consumer's expected max pass duration.
 
-A new view (e.g. `ralphman/static/js/health-view.js`), wired into the
-existing navigation/tab system the same way the events, runs, and board
-screens are.
+## Shared vs per-subsystem heartbeat
 
-- **Table of subsystems**: one row per subsystem showing:
-  - Subsystem name
-  - Status (healthy / degraded / wedged — color-coded: green / amber /
-    red)
-  - Last publish time (relative, e.g. "3s ago", with the staleness flag
-    surfaced — a stale subsystem should be visually distinct even if its
-    last status was healthy)
-  - The arbitrary `data` payload rendered **generically** — a
-    key-value list per subsystem. The screen must not hardcode each
-    subsystem's fields; it iterates whatever keys the endpoint returns
-    (this is the payoff of the arbitrary-`data` design in goals 25/26).
-- **Aggregate verdict** at the top (healthy / degraded / wedged) for
-  quick triage.
-- **Refresh**: a manual refresh button (matching the events view's
-  pattern). Auto-refresh is optional — if added, keep it simple
-  (poll every N seconds) rather than introducing SSE for this.
-
-### Navigation
-
-- Add the health screen to the nav/tab bar alongside the existing
-  screens. Follow whatever registration mechanism the other screens
-  use (check `static/js/` for how events-view / runs-view are wired).
+The five `ThreadedService` consumers (chat, pipeline, watch dispatcher,
+log exporter, watchdog) share the `ThreadedService._run()` loop.
+Consider putting the heartbeat publish in the shared base
+(`threaded_service.py`) so all five get it for free, with each
+subclass supplying its own `data` via an overridable hook (e.g.
+`_health_data()`). If that is the cleaner design, do it here for the
+chat consumer's data and note that goals 29–32 then only need to supply
+their per-subsystem `data` hook. Decide and document the choice in the
+commit message.
 
 ## Scope boundaries
 
-- **This goal is the frontend only.** It consumes the endpoint from
-  goal 26; it does not modify the backend.
-- If the endpoint returns an empty snapshot (no subsystems publishing
-  yet), the screen should render gracefully ("no subsystems reporting")
-  rather than erroring.
+- Wire the chat consumer only (plus the shared-base decision above).
+- Do not wire the other consumers (goals 29–32).
+- Do not modify the aggregator or endpoint (goal 26).
 
 ## Tests
 
-- Frontend tests following the existing JS test pattern (check
-  `static/js/` for the test harness — e.g. the board-feature-dialog
-  tests).
-- Test: renders a subsystem row with status + arbitrary data keys;
-  renders the aggregate verdict; handles an empty snapshot; color-codes
-  statuses.
+- The consumer publishes a heartbeat with the expected data keys on a
+  work pass.
+- A wedged/slow consumer (simulated) results in stale heartbeats that
+  the aggregator would flag (integration with goal 26 if available,
+  otherwise assert the publish cadence).
+- Follow the existing consumer test pattern (inject fakes at every
+  external boundary per AGENTS.md).
 
 ## Constraints
 
-- Follow the existing screen/view conventions (load-once + refresh,
-  no new dependencies).
+- No behavior change to classification logic — publishing is additive.
+- Full suite must pass before completing.
 - No goal/file numbers in comments (AGENTS.md).
-- Full suite must pass before completing (including any JS test
-  runner the repo uses).

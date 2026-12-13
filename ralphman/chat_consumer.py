@@ -101,14 +101,21 @@ class ChatConsumer(ThreadedService):
     """
 
     def __init__(self, store, event_log=None, settings_fn=None,
-                 classify_fn=None, poll_interval: float = POLL_INTERVAL):
+                 classify_fn=None, poll_interval: float = POLL_INTERVAL,
+                 health_bus=None):
         super().__init__(name="ralphman-chat-consumer",
                          poll_interval=poll_interval,
-                         abandon_log="chat consumer")
+                         abandon_log="chat consumer",
+                         health_bus=health_bus)
         self.store = store
         self.event_log = event_log
         self._settings_fn = settings_fn
         self._classify_fn = classify_fn
+        # Last-pass bookkeeping for the health heartbeat (written on
+        # the consumer thread, read by the same thread's publish).
+        self._last_pass_acked = 0
+        self._last_message_id: str | None = None
+        self._last_processed_seq: int | None = None
 
     def _work_once(self) -> None:
         """The thread body: poll the durable queue, classify."""
@@ -129,8 +136,11 @@ class ChatConsumer(ThreadedService):
         rows = log.read_events(CONSUMER_NAME,
                                channel=events_log.CHAT_CLASSIFY_TOPIC)
         if not rows:
+            self._last_pass_acked = 0
             return 0
-        return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
+        acked = consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
+        self._last_pass_acked = acked
+        return acked
 
     def _handle_event(self, row: dict) -> str:
         """Classify one ``chat.classify`` event; return the outcome.
@@ -157,7 +167,36 @@ class ChatConsumer(ThreadedService):
             logger.error("chat consumer: classify for chat %s raised",
                          chat_id, exc_info=True)
             return FAILED
+        # Health bookkeeping: the last job this consumer processed.
+        self._last_message_id = chat_id
+        self._last_processed_seq = row.get("seq")
         return HANDLED
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload: cursor position, lag, last job.
+
+        Cheap reads only (the log is local SQLite); a lookup failure
+        degrades to ``None`` fields rather than breaking the pass.
+        """
+        data = {
+            "last_message_id": self._last_message_id,
+            "last_processed_seq": self._last_processed_seq,
+            "jobs_acked": self._last_pass_acked,
+            "cursor": None,
+            "latest_seq": None,
+            "lag": None,
+        }
+        try:
+            log = self._log()
+            cursor = log.get_cursor(CONSUMER_NAME)
+            latest = log.latest_seq()
+            data["cursor"] = cursor
+            data["latest_seq"] = latest
+            data["lag"] = max(0, latest - cursor)
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("chat consumer: health data lookup failed",
+                         exc_info=True)
+        return data
 
     def _classify(self, chat_id: str) -> None:
         """Claim, then classify with bounded retries; release on give-up.

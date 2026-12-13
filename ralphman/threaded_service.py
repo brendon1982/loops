@@ -19,6 +19,12 @@ This module captures only what is truly shared:
   under the lock;
 * ``_run()`` — the poll loop: ``while not stop_event.is_set():`` try
   :meth:`_work_once` / except pass / ``stop_event.wait(interval)``;
+* the health heartbeat — after every work pass the loop publishes a
+  health report (``healthy`` on a clean pass, ``degraded`` when the
+  pass raised) when a health bus is available, so a wedged thread is
+  detectable by the aggregator even though ``is_alive()`` still
+  passes. Publishing is best-effort and never changes the loop's
+  control flow.
 * the liveness registry — ``start()`` registers the service with
   :mod:`~ralphman.consumer_watchdog` and ``stop()`` deregisters it, so
   a thread that dies for any reason is revived by the watchdog.
@@ -87,13 +93,71 @@ class ThreadedService:
     """
 
     def __init__(self, name: str, poll_interval: float,
-                 abandon_log: str | None = None):
+                 abandon_log: str | None = None, health_bus=None):
         self._thread_name = name
         self._poll_interval = poll_interval
         self._abandon_log = abandon_log
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
+        # The health bus this service publishes its per-pass heartbeat
+        # onto (``None`` disables publishing). Subsystems that publish
+        # supply it at construction; the rest stay silent until their
+        # wiring lands.
+        self._health_bus = health_bus
+
+    # -- health publishing ---------------------------------------------------
+
+    def _health_subsystem(self) -> str:
+        """The subsystem name used for health reports.
+
+        Same label the loop logs under: the thread name with the
+        ``ralphman-`` prefix stripped (e.g. ``chat-consumer``).
+        """
+        subsystem = self._thread_name
+        if subsystem.startswith("ralphman-"):
+            subsystem = subsystem[len("ralphman-"):]
+        return subsystem
+
+    def _health_data(self) -> dict:
+        """The per-subsystem heartbeat payload (default: empty).
+
+        Subclasses override this to surface their own cheap counters
+        (cursor, lag, last processed id, ...). Called on the service
+        thread after each work pass; keep it fast and side-effect free.
+        """
+        return {}
+
+    def _publish_heartbeat(self, status: str, error: str | None = None) -> None:
+        """Best-effort heartbeat publish; never affects the loop.
+
+        Publishing is additive: a missing bus is a no-op, and a failed
+        publish is logged at debug and swallowed — the work loop's
+        control flow is identical with or without health wiring.
+        """
+        bus = self._health_bus
+        if bus is None:
+            return
+        try:
+            try:
+                from ralphman.health.bus import HealthPublisher
+            except ImportError:
+                # Running with ralphman/ itself on sys.path (server).
+                import os as _os
+                _pkg_root = _os.path.dirname(_os.path.dirname(
+                    _os.path.abspath(__file__)))
+                if _pkg_root not in sys.path:
+                    sys.path.insert(0, _pkg_root)
+                from ralphman.health.bus import HealthPublisher
+            data = self._health_data()
+            if error is not None:
+                data["error"] = error
+            HealthPublisher(bus, self._health_subsystem()).publish(
+                status, **data)
+        except Exception:
+            logging.getLogger("ralphman.health").debug(
+                "%s: health heartbeat publish failed",
+                self._thread_name, exc_info=True)
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -174,18 +238,18 @@ class ThreadedService:
         """
         # Strip the "ralphman-" thread-name prefix so the logger name
         # matches the module loggers ("ralphman.chat-consumer", ...).
-        subsystem = self._thread_name
-        if subsystem.startswith("ralphman-"):
-            subsystem = subsystem[len("ralphman-"):]
+        subsystem = self._health_subsystem()
         logger = logging.getLogger("ralphman.%s" % subsystem)
         while not self._stop_event.is_set():
+            error = None
             try:
                 self._work_once()
-            except Exception:
+            except Exception as exc:
                 logger.error("%s: work pass raised",
                              self._abandon_log or self._thread_name,
                              exc_info=True)
-            except BaseException:
+                error = "%s: %s" % (type(exc).__name__, exc)
+            except BaseException as exc:
                 # Policy (a): a BaseException escape is a pass-level
                 # failure too — log critical, keep looping. The thread
                 # only dies on stop, so a poisoned pass can never
@@ -193,5 +257,14 @@ class ThreadedService:
                 logger.critical("%s: work pass raised BaseException",
                                 self._abandon_log or self._thread_name,
                                 exc_info=True)
+                error = "%s: %s" % (type(exc).__name__, exc)
+            # Heartbeat after every pass: a clean pass publishes
+            # ``healthy``, a raising pass publishes ``degraded`` with
+            # the error detail. A pass that wedges (never returns)
+            # stops the heartbeats — that silence is what the
+            # aggregator flags as ``wedged``.
+            self._publish_heartbeat(
+                "degraded" if error is not None else "healthy",
+                error=error)
             if self._stop_event.wait(self._poll_interval):
                 break

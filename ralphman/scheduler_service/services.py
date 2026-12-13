@@ -125,8 +125,11 @@ def get_chat_consumer() -> chat_consumer_module.ChatConsumer:
     ``paths.chat_consumer`` directly).
     """
     if paths.chat_consumer is None:
+        # The consumer publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
         paths.chat_consumer = chat_consumer_module.ChatConsumer(
-            paths.get_chat_store())
+            paths.get_chat_store(), health_bus=paths.health_bus)
     return paths.chat_consumer
 
 
