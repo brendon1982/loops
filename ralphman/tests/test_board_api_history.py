@@ -14,6 +14,8 @@ Run with:  python -m unittest ralphman.tests.test_board_api_history -v
 import time
 import unittest
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from board_api_helpers import (  # noqa: F401
     BoardApiTestCase,
     _FakeResult,

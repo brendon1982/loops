@@ -1,4 +1,4 @@
-# Goal 14 — Fix the stale board DB loop prompt
+# Goal 15 — Fix the stale board DB loop prompt
 
 ## Problem
 
@@ -17,7 +17,7 @@ mentions the Tree-sitter code tools. It shadows the other two layers
 `ralphman/board/cards.py::_seed_loop_config` treats it as user-owned and
 never replaces it.
 
-Goal 13 adds a registry-driven nudge block that is appended at prompt
+Goals 13A/13B add a registry-driven nudge block that is appended at prompt
 build time, which mitigates this. But the base prompt text should also
 be accurate: a prompt that says "You have six tools" when the model
 actually receives twelve is confusing and wastes the model's trust.
@@ -34,7 +34,7 @@ whichever is the intended current default). The row should:
   code_symbol_at, code_find_def, code_find_node, code_edit_node,
   code_wrap_node, progress_update).
 - Include the code-tools guidance paragraph (or a pointer to the nudge
-  block that Goal 13 adds).
+  block that Goals 13A/13B add).
 - Be consistent with `shared/prompts.py::DEFAULT_PROMPT`.
 
 Write a small migration script or use the existing seed mechanism. The
@@ -74,7 +74,7 @@ DB row is empty/missing.
 ### 4. Update `shared/prompts.py::DEFAULT_PROMPT`
 
 Ensure DEFAULT_PROMPT lists all twelve tools accurately and the
-code-tools paragraph is consistent with Goal 13's nudge block. If Goal
+code-tools paragraph is consistent with the nudge block from Goals 13A/13B. If
 03 removes the code-tools paragraph from DEFAULT_PROMPT (letting the
 nudge carry it), make sure DEFAULT_PROMPT still lists the tools in the
 "You have N tools" section.
@@ -96,7 +96,7 @@ nudge carry it), make sure DEFAULT_PROMPT still lists the tools in the
   manager, not raw sqlite3.
 - Follow AGENTS.md: no goal/file numbers in comments, full test suite
   before completing.
-- This goal depends on Goal 13 being done first (or at least the nudge
+- This goal depends on Goals 13A/13B being done first (or at least the nudge
   generator existing), so the DEFAULT_PROMPT text is consistent.
 
 ## Verification

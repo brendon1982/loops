@@ -26,6 +26,8 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import scheduler_service  # noqa: E402
 

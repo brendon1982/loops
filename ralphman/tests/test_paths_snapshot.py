@@ -35,6 +35,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import paths  # noqa: E402
 from paths_snapshot import PATH_ATTRS, restore_paths, snapshot_paths  # noqa: E402
 

@@ -1,4 +1,4 @@
-# Goal 13 — Registry-driven tool-precedence nudge block
+# Goal 13A — Registry-driven tool-precedence nudge generator + wiring (additive)
 
 ## Problem
 
@@ -29,21 +29,20 @@ at least three places, and they drift:
 Static paragraphs drift from what each registry actually offers, and
 they can be shadowed by stale stored text (the DB row problem above).
 
-## Solution: one registry-driven nudge block, appended to every prompt
+## Solution overview (split across two goals)
 
 Create a generator that produces a **tool-precedence block** from the
 tool specs a registry actually contains, and append it to every system
-prompt at build time. The block replaces the hardcoded tool-guidance
-paragraphs in all prompts (they are removed, not kept alongside).
+prompt at build time.
 
-The block states an order of precedence:
-
-1. **Code tools** — the most efficient way to work with code (only the
-   ones in this registry).
-2. **File tools** — the most efficient way to work with files (only the
-   ones in this registry).
-3. **run_command** — last resort for file work; still the right tool for
-   tests, git, builds, and other shell operations.
+- **This goal (13A)**: build the generator and wire it into all four
+  prompt assembly points. Purely additive — the existing hardcoded
+  guidance paragraphs stay for now. Prompts will temporarily contain
+  both the nudge and the old paragraphs; that redundancy is harmless
+  and nothing can break.
+- **Follow-up goals**: 13B verifies the nudge is live at every assembly
+  point (no removals); goal 17 removes the hardcoded paragraphs once the
+  nudge is proven live in the loop's actual iteration logs.
 
 Because the block is appended at build time from the registry's actual
 specs, it is:
@@ -89,10 +88,10 @@ Same structure, but:
   modify files, so write_file/edit_file are omitted.
 - Section 3 unchanged.
 
-Note: tool names above reflect the post-rename names from goal 15. The
-generator must read names from the registry's specs at runtime, so it
-produces whatever the registry actually contains — before and after the
-rename. Do not hardcode tool names in the generator.
+Note: tool names above reflect the post-rename names from the rename
+goal. The generator must read names from the registry's specs at
+runtime, so it produces whatever the registry actually contains — before
+and after the rename. Do not hardcode tool names in the generator.
 
 ## What to do
 
@@ -125,7 +124,8 @@ the tool does, never reference other tools by name.
 ### 2. Wire the nudge into prompt assembly
 
 Four assembly points. Each appends the nudge generated from its
-registry's actual tool specs:
+registry's actual tool specs. **Do not remove any existing prompt text
+in this goal** — the nudge is appended alongside it.
 
 #### a. v1 loop: `ralph/context.py::build_system_prompt`
 
@@ -151,30 +151,7 @@ compact-tool note (same append pattern as `COMPACT_TOOL_NOTE`), so it
 rides on every system message even when `chatSystemPrompt` is
 user-configured.
 
-### 3. Remove the hardcoded tool-guidance paragraphs
-
-The nudge is now the single source of tool guidance. Remove the
-duplicated paragraphs:
-
-- `shared/prompts.py::DEFAULT_PROMPT`: remove the "Prefer the file tools
-  over shell equivalents..." paragraph and the code-tools paragraph.
-  Keep the "You have N tools" list (fix the count to match the registry)
-  and the work-loop/rules sections.
-- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE`: remove the
-  entire constant (or reduce it to nothing) — the review steps'
-  systemPrompts keep their role text only; the nudge carries tool
-  guidance. Update the two default `reviewPipeline` steps that append
-  it.
-- `ralphman/data/settings.json` (live override layer): update the
-  `reviewPipeline` step prompts and `chatSystemPrompt` to drop the
-  hardcoded tool-guidance paragraphs, keeping role text.
-- `ralphman/settings/defaults.py::chatSystemPrompt` default: remove the
-  tool-guidance paragraphs, keep the role text.
-- Keep the "read whole regions, not fragments" guidance: move it into
-  the nudge's file-tools section (one line) or keep it in the base
-  prompt guidance — decide by cohesion, but it must survive somewhere.
-
-### 4. Tests
+### 3. Tests
 
 - Test `tool_precedence_nudge()` with: the full tool list, the read-only
   list, a list with no code tools, and an empty list.
@@ -183,12 +160,11 @@ duplicated paragraphs:
 - Test that each of the four assembly points appends the nudge.
 - Test that the consolidation agent's prompt contains the read-only
   variant (it reuses the review registry).
-- Update existing tests that assert on the removed paragraphs
-  (e.g. `ralphman/tests/test_settings_defaults.py` checks that review
-  step prompts end with `REVIEW_TOOL_GUIDANCE`).
 
 ## Constraints
 
+- **Purely additive**: no existing prompt text, constant, or setting is
+  removed or modified in this goal. Removal is the follow-up goal's job.
 - The nudge must be appended, never replace, the base prompt text.
 - The generator must not import from registries at module level (circular
   imports). Pass tool names as arguments; callers read their registry.
@@ -205,5 +181,4 @@ duplicated paragraphs:
 - Build a review agent system prompt: read-only variant, no
   code_edit_node/code_wrap_node/write_file/edit_file mentioned.
 - Build a chat system prompt: contains the block after the compact note.
-- Grep for the removed paragraphs: no remaining copies in defaults or
-  settings.json.
+- Existing prompt tests still pass unchanged (nothing was removed).

@@ -10,6 +10,8 @@ Run with:  python -m unittest ralphman.tests.test_board_migrations_registration 
 
 import unittest
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from board_migrations_helpers import (  # noqa: F401
     migrations,
     board_migrations,

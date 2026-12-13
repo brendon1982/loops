@@ -15,6 +15,8 @@ import threading
 import unittest
 import urllib.request
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from server_helpers import (  # noqa: F401
     TEST_POLL_INTERVAL,
     index_render,

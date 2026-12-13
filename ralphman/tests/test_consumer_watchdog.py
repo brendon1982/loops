@@ -33,6 +33,8 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import events_log  # noqa: E402
 # The watchdog's stuck-chat sweep publishes through the dual-import
 # pattern (``from ralphman import events_log``), so the package-qualified

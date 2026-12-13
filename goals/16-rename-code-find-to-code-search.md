@@ -1,4 +1,4 @@
-# Goal 15 — Rename code_find_* to code_search_*
+# Goal 16 — Rename code_find_* to code_search_*
 
 ## Problem
 

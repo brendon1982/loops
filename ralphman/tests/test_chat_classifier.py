@@ -33,6 +33,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import chat_api  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402

@@ -15,6 +15,8 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from chats_helpers import (  # noqa: E402
     ChatNotFoundError,
     ChatStore,

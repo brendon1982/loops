@@ -19,6 +19,8 @@ import threading
 import unittest
 from unittest import mock
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from server_helpers import (  # noqa: F401
     _PATH_ATTRS,
     goals_api,

@@ -14,6 +14,8 @@ import shutil
 import tempfile
 import unittest
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from server_helpers import (  # noqa: F401
     goals_api,
     paths,

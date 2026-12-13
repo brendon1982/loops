@@ -32,6 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import goals_api  # noqa: E402
 import paths  # noqa: E402

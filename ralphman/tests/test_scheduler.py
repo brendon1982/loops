@@ -16,6 +16,8 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase  # noqa: E402
 import events_log  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402

@@ -21,6 +21,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Importing the helper first sets up sys.path for the ralphman modules.
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
 import board_migrations  # noqa: E402,F401  (registers the board schema)
 import chat_migrations  # noqa: E402,F401  (registers the chats schema)

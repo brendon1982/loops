@@ -16,6 +16,8 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import board_api  # noqa: E402
 import chat_api  # noqa: E402
 import chat_api_routes  # noqa: E402

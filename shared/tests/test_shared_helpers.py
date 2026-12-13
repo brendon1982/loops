@@ -16,6 +16,8 @@ from pathlib import Path
 # as well as via discovery from the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import shared.constants as shared_constants
 import shared.duplicates as shared_duplicates
 import shared.normalization as shared_normalization

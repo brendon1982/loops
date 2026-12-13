@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from db_template import (  # noqa: E402
     BoardTemplateMixin,
     ChatTemplateMixin,

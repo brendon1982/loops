@@ -14,6 +14,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import chat_engine  # noqa: E402
 
 

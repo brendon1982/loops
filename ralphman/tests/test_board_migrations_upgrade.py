@@ -13,6 +13,8 @@ import os
 import sqlite3
 import unittest
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from board_migrations_helpers import (  # noqa: F401
     BoardMigrationsTestCase,
     migrations,

@@ -16,6 +16,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from tools.test_db import inspect_connect  # noqa: E402
 
 # Import the migrations package the same way board.py does, so both refer

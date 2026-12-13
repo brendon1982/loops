@@ -11,6 +11,8 @@ Run with:  python -m unittest ralphman.tests.test_board_api_scheduler -v
 
 import unittest
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 from board_api_helpers import (  # noqa: F401
     BoardApiTestCase,
     _request,

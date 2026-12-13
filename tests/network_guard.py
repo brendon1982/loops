@@ -1,31 +1,17 @@
-"""Shared network guard for the test suite.
+"""Network guard for the ``tests/`` suite (loop-program tests).
 
-A missed mock previously sent a test to http://example and hung until the
-harness timeout. ``setUpModule``/``tearDownModule`` in each test module
-install this guard so tests fail fast instead of reaching the network.
+The single implementation of the blocking function lives in
+``shared/network_guard.py`` (loopback-exempt, importable from every
+suite without dragging in ``ralph``). This module re-exports
+``setUpModule``/``tearDownModule`` so the existing ``tests/`` modules
+keep working unchanged, and keeps the ``ralph``-dependent self-test
+(``NetworkGuardTests``) here.
 """
 
-import socket
 import unittest
 
 import ralph
-
-_REAL_CREATE_CONNECTION = socket.create_connection
-
-
-def _blocked_create_connection(*args, **kwargs):
-    raise AssertionError(
-        "test attempted a real network connection; "
-        "patch ralph.chat or ralph.api_request"
-    )
-
-
-def setUpModule():
-    socket.create_connection = _blocked_create_connection
-
-
-def tearDownModule():
-    socket.create_connection = _REAL_CREATE_CONNECTION
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 
 __all__ = ["setUpModule", "tearDownModule", "NetworkGuardTests"]
