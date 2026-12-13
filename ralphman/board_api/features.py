@@ -17,7 +17,6 @@ import paths
 from ._common import (
     _publish_board,
     _publish_feature_transition,
-    board_module,
     validate_feature_id,
 )
 
@@ -132,21 +131,13 @@ def delete_feature(feature_id: str) -> None:
 def _feature_in_flight(store, feature_id: str) -> bool:
     """True when one of the feature's goal loops is in flight.
 
-    A loop is in flight when the in-server scheduler is running and its
-    current card belongs to the feature (the scheduler's current card is
-    the feature's wip card while its loop runs).
+    Thin wrapper over the shared core (``tools/feature_stop_support.py``)
+    so the move guard and the stop endpoint stay in sync with the
+    ``feature_stop`` chat tool; the scheduler is resolved from
+    ``ralphman.paths``.
     """
-    sched = paths.scheduler
-    if sched is None or not sched.is_running:
-        return False
-    current = sched.current_card_id
-    if not current:
-        return False
-    try:
-        card = store.get_card(current)
-    except board_module.CardNotFoundError:
-        return False
-    return card.get("feature_id") == feature_id
+    from tools.feature_stop_support import feature_in_flight
+    return feature_in_flight(store, feature_id, paths.scheduler)
 
 
 def move_feature(feature_id: str, status: str = None,
@@ -225,13 +216,10 @@ def stop_feature(feature_id: str) -> tuple[bool, str]:
     validate_feature_id(feature_id)
     store = paths.get_board_store()
     store.get_feature(feature_id)  # existence check -> 404
-    sched = paths.scheduler
-    if sched is None or not sched.is_running:
-        return False, "Scheduler is not running."
-    if not _feature_in_flight(store, feature_id):
-        return False, "No loop is running for this feature."
-    if not sched.stop_current():
-        return False, "No loop is running."
+    from tools.feature_stop_support import stop_feature_loop
+    ok, message = stop_feature_loop(store, feature_id, paths.scheduler)
+    if not ok:
+        return False, message
     _publish_board("feature_stop_requested", {"featureId": feature_id})
     return True, "Loop stop requested."
 

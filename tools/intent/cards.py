@@ -29,6 +29,7 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_read",
     "feature_update",
     "feature_delete",
+    "feature_stop",
     "feature_pipeline",
     "feature_rerun_pipeline",
     "feature_watch",

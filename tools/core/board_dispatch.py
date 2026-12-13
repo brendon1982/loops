@@ -21,6 +21,7 @@ from tools.feature_tools import feature_create
 from tools.feature_tools import feature_delete
 from tools.feature_tools import feature_list
 from tools.feature_tools import feature_read
+from tools.feature_tools import feature_stop
 from tools.feature_tools import feature_update
 from tools.goal_comment import goal_comment
 from tools.goal_link import goal_link
@@ -146,6 +147,8 @@ _FEATURE_DISPATCH = {
         store, feature_id=a.get("feature_id", ""), title=a.get("title"),
         description=a.get("description"), status=a.get("status")),
     "feature_delete": lambda store, a: feature_delete(
+        store, feature_id=a.get("feature_id", "")),
+    "feature_stop": lambda store, a: feature_stop(
         store, feature_id=a.get("feature_id", "")),
     "feature_pipeline": lambda store, a: feature_pipeline(
         store, feature_id=a.get("feature_id", ""),

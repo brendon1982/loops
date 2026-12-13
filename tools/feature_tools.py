@@ -1,4 +1,4 @@
-"""The five feature tools: create, list, read, update, delete.
+"""The six feature tools: create, list, read, update, delete, stop.
 
 Features are the feature-level work entities: each feature
 groups goals (``cards.feature_id``) and moves through the feature
@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import time
 
+from tools.feature_stop_support import stop_feature_loop
+
 #: The allowed feature statuses (mirrors ralphman.board.FEATURE_STATUSES).
 FEATURE_STATUSES = ("draft", "running", "reviewing", "complete",
                     "attention")
@@ -41,6 +43,7 @@ TOOL_NAME_LIST = "feature_list"
 TOOL_NAME_READ = "feature_read"
 TOOL_NAME_UPDATE = "feature_update"
 TOOL_NAME_DELETE = "feature_delete"
+TOOL_NAME_STOP = "feature_stop"
 
 
 # -- specs -------------------------------------------------------------------
@@ -193,13 +196,39 @@ TOOL_SPEC_DELETE = {
     },
 }
 
-#: The five feature tool specs, in tool order.
+TOOL_SPEC_STOP = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME_STOP,
+        "description": (
+            "Stop the running loop for a feature. The scheduler keeps "
+            "running and picks the next queued goal once the loop "
+            "observes the cancellation; the feature becomes movable "
+            "again after the stop lands. Only a feature whose goal "
+            "loop is currently running can be stopped."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "feature_id": {
+                    "type": "string",
+                    "description": "The feature id.",
+                },
+            },
+            "required": ["feature_id"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+#: The six feature tool specs, in tool order.
 FEATURE_TOOL_SPECS = [
     TOOL_SPEC_CREATE,
     TOOL_SPEC_LIST,
     TOOL_SPEC_READ,
     TOOL_SPEC_UPDATE,
     TOOL_SPEC_DELETE,
+    TOOL_SPEC_STOP,
 ]
 
 
@@ -409,3 +438,49 @@ def feature_delete(store, feature_id: str) -> str:
     return (f"deleted feature {feature_id} ({feature['title']!r}); "
             f"non-done goals were deleted with it; feature history "
             f"rows survive")
+
+
+def _resolve_scheduler():
+    """Return the in-server scheduler, or None when none exists.
+
+    The scheduler is a module-level slot on ``ralphman.paths`` (built
+    lazily by the server); reading the slot never constructs one, so a
+    standalone workspace simply gets ``None``. The import is defensive:
+    a missing/broken ``ralphman`` package degrades to ``None`` (the
+    guards then report "Scheduler is not running.").
+    """
+    try:
+        from ralphman import paths
+        return paths.scheduler
+    except Exception:  # noqa: BLE001 — degrade to "no scheduler"
+        return None
+
+
+def feature_stop(store, feature_id: str, scheduler=None) -> str:
+    """Stop the feature's running goal loop (the scheduler keeps running).
+
+    ``scheduler`` is the injected scheduler boundary (duck-typed:
+    ``is_running`` / ``current_card_id`` / ``stop_current()``); when
+    omitted it is resolved from ``ralphman.paths``. The guard sequence
+    is shared with the board API's stop endpoint through
+    ``tools/feature_stop_support.py`` so both surfaces stay in sync.
+    """
+    feature_id = str(feature_id or "").strip()
+    if not feature_id:
+        return "error: feature_id is required"
+    if scheduler is None:
+        scheduler = _resolve_scheduler()
+    try:
+        ok, message = stop_feature_loop(store, feature_id, scheduler)
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return _error(exc)
+    if not ok:
+        return "error: %s" % message
+    try:
+        feature = store.get_feature(feature_id)
+        title = feature["title"]
+    except Exception as exc:  # noqa: BLE001 — the stop already happened
+        return ("Loop stop requested for feature %s (title unavailable: "
+                "%s)" % (feature_id, exc))
+    return "Loop stop requested for feature %s (%r); the scheduler keeps " \
+           "running and will pick the next queued goal." % (feature_id, title)
