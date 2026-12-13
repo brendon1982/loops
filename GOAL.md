@@ -1,38 +1,29 @@
-# Goal 35 — Fix the test_coordinator_scheduling race
+# Goal 36 — Verify test_coordinator_scheduling is deterministic under load
 
 ## Objective
 
-Fix the race identified by the review goal (Goal 34) so
-`ralphman/tests/test_coordinator_scheduling` is deterministic under
-full-suite parallel load.
+Verify the fix for the test_coordinator_scheduling race (Goal 35)
+holds under load.
 
-## Requirements
+## Verification steps
 
-- **Event-driven synchronization gates, not sleeps.** The gate must
-  observe the actual condition the test depends on (thread completion,
-  ack landing, state transition), not a proxy that can flip early
-  under load.
-- Pure test fix unless the diagnosis proves a production bug; if a
-  production change is needed, justify it in the commit message.
-- Never weaken, skip, or delete a test or assertion. The same
-  assertions must hold.
-- Follow AGENTS.md: no goal/file numbers in comments, full suite must
-  pass before completing.
+1. Run the module 20 times in a row:
+   `python -m unittest ralphman.tests.test_coordinator_scheduling`
+   — must be 20/20 OK.
+2. Run the full suite (`python run_tests.py`) at least 3 times — must
+   pass every time, with no failures in `test_coordinator_scheduling`.
+3. If practical, run the module under artificial CPU contention
+   alongside the full suite to confirm the race window is closed under
+   stress.
 
-## Explicitly not acceptable
+If any run fails, the fix is incomplete — return to the fix goal with
+the new traceback. Do not complete this goal on a single green run;
+the whole point is that the failure is intermittent.
 
-- **Widening a timeout** (e.g. `wait_for(..., timeout=15)`) is not a
-  fix. A prior loop landed exactly that as a stopgap; it lowers the
-  flake probability but does not close the race, and it violates the
-  event-driven-gates requirement above.
-- **Revert the widened timeout.** The stopgap change
-  (`wait_for(..., timeout=15)` in
-  `test_failed_goal_halts_queue_until_flag_clears`) is still in the
-  tree. Adjust it back down to the default window as part of this fix —
-  the real event-driven gate should make the widened window
-  unnecessary. Do not leave the widened timeout in place alongside the
-  proper fix.
+## Constraints
+
+- Follow AGENTS.md test discipline.
 
 ## Depends on
 
-Goal 34 — Review test_coordinator_scheduling and identify the race.
+Goal 35 — Fix the test_coordinator_scheduling race.
