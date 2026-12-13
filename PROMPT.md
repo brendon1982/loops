@@ -46,6 +46,20 @@ If the goal cannot proceed for an environmental reason, write the blocker to
 - Do not push to a remote or publish anything.
 - Leave the workspace in a state that the next iteration can verify.
 
+## Failing tests
+
+- Never use `git stash` (or `git stash pop`) to check whether a failure is
+  pre-existing. `GOAL.md` and `PROGRESS.md` are tracked files, so a bare
+  stash removes the goal text mid-iteration, and a crash between stash and
+  pop leaves the loop running without it.
+- A stash/pop baseline cannot distinguish a flaky test from a race your own
+  changes introduced under load. If a test fails in the suite but passes in
+  isolation, treat it as a suspected race: diagnose the timing (shared state,
+  thread joins, cursor/ack ordering) and fix it, or report it as a blocker.
+  Do not dismiss it as flaky and move on.
+- Re-running a failing test once to confirm the failure is fine; re-running
+  it repeatedly hoping for a pass is not diagnosis.
+
 ## Committing
 
 - Commit only after the goal has been fully achieved and verified, immediately before outputting `<promise>COMPLETE</promise>`.
