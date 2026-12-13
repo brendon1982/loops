@@ -44,6 +44,11 @@ from tools.code import (
     parse_source,
 )
 from tools.code.defs import definition_name, iter_definitions, qualified_name
+from tools.code.descriptions import (
+    decorator_support_text,
+    except_clause_text,
+    try_except_idiom_text,
+)
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
@@ -62,14 +67,15 @@ TOOL_SPEC = {
             "identified by its handle, not by exact text matching. "
             "'qualified_name' is the '::'-joined chain, e.g. "
             "'SchedulerService::run'. 'transform' is 'try_except' "
-            "(wrap the body in try/except for Python or try/catch for "
-            "JavaScript; optional 'except_clause', default 'Exception' "
-            "for Python or 'e' for JavaScript, handler body is 'raise' "
-            "for Python or 'throw e;' for JavaScript) or 'decorator' "
-            "(Python-only; add a decorator line; required 'decorator', "
-            "e.g. '@staticmethod'). The result is validated by "
-            "parsing; a broken file is never written. Set 'dry_run' to "
-            "preview without writing."
+            f"(wrap the body in the language's error-handling idiom: "
+            f"{try_except_idiom_text()}) or 'decorator' (add a "
+            f"decorator line above the definition; "
+            f"{decorator_support_text()}; required 'decorator', e.g. "
+            f"'@staticmethod'). The 'except_clause' parameter: "
+            f"{except_clause_text().lower()} The handler body is the "
+            f"language's re-raise idiom. The result is validated by "
+            f"parsing; a broken file is never written. Set 'dry_run' "
+            f"to preview without writing."
         ),
         "parameters": {
             "type": "object",
@@ -100,11 +106,10 @@ TOOL_SPEC = {
                 "except_clause": {
                     "type": "string",
                     "description": (
-                        "Exception type(s) for 'try_except', e.g. "
-                        "'ValueError' or '(ValueError, TypeError)'. "
-                        "Default: 'Exception'. For JavaScript, this "
-                        "maps to the catch parameter name, e.g. 'e' or "
-                        "'err'. Default: 'e'."
+                        "For 'try_except': the language-specific "
+                        "parameter (exception type, catch parameter "
+                        "name, or recovered value's name -- see the "
+                        "tool description for per-language defaults)."
                     ),
                 },
                 "decorator": {

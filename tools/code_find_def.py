@@ -1,8 +1,8 @@
 """The `code_find_def` tool: where is a symbol defined?
 
-Searches the workspace's Python files for definition nodes (classes,
-functions, methods) whose name matches exactly, and returns one compact
-line per match:
+Searches the workspace's source files (the registered languages) for
+definition nodes (classes, functions, methods) whose name matches
+exactly, and returns one compact line per match:
 
     SchedulerService::run  ralphman/scheduler.py:23-40
 
@@ -33,6 +33,7 @@ from pathlib import Path
 
 from tools.code import get_tree, node_range, parse_errors
 from tools.code.defs import definition_name, iter_definitions, qualified_name
+from tools.code.descriptions import supported_languages_text
 from tools.code.languages import supported_extensions
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import spec_for_path
@@ -44,13 +45,14 @@ TOOL_SPEC = {
     "function": {
         "name": TOOL_NAME,
         "description": (
-            "Find where a symbol is defined: search Python files for "
-            "classes, functions, and methods whose name matches exactly "
-            "(no fuzzy or substring matching). Returns one line per "
-            "match: 'qualified_name  path:start-end' (1-based inclusive "
-            "lines), sorted by path then line. Optionally restrict the "
-            "search to one file or directory via 'path'; omit it to "
-            "search the whole workspace."
+            f"Find where a symbol is defined: search source files "
+            f"({supported_languages_text()}) for classes, functions, "
+            f"and methods whose name matches exactly (no fuzzy or "
+            f"substring matching). Returns one line per match: "
+            f"'qualified_name  path:start-end' (1-based inclusive "
+            f"lines), sorted by path then line. Optionally restrict the "
+            f"search to one file or directory via 'path'; omit it to "
+            f"search the whole workspace."
         ),
         "parameters": {
             "type": "object",

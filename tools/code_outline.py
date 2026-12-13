@@ -1,4 +1,4 @@
-"""The `code_outline` tool: a compact structural map of a Python file.
+"""The `code_outline` tool: a compact structural map of a source file.
 
 Returns one line per definition -- every class, function, and method --
 with its qualified name, kind, and 1-based inclusive line range:
@@ -39,6 +39,7 @@ from tools.code import (
     parse_errors,
 )
 from tools.code.defs import definition_name, qualified_name
+from tools.code.descriptions import supported_languages_text
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
     UnsupportedLanguageError,
@@ -52,12 +53,13 @@ TOOL_SPEC = {
     "function": {
         "name": TOOL_NAME,
         "description": (
-            "Return a compact structural map of a Python file: every "
-            "class, function, and method with its qualified name, kind, "
-            "and 1-based inclusive line range, one definition per line "
-            "(e.g. 'class SchedulerService (8-17)'). Use this instead of "
-            "reading whole files to understand their structure. Files "
-            "with syntax errors return a partial outline plus a warning."
+            f"Return a compact structural map of a source file "
+            f"({supported_languages_text()} -- languages are "
+            f"auto-detected from the extension): every class, function, "
+            f"and method with its qualified name, kind, and 1-based "
+            f"inclusive line range, one definition per line (e.g. "
+            f"'class SchedulerService (8-17)'). Files with syntax "
+            f"errors return a partial outline plus a warning."
         ),
         "parameters": {
             "type": "object",

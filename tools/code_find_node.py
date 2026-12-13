@@ -1,9 +1,12 @@
 """The `code_find_node` tool: structural search by curated queries.
 
-Searches the workspace's Python files for code *by shape, not by
-text*, using a small set of hand-written curated Tree-sitter queries
-(see ``tools/code/ts_queries.py``). There is deliberately no raw query
-passthrough: the model picks from a fixed set of named kinds.
+Searches the workspace's source files (the registered languages) for
+code *by shape, not by text*, using a small set of hand-written
+curated Tree-sitter queries (see ``tools/code/ts_queries.py``). There
+is deliberately no raw query passthrough: the model picks from a fixed
+set of named kinds. The curated kinds are language-aware per plugin:
+kinds a language does not support are omitted from its queries dict,
+and files in that language are silently skipped for those kinds.
 
 Kinds
 -----
@@ -45,6 +48,7 @@ from pathlib import Path
 
 from tools.code import get_tree, node_range, node_text, parse_errors, query_nodes
 from tools.code.defs import qualified_name
+from tools.code.descriptions import supported_languages_text
 from tools.code.languages import supported_extensions
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import spec_for_path
@@ -61,18 +65,19 @@ TOOL_SPEC = {
     "function": {
         "name": TOOL_NAME,
         "description": (
-            "Search Python files for code by shape (structural search) "
-            "using curated queries. Kinds: 'long_function' (functions "
-            "whose body spans at least 'min_lines' lines, default 50), "
-            "'bare_except' (except clauses with no exception type "
-            "and/or bodies that are only pass), 'class_inheriting' "
-            "(classes inheriting from the name given in 'base', "
-            "required for this kind), 'todo_comment' (# TODO / # FIXME "
-            "comments). Returns one line per match: 'kind "
-            "qualified_name path:start-end detail', sorted by path then "
-            "line. Optionally restrict the search to one file or "
-            "directory via 'path'; omit it to search the whole "
-            "workspace."
+            f"Search source files ({supported_languages_text()}) for "
+            f"code by shape (structural search) using curated queries. "
+            f"Kinds: 'long_function' (functions whose body spans at "
+            f"least 'min_lines' lines, default 50), 'bare_except' "
+            f"(except clauses with no exception type and/or bodies that "
+            f"are only pass), 'class_inheriting' (classes inheriting "
+            f"from the name given in 'base', required for this kind), "
+            f"'todo_comment' (# TODO / # FIXME comments). Kinds not "
+            f"supported by a file's language are silently skipped. "
+            f"Returns one line per match: 'kind qualified_name "
+            f"path:start-end detail', sorted by path then line. "
+            f"Optionally restrict the search to one file or directory "
+            f"via 'path'; omit it to search the whole workspace."
         ),
         "parameters": {
             "type": "object",
