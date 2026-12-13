@@ -94,6 +94,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         chat_id: str | None = None,
         chat_rename_fn=None,
         compact_fn=None,
+        tool_call_id: str | None = None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -387,12 +388,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                         store, goal_id=arguments.get("goal_id", ""),
                         until=arguments.get("until"),
                         chat_id=chat_id,
+                        tool_call_id=tool_call_id,
                     )
                 else:
                     result = feature_watch(
                         store, feature_id=arguments.get("feature_id", ""),
                         until=arguments.get("until"),
                         chat_id=chat_id,
+                        tool_call_id=tool_call_id,
                     )
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"

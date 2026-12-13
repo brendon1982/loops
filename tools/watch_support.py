@@ -128,7 +128,7 @@ def validate_condition(target_kind: str, condition) -> str:
 
 
 def register_subscription(store, chat_id: str, target_kind: str,
-                          target_id: str, condition=None):
+                          target_id: str, condition=None, call_id=None):
     """Register a watch subscription; return ``(sub_id, None)`` or
     ``(None, error_string)``.
 
@@ -138,6 +138,13 @@ def register_subscription(store, chat_id: str, target_kind: str,
     registrations (same chat + target + condition) are allowed at
     registration time; the dispatcher coalesces them at fire
     time so one transition produces one notification per subscription.
+
+    ``call_id`` (optional) is the id of the watch tool call that
+    created the subscription — dispatch context, not a
+    model-supplied argument. It is recorded on the row so the
+    delivery replay can scan the chat for the notification result
+    answering that call. ``None`` keeps the column NULL (the replay
+    falls back to inferring the call from the target).
     """
     chat_id = str(chat_id or "").strip()
     if not chat_id:
@@ -168,9 +175,10 @@ def register_subscription(store, chat_id: str, target_kind: str,
             cur = conn.execute(
                 "INSERT INTO watch_subscriptions "
                 "(chat_id, target_kind, target_id, condition, status, "
-                "created) VALUES (?, ?, ?, ?, ?, ?)",
+                "created, call_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (chat_id, target_kind, target_id, condition,
-                 STATUS_PENDING, time.time()),
+                 STATUS_PENDING, time.time(),
+                 str(call_id) if call_id else None),
             )
             sub_id = cur.lastrowid
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result

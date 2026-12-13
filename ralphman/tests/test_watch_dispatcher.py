@@ -179,6 +179,48 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         self.assertEqual(len(self.chat_store.list_messages(chat_id)), 2)
         self.assertEqual(len(self.resume_calls), 1)
 
+    # -- the delivery-replay regression (the loop scenario) ----------------------
+
+    def test_repeated_sweeps_deliver_fired_subscription_exactly_once(self):
+        # The replay loop regression: a fired subscription is
+        # delivered exactly once across repeated sweeps. The old
+        # chat-tail heuristic flipped back to "not delivered" as soon
+        # as any later message landed, and the replayed result (no
+        # dangling watch call to attach to) could never satisfy the
+        # check — an infinite delivery loop fed by its own
+        # deliveries. The recorded marker (``delivered_at``) plus the
+        # whole-array call_id scan end the loop.
+        chat_id = self.make_chat()
+        card = self.make_card()
+        call_id = "watch_%08x" % 1
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done",
+                                call_id=call_id)
+        self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done",
+                             call_id=call_id)
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card["id"]})
+        self.assertEqual(self.consume(), 1)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+        # The delivery is recorded on the row.
+        self.assertIsNotNone(self.subscription(sub_id)["delivered_at"])
+
+        # A later message lands in the chat (the tail heuristic's
+        # poison): the verdict must not depend on the chat tail.
+        self.chat_store.add_message(chat_id, "user", "thanks")
+
+        # Repeated sweeps and replays deliver nothing more: exactly
+        # one "Watch fired" result, exactly one resume turn.
+        for _ in range(3):
+            self.assertEqual(self.dispatcher.sweep(), 0)
+            self.assertEqual(self.dispatcher._deliver_fired(), 0)
+        messages = self.chat_store.list_messages(chat_id)
+        results = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["tool_call_id"], call_id)
+        self.assertEqual(self.resume_calls, [chat_id])
+
     # -- the serialization test ---------------------------------------------------
 
     def test_notification_mid_turn_is_queued_and_delivered_in_order(self):

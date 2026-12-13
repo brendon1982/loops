@@ -124,19 +124,25 @@ FEATURE_WATCH_TOOL_SPECS = [TOOL_SPEC_WATCH]
 # -- the tool --------------------------------------------------------------------
 
 def feature_watch(store, feature_id: str, until: str = None,
-                  chat_id: str = None) -> str:
+                  chat_id: str = None, tool_call_id: str = None) -> str:
     """Register a watch on one feature; return the registration result.
 
     Thin tool on top of the shared contract in
     :mod:`tools.watch_support` (the same contract ``goal_watch`` uses).
     Returns immediately — no polling, no blocking, no timeout.
+
+    ``tool_call_id`` is dispatch context (the id of the model's watch
+    tool call), not a model-supplied argument: it is recorded on the
+    subscription row so the delivery replay can find the notification
+    result in the chat. It is deliberately NOT part of the JSON tool
+    spec.
     """
     feature_id = str(feature_id or "").strip()
     if not feature_id:
         return "error: feature_id is required"
 
     sub_id, error = register_subscription(
-        store, chat_id, "feature", feature_id, until)
+        store, chat_id, "feature", feature_id, until, call_id=tool_call_id)
     if error is not None:
         return error
     # The stored condition is the normalised one (``any`` is stored as

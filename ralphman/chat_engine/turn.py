@@ -300,6 +300,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                         # publishes ``chat_updated`` like every other
                         # rename path. Other tools ignore both kwargs.
                         tool_kwargs["chat_id"] = chat_id
+                        # Dispatch context for the watch tools: the
+                        # model's per-call id, recorded on the
+                        # subscription row so the delivery replay can
+                        # find the notification result in the chat.
+                        # Other tools ignore the kwarg.
+                        tool_kwargs["tool_call_id"] = call_id
                         tool_kwargs["chat_rename_fn"] = (
                             _make_chat_rename_fn(store, chat_id))
                         # Chat context for the ``compact`` tool (goal

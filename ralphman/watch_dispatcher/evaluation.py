@@ -185,7 +185,8 @@ class EvaluationMixin:
                 fired += self.evaluate_feature(sub["target_id"])
         # Delivery replay: a subscription fired by a process
         # that died before the tool result was stored is
-        # delivered exactly once here (the result is the marker).
+        # delivered exactly once here (the recorded delivery marker,
+        # with a whole-array call_id scan as the fallback).
         fired += self._deliver_fired()
         return fired
 

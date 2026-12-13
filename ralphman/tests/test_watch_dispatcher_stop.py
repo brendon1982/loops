@@ -132,6 +132,64 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
+    # -- the delivery-replay verdict (record, not snapshot) -----------------------
+
+    def test_legacy_fired_row_with_result_in_chat_is_not_redelivered(self):
+        # Legacy path: a fired row with NULL ``call_id`` and NULL
+        # ``delivered_at`` (registered before the delivery columns
+        # existed) whose result is already in the chat is not
+        # re-delivered. The call is inferred from the subscription's
+        # target_id (a watch call in the chat's assistant messages
+        # whose arguments reference the target), and the whole-array
+        # scan finds the result answering it.
+        chat_id = self.make_chat()
+        card = self.make_card()
+        # No call_id on the subscription: the legacy shape.
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
+        call_id = self.park_watch_call(chat_id, sub_id, "goal",
+                                       card["id"], "done")
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card["id"]})
+        self.assertEqual(self.consume(), 1)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+        # Simulate the legacy row: the marker write never happened.
+        with self.store._board() as conn:  # noqa: SLF001
+            conn.execute(
+                "UPDATE watch_subscriptions SET call_id = NULL, "
+                "delivered_at = NULL WHERE id = ?", (sub_id,))
+        self.assertEqual(self.dispatcher._deliver_fired(), 0)
+        self.assertEqual(len(self.chat_store.list_messages(chat_id)), 2)
+        self.assertEqual(self.resume_calls, [chat_id])
+
+    def test_crash_window_call_id_scan_prevents_redelivery(self):
+        # Crash window: the result was appended but ``delivered_at``
+        # was not yet set (the process died between the two). The
+        # next replay recognises the delivery via the whole-array
+        # call_id scan and does not re-deliver.
+        chat_id = self.make_chat()
+        card = self.make_card()
+        call_id = "watch_%08x" % 1
+        sub_id = self.subscribe(chat_id, "goal", card["id"], "done",
+                                call_id=call_id)
+        self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done",
+                             call_id=call_id)
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card["id"]})
+        self.assertEqual(self.consume(), 1)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+        # The crash: the marker write is lost, the result is not.
+        with self.store._board() as conn:  # noqa: SLF001
+            conn.execute(
+                "UPDATE watch_subscriptions SET delivered_at = NULL "
+                "WHERE id = ?", (sub_id,))
+        self.assertEqual(self.dispatcher._deliver_fired(), 0)
+        self.assertEqual(len(self.chat_store.list_messages(chat_id)), 2)
+        self.assertEqual(self.resume_calls, [chat_id])
+
     # -- the orphan sweep backstop ------------------------------------------------
 
     def test_sweep_cancels_orphan_pending_subscription(self):
@@ -203,10 +261,14 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
             self.dispatcher.chat_store.get_chat = original
 
         # The read works again: the subscription is still pending and
-        # fires normally once the condition is satisfied (the sweep
-        # counts the fire plus the delivery replay in the same pass).
+        # fires normally once the condition is satisfied. The sweep
+        # counts the fire only: the fire path delivers the
+        # notification inline and records the delivery marker, so the
+        # replay in the same pass correctly delivers nothing more
+        # (exactly-once delivery — the old tail heuristic used to
+        # miss the inline delivery and double-deliver).
         self.store.move_card(card["id"], "done", reason="scheduler")
-        self.assertEqual(self.dispatcher.sweep(), 2)
+        self.assertEqual(self.dispatcher.sweep(), 1)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_FIRED)
         self.assertTrue(self.wait_for(lambda: self.resume_calls))

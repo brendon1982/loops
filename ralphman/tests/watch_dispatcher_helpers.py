@@ -100,9 +100,11 @@ class WatchDispatcherFixtureMixin(BoardTemplateMixin):
     def make_feature(self, title="Feature", status="running") -> dict:
         return self.store.create_feature(title, status=status)
 
-    def subscribe(self, chat_id, kind, target_id, condition=None):
+    def subscribe(self, chat_id, kind, target_id, condition=None,
+                  call_id=None):
         sub_id, error = watch_support.register_subscription(
-            self.store, chat_id, kind, target_id, condition)
+            self.store, chat_id, kind, target_id, condition,
+            call_id=call_id)
         self.assertIsNone(error)
         return sub_id
 

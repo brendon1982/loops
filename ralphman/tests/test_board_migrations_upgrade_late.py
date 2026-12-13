@@ -50,7 +50,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 15)
+            self.assertEqual(schema.current_version(conn), 16)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -129,7 +129,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 15)
+            self.assertEqual(schema.current_version(conn), 16)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -183,11 +183,11 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 15)
+            self.assertEqual(schema.current_version(conn), 16)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
-                "status", "created", "fired_at"])
+                "status", "created", "fired_at", "call_id", "delivered_at"])
             self.assertIn("idx_watch_subscriptions_target", _indexes(conn))
             self.assertIn("idx_watch_subscriptions_chat_id",
                           _indexes(conn))
@@ -247,10 +247,10 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 15)
+            self.assertEqual(schema.current_version(conn), 16)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
-                "status", "created", "fired_at"])
+                "status", "created", "fired_at", "call_id", "delivered_at"])
             self.assertIn("idx_watch_subscriptions_target", _indexes(conn))
             self.assertIn("idx_watch_subscriptions_chat_id",
                           _indexes(conn))

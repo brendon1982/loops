@@ -7,8 +7,8 @@ call with a fresh call_id, then the ``tool``-role result) appended to
 the target chat, followed by a resume turn request. When the chat has
 a turn in flight the pair waits in a per-chat pending queue and is
 delivered when the turn completes (``TurnBusyError`` becomes a queue
-instead of a rejection). Also holds the delivery replay
-(:meth:`DeliveryMixin._deliver_fired`).
+instead of a rejection). The delivery replay lives in the sibling
+:mod:`~ralphman.watch_dispatcher.replay` module.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from ._common import HISTORY_ROWS, turn_manager_module, watch_support
+from ._common import HISTORY_ROWS, turn_manager_module
 
 try:
     from ralphman.chat_engine.context import _dangling_watch_calls
@@ -129,6 +129,32 @@ class DeliveryMixin:
             self._remove_notification(sub)
             self._enqueue(sub["chat_id"], sub, target)
             return
+        # The delivery is recorded only on the success path: the
+        # degrade paths above remove the result again (it is
+        # re-appended at the queued delivery), so the marker must not
+        # be set there. A crash between the append and this write is
+        # covered by the replay's call_id scan (see the replay
+        # module).
+        self._mark_delivered(sub)
+
+    def _mark_delivered(self, sub: dict) -> None:
+        """Record the delivery: set ``delivered_at`` on the row.
+
+        Best-effort: a failed write leaves the marker NULL and the
+        replay's call_id scan still recognises the delivery (the
+        result is already in the chat), so the failure is logged and
+        swallowed — the delivery itself succeeded.
+        """
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                conn.execute(
+                    "UPDATE watch_subscriptions SET delivered_at = ? "
+                    "WHERE id = ?", (time.time(), sub["id"]))
+        except Exception:  # noqa: BLE001 - the scan covers the gap
+            import logging
+            logging.getLogger("ralphman.watch-dispatcher").debug(
+                "watch dispatcher: could not record delivery for "
+                "subscription #%s", sub["id"], exc_info=True)
 
     def _remove_notification(self, sub: dict) -> None:
         """Remove the tool result appended by a failed delivery.
@@ -409,85 +435,6 @@ class DeliveryMixin:
         except Exception:  # noqa: BLE001 - history is decoration
             return []
         return rows[-HISTORY_ROWS:]
-
-    def _deliver_fired(self) -> int:
-        """Deliver every ``fired`` subscription whose result is missing.
-
-        The replay path: a subscription marked ``fired`` by a
-        process that died before the tool result reached the chat
-        store is delivered exactly once by the restarted process. The
-        delivery marker is the appended result itself (the chat's last
-        message is a tool result answering a watch call): a chat whose
-        tail already carries the result is considered delivered;
-        otherwise the result is (re-)appended and the resume turn
-        requested. Returns the number of deliveries performed.
-        """
-        delivered = 0
-        for sub in self._fired_subscriptions():
-            if self._delivered(sub):
-                continue
-            try:
-                self.chat_store.get_chat(sub["chat_id"])
-            except Exception:  # noqa: BLE001 - the chat is gone
-                self._log_drop(sub, "chat deleted before delivery")
-                continue
-            # Chat-level stop: a stopped chat's fired
-            # subscriptions wait here until the user clears the flag
-            # (the replay runs on every sweep, so delivery resumes
-            # automatically once the flag is gone).
-            if self.turn_manager.is_stop_set(sub["chat_id"]):
-                continue
-            target = (self._card(sub["target_id"]) if sub["target_kind"] == "goal"
-                      else self._feature(sub["target_id"]))
-            if target is None:
-                continue  # the target vanished: nothing to deliver
-            self._start_delivery(sub, target)
-            delivered += 1
-        return delivered
-
-    def _fired_subscriptions(self) -> list:
-        """Every ``fired`` subscription row, oldest first."""
-        try:
-            with self.store._board() as conn:  # noqa: SLF001 - store seam
-                rows = conn.execute(
-                    "SELECT id, chat_id, target_kind, target_id, condition, "
-                    "status, created, fired_at FROM watch_subscriptions "
-                    "WHERE status = ? ORDER BY id",
-                    (watch_support.STATUS_FIRED,)).fetchall()
-            return [dict(row) for row in rows]
-        except Exception:  # noqa: BLE001 - an empty replay is not fatal
-            return []
-
-    def _delivered(self, sub: dict) -> bool:
-        """True when the subscription's tool result is in the chat.
-
-        Watch-parking shape: the chat's last message is a ``tool`` result
-        whose ``tool_call_id`` matches a watch tool call in the
-        preceding assistant message (the parked turn's original call).
-        A chat whose tail is not such a result has not received this
-        notification (the result was lost with the process that fired
-        the subscription).
-        """
-        try:
-            messages = self.chat_store.list_messages(sub["chat_id"])
-        except Exception:  # noqa: BLE001 - an unreadable chat replays
-            return False
-        if len(messages) < 2:
-            return False
-        last, second_last = messages[-1], messages[-2]
-        if (last.get("role") == "tool"
-                and second_last.get("role") == "assistant"
-                and second_last.get("tool_calls")):
-            call_id = last.get("tool_call_id")
-            if not call_id:
-                return False
-            for call in second_last["tool_calls"]:
-                if str(call.get("id")) != str(call_id):
-                    continue
-                name = (call.get("function") or {}).get("name", "")
-                if name in ("goal_watch", "feature_watch"):
-                    return True
-        return False
 
     def _log_drop(self, sub: dict, reason: str) -> None:
         """Log a dropped notification (chat deleted) silently."""

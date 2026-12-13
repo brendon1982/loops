@@ -384,6 +384,22 @@ def _add_cancelled_status(conn):
                             "watch_subscriptions", "chat_id")
 
 
+@migrations.migration(16, "add call_id and delivered_at to watch_subscriptions")
+def _add_watch_delivery_columns(conn):
+    # The delivery-record columns. ``call_id`` is the id of the watch
+    # tool call that created the subscription (dispatch context, not a
+    # model-supplied argument): the delivery replay scans the chat's
+    # message array for a tool result answering that call. ``delivered_at``
+    # is the recorded delivery marker, set when the notification result
+    # has been appended to the chat. Both are nullable: existing rows
+    # keep ``NULL`` and the replay falls back to scanning the chat for
+    # the result (by call_id, or by inferring the call from the
+    # subscription's target when ``call_id`` is not recorded).
+    migrations.add_column(conn, "watch_subscriptions", "call_id", "TEXT")
+    migrations.add_column(conn, "watch_subscriptions", "delivered_at",
+                          "REAL")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _board_core._create_cards_table,
@@ -401,6 +417,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _create_watch_subscriptions_table,
     _add_event_type_and_dead_letter,
     _add_cancelled_status,
+    _add_watch_delivery_columns,
 ])
 
 migrations.register(BOARD_SCHEMA)

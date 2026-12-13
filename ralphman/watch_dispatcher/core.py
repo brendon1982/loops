@@ -45,11 +45,13 @@ Design (settled per the goal)
   process that died before the tool result reached the chat store is
   delivered exactly once by the restarted process
   (:meth:`WatchDispatcher._deliver_fired`, run at startup and by the
-  housekeeping sweep). The appended result itself is the delivery
-  marker: a chat whose tail is a tool result answering a watch call
-  is considered delivered; otherwise the result is (re-)appended and
-  the resume turn requested. The fire stays idempotent — the replay
-  only ever re-delivers, never re-fires.
+  housekeeping sweep). The verdict is a record, not a snapshot: the
+  subscription's ``delivered_at`` marker (set when the result is
+  appended) decides, and while the marker is not yet set the whole
+  chat message array is scanned for the result answering the
+  subscription's watch ``call_id`` (position-independent — later
+  messages never change the verdict). The fire stays idempotent — the
+  replay only ever re-delivers, never re-fires.
 
 The former single-module ``ralphman/watch_dispatcher.py`` was split into
 focused submodules (no file exceeds ~500 lines):
@@ -62,7 +64,10 @@ focused submodules (no file exceeds ~500 lines):
   sweep backstop);
 * :mod:`ralphman.watch_dispatcher.delivery` — the
   :class:`~ralphman.watch_dispatcher.delivery.DeliveryMixin`
-  (per-chat notification serialization and the delivery replay);
+  (per-chat notification serialization);
+* :mod:`ralphman.watch_dispatcher.replay` — the
+  :class:`~ralphman.watch_dispatcher.replay.ReplayMixin`
+  (the delivery replay and its recorded-delivery verdict);
 * :mod:`ralphman.watch_dispatcher.core` — the :class:`WatchDispatcher`
   class itself (lifecycle, the durable-queue hook path).
 
@@ -86,6 +91,7 @@ from ._common import (
 )
 from .delivery import DeliveryMixin
 from .evaluation import EvaluationMixin
+from .replay import ReplayMixin
 
 try:
     from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
@@ -108,7 +114,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 logger = logging.getLogger("ralphman.watch-dispatcher")
 
 
-class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
+class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
+                      ReplayMixin):
     """Evaluates pending watch subscriptions and fires them per chat.
 
     ``board_store`` is the :class:`board.BoardStore` (the authoritative
