@@ -41,6 +41,7 @@ import chat_api
 import events_api
 import chat_api_routes
 import goals_api
+import health_api
 import index_render
 import logging_setup
 import paths
@@ -137,6 +138,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 or path == "/api/board/features" \
                 or path.startswith("/api/board/features/"):
             return board_api.handle_board_get(self, path, parsed)
+        if path == "/api/health":
+            return health_api.handle_health_get(self, path, parsed)
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
         if path == "/api/chats" or path.startswith("/api/chats/"):
@@ -380,6 +383,11 @@ def main():
     # publish) is released and re-enqueued for the live consumer.
     # The watchdog's timer pass runs the same sweep every interval.
     scheduler_service.run_stuck_chat_sweep()
+    # Health aggregator: subscribes to the health bus and keeps the
+    # latest report per subsystem in memory. Built at startup so the
+    # /api/health endpoint always has a snapshot to serve (empty until
+    # subsystems start publishing).
+    scheduler_service.get_health_aggregator()
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()

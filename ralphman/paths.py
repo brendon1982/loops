@@ -104,6 +104,19 @@ chat_consumer = None
 # instance first.
 consumer_watchdog = None
 
+# The health bus: the in-memory publish/subscribe bus subsystems push
+# their health reports onto. Built lazily alongside the aggregator by
+# scheduler_service.get_health_aggregator(); configure() clears it so a
+# reconfigured server starts with a fresh bus.
+health_bus = None
+
+# The health aggregator: subscribes to the health bus and keeps the
+# latest report per subsystem in memory (staleness flags included). The
+# health endpoint reads only this object. Built lazily by
+# scheduler_service.get_health_aggregator(); configure() clears it so a
+# reconfigured server starts with a fresh aggregator.
+health_aggregator = None
+
 
 def get_chat_store() -> ChatStore:
     """Return the module-level ChatStore, constructing it on first use.
@@ -201,6 +214,7 @@ def configure(root=None, instance=None, data_dir=None,
     global settings_store
     global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
     global pipeline_consumer, watch_dispatcher, chat_consumer
+    global health_bus, health_aggregator
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
@@ -264,6 +278,11 @@ def configure(root=None, instance=None, data_dir=None,
     if chat_consumer is not None:
         chat_consumer.stop()
     chat_consumer = None
+    # Drop the health aggregator and its bus: they hold no threads and
+    # no resources, but the snapshot must not outlive the bus it
+    # subscribed to.
+    health_aggregator = None
+    health_bus = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
     board_store = board_module.BoardStore(BOARD_DB_FILE,
                                           journal_mode=journal_mode)

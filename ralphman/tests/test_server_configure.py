@@ -293,6 +293,9 @@ class MainArgsTest(unittest.TestCase):
                 unittest.mock.patch.object(
                     scheduler_service, "get_chat_consumer", lambda: noop), \
                 unittest.mock.patch.object(
+                    scheduler_service, "get_health_aggregator",
+                    lambda: noop), \
+                unittest.mock.patch.object(
                     scheduler_service, "start_watchdog", lambda: None), \
                 unittest.mock.patch.object(
                     scheduler_service, "run_watchdog_pass",

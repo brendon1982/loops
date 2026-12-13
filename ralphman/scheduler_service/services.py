@@ -231,6 +231,28 @@ def run_stuck_chat_sweep() -> list:
     return consumer_watchdog.run_stuck_chat_sweep()
 
 
+def get_health_aggregator():
+    """Return the module-level HealthAggregator, constructing it on first use.
+
+    The aggregator subscribes to the health bus and keeps the latest
+    report per subsystem in memory (with staleness flags). It has no
+    thread of its own: it reacts to bus publishes and is read on demand
+    by the health endpoint. Tests may replace ``paths.health_aggregator``
+    directly.
+    """
+    if paths.health_aggregator is None:
+        try:
+            from ralphman.health.aggregator import HealthAggregator
+            from ralphman.health.bus import HealthBus
+        except ImportError:  # running with ralphman/ itself on sys.path
+            from health.aggregator import HealthAggregator
+            from health.bus import HealthBus
+        if paths.health_bus is None:
+            paths.health_bus = HealthBus()
+        paths.health_aggregator = HealthAggregator(paths.health_bus)
+    return paths.health_aggregator
+
+
 def get_log_exporter() -> log_exporter_module.LogExporter:
     """Return the module-level LogExporter, constructing it on first use.
 
