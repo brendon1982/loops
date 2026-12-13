@@ -12,6 +12,7 @@ GOAL_CARD_TOOLS = frozenset({
     "goal_update",
     "goal_delete",
     "goal_move",
+    "goal_stop",
     "board_history",
     "goal_tag",
     "goal_link",

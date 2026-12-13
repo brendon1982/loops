@@ -1,99 +1,105 @@
-# Goal 19: Fix the classification-drain test race
+# Goal 20: Add a first-class `goal_stop` tool
 
-## The failure
+## Problem
 
-`ralphman/tests/test_consumer_shutdown_pipeline.py::ClassificationDrainTest::test_shutdown_mid_classification_leaves_job_retryable`
-fails intermittently (~1 in 8 runs when repeated; shows up reliably under
-full-suite load). The failing assertion is at the end of the test:
+Stopping a running goal's loop currently requires reaching past the tool
+set with `curl POST /api/board/cards/<id>/stop`. The user's design
+philosophy is to control everything through chat (except global
+scheduler/coordinator start-stop), so there must be a first-class tool.
 
-```python
-rows = self.log.read_events(chat_consumer.CONSUMER_NAME,
-                            channel=events_log.CHAT_CLASSIFY_TOPIC)
-self.assertTrue(any(
-    (row.get("payload") or {}).get("chatId") == chat_id
-    for row in rows))
-```
+## What exists today
 
-It asserts the durable `chat.classify` event is still queued (un-acked)
-after shutdown, so a restart re-reads it.
+- The server endpoint `stop_board_card` lives in
+  `ralphman/board_api/cards.py:256`. It:
+  - validates the card exists (404 otherwise),
+  - refuses unless the card is in `wip` (409 "Only wip cards can be stopped"),
+  - refuses unless the scheduler is running and this card is the
+    scheduler's `current_card_id` (409),
+  - calls `sched.stop_current()` (sets the loop's cancel event; the
+    scheduler keeps running and picks the next todo card once the loop
+    observes cancellation),
+  - publishes `card_stop_requested` on the board bus.
+- The scheduler mechanism is `Scheduler.stop_current()` in
+  `ralphman/scheduler.py:155`.
+- There is NO tool wrapping this. `tools/goal_tools.py` has zero
+  references to "stop".
 
-## Root cause (already diagnosed — do not re-investigate from scratch)
+## What to build
 
-The test's synchronization gate waits on the wrong signal:
+A new tool `goal_stop(goal_id)` that mirrors the endpoint's behavior but
+is callable as a chat tool. Follow the existing goal-tool patterns in
+`tools/goal_tools.py` (e.g. `goal_move`, `goal_delete`):
 
-1. The test publishes the classify event, starts the consumer, and waits
-   for the blocking `classify_fn` fake to be entered (job in flight).
-2. `stop(timeout=0.2)` is called. The bounded drain expires (the in-flight
-   job holds the thread) and the thread is abandoned — but the abandoned
-   daemon thread keeps running.
-3. The test's `finally` block waits for `not self.chat_consumer.is_running`.
-   **But** `ThreadedService.stop()` (ralphman/threaded_service.py) sets
-   `self._thread = None` immediately after the bounded join, regardless of
-   whether the thread actually exited. `is_running` (line ~101) returns
-   `self._thread is not None and self._thread.is_alive()` — so it flips to
-   `False` the moment `stop()` returns, while the abandoned thread is still
-   mid-classification.
-4. The abandoned thread finishes classification, `_handle_event` returns
-   `HANDLED`, and `consume_rows` (ralphman/consumer_loop.py) calls
-   `log.ack(consumer, seq)` — advancing the `chat-consumer` cursor past the
-   event.
-5. The test then calls `read_events`, which defaults to reading after the
-   consumer's stored cursor (`event_cursors.last_seq`). If the ack landed
-   between step 3 and step 5, the cursor is past the event, `read_events`
-   returns nothing, and the assertion fails.
+- Degrade errors to tool-result strings (the `_error(exc)` pattern),
+  never raise.
+- Return a human-readable success string.
+- Reuse the existing store/scheduler access patterns the other goal
+  tools use (they reach the board store via the same `paths`/store
+  plumbing — check how `goal_move` gets its `store`).
 
-The window is tiny, which is why the test passes in isolation most of the
-time and fails under load.
+### Behavior to replicate from `stop_board_card`
 
-## The fix
+1. Card not found -> error string.
+2. Card not in `wip` -> error string ("Only wip cards can be stopped").
+3. Scheduler not running -> error string.
+4. Card is not the scheduler's current card -> error string ("No loop
+   is running for this card").
+5. Otherwise call `sched.stop_current()` and return a success string
+   ("Loop stop requested for goal ...").
 
-Make the test's gate observe the abandoned thread's actual completion
-instead of `is_running`. The test already controls the job's lifetime via
-the `gate` event and the blocking `classify_fn` fake — use that:
+### Design decision: where the stop logic lives
 
-- Have the blocking fake (or a wrapper around it) record when the
-  classification job actually finishes (e.g. set a `finished` event after
-  `gate.wait()` returns and the fake returns).
-- In the `finally` block, wait for that `finished` event (bounded timeout)
-  instead of / in addition to `not self.chat_consumer.is_running`.
-- Only then assert on `read_events`.
+The endpoint logic in `board_api/cards.py` is tangled with HTTP
+concerns (404/409 mapping, `_publish_board`). The tool should NOT
+import from `board_api` (that's the HTTP layer). Two options:
 
-Important: the assertion's intent is "the event is still queued for
-restart" — i.e. the consumer died before acking. Do NOT weaken the
-assertion (e.g. by reading with `after_seq=0` to bypass the cursor) — that
-changes what the test proves. The fix must make the timing deterministic:
-the abandoned thread's ack must not be able to land between the gate and
-the assertion. If the abandoned thread will always ack once it finishes
-(the job completed successfully), then the test's premise needs rethinking:
-the scenario it wants to prove is "shutdown mid-classification leaves the
-job retryable" — the retryability comes from the claim guard plus the
-un-acked event. If the job completes before shutdown, the event IS acked
-and the premise doesn't hold. Read the test's docstring and the sibling
-test `test_shutdown_with_queued_job_leaves_event_unacked` carefully, and
-restructure so the shutdown genuinely happens while the job is in flight
-and the ack cannot complete before the assertion. The blocking fake holds
-the thread until `gate.set()` — so the shutdown happens while the job is
-blocked; the question is what happens after `gate.set()` releases it.
-Consider: keep the job blocked through the assertion (don't set the gate
-until after the read_events assertion), or assert before releasing the
-gate. Choose whichever preserves the test's stated intent with the fewest
-changes.
+- **Option A (preferred)**: extract the core stop logic into a shared
+  helper the tool and the endpoint both call, so behavior stays in sync.
+- **Option B**: reimplement the guard sequence in the tool against the
+  store + scheduler directly. Simpler, but risks drift from the endpoint.
+
+Prefer Option A if the extraction is clean; otherwise Option B with a
+comment noting the endpoint parity.
+
+## Registration
+
+Board tools register at three points (see the docstrings in
+`tools/goal_specs.py` / `tools/chat_registry.py`):
+1. The spec list (`tools/goal_specs.py` or wherever goal specs live).
+2. The chat registry (`tools/chat_registry.py`) — board tools are
+   chat-only, NOT in the loop registry.
+3. The dispatch table that maps tool names to implementations.
+
+Add `goal_stop` to all three. It must NOT be added to the loop
+registry (board tools are chat-only — see `tools/loop_registry.py`
+docstring).
+
+## Tests
+
+Add tests in `tools/test_goal_tools.py` following the existing
+`GoalMoveTests` / `GoalDeleteTests` patterns:
+- Happy path: a wip card that is the scheduler's current card stops
+  successfully.
+- Not-wip card -> error string.
+- Unknown goal -> error string.
+- Scheduler not running -> error string.
+- Card not current -> error string.
+- The tool is dispatchable in the chat registry and NOT in the loop
+  registry (mirror `test_goal_tools_not_dispatchable_in_loop_registry`).
+
+Use fakes for the scheduler boundary (the test base must inject a fake
+scheduler — do not construct the production scheduler).
 
 ## Constraints
 
-- Pure test fix: no production code changes unless the diagnosis proves a
-  production bug (e.g. `stop()` nulling the thread handle too early is
-  arguably fine — it's the documented abandon policy — but if you conclude
-  otherwise, justify it in PROGRESS.md).
-- Do not weaken, skip, or delete the test. The same assertions must hold.
-- Do not add sleeps as "fixes" — the gate must be event-driven.
-- Follow AGENTS.md: no goal/file numbers in comments, full suite must pass.
+- Pure addition; do not change existing tool behavior.
+- The tool must not import from `ralphman.board_api` (HTTP layer).
+- Follow AGENTS.md: no goal/file numbers in comments, file under 500
+  lines, full suite must pass before completing.
 
 ## Verification
 
-1. Run the test module 20 times in a row: `python -m unittest
-   ralphman.tests.test_consumer_shutdown_pipeline` — must be 20/20 OK.
-2. Run the full suite (`python run_tests.py`) — must pass, including this
-   module.
-3. Run the module under load if practical (e.g. alongside the full suite)
-   to confirm the race window is closed.
+- `python -m pytest tools/test_goal_tools.py` passes.
+- Full suite passes.
+- Manual check: with the scheduler running a wip goal, calling
+  `goal_stop` on that goal halts its loop (the card leaves wip).

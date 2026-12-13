@@ -254,19 +254,19 @@ def move_board_card(card_id: str, column: str = None,
 
 
 def stop_board_card(card_id: str) -> tuple[bool, str]:
-    """Stop the running loop for a wip card (the scheduler keeps running)."""
+    """Stop the running loop for a wip card (the scheduler keeps running).
+
+    The guard sequence and messages are shared with the ``goal_stop``
+    chat tool through ``tools/goal_stop_support.py`` so both surfaces
+    stay in sync; this endpoint adds the HTTP concerns (id validation,
+    the board-bus publish).
+    """
     validate_card_id(card_id)
     store = paths.get_board_store()
-    card = store.get_card(card_id)
-    if card["column"] != "wip":
-        return False, "Only wip cards can be stopped."
-    sched = paths.scheduler
-    if sched is None or not sched.is_running:
-        return False, "Scheduler is not running."
-    if sched.current_card_id != card_id:
-        return False, "No loop is running for this card."
-    if not sched.stop_current():
-        return False, "No loop is running."
+    from tools.goal_stop_support import stop_goal_loop
+    ok, message = stop_goal_loop(store, card_id, paths.scheduler)
+    if not ok:
+        return False, message
     _publish_board("card_stop_requested", {"cardId": card_id})
     return True, "Loop stop requested."
 

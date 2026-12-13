@@ -14,6 +14,7 @@ TOOL_NAME_CREATE = "goal_create"
 TOOL_NAME_UPDATE = "goal_update"
 TOOL_NAME_DELETE = "goal_delete"
 TOOL_NAME_MOVE = "goal_move"
+TOOL_NAME_STOP = "goal_stop"
 
 #: The five allowed columns, in board order (mirrors ralphman.board.COLUMNS).
 COLUMNS = ("backlog", "todo", "wip", "done", "failed")
@@ -271,7 +272,32 @@ TOOL_SPEC_MOVE = {
     },
 }
 
-#: The six core goal tool specs, in board order.
+TOOL_SPEC_STOP = {
+    "type": "function",
+    "function": {
+        "name": TOOL_NAME_STOP,
+        "description": (
+            "Stop the running loop for a goal that is currently in "
+            "wip. The scheduler keeps running and picks the next "
+            "queued goal once the loop observes the cancellation; "
+            "the stopped goal is moved out of wip. Only the goal "
+            "whose loop is currently running can be stopped."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal_id": {
+                    "type": "string",
+                    "description": "The goal id (must be in wip).",
+                },
+            },
+            "required": ["goal_id"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+#: The core goal tool specs, in board order.
 GOAL_CORE_TOOL_SPECS = [
     TOOL_SPEC_LIST,
     TOOL_SPEC_READ,
@@ -279,4 +305,5 @@ GOAL_CORE_TOOL_SPECS = [
     TOOL_SPEC_UPDATE,
     TOOL_SPEC_DELETE,
     TOOL_SPEC_MOVE,
+    TOOL_SPEC_STOP,
 ]

@@ -43,12 +43,14 @@ from tools.goal_specs import TOOL_NAME_DELETE
 from tools.goal_specs import TOOL_NAME_LIST
 from tools.goal_specs import TOOL_NAME_MOVE
 from tools.goal_specs import TOOL_NAME_READ
+from tools.goal_specs import TOOL_NAME_STOP
 from tools.goal_specs import TOOL_NAME_UPDATE
 from tools.goal_specs import TOOL_SPEC_CREATE
 from tools.goal_specs import TOOL_SPEC_DELETE
 from tools.goal_specs import TOOL_SPEC_LIST
 from tools.goal_specs import TOOL_SPEC_MOVE
 from tools.goal_specs import TOOL_SPEC_READ
+from tools.goal_specs import TOOL_SPEC_STOP
 from tools.goal_specs import TOOL_SPEC_UPDATE
 from tools.goal_support import _connect_goal_db
 from tools.goal_support import _error
@@ -60,6 +62,7 @@ from tools.goal_support import _fmt_history_rows
 from tools.goal_support import _fmt_link_rows
 from tools.goal_support import _fmt_time
 from tools.goal_support import _positive_int
+from tools.goal_stop_support import stop_goal_loop
 from tools.goal_support import read_goal_text
 from tools.goal_support import write_goal_text
 
@@ -322,3 +325,49 @@ def goal_move(store, goal_id: str, column: str, position=None) -> str:
         return _error(exc)
     return "moved goal %s (%r) to %s at position %g" % (
         goal["id"], goal["title"], goal["column"], goal["position"])
+
+
+def _resolve_scheduler():
+    """Return the in-server scheduler, or None when none exists.
+
+    The scheduler is a module-level slot on ``ralphman.paths`` (built
+    lazily by the server); reading the slot never constructs one, so a
+    standalone workspace simply gets ``None``. The import is defensive:
+    a missing/broken ``ralphman`` package degrades to ``None`` (the
+    guards then report "Scheduler is not running.").
+    """
+    try:
+        from ralphman import paths
+        return paths.scheduler
+    except Exception:  # noqa: BLE001 — degrade to "no scheduler"
+        return None
+
+
+def goal_stop(store, goal_id: str, scheduler=None) -> str:
+    """Stop the running loop for a wip goal (the scheduler keeps running).
+
+    ``scheduler`` is the injected scheduler boundary (duck-typed:
+    ``is_running`` / ``current_card_id`` / ``stop_current()``); when
+    omitted it is resolved from ``ralphman.paths``. The guard sequence
+    is shared with the board API's stop endpoint through
+    ``tools/goal_stop_support.py`` so both surfaces stay in sync.
+    """
+    goal_id = str(goal_id or "").strip()
+    if not goal_id:
+        return "error: goal_id is required"
+    if scheduler is None:
+        scheduler = _resolve_scheduler()
+    try:
+        ok, message = stop_goal_loop(store, goal_id, scheduler)
+    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
+        return _error(exc)
+    if not ok:
+        return "error: %s" % message
+    try:
+        goal = store.get_card(goal_id)
+        title = goal["title"]
+    except Exception as exc:  # noqa: BLE001 — the stop already happened
+        return ("Loop stop requested for goal %s (title unavailable: "
+                "%s)" % (goal_id, exc))
+    return "Loop stop requested for goal %s (%r); the scheduler keeps " \
+           "running and will pick the next queued goal." % (goal_id, title)

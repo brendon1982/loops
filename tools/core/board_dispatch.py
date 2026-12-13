@@ -30,6 +30,7 @@ from tools.goal_tools import goal_delete
 from tools.goal_tools import goal_list
 from tools.goal_tools import goal_move
 from tools.goal_tools import goal_read
+from tools.goal_tools import goal_stop
 from tools.goal_tools import goal_update
 
 
@@ -102,6 +103,8 @@ _BOARD_CORE_DISPATCH = {
     "goal_move": lambda store, a: goal_move(
         store, goal_id=a.get("goal_id", ""), column=a.get("column", ""),
         position=a.get("position")),
+    "goal_stop": lambda store, a: goal_stop(
+        store, goal_id=a.get("goal_id", "")),
     "board_history": lambda store, a: board_history(
         store, goal_id=a.get("goal_id"), limit=a.get("limit"),
         offset=a.get("offset")),
