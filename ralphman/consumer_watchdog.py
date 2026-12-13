@@ -45,9 +45,16 @@ Design (decided per the goal)
   deliberately subsystem-agnostic, and the sweep is cheap and
   idempotent (one bounded pass per interval; a duplicate job loses the
   claim guard).
-* **Observability** — ``watchdog_status()`` exposes the verdict: the
-  per-subsystem restart counters and the last restart time, surfaced
-  through ``scheduler_status()`` as ``watchdog``.
+* **Observability** — the watchdog publishes a health heartbeat on
+  the health bus after every pass (``healthy`` on a clean pass,
+  ``degraded`` when the pass raised — the shared
+  :class:`~ralphman.threaded_service.ThreadedService` loop owns the
+  publish; this module supplies the payload: restart counters,
+  registered-service count, and the max cursor lag across the
+  monitored consumers). ``watchdog_status()`` stays as the
+  diagnostics-surface view (surfaced through ``scheduler_status()``
+  as ``watchdog``); the heartbeat is the bus-side twin of the same
+  verdict, not a replacement.
 
 Run with the server; tests: ``python -m unittest
 ralphman.tests.test_consumer_watchdog -v``.
@@ -210,14 +217,48 @@ class ConsumerWatchdog(ThreadedService):
     shutdown drain can stop it.
     """
 
-    def __init__(self, poll_interval: float = WATCHDOG_INTERVAL):
+    def __init__(self, poll_interval: float = WATCHDOG_INTERVAL,
+                 health_bus=None):
         super().__init__(name=WATCHDOG_THREAD_NAME,
                          poll_interval=poll_interval,
-                         abandon_log="consumer watchdog")
+                         abandon_log="consumer watchdog",
+                         health_bus=health_bus)
 
     def _work_once(self) -> None:
         run_watchdog_pass()
         run_stuck_chat_sweep()
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload: restart counters and monitored lag.
+
+        Cheap reads only (in-memory counters plus one cursor lookup
+        per registered consumer); a lookup failure degrades to
+        ``None`` fields rather than breaking the pass. ``monitored_lag``
+        is the max behind-ness across the monitored consumers: the
+        highest unexported event seq minus that consumer's cursor.
+        """
+        status = watchdog_status()
+        data = {
+            "restart_count": status["restarts"],
+            "last_restart": status["lastRestartAt"],
+            "registered_services": len(registered_services()),
+            "monitored_lag": None,
+        }
+        try:
+            import events_log
+            log = events_log.get_default_log()
+            if log is not None:
+                latest = log.latest_seq()
+                lags = []
+                for service in registered_services():
+                    cursor = log.get_cursor(service._thread_name)  # noqa: SLF001
+                    lags.append(max(0, latest - cursor))
+                if lags:
+                    data["monitored_lag"] = max(lags)
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("consumer watchdog: health data lookup failed",
+                         exc_info=True)
+        return data
 
 
 def run_stuck_chat_sweep() -> list[str]:

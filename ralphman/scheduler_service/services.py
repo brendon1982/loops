@@ -215,7 +215,11 @@ def start_watchdog() -> consumer_watchdog.ConsumerWatchdog:
     so ``configure()`` and the shutdown drain can stop it.
     """
     if paths.consumer_watchdog is None:
-        paths.consumer_watchdog = consumer_watchdog.ConsumerWatchdog()
+        # The watchdog publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
+        paths.consumer_watchdog = consumer_watchdog.ConsumerWatchdog(
+            health_bus=paths.health_bus)
     paths.consumer_watchdog.start()
     return paths.consumer_watchdog
 
