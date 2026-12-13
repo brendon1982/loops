@@ -83,17 +83,26 @@ class PipelineConsumer(ThreadedService):
     whose ``run_pipeline`` the consumer calls; ``event_log`` the
     durable :class:`events_log.EventLog` (the queue the thread reads);
     ``run_fn`` an injectable seam for tests (defaults to
-    ``coordinator.run_pipeline``).
+    ``coordinator.run_pipeline``); ``health_bus`` the health bus the
+    per-pass heartbeat publishes onto (``None`` disables publishing).
     """
 
     def __init__(self, coordinator, event_log=None,
-                 run_fn=None, poll_interval: float = POLL_INTERVAL):
+                 run_fn=None, poll_interval: float = POLL_INTERVAL,
+                 health_bus=None):
         super().__init__(name="ralphman-pipeline-consumer",
                          poll_interval=poll_interval,
-                         abandon_log="pipeline consumer")
+                         abandon_log="pipeline consumer",
+                         health_bus=health_bus)
         self.coordinator = coordinator
         self.event_log = event_log
         self._run_fn = run_fn
+        # Health bookkeeping: the last job this consumer processed and
+        # how many rows the most recent pass acked. Cheap in-memory
+        # counters read by the heartbeat payload.
+        self._last_feature_id: str | None = None
+        self._last_processed_seq: int | None = None
+        self._last_pass_acked = 0
 
     def _work_once(self) -> None:
         """The thread body: poll the durable queue, run."""
@@ -115,7 +124,10 @@ class PipelineConsumer(ThreadedService):
                                channel=events_log.FEATURE_REVIEWABLE_TOPIC)
         if not rows:
             return 0
-        return consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
+        acked = consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
+        # Health bookkeeping: how many rows the most recent pass acked.
+        self._last_pass_acked = acked
+        return acked
 
     def _handle_event(self, row: dict) -> str:
         """Run the pipeline for one event; return the outcome.
@@ -143,7 +155,52 @@ class PipelineConsumer(ThreadedService):
             logger.error("pipeline consumer: run for feature %s raised",
                          feature_id, exc_info=True)
             return FAILED
+        # Health bookkeeping: the last job this consumer processed.
+        self._last_feature_id = feature_id
+        self._last_processed_seq = row.get("seq")
         return HANDLED
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload: cursor position, lag, last job, run.
+
+        Cheap reads only (the log is local SQLite); a lookup failure
+        degrades to ``None`` fields rather than breaking the pass.
+        ``current_feature_id`` / ``current_run_id`` surface which
+        pipeline run is in flight (triage aid); the coordinator tracks
+        them, and a coordinator without the tracking attributes simply
+        reports ``None``.
+        """
+        data = {
+            "last_feature_id": self._last_feature_id,
+            "last_processed_seq": self._last_processed_seq,
+            "jobs_acked": self._last_pass_acked,
+            "current_feature_id": None,
+            "current_run_id": None,
+            "cursor": None,
+            "latest_seq": None,
+            "lag": None,
+        }
+        coordinator = self.coordinator
+        if coordinator is not None:
+            try:
+                data["current_feature_id"] = getattr(
+                    coordinator, "current_feature_id", None)
+                data["current_run_id"] = getattr(
+                    coordinator, "_current_run_id", None)
+            except Exception:  # noqa: BLE001 - health data is informational
+                logger.debug("pipeline consumer: in-flight run lookup "
+                             "failed", exc_info=True)
+        try:
+            log = self._log()
+            cursor = log.get_cursor(CONSUMER_NAME)
+            latest = log.latest_seq()
+            data["cursor"] = cursor
+            data["latest_seq"] = latest
+            data["lag"] = max(0, latest - cursor)
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("pipeline consumer: health data lookup failed",
+                         exc_info=True)
+        return data
 
     def _run_pipeline(self, feature_id: str) -> None:
         """The pipeline run seam (defaults to the coordinator)."""

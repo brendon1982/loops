@@ -99,8 +99,11 @@ def get_pipeline_consumer() -> pipeline_consumer_module.PipelineConsumer:
     ``paths.pipeline_consumer`` directly).
     """
     if paths.pipeline_consumer is None:
+        # The consumer publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
         paths.pipeline_consumer = pipeline_consumer_module.PipelineConsumer(
-            get_coordinator())
+            get_coordinator(), health_bus=paths.health_bus)
     return paths.pipeline_consumer
 
 
