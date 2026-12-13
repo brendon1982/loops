@@ -25,3 +25,14 @@
 
 .editor-message { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--muted); min-height: 1em; }
 .editor-message.error { color: var(--danger); }
+
+/* Health screen: the aggregate verdict badge and the per-subsystem
+   status badges. Colors come from the shared palette variables: green
+   (healthy), amber (degraded), red (wedged); an unrecognized status
+   stays neutral. */
+.health-verdict-badge { font-weight: 600; }
+
+.status.healthy, .status[data-status="healthy"] { color: var(--ok); border-color: var(--ok); }
+.status.degraded, .status[data-status="degraded"] { color: var(--warn); border-color: var(--warn); }
+.status.wedged, .status[data-status="wedged"] { color: var(--danger); border-color: var(--danger); }
+.status.unknown, .status[data-status="unknown"] { color: var(--muted); }

@@ -1,0 +1,16 @@
+<!-- view-health.html — the Health view section: the aggregate verdict
+     and one row per subsystem. Load-once + manual Refresh only: no SSE
+     subscription, no polling. -->
+      <section id="health-view" class="view view-single" hidden>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Health</h2>
+            <div class="btn-cluster">
+              <span id="health-verdict" class="health-verdict"></span>
+              <span id="health-generated" class="meta"></span>
+              <button id="btn-refresh-health">Refresh</button>
+            </div>
+          </div>
+          <ul id="health-list" class="item-list"></ul>
+        </div>
+      </section>

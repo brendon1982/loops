@@ -1,63 +1,51 @@
-# Progress — Health aggregator and /api/health endpoint
+# Progress — Goal 27 (Health screen, frontend)
 
-## Status: COMPLETE — full suite passing
+## Status: COMPLETE (all work done and verified; ready to commit)
 
-## What was built this iteration
+## What was built
 
-### New modules
-- `ralphman/health/aggregator.py` — `HealthAggregator`: subscribes to a
-  `HealthBus`, stores the latest `HealthReport` per subsystem under a
-  lock (lock held only for bookkeeping/shallow copy). Per-subsystem
-  configurable staleness threshold (`stale_thresholds` dict +
-  `set_stale_threshold()`) with `DEFAULT_STALE_AFTER = 120.0`.
-  `snapshot()` returns `{status, generated_at, subsystems: {name:
-  {status, published_at, stale, effective_status, data}}}`; a stale
-  subsystem gets `stale: True` and `effective_status: "wedged"`;
-  aggregate verdict is wedged > degraded > healthy (empty = healthy).
-  Injectable `now` clock for tests.
-- `ralphman/health_api.py` — `handle_health_get(handler, path, parsed)`
-  reads ONLY `paths.health_aggregator` (no subsystem imports); absent
-  aggregator degrades to an empty healthy snapshot.
+- **`ralphman/static/js/health-view.js`** (new): the Health screen module.
+  - Load-once + manual Refresh (events-view pattern): fetches
+    `api.health()` on first show, re-fetches only on the Refresh button;
+    no SSE, no polling.
+  - Aggregate verdict badge at the top (healthy/degraded/wedged,
+    color-coded) plus the snapshot generation time.
+  - One row per subsystem: name, status badge (color-coded via
+    `healthStatusClass`), relative last-publish time ("3s ago" via
+    `formatAgo`), the `stale` flag surfaced inline ("(stale)"), and the
+    arbitrary `data` payload rendered generically as a `<dl>` key/value
+    list — no subsystem fields are hardcoded.
+  - Empty snapshot renders "No subsystems reporting." gracefully.
+  - Registered via `registerView("health", ...)` with viewId
+    `health-view`, guarded load-once refresh/onShow, no intervals.
+- **`ralphman/static/js/api.js`**: added `health()` → `GET /api/health`.
+- **`ralphman/static/partials/view-health.html`** (new) + wired into
+  `index.html` (after view-events) and `partials/nav.html` (Health
+  button after Events).
+- **`partials/foot.html`**: added the `health-view.js` script tag.
+- **CSS**: status badge colors in `css/status.css` (healthy=green
+  `--ok`, degraded=amber `--warn`, wedged=red `--danger`, unknown=
+  muted); row/data-list styles in `css/lists.css`.
+- **Tests**:
+  - `ralphman/tests/load.js`: loads health-view.js and exports
+    `createHealthViewModule`.
+  - `ralphman/tests/health-view.test.js` (new, 18 tests): nav button +
+    registry entry, load-once/refresh flow, error state, aggregate
+    verdict + color-coding, per-subsystem rows, generic data-key
+    iteration, staleness flag, empty snapshot, no-EventSource/interval/
+    timeout source contract.
+  - Updated existing tests for the new view: `main.test.js` (eight
+    views, health viewId), `css.test.js` (8 view sections, 8
+    btn-clusters), `nav.test.js` / `settings.test.js` (health view in
+    the el maps).
 
-### Wiring
-- `ralphman/paths.py`: new `health_bus` and `health_aggregator` slots;
-  both declared `global` in `configure()` and cleared there (covered
-  automatically by `paths_snapshot.PATH_ATTRS`).
-- `ralphman/scheduler_service/services.py`: `get_health_aggregator()`
-  lazily builds the bus + aggregator into the paths slots; re-exported
-  in `scheduler_service/__init__.py`.
-- `ralphman/server.py`: `import health_api`; `/api/health` route in
-  `do_GET`; `scheduler_service.get_health_aggregator()` called in
-  `main()` at startup.
-- `ralphman/health/__init__.py`: docstring updated (aggregator +
-  staleness now in-package); `HealthAggregator` re-exported.
-- `ralphman/tests/test_server_configure.py`:
-  `test_no_flags_keeps_defaults` now patches `get_health_aggregator`.
+## Verification (run this iteration)
 
-### Tests (all passing)
-- `ralphman/tests/test_health_aggregator.py` (15 tests): latest-report
-  per subsystem, arbitrary data keys, empty snapshot, staleness →
-  wedged (default + per-subsystem override + runtime setter +
-  heartbeat clears staleness), verdict derivation, concurrent
-  publishers/readers, end-to-end zombie-consumer heartbeat scenario.
-- `ralphman/tests/test_health_api.py` (6 tests): HTTP snapshot shape
-  incl. arbitrary `data` keys, stale → wedged verdict, empty and
-  absent-aggregator graceful degrade, AST-based assertion that
-  `health_api.py` imports no consumer modules.
+- `node ralphman/tests/run-all.js` → 20/20 test files passed.
+- `python run_tests.py` → VERDICT: PASS (181 modules, 2195 tests,
+  0 failures; js: 20 files, 0 failed).
 
-## Debugging notes (for context)
-- The bus dispatches subscriber callbacks on a worker thread, so tests
-  must poll (`wait_for`) rather than assert immediately after publish.
-- The fake-clock end-to-end test needs `stale_after` larger than the
-  clock offset (publisher stamps with the real clock, ~10000s behind
-  the fake clock) — hence `stale_after=20_000` there.
-- `shared.network_guard` import in `test_health_api.py` requires the
-  repo root on `sys.path` (added explicitly).
+## Next step
 
-## Verification (this iteration)
-- Targeted run: `python -m unittest ralphman.tests.test_health_aggregator
-  ralphman.tests.test_health_api ralphman.tests.test_server_configure
-  ralphman.tests.test_health_bus` — 51 tests, all OK.
-- Full suite: `python run_tests_parallel.py` — 181 modules, 2195 tests,
-  0 failures (VERDICT: PASS).
-- Committed all changes.
+None — goal fully achieved. Remaining action for the loop: commit the
+workspace changes with a descriptive message.

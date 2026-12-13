@@ -1,80 +1,63 @@
-# Goal 26 — Health aggregator and /api/health endpoint
+# Goal 27 — Health screen (frontend)
 
 ## Objective
 
-Build the health aggregator that subscribes to the health bus (goal 25),
-keeps an in-memory snapshot of every subsystem's latest report, and
-serves it from a new `/api/health` endpoint. The endpoint reads only
-from the aggregator's in-memory snapshot — it must never reach into
-individual subsystems.
+Build a health screen that surfaces the `/api/health` endpoint (goal
+26) in the UI, following the existing screen pattern (the events view
+is the closest precedent: load-once + manual refresh, no SSE needed).
 
 ## Design
 
-### The aggregator
+### The screen
 
-A `HealthAggregator` (new module, e.g. `ralphman/health/aggregator.py`):
+A new view (e.g. `ralphman/static/js/health-view.js`), wired into the
+existing navigation/tab system the same way the events, runs, and board
+screens are.
 
-- Subscribes to the bus (goal 25) and stores the latest `HealthReport`
-  per subsystem in memory.
-- **Staleness detection**: tracks `published_at` per subsystem. A
-  subsystem whose heartbeat has gone stale (no publish within a
-  configurable threshold) is surfaced as `wedged` even if its last
-  reported status was `healthy`. This is the mechanism that would have
-  caught the zombie chat-consumer: the consumer publishes a heartbeat
-  each work pass; when it wedges, heartbeats stop, and the aggregator
-  flags it.
-  - The staleness threshold should be per-subsystem configurable (a
-    consumer that legitimately runs a long pass should not be flagged
-    prematurely). Provide a sensible default.
-- **Overall verdict**: derive an aggregate status (e.g. `healthy` if
-  all subsystems healthy, `degraded` if any degraded, `wedged` if any
-  wedged) for quick triage.
-- Thread-safe: the request thread reads the snapshot while publisher
-  threads write. Snapshot reads should be cheap (copy-on-read or a
-  lock held only for the swap).
+- **Table of subsystems**: one row per subsystem showing:
+  - Subsystem name
+  - Status (healthy / degraded / wedged — color-coded: green / amber /
+    red)
+  - Last publish time (relative, e.g. "3s ago", with the staleness flag
+    surfaced — a stale subsystem should be visually distinct even if its
+    last status was healthy)
+  - The arbitrary `data` payload rendered **generically** — a
+    key-value list per subsystem. The screen must not hardcode each
+    subsystem's fields; it iterates whatever keys the endpoint returns
+    (this is the payoff of the arbitrary-`data` design in goals 25/26).
+- **Aggregate verdict** at the top (healthy / degraded / wedged) for
+  quick triage.
+- **Refresh**: a manual refresh button (matching the events view's
+  pattern). Auto-refresh is optional — if added, keep it simple
+  (poll every N seconds) rather than introducing SSE for this.
 
-### The endpoint
+### Navigation
 
-`GET /api/health` (wire into `ralphman/server.py` `do_GET`, following
-the existing endpoint pattern):
-
-- Returns the full snapshot: per-subsystem status, `published_at`, and
-  the arbitrary `data` dict, plus the aggregate verdict and the
-  aggregator's own staleness flags.
-- The response shape should be stable and self-describing so the
-  frontend (goal 27) can render arbitrary `data` keys generically
-  (e.g. a key-value table per subsystem) without hardcoding each
-  subsystem's fields.
-
-### Wiring
-
-- Instantiate the aggregator at server startup (alongside the other
-  services in `ralphman/server.py` / `scheduler_service/services.py`).
-- The aggregator is itself a long-lived object; it does not need its
-  own thread (it reacts to bus publishes and is read on demand).
+- Add the health screen to the nav/tab bar alongside the existing
+  screens. Follow whatever registration mechanism the other screens
+  use (check `static/js/` for how events-view / runs-view are wired).
 
 ## Scope boundaries
 
-- **This goal is the aggregator + endpoint only.** It does not wire any
-  subsystem as a publisher yet (that is the per-subsystem rollout
-  goals, 28+). Until those land, the endpoint will show an empty (or
-  aggregator-only) snapshot — that is expected and fine.
-- Do not build the frontend (goal 27).
+- **This goal is the frontend only.** It consumes the endpoint from
+  goal 26; it does not modify the backend.
+- If the endpoint returns an empty snapshot (no subsystems publishing
+  yet), the screen should render gracefully ("no subsystems reporting")
+  rather than erroring.
 
 ## Tests
 
-- Aggregator: latest-report-per-subsystem; staleness flags a stale
-  subsystem as `wedged`; aggregate verdict derivation; thread-safety.
-- Endpoint: returns the snapshot; shape includes arbitrary `data` keys;
-  empty snapshot is handled gracefully.
-- Use the existing API test pattern (the server's test harness).
+- Frontend tests following the existing JS test pattern (check
+  `static/js/` for the test harness — e.g. the board-feature-dialog
+  tests).
+- Test: renders a subsystem row with status + arbitrary data keys;
+  renders the aggregate verdict; handles an empty snapshot; color-codes
+  statuses.
 
 ## Constraints
 
-- The endpoint must not import or call into individual subsystems —
-  it reads only the aggregator's in-memory state. This is the core
-  design constraint; a test should assert the endpoint module has no
-  imports of consumer modules.
-- Pure addition — no behavior change to existing code.
-- Full suite must pass before completing.
+- Follow the existing screen/view conventions (load-once + refresh,
+  no new dependencies).
 - No goal/file numbers in comments (AGENTS.md).
+- Full suite must pass before completing (including any JS test
+  runner the repo uses).

@@ -1,0 +1,296 @@
+"use strict";
+
+// Tests for the Health screen: the nav button, the load-once + Refresh
+// data flow, the aggregate verdict, per-subsystem rows with their
+// arbitrary data payload, the staleness flag, the empty-snapshot state,
+// and the explicit no-subscription / no-polling contract.
+//
+// The module under test is static/js/health-view.js (registered as the
+// "health" view). It consumes the read-only snapshot endpoint; the
+// backend side is covered by the Python health tests.
+
+const fs = require("fs");
+const path = require("path");
+const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
+const { loadClientModules, assembleIndexHtml, STATIC_JS } = require("./load.js");
+
+const INDEX_HTML = assembleIndexHtml();
+
+// A snapshot in the /api/health shape: aggregate status, generation
+// time, and one entry per subsystem (status, published_at, stale,
+// effective_status, arbitrary data payload).
+function healthFixture(overrides) {
+  return Object.assign({
+    status: "healthy",
+    generated_at: 5000,
+    subsystems: {
+      "watch-dispatcher": {
+        status: "healthy",
+        published_at: 4997,
+        stale: false,
+        effective_status: "healthy",
+        data: { queue_depth: 3, last_run: "ok" },
+      },
+      "chat-consumer": {
+        status: "degraded",
+        published_at: 4990,
+        stale: false,
+        effective_status: "degraded",
+        data: { backlog: 12 },
+      },
+    },
+  }, overrides || {});
+}
+
+describe("Health screen", () => {
+  let dom, ctx, mod, fetchCalls;
+
+  function setup(body) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchCalls = installFetch([
+      { method: "GET", url: "/api/health",
+        body: body === undefined ? healthFixture() : body },
+    ]);
+    mod = ctx.createHealthViewModule({ api: ctx.api });
+    mod.wire();
+  }
+
+  // The rendered <li> rows, skipping the empty/error placeholder <li>
+  // (class "empty") that renderEmptyItem puts in an empty list.
+  function rows() {
+    return [...dom.getElementById("health-list").children]
+      .filter((li) => !li.hasClass("empty"));
+  }
+
+  function placeholder(list) {
+    return [...list.children].find((li) => li.hasClass("empty")) || null;
+  }
+
+  // -- nav ------------------------------------------------------------------
+
+  it("the side menu has a Health button underneath Events", () => {
+    setup();
+    const buttons = dom.querySelectorAll("nav.side-nav button");
+    const views = buttons.map((b) => b.dataset.view);
+    expect(views).toContain("health");
+    expect(views.indexOf("health")).toBe(views.indexOf("events") + 1);
+  });
+
+  it("the nav registry includes the health view with its container id", () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    expect(entry).toBeTruthy();
+    expect(entry.meta.viewId).toBe("health-view");
+    // Load-once contract: the boot refresh is the same guarded load-once
+    // call as onShow (state.loaded makes it a no-op after the first
+    // fetch), and there are no intervals.
+    expect(typeof entry.meta.refresh).toBe("function");
+    expect(entry.meta.intervals).toBeUndefined();
+    expect(typeof entry.meta.onShow).toBe("function");
+  });
+
+  it("clicking the Health button shows the health view", () => {
+    setup();
+    const nav = ctx.createNavModule({
+      el: {
+        views: Object.fromEntries(ctx.getViewRegistry()
+          .map((entry) => [entry.name, dom.getElementById(entry.meta.viewId)])),
+        navButtons: dom.querySelectorAll("nav.side-nav button"),
+      },
+    });
+    nav.wire();
+    const healthButton = dom.querySelectorAll("nav.side-nav button")
+      .find((b) => b.dataset.view === "health");
+    expect(healthButton).toBeTruthy();
+    healthButton.click();
+    expect(nav.active()).toBe("health");
+    expect(dom.getElementById("health-view").hidden).toBeFalsy();
+    expect(dom.getElementById("events-view").hidden).toBeTruthy();
+  });
+
+  // -- load-once + refresh ---------------------------------------------------
+
+  it("refresh fetches the snapshot once and renders the rows", async () => {
+    setup();
+    await mod.refresh();
+    expect(fetchCalls.calls.map((c) => c.url)).toContain("/api/health");
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("onShow loads once; a second show does not re-fetch", async () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(1);
+    entry.meta.onShow(mod);
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(1);
+  });
+
+  it("the Refresh button re-fetches the snapshot", async () => {
+    setup();
+    await mod.refresh();
+    expect(fetchCalls.calls).toHaveLength(1);
+    dom.getElementById("btn-refresh-health").click();
+    await flush();
+    expect(fetchCalls.calls).toHaveLength(2);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("a failed fetch shows the error in the list", async () => {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchCalls = installFetch([
+      { method: "GET", url: "/api/health", status: 500,
+        body: { error: "health exploded" } },
+    ]);
+    mod = ctx.createHealthViewModule({ api: ctx.api });
+    mod.wire();
+    await mod.refresh();
+    expect(placeholder(dom.getElementById("health-list")).textContent)
+      .toContain("health exploded");
+  });
+
+  // -- aggregate verdict ------------------------------------------------------
+
+  it("renders the aggregate verdict at the top", async () => {
+    setup(healthFixture({ status: "degraded" }));
+    await mod.refresh();
+    const verdict = dom.getElementById("health-verdict");
+    expect(verdict.textContent).toContain("degraded");
+    const badge = verdict.children[0];
+    expect(badge.hasClass("status")).toBeTruthy();
+    expect(badge.hasClass("degraded")).toBeTruthy();
+  });
+
+  it("the verdict badge color-codes every known status", async () => {
+    for (const [status, cls] of [["healthy", "healthy"],
+                                 ["degraded", "degraded"],
+                                 ["wedged", "wedged"]]) {
+      setup(healthFixture({ status }));
+      await mod.refresh();
+      const badge = dom.getElementById("health-verdict").children[0];
+      expect(badge.hasClass(cls)).toBeTruthy();
+    }
+  });
+
+  // -- subsystem rows ---------------------------------------------------------
+
+  it("renders one row per subsystem with name and status", async () => {
+    setup();
+    await mod.refresh();
+    const first = rows()[0];
+    expect(first.textContent).toContain("watch-dispatcher");
+    expect(first.textContent).toContain("healthy");
+    expect(rows()[1].textContent).toContain("chat-consumer");
+    expect(rows()[1].textContent).toContain("degraded");
+  });
+
+  it("the row status badge color-codes the status", async () => {
+    setup();
+    await mod.refresh();
+    const badge = rows()[1].querySelectorAll(".health-status-badge")[0];
+    expect(badge.hasClass("degraded")).toBeTruthy();
+    const healthyBadge = rows()[0].querySelectorAll(".health-status-badge")[0];
+    expect(healthyBadge.hasClass("healthy")).toBeTruthy();
+  });
+
+  it("renders the arbitrary data payload as a key/value list", async () => {
+    setup();
+    await mod.refresh();
+    const row = rows()[0];
+    const keys = row.querySelectorAll(".health-data-key").map((dt) => dt.textContent);
+    expect(keys).toEqual(["queue_depth", "last_run"]);
+    const values = row.querySelectorAll(".health-data-value").map((dd) => dd.textContent);
+    expect(values).toEqual(["3", "ok"]);
+  });
+
+  it("iterates whatever keys the endpoint returns (no hardcoded fields)", async () => {
+    setup(healthFixture({
+      subsystems: {
+        "custom-thing": {
+          status: "healthy",
+          published_at: 4999,
+          stale: false,
+          effective_status: "healthy",
+          data: { zebra: 1, apple: { nested: true }, empty: null },
+        },
+      },
+    }));
+    await mod.refresh();
+    const row = rows()[0];
+    const keys = row.querySelectorAll(".health-data-key").map((dt) => dt.textContent);
+    expect(keys).toEqual(["zebra", "apple", "empty"]);
+    const values = row.querySelectorAll(".health-data-value").map((dd) => dd.textContent);
+    expect(values[0]).toBe("1");
+    expect(values[1]).toContain('"nested":true');
+  });
+
+  it("shows the last publish time relative to now", async () => {
+    setup();
+    await mod.refresh();
+    const published = rows()[0].querySelectorAll(".health-row-published")[0];
+    // published_at 4997 vs the fixture's clock: the exact string depends
+    // on the wall clock, so assert the shape instead.
+    expect(published.textContent).toMatch(/^\d+[smhd] ago$|^never$/);
+  });
+
+  it("a stale subsystem is visually distinct even when healthy", async () => {
+    setup(healthFixture({
+      status: "wedged",
+      subsystems: {
+        "silent-publisher": {
+          status: "healthy",
+          published_at: 1000,
+          stale: true,
+          effective_status: "wedged",
+          data: {},
+        },
+      },
+    }));
+    await mod.refresh();
+    const row = rows()[0];
+    expect(row.querySelectorAll(".health-row-stale").length).toBe(1);
+    expect(row.textContent).toContain("(stale)");
+    // The aggregator's effective status (wedged) drives the badge, not
+    // the last reported one (healthy).
+    const badge = row.querySelectorAll(".health-status-badge")[0];
+    expect(badge.hasClass("wedged")).toBeTruthy();
+    expect(badge.hasClass("healthy")).toBeFalsy();
+  });
+
+  // -- empty snapshot ---------------------------------------------------------
+
+  it("an empty snapshot renders gracefully", async () => {
+    setup(healthFixture({ status: "healthy", generated_at: null, subsystems: {} }));
+    await mod.refresh();
+    expect(rows()).toHaveLength(0);
+    expect(placeholder(dom.getElementById("health-list")).textContent)
+      .toContain("No subsystems reporting.");
+    expect(dom.getElementById("health-verdict").textContent).toContain("healthy");
+  });
+
+  it("a subsystem without a data payload renders a no-data marker", async () => {
+    setup(healthFixture({
+      subsystems: { "bare": { status: "healthy", published_at: 4999,
+                              stale: false, effective_status: "healthy" } },
+    }));
+    await mod.refresh();
+    expect(rows()[0].textContent).toContain("no data");
+  });
+
+  // -- no subscriptions, no polling -------------------------------------------
+
+  it("the module source sets up no EventSource, interval or timeout", () => {
+    const source = fs.readFileSync(path.join(STATIC_JS, "health-view.js"), "utf-8");
+    expect(source).not.toMatch(/EventSource/);
+    expect(source).not.toMatch(/setInterval/);
+    expect(source).not.toMatch(/setTimeout/);
+  });
+});
+
+run();

@@ -24,6 +24,7 @@ describe("Side navigation", () => {
         board: dom.getElementById("board-view"),
         logs: dom.getElementById("logs-view"),
         events: dom.getElementById("events-view"),
+        health: dom.getElementById("health-view"),
       },
       navButtons: dom.querySelectorAll("nav.side-nav button"),
     };

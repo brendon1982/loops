@@ -105,7 +105,7 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(7);
+    expect(count).toBe(8);
   });
 });
 
@@ -125,8 +125,9 @@ describe("button cluster styling", () => {
     const matches = html.match(clusterRe) || [];
     // The board view contributes three clusters (header system controls,
     // feature dialog footer, goal dialog footer); the chat view header
-    // contributes one (context meter + Delete Chat).
-    expect(matches.length).toBe(7);
+    // contributes one (context meter + Delete Chat); the health view
+    // header contributes one (verdict badge + Refresh).
+    expect(matches.length).toBe(8);
     expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
     expect(html.includes('<div id="feeder-controls" class="btn-cluster">')).toBeTruthy();
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();

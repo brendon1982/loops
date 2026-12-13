@@ -43,6 +43,18 @@ isolation; passes on suite re-run).
   acceptable fix (see the fix goal): it narrows the window without
   closing the race.
 
+## Before reproducing: revert the widened timeout
+
+The stopgap change (`wait_for(..., timeout=15)` in
+`test_failed_goal_halts_queue_until_flag_clears`) is still in the tree.
+**Revert it back to the default window before running any reproduction
+attempts.** Reproducing against the widened timeout would measure the
+stopgap's flake rate, not the real race — and a "pass" under the 15s
+window would be misleading evidence that the race is closed. The revert
+is a mechanical undo of the stopgap edit (restore the default
+`wait_for` window and drop its explanatory comment); it is the only
+code change permitted in this diagnosis-only goal.
+
 ## Deliverable
 
 A written diagnosis in PROGRESS.md (or a comment on this card) naming

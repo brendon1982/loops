@@ -163,6 +163,8 @@ const api = {
   // Events screen: the durable queue read API.
   eventsQueue() { return api.request("GET", "/api/events/queue"); },
   eventsDeadLetter() { return api.request("GET", "/api/events/dead-letter"); },
+  // Health screen: the aggregator's read-only snapshot.
+  health() { return api.request("GET", "/api/health"); },
   listRuns() { return api.request("GET", "/api/runs"); },
   getRun(id) { return api.request("GET", "/api/runs/" + encodeURIComponent(id)); },
   getRunIteration(id, iteration) {

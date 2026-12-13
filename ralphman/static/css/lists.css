@@ -102,6 +102,31 @@
   font-size: 0.75rem;
 }
 
+/* Health screen rows: a summary line (name, status badge, last publish
+   time) plus the subsystem's arbitrary data payload as a key/value
+   list. The stale flag is rendered inline after the publish time. */
+.health-row-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.health-row-name { font-weight: 600; white-space: nowrap; }
+.health-row-published { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.health-row-stale { color: var(--warn); }
+
+.health-row-data {
+  margin: 0.25rem 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 0.75rem;
+  font-size: 0.75rem;
+}
+
+.health-data-key { color: var(--muted); overflow-wrap: anywhere; }
+.health-data-value { margin: 0; overflow-wrap: anywhere; }
+
 .run-detail-body {
   display: grid;
   grid-template-columns: 1fr 1fr;
