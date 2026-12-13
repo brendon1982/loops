@@ -187,6 +187,28 @@ class BoardStoreTest(BoardTemplateMixin, unittest.TestCase):
         with self.assertRaises(CardNotFoundError):
             self.store.move_card("nope", "todo")
 
+    def test_manual_move_of_wip_card_raises(self):
+        card = self.store.create_card("A")
+        self.store.move_card(card["id"], "wip", reason="scheduler")
+        with self.assertRaises(ValueError) as ctx:
+            self.store.move_card(card["id"], "done", reason="user")
+        self.assertIn("wip card cannot be moved manually", str(ctx.exception))
+        self.assertEqual(self.store.get_card(card["id"])["column"], "wip")
+
+    def test_scheduler_reasons_may_move_wip_card(self):
+        card = self.store.create_card("A")
+        self.store.move_card(card["id"], "wip", reason="scheduler")
+        moved = self.store.move_card(card["id"], "done", reason="scheduler")
+        self.assertEqual(moved["column"], "done")
+        card = self.store.create_card("B")
+        self.store.move_card(card["id"], "wip", reason="scheduler")
+        moved = self.store.move_card(card["id"], "failed", reason="stop")
+        self.assertEqual(moved["column"], "failed")
+        card = self.store.create_card("C")
+        self.store.move_card(card["id"], "wip", reason="scheduler")
+        moved = self.store.move_card(card["id"], "failed", reason="recovery")
+        self.assertEqual(moved["column"], "failed")
+
     def test_move_with_explicit_position_inserts_at_slot(self):
         a = self.store.create_card("A")
         b = self.store.create_card("B")

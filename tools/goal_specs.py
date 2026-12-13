@@ -247,7 +247,8 @@ TOOL_SPEC_MOVE = {
             "current column. Most goal transitions (todo -> wip -> "
             "done/failed) are driven by the scheduler automatically. "
             "The movement is recorded in the goal history with reason "
-            "'user'."
+            "'user'. A goal in wip cannot be moved manually: stop it "
+            "first with goal_stop."
         ),
         "parameters": {
             "type": "object",

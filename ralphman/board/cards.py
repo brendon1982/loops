@@ -18,6 +18,12 @@ from ._common import (
 
 logger = logging.getLogger("ralphman.board")
 
+#: Reasons that may move a card while it is in ``wip``. Only the
+#: scheduler's own lifecycle transitions (and startup recovery / stop)
+#: may touch a wip card; every other reason is a manual move and is
+#: refused.
+_SCHEDULER_REASONS = ("scheduler", "recovery", "stop")
+
 
 class CardsMixin:
     """Card CRUD, movement/ordering, listing, and loop-config seeding."""
@@ -229,11 +235,22 @@ class CardsMixin:
         (midpoint between neighbours). Every successful move appends a
         ``card_history`` row recording from/to column, reason, exit
         status, and error.
+
+        A card currently in ``wip`` may only be moved by the
+        scheduler's own lifecycle transitions (reason ``scheduler``,
+        ``recovery``, or ``stop``); any other reason is a manual move
+        and raises ``ValueError``. The card must be stopped first
+        (``goal_stop``) before it can be moved manually.
         """
         column = self._validate_column(column)
         if reason not in REASONS:
             raise ValueError("Invalid move reason: %r" % reason)
         card = self.get_card(card_id)
+        if card["column"] == "wip" and reason not in _SCHEDULER_REASONS:
+            raise ValueError("A wip card cannot be moved manually; "
+                             "only the scheduler moves cards in/out of "
+                             "wip. Stop the goal first (goal_stop) "
+                             "before moving it.")
         now = time.time()
         if position is None:
             new_position = self._next_position(column)

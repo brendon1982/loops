@@ -298,6 +298,17 @@ class GoalMoveTests(GoalToolTestCase):
         result = goal_move(self.store, goal_id=goal["id"], column="")
         self.assertTrue(result.startswith("error:"))
 
+    def test_moving_wip_goal_is_error_and_column_unchanged(self):
+        goal = self.store.create_card("Running")
+        self.store.move_card(goal["id"], "todo", reason="scheduler")
+        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        result = goal_move(self.store, goal_id=goal["id"], column="done")
+        self.assertTrue(result.startswith("error:"))
+        self.assertIn("wip", result)
+        self.assertIn("goal_stop", result)
+        # The card must still be in wip: the move was refused.
+        self.assertEqual(self.store.get_card(goal["id"])["column"], "wip")
+
 
 if __name__ == "__main__":
     unittest.main()

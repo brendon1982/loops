@@ -305,7 +305,12 @@ def goal_delete(store, goal_id: str) -> str:
 
 
 def goal_move(store, goal_id: str, column: str, position=None) -> str:
-    """Move or reorder a goal; the movement reason is 'user'."""
+    """Move or reorder a goal; the movement reason is 'user'.
+
+    A goal in ``wip`` cannot be moved manually: the store refuses the
+    move (only the scheduler moves cards in/out of wip), so the tool
+    returns an error telling the caller to stop the goal first.
+    """
     goal_id = str(goal_id or "").strip()
     if not goal_id:
         return "error: goal_id is required"
