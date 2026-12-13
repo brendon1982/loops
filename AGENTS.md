@@ -139,6 +139,20 @@ When a goal says "pure refactor", all of the following must hold:
 - Rollback-on-error paths that re-raise are *not* swallows and need no
   log record (the re-raise is the report).
 
+## Documentation
+
+- Design and architecture documentation lives in the **`docs/`** folder
+  at the repository root (e.g. `docs/board-flow.md`). Create the folder
+  if it does not exist yet.
+- A doc should describe *how the system works and why*, distilled from
+  the code and its docstrings — not restate them verbatim. Keep diagrams
+  (ASCII or Mermaid) readable in a plain text editor.
+- Module-level docstrings remain the primary in-code documentation;
+  `docs/` is for cross-cutting views that span multiple modules
+  (architecture overviews, flow diagrams, design decisions).
+- When a change alters behavior described in an existing doc, update
+  the doc in the same commit.
+
 ## Commit hygiene
 
 - Commit **only when the goal is fully achieved and verified** — never
