@@ -125,6 +125,10 @@ from .constants import REFRESH_INTERVAL, STOP_GRACE_TIMEOUT
 logger = logging.getLogger("ralphman.coordinator")
 from .defaults import _default_agent_runner, _default_settings
 from .feature_state import FeatureStateMixin
+from .health import (
+    publish_coordinator_heartbeat,
+    coordinator_health_data,
+)
 from .pipeline import PipelineMixin
 from .publishing import publish_event_row, publish_pipeline
 
@@ -151,8 +155,13 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
                  settings_provider=None, board_path: str = None,
                  workspace=None, refresh_interval: float = None,
                  cancel_event: threading.Event = None,
-                 watch_sweep=None):
+                 watch_sweep=None, health_bus=None):
         self.store = store
+        # The health bus for the per-pass heartbeat (``None``
+        # disables publishing); helpers live in :mod:`.health`.
+        self.health_bus = health_bus
+        # Housekeeping counter surfaced on the heartbeat payload.
+        self._passes_completed = 0
         # The watch dispatcher's sweep: a zero-argument
         # callable the housekeeping loop calls periodically as the
         # backstop for transitions that bypassed the hooks. None keeps
@@ -245,15 +254,19 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         contract), but the swallow is no longer silent: each raising
         step is logged at error level with the subsystem name and
         traceback. A ``BaseException`` crash kills the thread after a
-        critical record naming the subsystem.
+        critical record naming the subsystem. Every pass publishes a
+        heartbeat (``healthy``, or ``degraded`` when a step raised) —
+        see :mod:`.health` for the payload and settled decisions.
         """
         try:
             while not self._stop_event.is_set():
+                errors = []
                 try:
                     self.refresh_attention()
-                except Exception:
+                except Exception as exc:
                     logger.error("coordinator: attention refresh raised",
                                  exc_info=True)
+                    errors.append("%s: %s" % (type(exc).__name__, exc))
                 # Backstop: re-evaluate pending watch
                 # subscriptions so transitions that bypassed the hooks
                 # (manual DB moves, direct store writes) still fire.
@@ -262,9 +275,14 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
                 if self._watch_sweep is not None:
                     try:
                         self._watch_sweep()
-                    except Exception:
+                    except Exception as exc:
                         logger.error("coordinator: watch sweep raised",
                                      exc_info=True)
+                        errors.append("%s: %s" % (type(exc).__name__, exc))
+                self._passes_completed += 1
+                publish_coordinator_heartbeat(
+                    self, "degraded" if errors else "healthy",
+                    error="; ".join(errors) if errors else None)
                 if self._stop_event.wait(self._refresh_interval):
                     break
         except BaseException:
@@ -272,6 +290,10 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
             raise
 
     # -- helpers ----------------------------------------------------------------
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload; delegates to :func:`.health` helpers."""
+        return coordinator_health_data(self)
 
     def _board_db_path(self) -> str:
         if self._board_path:

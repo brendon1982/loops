@@ -60,8 +60,11 @@ def get_scheduler() -> scheduler_module.Scheduler:
         # cancel mechanism: deleting a feature with a running (wip) child
         # card signals the loop's cancel event before its rows are removed
         # (see BoardStore.delete_feature).
-        store.stop_hook = _stop_current_loop
-        paths.scheduler = scheduler_module.Scheduler(store, _run_card_loop)
+        # The scheduler publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
+        paths.scheduler = scheduler_module.Scheduler(
+            store, _run_card_loop, health_bus=paths.health_bus)
     _wire_coordinator_hooks(paths.scheduler)
     return paths.scheduler
 
@@ -77,13 +80,17 @@ def get_coordinator() -> coordinator_module.Coordinator:
     """
     if paths.coordinator is None:
         store = paths.get_board_store()
+        # The coordinator publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
         paths.coordinator = coordinator_module.Coordinator(
             store, board_path=paths.BOARD_DB_FILE,
             workspace=paths.ROOT_DIR,
             # Backstop: the housekeeping loop also sweeps the
             # watch dispatcher's pending subscriptions, so transitions
             # that bypassed the hooks still fire.
-            watch_sweep=get_watch_dispatcher().sweep)
+            watch_sweep=get_watch_dispatcher().sweep,
+            health_bus=paths.health_bus)
     get_scheduler()  # ensures the scheduler exists and the hooks are wired
     return paths.coordinator
 

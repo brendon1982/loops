@@ -14,6 +14,8 @@ focused submodules (no file exceeds ~500 lines):
 * :mod:`ralphman.coordinator.publishing` — the best-effort durable/SSE
   publish helpers (pipeline events, the ``feature.reviewable``
   handoff, the ``pipeline.interrupted`` recovery event);
+* :mod:`ralphman.coordinator.health` — the housekeeping-thread health
+  publish helpers (per-pass heartbeat onto the health bus);
 * :mod:`ralphman.coordinator.core` — the :class:`Coordinator` class
   itself (lifecycle, crash recovery, scheduler hooks, eligibility,
   feature status transitions, pipeline execution, materialization).
@@ -39,9 +41,15 @@ from .constants import (
     STOP_GRACE_TIMEOUT,
 )
 from .core import Coordinator
+from .health import (
+    publish_coordinator_heartbeat,
+    coordinator_health_data,
+)
 
 __all__ = [
     "Coordinator",
+    "publish_coordinator_heartbeat",
+    "coordinator_health_data",
     "GOAL_TEXT_TEMPLATE",
     "PIPELINE_INTERRUPTED_EVENT",
     "RECOVERY_ERROR",
