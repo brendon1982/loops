@@ -8,8 +8,8 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, INDEX_HTML, bootBoard } =
-  require("./board-fixtures.js");
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, INDEX_HTML, eventsPage,
+  bootBoard } = require("./board-fixtures.js");
 
 describe("Board view: rendering, drag-and-drop, system controls", () => {
   let dom, ctx, board, confirmDialog, fetchMock, streamStub;
@@ -323,7 +323,7 @@ it("a card_deleted event closes the goal dialog", async () => {
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
         { goal: { title: "Wip goal", body: "" } }) },
-    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
   ]);
   await board.refresh();
   await board.openGoal("g3");
@@ -344,7 +344,7 @@ it("a board-channel event refreshes the board while the goal dialog is open", as
     { method: "GET", url: "/api/board/cards/g3",
       body: Object.assign({}, FEATURES.features[1].cards[0],
         { goal: { title: "Wip goal", body: "" } }) },
-    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
   ]);
   await board.refresh();
   await board.openGoal("g3");

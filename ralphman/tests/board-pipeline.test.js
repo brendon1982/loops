@@ -6,7 +6,7 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, bootBoard } =
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard } =
   require("./board-fixtures.js");
 
 describe("Board view: feature dialog pipeline section", () => {
@@ -80,14 +80,14 @@ function pipelineRoutes() {
       body: PIPELINE_F3 },
     { method: "GET",
       url: /\/api\/board\/features\/f\d+\/pipeline\/runs\/\d+\/steps\/\d+\/events/,
-      body: STEP_EVENTS },
+      body: (url) => eventsPage(url, STEP_EVENTS) },
     { method: "GET", url: "/api/board/cards/g9",
       body: Object.assign({}, goal("g9", "Fix the flake", "todo"), {
         description: "", goal_db: "goal-g9.db",
         goal: { title: "Fix the flake", body: "Do the thing." },
       }) },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
-      body: EVENTS },
+      body: (url) => eventsPage(url, EVENTS) },
     { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
   ];
 }
@@ -171,7 +171,10 @@ it("expanding a step line loads the transcript once", async () => {
   stepLine(11).click();
   expect(transcript.hidden).toBeFalsy();
   await flush();
-  expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(1);
+  // Two fetches: the initial page plus one paging probe that comes
+  // back empty (the client pages until the server stops returning
+  // events).
+  expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(2);
   const bubbles = Array.from(transcript.children)
     .filter((c) => c.hasClass("board-event"));
   expect(bubbles).toHaveLength(2);
@@ -180,7 +183,7 @@ it("expanding a step line loads the transcript once", async () => {
   stepLine(11).click();
   stepLine(11).click();
   await flush();
-  expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(1);
+  expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(2);
 });
 
 it("a live pipeline_event appends to an expanded transcript, deduped by seq", async () => {
@@ -311,6 +314,58 @@ it("a materialized proposal's Open goal button opens the goal dialog", async () 
   expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
   expect(dom.getElementById("goal-dialog-title").textContent)
     .toContain("Fix the flake");
+});
+
+// -- paged step transcripts --------------------------------------------------
+
+// Builds a paged step-transcript fixture: `total` events split into
+// pages of `pageSize`, mirroring the server's after_seq paging (events
+// with seq > afterSeq, lastSeq = max seq on the page).
+function pagedStepEvents(total, pageSize) {
+  const events = [];
+  for (let seq = 1; seq <= total; seq++) {
+    events.push({ seq, iteration: 1, kind: "model_message", step: seq,
+      payload: { content: "Step event " + seq, tool_calls: [] },
+      created: seq });
+  }
+  return (url) => {
+    const m = /after_seq=(\d+)/.exec(String(url));
+    const afterSeq = m ? Number(m[1]) : 0;
+    const page = events.filter((e) => e.seq > afterSeq).slice(0, pageSize);
+    const lastSeq = page.length ? page[page.length - 1].seq : afterSeq;
+    return { stepId: 11, afterSeq, lastSeq, events: page };
+  };
+}
+
+it("pages through the whole step transcript when the server caps pages", async () => {
+  // 432 transcript events, server pages of 200: the transcript must
+  // render all of them, not just the first page. The step-transcript
+  // route is replaced (not appended): the fetch stub matches the first
+  // route in order, so a concat would leave the 2-event fixture in
+  // front. The route URL is a RegExp whose source escapes the slashes
+  // ("\/steps\/"), so match against the stringified pattern.
+  setup(pipelineRoutes().map((route) => (
+    String(route.url).indexOf("steps") !== -1
+      ? Object.assign({}, route, { body: pagedStepEvents(432, 200) })
+      : route
+  )));
+  await board.refresh();
+  await board.openFeature("f3");
+  runDiv(2).children[0].click();
+  stepLine(11).click();
+  await flush();
+  const transcript = stepTranscript(11);
+  const bubbles = Array.from(transcript.children)
+    .filter((c) => c.hasClass("board-event"));
+  expect(bubbles).toHaveLength(432);
+  // Four fetches: seq 1-200, 201-400, 401-432, then the empty tail
+  // page at after_seq=432 that terminates the loop.
+  const eventCalls = calls("GET", "/pipeline/runs/2/steps/11/events");
+  expect(eventCalls).toHaveLength(4);
+  expect(String(eventCalls[0].url)).toContain("after_seq=0");
+  expect(String(eventCalls[1].url)).toContain("after_seq=200");
+  expect(String(eventCalls[2].url)).toContain("after_seq=400");
+  expect(String(eventCalls[3].url)).toContain("after_seq=432");
 });
 
 });

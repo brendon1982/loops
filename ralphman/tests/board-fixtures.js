@@ -68,6 +68,19 @@ const EVENTS = {
   ],
 };
 
+// A paged events route body: the client pages through the event history
+// (api.fetchAllEvents), so a static body would be fetched again at
+// after_seq=2 and duplicate every event. This mirrors the server: return
+// only events with seq > afterSeq, with lastSeq = max seq seen.
+function eventsPage(url, fixture) {
+  const m = /after_seq=(\d+)/.exec(String(url));
+  const afterSeq = m ? Number(m[1]) : 0;
+  const events = fixture.events.filter((e) => e.seq > afterSeq);
+  const lastSeq = events.length
+    ? events[events.length - 1].seq : afterSeq;
+  return { cardId: fixture.cardId, afterSeq, lastSeq, events };
+}
+
 const HISTORY = [
   { id: 1, card_id: "g3", from_column: null, to_column: "backlog",
     reason: "create", exit_status: null, error: null, created: 100 },
@@ -135,7 +148,7 @@ function bootBoard(routes) {
     { method: "GET", url: "/api/board/features/f2/history",
       body: { history: FEATURE_HISTORY } },
     { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
-    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: EVENTS },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
     { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
   ]);
@@ -211,6 +224,6 @@ function bootBoard(routes) {
 
 module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING,
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
   createStreamStub, bootBoard,
 };

@@ -78,6 +78,25 @@ const api = {
       + "/steps/" + encodeURIComponent(stepId)
       + "/events?after_seq=" + (afterSeq || 0));
   },
+  // Page through a paged event endpoint (goal events or a pipeline
+  // step transcript) until the server returns an empty page or stops
+  // advancing lastSeq. The server caps each page (default 200); a
+  // single fetch would silently drop everything past the first page.
+  // `fetchPage(afterSeq)` returns { events, lastSeq }.
+  async fetchAllEvents(fetchPage) {
+    const all = [];
+    let afterSeq = 0;
+    for (;;) {
+      const data = await fetchPage(afterSeq);
+      const events = (data && data.events) || [];
+      all.push(...events);
+      const lastSeq = data ? data.lastSeq : undefined;
+      if (!events.length || typeof lastSeq !== "number"
+          || lastSeq <= afterSeq) break;
+      afterSeq = lastSeq;
+    }
+    return all;
+  },
   getCard(id) { return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)); },
   createCard(title, description, goal) {
     return api.request("POST", "/api/board/cards",

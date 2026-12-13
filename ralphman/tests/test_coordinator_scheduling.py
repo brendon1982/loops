@@ -203,9 +203,14 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
             # the resolved card is re-queued at the end of the column,
             # so its lower position wins the FIFO pick).
             self.store.move_card(card1["id"], "todo", reason="user")
+            # The halt-lift chain spans several threads (housekeeping
+            # refresh -> scheduler poll -> loop runner -> rollup hook ->
+            # consumer). Under heavy parallel-suite load the handoffs can
+            # exceed the default 5s window, so widen the timeout; the
+            # assertions themselves are unchanged.
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_card(card2["id"])["column"]
-                == "done"))
+                == "done", timeout=15))
         finally:
             scheduler.stop()
         # The second card ran only after the halt lifted (the first

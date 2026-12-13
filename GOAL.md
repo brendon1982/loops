@@ -1,83 +1,110 @@
-# Goal 22: Enforce the wip-move guard in the `goal_move` tool
+# Goal 23 — Fix goal dialog event pagination (only first 200 events shown)
 
 ## Problem
 
-The `goal_move` tool can currently move a card that is in `wip` — i.e.
-a card whose loop is actively running. This is the "messy" case: yanking
-a card out from under a running loop. The HTTP API already refuses this,
-but the tool bypasses the API and calls the store directly, so the
-guard is not enforced.
+The goal dialog's Events tab silently drops all events beyond the first
+200. For any goal whose loop produced more than 200 events, the dialog
+shows a truncated history: later iterations appear empty or partially
+filled, with no indication that data is missing.
 
-## Root cause (confirmed in source)
+Confirmed against goal `373b1d0629754b01a6796921fa821021` ("Review
+test_coordinator_scheduling and identify the race"):
 
-- The **HTTP endpoint** enforces the guard in
-  `ralphman/board_api/cards.py:233`:
-  ```python
-  if card["column"] == "wip":
-      raise ValueError("A wip card cannot be moved manually; "
-                       "only the scheduler moves cards in/out of wip.")
-  ```
-- The **store method** `BoardStore.move_card` in
-  `ralphman/board/cards.py:222` has NO wip check — it validates the
-  column and reason, then writes.
-- The **tool** `goal_move` in `tools/goal_tools.py:304` calls
-  `store.move_card(...)` directly, so it never hits the API guard.
+- The goal DB holds 432 events (seq 1-432): iteration 1 = seq 1-162,
+  iteration 2 = seq 163-327, iteration 3 = seq 328-432.
+- `GET /api/board/cards/<id>/events?after_seq=0` returns only 200
+  events (seq 1-200) with `lastSeq: 200`.
+- The UI therefore shows iteration 1 complete, iteration 2 truncated
+  (38 of 165 events), and iteration 3 entirely missing.
 
-Result: the guard lives only in the HTTP layer. Any caller that reaches
-the store directly (like the tool) can move wip cards.
+## Root cause
 
-## The fix
+The server endpoint is correctly paginated, but the client never pages:
 
-Enforce the same guard the API uses, so the tool and the endpoint agree.
-Two placement options:
+1. `ralphman/board_api/cards.py` — `card_events(card_id, after_seq=0,
+   limit=200)`: hard default cap of 200 events per request. Returns
+   `lastSeq` so a client can page. This part is fine.
+2. `ralphman/static/js/api.js` — `cardEvents(id, afterSeq)`: passes
+   `after_seq` but never passes `limit`, so the server default of 200
+   always applies.
+3. `ralphman/static/js/board-goal-dialog.js` — the `open()` path does:
+   ```js
+   const data = await api.cardEvents(cardId, 0);
+   renderEvents(data.events || []);
+   ```
+   One fetch from seq 0, render whatever comes back. No loop, no
+   pagination. Events beyond seq 200 are silently dropped.
+4. Live updates are fine: the SSE `card_event` subscription
+   (`ralphman/static/js/board.js`, the `stream.subscribe("card_event", ...)`
+   handler) calls `goalDialog.appendEvent(event)` for newly arriving
+   events. But that only covers events that arrive while the dialog is
+   open — it never backfills the historical gap.
 
-- **Option A (preferred)**: push the guard down into the store
-  (`BoardStore.move_card`), so every caller — tool, endpoint, scheduler —
-  shares one rule. The scheduler moves cards in/out of wip through a
-  different path (it sets the column directly during loop transitions),
-  so verify the scheduler does NOT call `move_card` for wip transitions
-  before adding the guard to the store; if it does, the guard needs a
-  bypass parameter or the scheduler path needs separating.
-- **Option B**: add the guard in the tool (`goal_move`) only, mirroring
-  the API's check. Simpler and lower-risk, but leaves the store
-  unguarded for any future direct caller.
+The dedupe infrastructure already anticipates paging: `renderEvents`
+seeds `state.seqTracker` with the replayed seqs and the comment notes
+"the SSE channel and the paged replay can overlap." The initial-load
+loop was simply never written.
 
-Investigate which callers of `store.move_card` exist (grep for
-`move_card(`) and choose the option that does not break the scheduler's
-own wip transitions. If the scheduler uses `move_card` for wip moves,
-Option A needs a bypass; otherwise Option A is cleanest.
+## Fix
 
-### Behavior
+Make the goal dialog's initial load page through all events until the
+server returns an empty page (or `lastSeq` stops advancing). For
+example, in `board-goal-dialog.js` `open()`:
 
-When a move is attempted on a card currently in `wip`:
-- Return an error string (tool path) or raise ValueError (store path),
-  matching the API's message: "A wip card cannot be moved manually;
-  only the scheduler moves cards in/out of wip."
-- The error must be clear that the card must be stopped first (via
-  `goal_stop`, Goal 20) before it can be moved.
+```js
+let afterSeq = 0;
+let allEvents = [];
+for (;;) {
+  const data = await api.cardEvents(cardId, afterSeq);
+  const events = data.events || [];
+  allEvents = allEvents.concat(events);
+  if (events.length === 0 || data.lastSeq <= afterSeq) break;
+  afterSeq = data.lastSeq;
+}
+renderEvents(allEvents);
+```
+
+Considerations:
+
+- Guard against a pathological server that keeps returning the same
+  `lastSeq` (the `data.lastSeq <= afterSeq` break above handles it).
+- Keep the SSE `appendEvent` path as-is; the seq tracker dedupes any
+  overlap between the paged replay and live events.
+- Optionally add a `limit` parameter to `api.cardEvents` so the client
+  can request larger pages, but paging must work correctly regardless
+  of the server cap — do not rely on raising the cap alone.
+- The same single-fetch pattern may exist in the pipeline transcript
+  view (`ralphman/static/js/board-pipeline.js` / the
+  `pipelineStepEvents` API call in `api.js`). Check whether the
+  pipeline step transcript has the identical bug and fix it the same
+  way if so — the server endpoint there
+  (`ralphman/board_api/pipeline.py`) has the same `lastSeq` paging
+  shape.
 
 ## Tests
 
-Add tests in `tools/test_goal_tools.py` (GoalMoveTests):
-- Moving a wip card via `goal_move` returns an error string and does
-  NOT change the card's column.
-- Moving a non-wip card still works (existing tests must keep passing).
-
-If Option A (store guard) is chosen, add a store-level test too, and
-verify the scheduler's wip transitions still work (run the scheduler
-tests).
+- Add/extend a JS test (the `ralphman/tests/board-*.test.js` pattern)
+  that mocks `api.cardEvents` to return two pages (e.g. 200 events with
+  `lastSeq: 200`, then the remainder with `lastSeq: 432`) and asserts
+  the dialog renders all 432 events.
+- Assert the loop terminates when the server returns an empty page.
+- If the pipeline transcript view is fixed too, cover it with the same
+  two-page mock pattern.
 
 ## Constraints
 
-- Do not break the scheduler's ability to move cards in/out of wip
-  during normal loop transitions — the guard is for MANUAL moves only.
-- Do not weaken existing tests.
-- Follow AGENTS.md: no goal/file numbers in comments, full suite must
-  pass before completing.
+- Client-side fix only; do not change the server's default limit
+  (200 is a reasonable page size — the bug is the client ignoring
+  pagination, not the cap being too small).
+- Do not break the live SSE append path or the seq dedupe tracker.
+- Run the JS test suite and the full Python suite before completing.
 
 ## Verification
 
-- `python -m pytest tools/test_goal_tools.py` passes.
-- Full suite passes (especially scheduler tests, if Option A).
-- Manual check: with a wip goal, `goal_move` on it returns an error and
-  the card stays in wip.
+- Open the goal dialog for goal `373b1d0629754b01a6796921fa821021`
+  (or any goal with >200 events) and confirm all iterations render with
+  their full event counts.
+- Confirm a goal with fewer than 200 events still renders correctly
+  (single page, no regression).
+- Confirm live event streaming still appends correctly while the
+  dialog is open.

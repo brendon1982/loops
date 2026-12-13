@@ -621,8 +621,13 @@ function createGoalDialogModule(deps) {
       el.goalDialogTitle.textContent = card.title || "Goal";
       renderGoalEditForm(card);
       renderGoalDetail();
-      const data = await api.cardEvents(cardId, 0);
-      renderEvents(data.events || []);
+      // Page through the whole event history: the server caps each
+      // page, so a single fetch would silently drop every event past
+      // the first page. The seq tracker dedupes any overlap with the
+      // live SSE channel.
+      const events = await api.fetchAllEvents(
+        (afterSeq) => api.cardEvents(cardId, afterSeq));
+      renderEvents(events);
       loadGoalIterations(cardId);
       setGoalTab("goal");
       shared.attachStreams();

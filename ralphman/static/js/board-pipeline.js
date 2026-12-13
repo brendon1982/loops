@@ -297,8 +297,13 @@ function createPipelineModule(deps) {
     const container = findStepTranscript(stepId);
     if (!container) return;
     try {
-      const data = await api.pipelineStepEvents(featureId, runId, stepId, 0);
-      for (const event of data.events || []) {
+      // Page through the whole transcript: the server caps each page,
+      // so a single fetch would silently drop every event past the
+      // first page. The seq tracker dedupes any overlap with the live
+      // SSE channel.
+      const events = await api.fetchAllEvents(
+        (afterSeq) => api.pipelineStepEvents(featureId, runId, stepId, afterSeq));
+      for (const event of events) {
         appendPipelineEvent(container, stepState, event);
       }
       if (!container.children.length) {
