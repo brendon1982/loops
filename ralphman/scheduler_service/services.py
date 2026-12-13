@@ -271,6 +271,10 @@ def get_log_exporter() -> log_exporter_module.LogExporter:
     replace ``paths.log_exporter`` directly.
     """
     if paths.log_exporter is None:
+        # The exporter publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
         paths.log_exporter = log_exporter_module.LogExporter(
-            paths.get_board_store(), target_root=paths.RUNS_DIR)
+            paths.get_board_store(), target_root=paths.RUNS_DIR,
+            health_bus=paths.health_bus)
     return paths.log_exporter

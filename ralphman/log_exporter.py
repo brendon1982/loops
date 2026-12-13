@@ -162,17 +162,62 @@ class LogExporter(ThreadedService):
     """
 
     def __init__(self, store, target_root: str = None,
-                 poll_interval: float = POLL_INTERVAL):
+                 poll_interval: float = POLL_INTERVAL, health_bus=None):
         super().__init__(name="ralphman-log-exporter",
-                         poll_interval=poll_interval)
+                         poll_interval=poll_interval,
+                         health_bus=health_bus)
         self.store = store
         self.target_root = target_root or DEFAULT_TARGET_ROOT
+        # Health bookkeeping: the last event seq exported and how many
+        # events the most recent pass flushed. Cheap in-memory counters
+        # read by the heartbeat payload.
+        self._last_processed_seq: int | None = None
+        self._last_pass_exported = 0
 
     # -- lifecycle ----------------------------------------------------------
 
     def _work_once(self) -> None:
         """One exporter pass: flush every pending event."""
         self.flush_once()
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload: mirror position, lag, and counters.
+
+        Cheap reads only (local SQLite); a lookup failure degrades to
+        ``None`` fields rather than breaking the pass. ``lag`` is the
+        mirror's behind-ness: the highest unexported event seq across
+        all goal databases minus the exporter's high-water mark.
+        """
+        data = {
+            "cursor": None,
+            "latest_seq": None,
+            "lag": None,
+            "last_processed_seq": self._last_processed_seq,
+            "exported_count": self._last_pass_exported,
+        }
+        try:
+            for card in self.store.list_cards():
+                goal_db = card.get("goal_db")
+                if not goal_db or not os.path.isfile(goal_db):
+                    continue
+                conn = _migrations.connect(goal_db, timeout=30)
+                try:
+                    last_seq = self._get_last_seq(conn)
+                    latest = conn.execute(
+                        "SELECT COALESCE(MAX(seq), 0) FROM events"
+                    ).fetchone()[0]
+                finally:
+                    conn.close()
+                if data["cursor"] is None or last_seq < data["cursor"]:
+                    data["cursor"] = last_seq
+                if data["latest_seq"] is None or latest > data["latest_seq"]:
+                    data["latest_seq"] = latest
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("log exporter: health data lookup failed",
+                         exc_info=True)
+        if data["cursor"] is not None and data["latest_seq"] is not None:
+            data["lag"] = max(0, data["latest_seq"] - data["cursor"])
+        return data
 
     def _on_stopped(self) -> None:
         """Final flush after the thread stops.
@@ -201,7 +246,7 @@ class LogExporter(ThreadedService):
             if not goal_db or not os.path.isfile(goal_db):
                 continue
             try:
-                exported += self._flush_goal_db(goal_db, card)
+                count = self._flush_goal_db(goal_db, card)
             except Exception:  # noqa: BLE001 - retry on the next pass
                 # The retry stays, but log so a persistently
                 # failing goal db is diagnosable.
@@ -209,7 +254,39 @@ class LogExporter(ThreadedService):
                                "will retry on the next pass",
                                goal_db, exc_info=True)
                 continue
+            exported += count
+        # Health bookkeeping: how many events this pass flushed, and
+        # the highest high-water mark across the goal databases (the
+        # last event seq exported; read by the heartbeat payload).
+        self._last_pass_exported = exported
+        if exported:
+            self._last_processed_seq = self._max_exported_seq()
         return exported
+
+    def _max_exported_seq(self) -> int | None:
+        """The highest ``exported.last_seq`` across all goal databases.
+
+        Best-effort: a lookup failure yields ``None`` (the heartbeat
+        simply reports no last-processed seq) and is logged at debug.
+        """
+        highest = None
+        try:
+            for card in self.store.list_cards():
+                goal_db = card.get("goal_db")
+                if not goal_db or not os.path.isfile(goal_db):
+                    continue
+                conn = _migrations.connect(goal_db, timeout=30)
+                try:
+                    last_seq = self._get_last_seq(conn)
+                finally:
+                    conn.close()
+                if highest is None or last_seq > highest:
+                    highest = last_seq
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("log exporter: last-processed lookup failed",
+                         exc_info=True)
+            return None
+        return highest
 
     def _flush_goal_db(self, goal_db: str, card: dict) -> int:
         """Export one goal database's pending events. Returns the count."""

@@ -1,46 +1,41 @@
-# Progress — Goal 30 (watch_dispatcher health publishing)
+# Progress — Goal 31: Health publishing for the log exporter
 
-## Status: COMPLETE
+## Done
 
-## This iteration
+- `ralphman/log_exporter.py`:
+  - `LogExporter.__init__` accepts `health_bus` and passes it to the
+    shared `ThreadedService` base (which already publishes a heartbeat
+    after every work pass — goal 28's shared-base decision).
+  - Added the per-subsystem `_health_data()` hook publishing:
+    `cursor` (lowest `exported.last_seq` across goal dbs), `latest_seq`
+    (highest `MAX(seq)` across goal dbs), `lag` (latest − cursor,
+    clamped ≥ 0), `last_processed_seq` (highest high-water mark after
+    a pass that exported), `exported_count` (per-pass count).
+  - Health lookups are best-effort: failures log at debug and degrade
+    to `None` fields; publishing never changes flush behavior.
+- `ralphman/scheduler_service/services.py`: `get_log_exporter()` now
+  builds the health aggregator lazily and wires `paths.health_bus`
+  into the exporter (same pattern as the other three consumers).
+- New test module `ralphman/tests/test_log_exporter_health.py` (9
+  tests): heartbeat keys on a work pass, empty pass, no-goal-db pass,
+  lag with a backlog, lag with a failing goal db, degraded error
+  detail, no-bus no-op, broken bus never breaks the pass, broken store
+  degrades to `None` fields. Fakes injected at every boundary
+  (`_FakeStore`, `_RecordingBus`, real goal dbs in a tempdir).
 
-Fixed the pending-count failure and landed the goal.
+## Verification
 
-### Diagnosis of the 3 failing tests
+- `python -m unittest ralphman.tests.test_log_exporter_health
+  ralphman.tests.test_log_exporter` — 27 tests OK.
+- Full parallel suite: PASS (2226 tests). One earlier run showed a
+  single failure in `test_consumer_shutdown_dispatcher` (timing-based
+  drain test, unrelated to the exporter — it never touches
+  `LogExporter`); the module passes in isolation and the full suite
+  passed on two subsequent runs.
 
-1. **`NameError: name 'watch_support' is not defined`** in
-   `_health_data` — `core.py` used `watch_support.STATUS_PENDING`
-   without importing it (the mixin modules import it from `._common`,
-   but `core.py` did not). Fixed by adding `watch_support` to the
-   `._common` import list in `core.py`.
-2. **Work-pass test expected `pending_subscriptions == 0`** but the
-   subscription stayed pending: the test published a `card_moved`
-   event without moving the card, and the default condition is
-   `any` (goal leaves `wip`) — a card created in `todo` does not
-   satisfy it. Fixed the test (not the code): move the card to
-   `done` before publishing, so the pass genuinely fires the
-   subscription.
+## Notes
 
-### Verification
-
-- `python -m unittest ralphman.tests.test_watch_dispatcher_health -v`
-  — 6 tests, all pass.
-- `python -m unittest ralphman.tests.test_watch_dispatcher
-  ralphman.tests.test_watch_dispatcher_stop` — 19 tests, pass.
-- Full suite `python run_tests_parallel.py` — 184 modules, 2217
-  tests, 0 failures. VERDICT: PASS.
-
-## Summary of the change
-
-- `ralphman/watch_dispatcher/core.py` — health publishing wired:
-  `health_bus` constructor arg passed to `ThreadedService`
-  (subsystem `watch-dispatcher`); `_last_processed_seq` /
-  `_last_pass_acked` bookkeeping; `_health_data()` returning
-  `cursor`, `latest_seq`, `lag`, `last_processed_seq`, `jobs_acked`,
-  `pending_subscriptions`, `queued_notifications` (lookup failures
-  degrade to `None`, logged at debug).
-- `ralphman/scheduler_service/services.py` — `get_watch_dispatcher()`
-  passes `health_bus=paths.health_bus` from `get_health_aggregator()`.
-- `ralphman/tests/test_watch_dispatcher_health.py` — new test module
-  (6 tests): heartbeat keys on a work pass, empty pass, pending
-  count, degraded detail, no-bus no-op, broken-bus isolation.
+- `log_exporter.py` is now 492 lines (limit 500). A mechanical split
+  (e.g. extracting the config builder) would be the natural follow-up
+  if it grows further.
+- No docs describe health publishing yet; nothing to update.
