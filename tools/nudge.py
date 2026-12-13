@@ -127,6 +127,11 @@ def tool_precedence_nudge(specs: list[dict],
             "when the file and code tools cannot do the job. It remains "
             "the right tool for tests, git, builds, and other shell "
             "operations." % number)
+        sections.append(
+            "Every run_command call must state what you are doing and "
+            "what you expect to see. If you cannot state an expected "
+            "outcome, you are about to repeat yourself — stop and "
+            "re-read the last result instead.")
 
     return "\n".join(sections)
 

@@ -73,7 +73,8 @@ Tool precedence — use the most efficient tool for the job:
 - edit_file: apply exact-match find/replace hunks to a file
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.""",
+3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
+Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
     "v2": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -89,7 +90,8 @@ Tool precedence — use the most efficient tool for the job:
 - edit_file: apply exact-match find/replace hunks to a file
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.""",
+3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
+Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
     "review": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -101,7 +103,8 @@ Tool precedence — use the most efficient tool for the job:
 - read_file: read a file, optionally by line range, with a byte cap
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.""",
+3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
+Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
     "consolidation": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -113,7 +116,8 @@ Tool precedence — use the most efficient tool for the job:
 - read_file: read a file, optionally by line range, with a byte cap
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.""",
+3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
+Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
     "chat": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -129,7 +133,8 @@ Tool precedence — use the most efficient tool for the job:
 - edit_file: apply exact-match find/replace hunks to a file
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.""",
+3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
+Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
 }
 
 
