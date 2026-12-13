@@ -91,8 +91,8 @@ def tool_precedence_nudge(specs: list[dict],
     if not code and not files and not has_run:
         return ""
 
-    sections = ["Tool precedence — use the most efficient tool for "
-                "the job:"]
+    sections = ["## Tool precedence\n\n"
+                "Use the most efficient tool for the job:"]
     number = 0
 
     if code:

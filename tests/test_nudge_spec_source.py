@@ -59,7 +59,9 @@ NUDGE_REGISTRIES = {
 #: generator must reproduce these strings exactly.
 EXPECTED_NUDGES = {
     "v1": """\
-Tool precedence — use the most efficient tool for the job:
+## Tool precedence
+
+Use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
@@ -78,7 +80,9 @@ PROTOCOL — when you call run_command, the same assistant message that carries 
 Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
 A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "v2": """\
-Tool precedence — use the most efficient tool for the job:
+## Tool precedence
+
+Use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
@@ -97,7 +101,9 @@ PROTOCOL — when you call run_command, the same assistant message that carries 
 Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
 A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "review": """\
-Tool precedence — use the most efficient tool for the job:
+## Tool precedence
+
+Use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
@@ -112,7 +118,9 @@ PROTOCOL — when you call run_command, the same assistant message that carries 
 Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
 A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "consolidation": """\
-Tool precedence — use the most efficient tool for the job:
+## Tool precedence
+
+Use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
@@ -127,7 +135,9 @@ PROTOCOL — when you call run_command, the same assistant message that carries 
 Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
 A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "chat": """\
-Tool precedence — use the most efficient tool for the job:
+## Tool precedence
+
+Use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
