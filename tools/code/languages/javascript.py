@@ -37,6 +37,7 @@ class JavaScriptPlugin(LanguagePlugin):
     """JavaScript: tree-sitter-javascript, Tree-sitter validation only."""
 
     def __init__(self):
+        self.name = "JavaScript"
         self.extension = ".js"
         self.package = "tree_sitter_javascript"
         self.language_fn = "language"
@@ -172,6 +173,13 @@ class JavaScriptPlugin(LanguagePlugin):
     def try_except_label(self) -> str:
         """JS's error-handling idiom."""
         return "try/catch"
+
+    def except_clause_description(self) -> str:
+        """One sentence describing JS's ``except_clause``."""
+        return (
+            "For JavaScript, except_clause is the catch parameter name, "
+            "e.g. 'e' (default 'e')."
+        )
 
     def supports_decorator(self) -> bool:
         """JavaScript has no decorators/attributes."""

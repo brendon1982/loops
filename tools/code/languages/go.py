@@ -46,6 +46,7 @@ class GoPlugin(LanguagePlugin):
     """Go: tree-sitter-go, Tree-sitter validation only."""
 
     def __init__(self):
+        self.name = "Go"
         self.extension = ".go"
         self.package = "tree_sitter_go"
         self.language_fn = "language"
@@ -186,6 +187,13 @@ class GoPlugin(LanguagePlugin):
     def try_except_label(self) -> str:
         """Go's error-handling idiom."""
         return "defer/recover"
+
+    def except_clause_description(self) -> str:
+        """One sentence describing Go's ``except_clause``."""
+        return (
+            "For Go, except_clause is the recovered value's name in the "
+            "defer/recover idiom, e.g. 'r' (default 'r')."
+        )
 
     def supports_decorator(self) -> bool:
         """Go has no decorators/attributes."""

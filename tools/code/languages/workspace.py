@@ -96,6 +96,18 @@ class WorkspaceLanguageRegistry:
         """Return the comma-joined list of this workspace's extensions."""
         return ", ".join(self._extensions)
 
+    def supported_languages_text(self) -> str:
+        """Return the comma-joined display names for this workspace's
+        registered extensions (same ordering as ``supported_extensions()``).
+        """
+        from tools.code.languages import plugin_for_extension
+        names = []
+        for ext in self._extensions:
+            plugin = plugin_for_extension(ext)
+            if plugin is not None and plugin.name not in names:
+                names.append(plugin.name)
+        return ", ".join(names)
+
     def missing_package_message(self, ext: str, package: str) -> str:
         """Return the actionable error for a missing language package.
 

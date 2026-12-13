@@ -1,84 +1,109 @@
-# Goal 3 — Roll out the fail-fast network guard to the remaining suites
+# Goal 11 — Language plugin metadata: `name` and description helpers
 
 ## Problem
 
-`tests/network_guard.py` exists and implements the right pattern: block
-`socket.create_connection` in `setUpModule`, restore the real function
-in `tearDownModule`, so a missed mock fails the test immediately
-instead of hanging until the harness timeout or silently hitting the
-configured API.
+The Tree-sitter code tools (`tools/code_*.py`) hardcode "Python" in their
+tool descriptions even though the plugin registry (`tools/code/languages/`)
+supports Python, JavaScript, and Go. Later goals will inject the supported
+language list into the tool descriptions dynamically, but the plugins
+currently lack the metadata needed to do that:
 
-But it is only installed in the `tests/` suite (the loop-program
-tests). The two suites that are closest to production model code have
-**no guard at all**:
-
-- `ralphman/tests/` — chat engine, classifier, consumers, coordinator,
-  scheduler, server tests. Several of these construct services whose
-  defaults reach `shared.api_client` (see the boundary-seam goal).
-- `shared/tests/` — `test_api_client.py` tests the real transport
-  module; it patches `urllib.request.urlopen` per test, but a missed
-  patch currently means a real HTTP call.
-
-Per AGENTS.md, every test module that can reach the network must
-install the guard per module (the parallel runner isolates modules
-into separate processes, so a single global tripwire cannot cover
-them). The guard implementation itself is shared, not reimplemented.
+1. **No `name` attribute.** `LanguagePlugin` has `extension`, `package`,
+   `language_fn`, `definition_types`, `kind_labels` — but no human-readable
+   language name. There is no way to render "Python, JavaScript, Go" from
+   the registry.
+2. **No per-language prose for `except_clause`.** `code_wrap_node`'s
+   description must explain that `except_clause` means different things per
+   language (Python: exception type; JS: catch parameter name; Go: recovered
+   value name). The plugins return default *values* and error messages but
+   no human-readable description of what the parameter means.
 
 ## What to do
 
-### 1. Make the guard importable from the other suites
+### 1. Add a `name` attribute to `LanguagePlugin`
 
-`tests/network_guard.py` imports `ralph` at module level (for its
-self-test class) and lives under the `tests` package. The
-`ralphman/tests/` suite runs with `ralphman/` as the discovery root
-and is not an importable package in the same way, and `shared/tests/`
-is a separate tree. Options, in order of preference:
+In `tools/code/languages/base.py`, add a `name: str` class attribute to the
+`LanguagePlugin` protocol (document it in the module docstring's Attributes
+section, same style as `extension`/`package`).
 
-- Move (or copy) the guard into a location both suites can import
-  without dragging in `ralph` — e.g. a small `network_guard.py` at the
-  repository root or under `shared/`, with the `ralph`-dependent
-  self-test (`NetworkGuardTests`) staying in `tests/` or moving with
-  it. Keep exactly one implementation of the blocking function; the
-  per-module requirement is about *installation*, not duplication.
-- Whichever location is chosen, `tests/network_guard.py` must keep
-  working for the existing `tests/` modules (they import
-  `setUpModule`/`tearDownModule` from it) — re-export if needed.
+Set it in each plugin's `__init__`:
+- `tools/code/languages/python.py` → `self.name = "Python"`
+- `tools/code/languages/javascript.py` → `self.name = "JavaScript"`
+- `tools/code/languages/go.py` → `self.name = "Go"`
 
-### 2. Install the guard in every test module that can reach the network
+### 2. Add `supported_languages_text()` helpers
 
-Add `from <guard> import setUpModule, tearDownModule` (or the local
-equivalent) to each test module in `ralphman/tests/` and
-`shared/tests/` that can reach the network — in practice, every module
-that imports or constructs anything touching `shared.api_client`,
-`chat_engine`, `chat_classifier`, `agent.runner`, `loop.engine`, or
-the HTTP-server test helpers. Modules that are provably offline (pure
-string/format tests, JS-only helpers) do not need it.
+In `tools/code/languages/__init__.py`, add a module-level function:
 
-Be careful with the HTTP-server test modules (`test_events_api.py`,
-`test_coordinator_api.py`, `test_chat_endpoints_*`, `test_board_api_*`,
-`test_features_api.py`, `test_pipeline_api.py`, `test_server_static.py`,
-`test_board_sse.py`): they make **loopback** requests to their own
-`ThreadingHTTPServer`. The guard blocks `socket.create_connection`,
-which loopback connections also use — so either exempt loopback in the
-guard (block only non-loopback addresses) or do not install the guard
-in modules that legitimately serve loopback HTTP. Decide deliberately
-and document the choice in the guard's docstring; the goal is to block
-*egress to the configured API*, not to break the in-process test
-servers.
+```python
+def supported_languages_text() -> str:
+    """Return the comma-joined display names of all registered languages.
 
-### 3. Verify
+    Example: "Python, JavaScript, Go" (order follows the PLUGINS dict
+    insertion order, which is the explicit list in this module).
+    """
+```
 
-- Narrowest first: run a sample of guarded modules in each suite.
-- Then the full suite (`python run_tests.py`) — green, test count
-  unchanged. No test may be deleted, skipped, or weakened.
-- Sanity-check the guard actually fires: temporarily point a fake at a
-  real connection in a scratch test and confirm the fast failure.
+It should iterate `PLUGINS.values()`, collect `plugin.name`, deduplicate
+while preserving order, and join with `", "`.
 
-## Acceptance criteria
+Also add a method on `WorkspaceLanguageRegistry` in
+`tools/code/languages/workspace.py`:
 
-- Exactly one implementation of the blocking function; installed
-  per-module in every `ralphman/tests/` and `shared/tests/` module
-  that can reach the network.
-- Loopback-serving test modules either keep working or are explicitly
-  exempted, with the rationale documented.
-- Full suite green, test count unchanged.
+```python
+def supported_languages_text(self) -> str:
+    """Return the comma-joined display names for this workspace's
+    registered extensions (same ordering as supported_extensions())."""
+```
+
+This mirrors the existing `supported_extensions_text()` pattern.
+
+### 3. Add `except_clause_description()` to the plugin protocol
+
+In `tools/code/languages/base.py`, add a method to `LanguagePlugin`:
+
+```python
+def except_clause_description(self) -> str:
+    """Return one sentence describing what 'except_clause' means for
+    this language, for use in tool descriptions.
+
+    Python: "an exception type, e.g. 'ValueError' (default 'Exception')"
+    JavaScript: "the catch parameter name, e.g. 'e' (default 'e')"
+    Go: "the recovered value's name, e.g. 'r' (default 'r')"
+    """
+```
+
+Implement it in each plugin with a concise, accurate sentence. Check the
+existing `default_except_clause()` and `empty_except_clause_message()`
+implementations in each plugin for the exact default values and wording
+conventions, and keep the new method consistent with them.
+
+Document the new method in the module docstring's Methods section.
+
+### 4. Tests
+
+Add tests (in the existing code-tools test files or a new
+`tests/test_code_tools_plugin_metadata.py`):
+
+- Each plugin's `name` is the expected string.
+- `supported_languages_text()` returns "Python, JavaScript, Go" (or the
+  actual order from PLUGINS).
+- `WorkspaceLanguageRegistry.supported_languages_text()` returns the right
+  subset when the workspace restricts extensions.
+- Each plugin's `except_clause_description()` is a non-empty string
+  mentioning the language's idiom.
+
+## Constraints
+
+- Pure addition: no existing behavior changes. All existing tests must
+  pass unchanged.
+- Follow AGENTS.md: no goal/file numbers in comments, no new file over
+  500 lines, run the full test suite before completing.
+- Do NOT modify any tool descriptions yet — that is a later goal. This
+  goal only adds the metadata the later goal will consume.
+
+## Verification
+
+- `python run_tests.py` (full suite) passes.
+- `python -c "from tools.code.languages import supported_languages_text; print(supported_languages_text())"`
+  prints the three language names.

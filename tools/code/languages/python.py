@@ -34,6 +34,7 @@ class PythonPlugin(LanguagePlugin):
     """Python: tree-sitter-python plus stdlib ``ast`` validation."""
 
     def __init__(self):
+        self.name = "Python"
         self.extension = ".py"
         self.package = "tree_sitter_python"
         self.language_fn = "language"
@@ -152,6 +153,13 @@ class PythonPlugin(LanguagePlugin):
     def try_except_label(self) -> str:
         """Python's error-handling idiom."""
         return "try/except"
+
+    def except_clause_description(self) -> str:
+        """One sentence describing Python's ``except_clause``."""
+        return (
+            "For Python, except_clause is an exception type, e.g. "
+            "'ValueError' (default 'Exception')."
+        )
 
     def supports_decorator(self) -> bool:
         """Python has decorators."""

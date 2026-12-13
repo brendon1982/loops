@@ -42,6 +42,19 @@ def supported_extensions() -> list:
     return sorted(PLUGINS)
 
 
+def supported_languages_text() -> str:
+    """Return the comma-joined display names of all registered languages.
+
+    Example: "Python, JavaScript, Go" (order follows the PLUGINS dict
+    insertion order, which is the explicit list in this module).
+    """
+    seen = []
+    for plugin in PLUGINS.values():
+        if plugin.name not in seen:
+            seen.append(plugin.name)
+    return ", ".join(seen)
+
+
 __all__ = [
     "GO",
     "JAVASCRIPT",
@@ -53,4 +66,5 @@ __all__ = [
     "plugin_for_extension",
     "plugin_for_path",
     "supported_extensions",
+    "supported_languages_text",
 ]

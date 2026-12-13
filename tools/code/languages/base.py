@@ -10,6 +10,8 @@ instantiation failure at import time.
 
 Attributes
 ----------
+``name``
+    Human-readable language name, e.g. ``"Python"``.
 ``extension``
     File extension including the dot, e.g. ``".py"``.
 ``package``
@@ -55,6 +57,9 @@ Methods
 ``try_except_label()``
     The idiom name used in the tool's summary line (``"try/except"``
     or ``"try/catch"``).
+``except_clause_description()``
+    One sentence describing what ``except_clause`` means for this
+    language, for use in tool descriptions.
 """
 
 
@@ -65,6 +70,8 @@ class LanguagePlugin:
     the methods below. See the module docstring for the full protocol.
     """
 
+    #: Human-readable language name, e.g. ``"Python"``.
+    name: str
     #: File extension including the dot, e.g. ``".py"``.
     extension: str
     #: Importable language package, e.g. ``"tree_sitter_python"``.
@@ -153,4 +160,16 @@ class LanguagePlugin:
         ``try/catch``) used in the tool's summary line."""
         raise NotImplementedError(
             f"{type(self).__name__} does not implement try_except_label()."
+        )
+
+    def except_clause_description(self) -> str:
+        """Return one sentence describing what ``except_clause`` means
+        for this language, for use in tool descriptions.
+
+        Python: an exception type; JavaScript: the catch parameter
+        name; Go: the recovered value's name.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement "
+            f"except_clause_description()."
         )
