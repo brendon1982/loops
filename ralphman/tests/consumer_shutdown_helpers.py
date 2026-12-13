@@ -115,6 +115,7 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         # The resume entry point is injected as a fake: every
         # call is recorded; no engine, no network.
         self.resume_calls = []
+        self.classify_calls = []
         self.resume_lock = threading.Lock()
 
         def fake_resume(chat_id):
@@ -138,8 +139,17 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
             refresh_interval=0.02)
         self.consumer = PipelineConsumer(
             self.coordinator, event_log=self.log, poll_interval=0.02)
+        # The classification seam is injected as a fake: a stray
+        # ``chat.classify`` row must never reach the real HTTP client.
+        # The default delegates to the classifier, which resolves its
+        # own ``_test_chat_fn`` seam — tests that need to observe or
+        # block the model call replace ``self.classify_fn`` (the
+        # consumer resolves it per attempt, like the classifier does).
+        self.classify_fn = self._default_classify_fn
         self.chat_consumer = chat_consumer.ChatConsumer(
-            self.chat_store, event_log=self.log, poll_interval=0.02)
+            self.chat_store, event_log=self.log,
+            classify_fn=self._classify,
+            settings_fn=lambda: {}, poll_interval=0.02)
 
     def tearDown(self):
         # Never leave a consumer thread or a set shutdown flag behind.
@@ -159,6 +169,16 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     # -- helpers -----------------------------------------------------------
+
+    def _default_classify_fn(self, store, chat_id, settings):
+        """The base's inert classification fake: record, succeed."""
+        with self.resume_lock:
+            self.classify_calls.append(chat_id)
+        return True
+
+    def _classify(self, store, chat_id, settings):
+        """Resolve ``self.classify_fn`` per attempt (test seam)."""
+        return bool(self.classify_fn(store, chat_id, settings))
 
     def _fake_runner(self):
         """A no-op agent runner (the pipeline-cancel test overrides it)."""

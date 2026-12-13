@@ -281,7 +281,9 @@ class ConsumerCrashTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_chat_consumer_crash_is_logged_with_subsystem_name(self):
         consumer = chat_consumer.ChatConsumer(
-            self.chat_store, event_log=self.log, poll_interval=0.01)
+            self.chat_store, event_log=self.log,
+            classify_fn=lambda store, chat_id, settings: True,
+            poll_interval=0.01)
         passes = []
 
         def boom():
@@ -327,6 +329,18 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
 
     template_journal_mode = None
 
+    @staticmethod
+    def _forbidden_runner(*args, **kwargs):
+        """The runner must never fire in these tests; fail loudly if it does.
+
+        The tests' intent is crash-logging of the coordinator loop, not
+        the runner's behavior — a call here means the loop reached a
+        reviewable feature it should not have, and a real model call
+        must never be the fallback.
+        """
+        raise AssertionError(
+            "the agent runner must not be called in crash-logging tests")
+
     def setUp(self):
         super().setUp()
         self.log = events_log.EventLog(self.board_path)
@@ -345,7 +359,8 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
             raise RuntimeError("refresh exploded")
 
         coordinator = Coordinator(
-            self.store, agent_runner=None, settings_provider=lambda: {},
+            self.store, agent_runner=self._forbidden_runner,
+            settings_provider=lambda: {},
             board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.01)
         coordinator.refresh_attention = boom
@@ -363,7 +378,8 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
     def test_base_exception_kills_thread_with_critical_record(self):
         from coordinator import Coordinator
         coordinator = Coordinator(
-            self.store, agent_runner=None, settings_provider=lambda: {},
+            self.store, agent_runner=self._forbidden_runner,
+            settings_provider=lambda: {},
             board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.01)
 

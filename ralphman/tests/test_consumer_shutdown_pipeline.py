@@ -26,7 +26,6 @@ import events_log  # noqa: E402
 
 from consumer_shutdown_helpers import (  # noqa: E402
     ConsumerShutdownTestBase,
-    chat_consumer_classifier,
 )
 
 from ralphman.agent.runner import run_agent  # noqa: E402
@@ -159,14 +158,16 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
         self.chat_store.add_message(chat_id, "user", "hello there")
         gate = threading.Event()
         entered = threading.Event()
-        orig_classify_fn = chat_consumer_classifier._test_chat_fn
 
-        def blocking_chat(base_url, api_key, model, messages, **kwargs):
+        def blocking_classify(store, chat_id, settings):
             entered.set()
             gate.wait(5.0)
-            return {"content": "Hello There"}
+            return True
 
-        chat_consumer_classifier._test_chat_fn = blocking_chat
+        # The base's classification seam is injected as a blocking fake:
+        # the model call is never reached, and the test can observe the
+        # in-flight job directly.
+        self.classify_fn = blocking_classify
         try:
             self.chat_consumer.start()
             self.assertTrue(self.wait_for(
@@ -185,7 +186,6 @@ class ClassificationDrainTest(ConsumerShutdownTestBase):
             self.chat_consumer.stop(timeout=0.2)
             self.assertLess(time.monotonic() - started, 2.0)
         finally:
-            chat_consumer_classifier._test_chat_fn = orig_classify_fn
             gate.set()
             # The abandoned daemon thread finishes on its own.
             self.assertTrue(self.wait_for(

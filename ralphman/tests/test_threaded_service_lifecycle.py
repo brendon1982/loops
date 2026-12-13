@@ -96,7 +96,9 @@ class AbandonmentTest(BoardTemplateMixin, unittest.TestCase):
             return 0
 
         consumer = chat_consumer.ChatConsumer(
-            self.chat_store, event_log=self.log, poll_interval=0.01)
+            self.chat_store, event_log=self.log,
+            classify_fn=lambda store, chat_id, settings: True,
+            poll_interval=0.01)
         consumer.consume_once = blocking_consume_once
         consumer.start()
         self.assertTrue(entered.wait(timeout=5),
@@ -124,7 +126,9 @@ class AbandonmentTest(BoardTemplateMixin, unittest.TestCase):
         # The well-behaved path: the thread observes the stop event and
         # exits within the grace period — no abandonment message.
         consumer = chat_consumer.ChatConsumer(
-            self.chat_store, event_log=self.log, poll_interval=0.01)
+            self.chat_store, event_log=self.log,
+            classify_fn=lambda store, chat_id, settings: True,
+            poll_interval=0.01)
         consumer.start()
         self.assertTrue(_wait_until(lambda: consumer.is_running))
         stderr = io.StringIO()
@@ -155,7 +159,9 @@ class LifecycleSequenceTest(BoardTemplateMixin, unittest.TestCase):
         """Build one instance of every shared-machinery service."""
         return [
             ("chat-consumer", chat_consumer.ChatConsumer(
-                self.chat_store, event_log=self.log, poll_interval=0.01)),
+                self.chat_store, event_log=self.log,
+                classify_fn=lambda store, chat_id, settings: True,
+                poll_interval=0.01)),
             ("pipeline-consumer", pipeline_consumer.PipelineConsumer(
                 None, event_log=self.log, poll_interval=0.01)),
             ("log-exporter", log_exporter.LogExporter(
