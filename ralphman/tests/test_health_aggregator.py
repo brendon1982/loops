@@ -69,6 +69,18 @@ class LatestReportTests(unittest.TestCase):
         self.assertEqual(subs["a"]["data"], {"n": 3})
         self.assertEqual(subs["b"]["status"], "degraded")
 
+    def test_snapshot_carries_stale_threshold(self):
+        # Each view carries the effective threshold so a frontend can
+        # show how much headroom remains before the subsystem is flagged.
+        bus, agg = build(stale_after=10.0,
+                         stale_thresholds={"long-pass": 60.0})
+        bus.publish(HealthReport("short", "healthy", 1.0))
+        bus.publish(HealthReport("long-pass", "healthy", 1.0))
+        self.assertTrue(wait_for(lambda: len(agg.snapshot()["subsystems"]) == 2))
+        subs = agg.snapshot()["subsystems"]
+        self.assertEqual(subs["short"]["stale_threshold"], 10.0)
+        self.assertEqual(subs["long-pass"]["stale_threshold"], 60.0)
+
     def test_arbitrary_data_keys_survive(self):
         bus, agg = build()
         payload = {"cursor": 17, "nested": {"counts": [1, 2]}, "flag": True}
@@ -208,8 +220,8 @@ class ThreadSafetyTests(unittest.TestCase):
                     for view in snap["subsystems"].values():
                         # Every view must be internally consistent.
                         assert set(view) == {"status", "published_at",
-                                             "stale", "effective_status",
-                                             "data"}
+                                             "stale_threshold", "stale",
+                                             "effective_status", "data"}
             except Exception as exc:  # pragma: no cover - failure path
                 errors.append(exc)
 

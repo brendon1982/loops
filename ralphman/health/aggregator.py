@@ -119,6 +119,7 @@ class HealthAggregator:
                 "<name>": {
                   "status": "<reported status>",
                   "published_at": <unix seconds>,
+                  "stale_threshold": <seconds>,
                   "stale": <bool>,
                   "effective_status": "<reported or 'wedged' if stale>",
                   "data": {...arbitrary payload...},
@@ -126,6 +127,10 @@ class HealthAggregator:
                 ...
               },
             }
+
+        Each view also carries the effective ``stale_threshold`` (seconds)
+        so a frontend can show how much headroom remains before the
+        subsystem would be flagged.
 
         A subsystem whose last publish is older than its staleness
         threshold gets ``stale: True`` and ``effective_status:
@@ -147,6 +152,7 @@ class HealthAggregator:
             subsystems[name] = {
                 "status": report.status,
                 "published_at": report.published_at,
+                "stale_threshold": threshold,
                 "stale": stale,
                 "effective_status": effective,
                 "data": report.data,

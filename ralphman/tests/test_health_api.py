@@ -100,6 +100,7 @@ class HealthApiTest(unittest.TestCase):
         self.assertEqual(subs["chat-consumer"]["status"], "healthy")
         self.assertEqual(subs["chat-consumer"]["published_at"], 100.0)
         self.assertFalse(subs["chat-consumer"]["stale"])
+        self.assertEqual(subs["chat-consumer"]["stale_threshold"], 120.0)
         self.assertEqual(subs["chat-consumer"]["effective_status"], "healthy")
 
     def test_arbitrary_data_keys_rendered_generically(self):
@@ -125,6 +126,7 @@ class HealthApiTest(unittest.TestCase):
         self.assertEqual(body["status"], "wedged")
         view = body["subsystems"]["consumer"]
         self.assertTrue(view["stale"])
+        self.assertEqual(view["stale_threshold"], 10.0)
         self.assertEqual(view["effective_status"], "wedged")
 
     # -- empty / absent aggregator -------------------------------------------

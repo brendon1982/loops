@@ -36,6 +36,24 @@ function formatAgo(epochSeconds, nowSeconds) {
   return Math.floor(hours / 24) + "d ago";
 }
 
+// "22:14:07" (local wall-clock time) from a unix-seconds timestamp, so
+// the operator can correlate the heartbeat with other logs. Null-safe:
+// a missing timestamp renders as "".
+function formatClock(epochSeconds) {
+  if (!epochSeconds) return "";
+  const d = new Date(epochSeconds * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+
+// The staleness threshold as display text: whole seconds render bare
+// ("120s"), fractional ones keep one decimal ("0.5s"). Null-safe.
+function formatThreshold(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  const rounded = Math.round(seconds * 10) / 10;
+  return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + "s";
+}
+
 // One data value as display text: objects/arrays are pretty-printed,
 // everything else is stringified.
 function healthDataText(value) {
@@ -110,20 +128,30 @@ function createHealthViewModule(deps) {
     }
   }
 
-  // One subsystem row: name, status badge, last publish time (relative,
-  // with the staleness flag surfaced) and the arbitrary data payload as
-  // a key/value list.
+  // One subsystem row: name, status badge, the prominent last-publish
+  // time (relative + absolute + staleness headroom, with the staleness
+  // flag surfaced) and the arbitrary data payload as a key/value list.
   function buildSubsystemRow(name, report) {
     const info = report || {};
     const status = info.effective_status || info.status || "unknown";
     const stale = Boolean(info.stale);
     const now = Date.now() / 1000;
-    const published = h("span", {
-      class: "meta health-row-published",
-      text: formatAgo(info.published_at, now),
-    });
+    // The relative time is the primary freshness signal; the absolute
+    // clock time and the staleness threshold are secondary context.
+    const published = h("span", { class: "health-row-published" },
+      h("span", { class: "health-row-ago", text: formatAgo(info.published_at, now) }));
+    const clock = formatClock(info.published_at);
+    if (clock) {
+      published.appendChild(h("span", { class: "meta health-row-clock", text: clock }));
+    }
+    const threshold = formatThreshold(info.stale_threshold);
+    if (threshold) {
+      published.appendChild(h("span", {
+        class: "meta health-row-threshold", text: "threshold " + threshold,
+      }));
+    }
     if (stale) {
-      published.appendChild(h("span", { class: "health-row-stale", text: " (stale)" }));
+      published.appendChild(h("span", { class: "health-row-stale", text: "(stale)" }));
     }
     const summary = h("div", { class: "health-row-summary" },
       h("span", { class: "health-row-name", text: name }),

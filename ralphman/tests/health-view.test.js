@@ -27,6 +27,7 @@ function healthFixture(overrides) {
       "watch-dispatcher": {
         status: "healthy",
         published_at: 4997,
+        stale_threshold: 120,
         stale: false,
         effective_status: "healthy",
         data: { queue_depth: 3, last_run: "ok" },
@@ -34,6 +35,7 @@ function healthFixture(overrides) {
       "chat-consumer": {
         status: "degraded",
         published_at: 4990,
+        stale_threshold: 120,
         stale: false,
         effective_status: "degraded",
         data: { backlog: 12 },
@@ -230,13 +232,63 @@ describe("Health screen", () => {
     expect(values[1]).toContain('"nested":true');
   });
 
-  it("shows the last publish time relative to now", async () => {
+  it("shows the last publish time relative to now, prominently", async () => {
     setup();
     await mod.refresh();
     const published = rows()[0].querySelectorAll(".health-row-published")[0];
     // published_at 4997 vs the fixture's clock: the exact string depends
     // on the wall clock, so assert the shape instead.
-    expect(published.textContent).toMatch(/^\d+[smhd] ago$|^never$/);
+    const ago = published.querySelectorAll(".health-row-ago")[0];
+    expect(ago.textContent).toMatch(/^\d+[smhd] ago$|^never$/);
+    // Prominence: the relative time is its own emphasized element, not
+    // a muted footnote (the container no longer carries the muted class).
+    expect(published.hasClass("meta")).toBeFalsy();
+    expect(ago.hasClass("meta")).toBeFalsy();
+  });
+
+  it("shows the absolute clock time alongside the relative time", async () => {
+    setup();
+    await mod.refresh();
+    const clock = rows()[0].querySelectorAll(".health-row-clock")[0];
+    expect(clock).toBeTruthy();
+    expect(clock.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+  });
+
+  it("shows the staleness threshold when the snapshot carries it", async () => {
+    setup();
+    await mod.refresh();
+    const threshold = rows()[0].querySelectorAll(".health-row-threshold")[0];
+    expect(threshold.textContent).toBe("threshold 120s");
+  });
+
+  it("omits the threshold context when the snapshot has none", async () => {
+    setup(healthFixture({
+      subsystems: {
+        "legacy": { status: "healthy", published_at: 4999,
+                    stale: false, effective_status: "healthy", data: {} },
+      },
+    }));
+    await mod.refresh();
+    expect(rows()[0].querySelectorAll(".health-row-threshold").length).toBe(0);
+    expect(rows()[0].querySelectorAll(".health-row-clock").length).toBe(1);
+  });
+
+  it("a subsystem that never published renders a prominent 'never'", async () => {
+    setup(healthFixture({
+      subsystems: {
+        "silent": { status: "healthy", published_at: null,
+                    stale_threshold: 120, stale: false,
+                    effective_status: "healthy", data: {} },
+      },
+    }));
+    await mod.refresh();
+    const row = rows()[0];
+    const ago = row.querySelectorAll(".health-row-ago")[0];
+    expect(ago.textContent).toBe("never");
+    // Prominent, not a tiny muted word: no muted class on the element.
+    expect(ago.hasClass("meta")).toBeFalsy();
+    // No absolute time to correlate with.
+    expect(row.querySelectorAll(".health-row-clock").length).toBe(0);
   });
 
   it("a stale subsystem is visually distinct even when healthy", async () => {
@@ -246,6 +298,7 @@ describe("Health screen", () => {
         "silent-publisher": {
           status: "healthy",
           published_at: 1000,
+          stale_threshold: 120,
           stale: true,
           effective_status: "wedged",
           data: {},

@@ -1,19 +1,33 @@
-# Progress — Goal 36: Verify test_coordinator_scheduling determinism under load
+# Progress — Goal 37: Surface last-published timestamp on the health screen
 
-## Status: COMPLETE
+## Done
 
-## Verification results
+- **Backend**: `HealthAggregator.snapshot()` now includes
+  `stale_threshold` (effective seconds) per subsystem view, alongside
+  `published_at` and `stale`. Staleness logic and thresholds unchanged.
+- **Frontend** (`ralphman/static/js/health-view.js`):
+  - Relative time ("3s ago" / "never") is now its own emphasized element
+    (`.health-row-ago`, bold, no longer a muted footnote).
+  - Absolute local clock time ("22:14:07") shown next to it when
+    `published_at` exists (`.health-row-clock`).
+  - Staleness headroom shown as "threshold 120s" when the snapshot
+    carries `stale_threshold` (`.health-row-threshold`); omitted
+    gracefully for older payloads.
+  - Stale flag "(stale)" still rendered in warn color, now bold.
+- **CSS** (`ralphman/static/css/lists.css`): `.health-row-published` is
+  an inline-flex group; `.health-row-ago` bold; clock/threshold muted
+  small; `.health-row-stale` warn + bold.
+- **Tests**:
+  - `test_health_aggregator.py`: new `test_snapshot_carries_stale_threshold`;
+    thread-safety key-set assertion updated for the new field.
+  - `test_health_api.py`: threshold asserted in fresh and stale cases.
+  - `health-view.test.js`: prominence assertion, absolute clock time,
+    threshold shown/omitted, prominent "never" for a subsystem with no
+    publish; stale-distinct test kept.
 
-1. **Module run 20x in a row** — `python -m unittest ralphman.tests.test_coordinator_scheduling`
-   run 20 consecutive times: **20/20 OK** (~56s total).
-2. **Full suite 3x** — `python run_tests.py` run 3 times: **3/3 PASS**
-   (188 modules, 2254 tests, 0 failures each run; js: 20 files, 0 failed).
-   No failures in `test_coordinator_scheduling` in any run.
-3. **CPU contention stress** — 3 busy-loop Python processes running
-   concurrently while the module was run 5 times: **5/5 OK**. The race
-   window is closed under stress.
+## Verification
 
-## Conclusion
-
-The Goal 35 fix (atomic failure lifecycle + event-driven test gate,
-commit 3bd5150) holds under load. The intermittent race is resolved.
+- `node ralphman/tests/health-view.test.js` — 22 passed.
+- `python -m unittest ralphman.tests.test_health_aggregator ralphman.tests.test_health_api` — OK.
+- Full suite (`python run_tests.py`): VERDICT PASS — 188 modules / 2255
+  Python tests, 20 JS files, 0 failures.

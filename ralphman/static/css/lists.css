@@ -104,7 +104,10 @@
 
 /* Health screen rows: a summary line (name, status badge, last publish
    time) plus the subsystem's arbitrary data payload as a key/value
-   list. The stale flag is rendered inline after the publish time. */
+   list. The publish time is prominent (it is the primary freshness
+   signal): relative time first, then the absolute clock time and the
+   staleness threshold as muted context. The stale flag is rendered
+   inline after them. */
 .health-row-summary {
   display: flex;
   align-items: baseline;
@@ -113,8 +116,16 @@
 }
 
 .health-row-name { font-weight: 600; white-space: nowrap; }
-.health-row-published { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
-.health-row-stale { color: var(--warn); }
+.health-row-published {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+.health-row-ago { font-weight: 600; }
+.health-row-clock { font-size: 0.75rem; }
+.health-row-threshold { font-size: 0.75rem; }
+.health-row-stale { color: var(--warn); font-weight: 600; }
 
 .health-row-data {
   margin: 0.25rem 0 0;
