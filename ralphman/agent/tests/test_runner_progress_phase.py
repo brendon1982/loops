@@ -70,6 +70,8 @@ class TestProgressPhase(RunnerTestBase):
         # phase), not at step 4 inside it.
         self.assertEqual(result.status, "complete")
         self.assertEqual(result.iterations, 2)
+        # ``AgentResult.steps`` is the run-wide total (iteration 1 spent
+        # 5 steps, iteration 2 spent 1).
         self.assertEqual(result.steps, 6)
 
         # The phase event fired exactly once, at step 4.

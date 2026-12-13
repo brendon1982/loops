@@ -29,6 +29,16 @@ class _RunState:
     shell: list[str]
     shell_kind: str
     shell_label: str
+    #: Steps taken in the *current* iteration. Reset at the start of
+    #: every iteration (see :func:`ralphman.loop.engine.run_loop`) so
+    #: ``iteration_finish`` records a per-iteration count, matching the
+    #: per-iteration ``step`` numbering in the events table and the UI's
+    #: per-iteration display.
+    iteration_steps: int = 0
+    #: Steps taken across the whole run: the sum of every iteration's
+    #: ``iteration_steps``. Kept for run-level reporting; the per-iteration
+    #: count recorded by ``iteration_finish`` comes from
+    #: ``iteration_steps``.
     steps: int = 0
     #: Per-iteration token total: the sum of ``completion_tokens``
     #: across every model call in the current iteration whose usage was

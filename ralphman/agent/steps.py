@@ -92,6 +92,7 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
     for step in range(1, state.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
+        state.iteration_steps += 1
         state.steps += 1
 
         if step > work_steps and not progress_phase:

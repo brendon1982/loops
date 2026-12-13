@@ -86,6 +86,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     for step in range(1, settings.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
+        state.iteration_steps += 1
         state.steps += 1
 
         if step > work_steps and not progress_phase:

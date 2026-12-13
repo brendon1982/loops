@@ -88,6 +88,14 @@ class _AgentState:
     shell_label: str
     max_iterations: int
     max_steps: int
+    #: Steps taken in the *current* iteration. Reset at the start of
+    #: every iteration (see :func:`ralphman.agent.runner.run_agent`) so
+    #: ``iteration_finish`` records a per-iteration count, matching the
+    #: per-iteration ``step`` numbering in the events table.
+    iteration_steps: int = 0
+    #: Steps taken across the whole run: the sum of every iteration's
+    #: ``iteration_steps``. Reported as ``AgentResult.steps`` (the
+    #: pipeline step row's step count); never reset between iterations.
     steps: int = 0
     #: Running token total across every model call in the run: summed
     #: completion tokens only; ``None`` until the
@@ -271,6 +279,10 @@ def run_agent(
     try:
         while iteration < state.max_iterations:
             iteration += 1
+            # Per-iteration step count: the count recorded for the
+            # iteration is that iteration's own steps, not the run-wide
+            # total (the events table numbers steps per iteration too).
+            state.iteration_steps = 0
             state.sink.iteration_start(iteration, state.now())
             state.emit(iteration, "iteration_start", None, {
                 "model": model or settings.model,
@@ -301,12 +313,14 @@ def run_agent(
             # if the iteration happened to finish in the same moment.
             if state.cancelled() or status == "stopped":
                 state.sink.iteration_finish(
-                    iteration, "stopped", state.now(), steps=state.steps,
+                    iteration, "stopped", state.now(),
+                    steps=state.iteration_steps,
                 )
                 return _stopped(state, iteration)
 
             state.sink.iteration_finish(
-                iteration, status, state.now(), steps=state.steps,
+                iteration, status, state.now(),
+                steps=state.iteration_steps,
             )
 
             if status == "complete":

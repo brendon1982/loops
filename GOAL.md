@@ -1,110 +1,98 @@
-# Goal 23 — Fix goal dialog event pagination (only first 200 events shown)
+# Goal 24 — Fix iterations.steps storing a cumulative total instead of per-iteration count
 
 ## Problem
 
-The goal dialog's Events tab silently drops all events beyond the first
-200. For any goal whose loop produced more than 200 events, the dialog
-shows a truncated history: later iterations appear empty or partially
-filled, with no indication that data is missing.
+The goal DB's `iterations` table stores a **running total** of steps
+across the whole goal run in the `steps` column, instead of the number
+of steps taken in that iteration. The UI displays this per-iteration,
+so the step counts shown for iteration 2+ are wrong (they include all
+prior iterations' steps).
 
-Confirmed against goal `373b1d0629754b01a6796921fa821021` ("Review
-test_coordinator_scheduling and identify the race"):
+Confirmed against goal `373b1d0629754b01a6796921fa821021`:
 
-- The goal DB holds 432 events (seq 1-432): iteration 1 = seq 1-162,
-  iteration 2 = seq 163-327, iteration 3 = seq 328-432.
-- `GET /api/board/cards/<id>/events?after_seq=0` returns only 200
-  events (seq 1-200) with `lastSeq: 200`.
-- The UI therefore shows iteration 1 complete, iteration 2 truncated
-  (38 of 165 events), and iteration 3 entirely missing.
+| Iteration | Per-iteration steps (from events) | `iterations.steps` in DB | Cumulative check |
+|---|---|---|---|
+| 1 | 47 | 47 | 47 (matches) |
+| 2 | 44 | 91 | 47 + 44 = 91 |
+| 3 | 27 | 118 | 91 + 27 = 118 |
+
+The events table resets `step` to 1 each iteration (per-iteration), but
+`iterations.steps` accumulates. Summing the UI's per-iteration step
+counts therefore does not line up with the displayed totals.
 
 ## Root cause
 
-The server endpoint is correctly paginated, but the client never pages:
+The step counter is run-wide and never reset between iterations:
 
-1. `ralphman/board_api/cards.py` — `card_events(card_id, after_seq=0,
-   limit=200)`: hard default cap of 200 events per request. Returns
-   `lastSeq` so a client can page. This part is fine.
-2. `ralphman/static/js/api.js` — `cardEvents(id, afterSeq)`: passes
-   `after_seq` but never passes `limit`, so the server default of 200
-   always applies.
-3. `ralphman/static/js/board-goal-dialog.js` — the `open()` path does:
-   ```js
-   const data = await api.cardEvents(cardId, 0);
-   renderEvents(data.events || []);
-   ```
-   One fetch from seq 0, render whatever comes back. No loop, no
-   pagination. Events beyond seq 200 are silently dropped.
-4. Live updates are fine: the SSE `card_event` subscription
-   (`ralphman/static/js/board.js`, the `stream.subscribe("card_event", ...)`
-   handler) calls `goalDialog.appendEvent(event)` for newly arriving
-   events. But that only covers events that arrive while the dialog is
-   open — it never backfills the historical gap.
+1. `ralphman/loop/state.py` — `_RunState.steps: int = 0` is initialized
+   once when the run state is created.
+2. `ralphman/loop/steps.py` — inside the per-iteration step loop, every
+   step does `state.steps += 1`, incrementing the shared run-wide
+   counter. (The loop variable `step` from
+   `for step in range(1, max_steps + 1)` resets each iteration, but
+   `state.steps` does not.)
+3. `ralphman/loop/engine.py` — at iteration end, the engine calls
+   `iteration_finish(..., steps=state.steps, ...)`, passing the
+   **cumulative** total.
+4. `ralphman/loop/sinks.py` — `SqliteEventSink.iteration_finish` just
+   stores whatever value it is given (INSERT OR REPLACE / UPDATE with
+   COALESCE); it does not accumulate. The accumulation happens in the
+   caller.
+5. `ralphman/agent/runner.py` — the agent runner has the same pattern
+   (passes `state.steps` to its iteration-finish sink). Check whether
+   it shares the same state object or has its own counter, and fix
+   both if both are affected.
 
-The dedupe infrastructure already anticipates paging: `renderEvents`
-seeds `state.seqTracker` with the replayed seqs and the comment notes
-"the SSE channel and the paged replay can overlap." The initial-load
-loop was simply never written.
+Note: `state.iteration_tokens` IS reset per iteration (in
+`ralphman/loop/engine.py`, alongside the iteration setup), which shows
+the per-iteration reset pattern already exists — `state.steps` was
+simply missed.
 
 ## Fix
 
-Make the goal dialog's initial load page through all events until the
-server returns an empty page (or `lastSeq` stops advancing). For
-example, in `board-goal-dialog.js` `open()`:
+Reset `state.steps = 0` at the start of each iteration, next to the
+existing `state.iteration_tokens = None` reset in
+`ralphman/loop/engine.py`, so `iteration_finish` records the
+per-iteration count.
 
-```js
-let afterSeq = 0;
-let allEvents = [];
-for (;;) {
-  const data = await api.cardEvents(cardId, afterSeq);
-  const events = data.events || [];
-  allEvents = allEvents.concat(events);
-  if (events.length === 0 || data.lastSeq <= afterSeq) break;
-  afterSeq = data.lastSeq;
-}
-renderEvents(allEvents);
-```
+**Before changing this, check for dependencies on the cumulative
+value.** Search for all readers of `state.steps` (and of the
+`iterations.steps` column) and confirm none rely on it being a
+run-wide total — e.g. stuck-detection, step-limit enforcement, or
+progress reporting might read it expecting cumulative semantics. If a
+reader needs the cumulative total, give it a separate counter (or
+compute it as a sum of per-iteration values) rather than keeping the
+column cumulative.
 
-Considerations:
-
-- Guard against a pathological server that keeps returning the same
-  `lastSeq` (the `data.lastSeq <= afterSeq` break above handles it).
-- Keep the SSE `appendEvent` path as-is; the seq tracker dedupes any
-  overlap between the paged replay and live events.
-- Optionally add a `limit` parameter to `api.cardEvents` so the client
-  can request larger pages, but paging must work correctly regardless
-  of the server cap — do not rely on raising the cap alone.
-- The same single-fetch pattern may exist in the pipeline transcript
-  view (`ralphman/static/js/board-pipeline.js` / the
-  `pipelineStepEvents` API call in `api.js`). Check whether the
-  pipeline step transcript has the identical bug and fix it the same
-  way if so — the server endpoint there
-  (`ralphman/board_api/pipeline.py`) has the same `lastSeq` paging
-  shape.
+Apply the same fix to `ralphman/agent/runner.py` if it has the same
+cumulative-counter bug.
 
 ## Tests
 
-- Add/extend a JS test (the `ralphman/tests/board-*.test.js` pattern)
-  that mocks `api.cardEvents` to return two pages (e.g. 200 events with
-  `lastSeq: 200`, then the remainder with `lastSeq: 432`) and asserts
-  the dialog renders all 432 events.
-- Assert the loop terminates when the server returns an empty page.
-- If the pipeline transcript view is fixed too, cover it with the same
-  two-page mock pattern.
+- Add a test that runs a goal loop for multiple iterations with a
+  known number of steps per iteration and asserts each
+  `iterations.steps` value equals that iteration's step count (not the
+  running total).
+- Update any existing test that asserts on `iterations.steps` if it
+  was written against the cumulative behavior.
+- If `ralphman/agent/runner.py` is fixed, cover it too.
 
 ## Constraints
 
-- Client-side fix only; do not change the server's default limit
-  (200 is a reasonable page size — the bug is the client ignoring
-  pagination, not the cap being too small).
-- Do not break the live SSE append path or the seq dedupe tracker.
-- Run the JS test suite and the full Python suite before completing.
+- This is a data-semantics fix. Decide explicitly whether
+  `iterations.steps` means "steps in this iteration" (the fix above)
+  or "cumulative steps" (in which case the UI must be relabeled and
+  the events table remains the per-iteration source of truth). The
+  column name, the UI's per-iteration display, and the events table's
+  per-iteration `step` all point to per-iteration being the intended
+  meaning — but confirm before changing.
+- Do not break stuck-detection or step-limit logic that may read the
+  counter.
+- Run the full test suite before completing.
 
 ## Verification
 
-- Open the goal dialog for goal `373b1d0629754b01a6796921fa821021`
-  (or any goal with >200 events) and confirm all iterations render with
-  their full event counts.
-- Confirm a goal with fewer than 200 events still renders correctly
-  (single page, no regression).
-- Confirm live event streaming still appends correctly while the
-  dialog is open.
+- Run a multi-iteration goal loop and confirm the `iterations` table
+  shows per-iteration step counts that sum to the total event count.
+- Confirm the UI's per-iteration step counts now line up when summed.
+- Confirm stuck-detection and step-limit behavior are unchanged.

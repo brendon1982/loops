@@ -145,6 +145,11 @@ def run_loop(
     try:
         while iteration < settings.max_iterations:
             iteration += 1
+            # Per-iteration counters: the step count recorded for the
+            # iteration must be that iteration's own steps, not the
+            # run-wide total (the events table numbers steps per
+            # iteration too).
+            state.iteration_steps = 0
             state.iteration_tokens = None
             state._token_total = None
             state.sink.iteration_start(iteration, state.now())
@@ -172,13 +177,15 @@ def run_loop(
             # if the iteration happened to finish in the same moment.
             if state.cancelled() or status == "stopped":
                 state.sink.iteration_finish(
-                    iteration, "stopped", state.now(), steps=state.steps,
+                    iteration, "stopped", state.now(),
+                    steps=state.iteration_steps,
                     tokens=state.iteration_tokens,
                 )
                 return _stopped(state, iteration)
 
             state.sink.iteration_finish(
-                iteration, status, state.now(), steps=state.steps,
+                iteration, status, state.now(),
+                steps=state.iteration_steps,
                 tokens=state.iteration_tokens,
             )
 
