@@ -60,6 +60,10 @@ TOOL_NAME = "code_wrap_node"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "wrap a function body in "
+                         "the language's error-handling idiom or add a "
+                         "decorator",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (

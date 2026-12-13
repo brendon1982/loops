@@ -51,6 +51,8 @@ TOOL_NAME = "code_symbol_at"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "which definition contains a given line",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (

@@ -60,6 +60,8 @@ This package re-exports the public names so ``from tools.core import
 
 from __future__ import annotations
 
+from tools.core.api_spec import api_spec
+from tools.core.api_spec import api_specs
 from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.board_dispatch import _FEATURE_DISPATCH
 from tools.core.board_dispatch import _board_dispatch_with_limits
@@ -81,6 +83,8 @@ from tools.core.registry_names import READONLY_CODE_TOOL_SPECS
 
 __all__ = [
     "BOARD_TOOLS",
+    "api_spec",
+    "api_specs",
     "CHAT_RENAME_TOOL_SPEC",
     "CODE_TOOL_SPECS",
     "CODE_TOOLS",

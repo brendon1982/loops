@@ -1,79 +1,115 @@
-# Goal 17 — Remove the hardcoded tool-guidance paragraphs (final cleanup)
+# Goal 18: Spec-driven nudge descriptions
 
 ## Problem
 
-Tool guidance is duplicated: the registry-driven tool-precedence nudge
-is appended at prompt-build time to every prompt that uses a tool
-registry, AND the old hardcoded paragraphs still exist in:
+`tools/nudge.py` has a hardcoded `TOOL_DESCRIPTIONS` dict (name -> one-line
+capability text) that is the source for the tool-precedence nudge block.
+This is a second description source that can drift from the tool specs:
 
-- `shared/prompts.py::DEFAULT_PROMPT` — "Prefer the file tools over
-  shell equivalents..." + a code-tools paragraph.
-- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE` — mirrors the
-  chat guidance, but references `code_edit_node`, which the review
-  registry does NOT register (read-only subset).
-- `chatSystemPrompt` default in `ralphman/settings/defaults.py` — same
-  paragraphs again, duplicated in the live `ralphman/data/settings.json`
-  override layer.
+- A tool rename or addition that updates the spec but not the table silently
+  degrades the nudge to the generic fallback line ("run the X tool") in ALL
+  four prompt assembly points (v1 loop, v2 loop, agent runner, chat).
+- The full descriptions already live on each tool's `TOOL_SPEC`; the nudge
+  table duplicates a condensed version of them with no enforcement that the
+  two stay in sync.
 
-The duplication was deliberate insurance while the nudge was proven out.
-The verification goal confirmed the nudge is live at all four assembly
-points and the loop agent is responding to it. This goal removes the
-static paragraphs so the nudge becomes the single source of tool
-guidance.
+## Design decision (agreed with user)
 
-## Precondition (gate)
+Make the internal `TOOL_SPEC` dict the single source of truth:
 
-Do NOT start removals until the verification goal's evidence is in:
-the nudge block appears in recent live loop iteration logs and code-tool
-usage is trending upward. If the evidence is not there, fix the nudge
-first — removing the fallback while the nudge is unproven leaves the
-loop agent with zero tool guidance.
+- Each spec gains a top-level `short_description` key (sibling of `type` and
+  `function`) holding the one-line capability text currently in
+  `TOOL_DESCRIPTIONS`.
+- Each spec MAY gain a top-level `nudge_section` key (`"code"` or `"file"`)
+  to drive section membership/ordering in the nudge.
+- The API-bound spec is DERIVED from the internal spec by stripping internal
+  keys, so internal details never bleed into the API tool schema.
+- The nudge generator reads names and descriptions from the specs; the
+  hardcoded table is deleted.
 
-## What to do
+## Changes
 
-- `shared/prompts.py::DEFAULT_PROMPT`: remove the "Prefer the file tools
-  over shell equivalents..." paragraph and the code-tools paragraph.
-  Keep the "You have N tools" list (fix the count to match the registry)
-  and the work-loop/rules sections.
-- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE`: remove the
-  entire constant — the review steps' systemPrompts keep their role text
-  only; the nudge carries tool guidance. Update the two default
-  `reviewPipeline` steps that append it.
-- `ralphman/data/settings.json` (live override layer): update the
-  `reviewPipeline` step prompts and `chatSystemPrompt` to drop the
-  hardcoded tool-guidance paragraphs, keeping role text.
-- `ralphman/settings/defaults.py::chatSystemPrompt` default: remove the
-  tool-guidance paragraphs, keep the role text.
-- Keep the "read whole regions, not fragments" guidance: move it into
-  the nudge's file-tools section (one line) or keep it in the base
-  prompt guidance — decide by cohesion, but it must survive somewhere.
+### 1. Tool specs (`tools/*.py`)
 
-## Tests
+Add to every tool spec (all 12: the 5 core, the 6 code tools, and
+progress_update):
 
-- Update existing tests that assert on the removed paragraphs
-  (e.g. `ralphman/tests/test_settings_defaults.py` checks that review
-  step prompts end with `REVIEW_TOOL_GUIDANCE`).
-- Add/adjust a test asserting no prompt source still contains the old
-  guidance paragraphs.
-- The nudge generator's own tests must remain untouched and passing.
+- `short_description`: one line, capability framing only (no references to
+  other tools by name). Move the existing text from `TOOL_DESCRIPTIONS` in
+  `tools/nudge.py` into the corresponding spec.
+- `nudge_section`: `"code"` for the six code tools, `"file"` for read_file /
+  write_file / edit_file / search_file. Omit for tools that should not appear
+  in the nudge (e.g. progress_update, run_command — run_command is described
+  by the nudge's fixed closing section, not the table).
+
+### 2. Derivation helper (`tools/core/`)
+
+Add `api_spec(spec)` (e.g. in `tools/core/metadata.py` or a new
+`tools/core/api_spec.py`):
+
+```python
+def api_spec(spec):
+    """Derive the API-bound tool schema from an internal spec.
+
+    Strips internal-only keys (short_description, nudge_section, ...) so
+    only 'type' and 'function' reach the model.
+    """
+    return {"type": spec["type"], "function": spec["function"]}
+```
+
+### 3. Apply derivation at every API boundary
+
+All four paths currently serialize specs raw:
+
+- `shared/api_client.py` (~line 144): apply `api_spec()` to each tool before
+  building the payload.
+- `ralph/api.py` (~line 86): v1 island — cannot import `shared`. Import
+  `api_spec` from `tools.core` (the `tools` import is grandfathered for v1
+  files; if `ralph/api.py` is not on the grandfathered list, add a local
+  2-line copy with a comment pointing at the shared one).
+- `ralphman/agent/runner.py` (~line 151): apply before passing `tools=`.
+- `ralphman/chat_engine/turn.py` (~line 202): apply before passing `tools=`.
+
+### 4. Nudge generator (`tools/nudge.py`)
+
+- Change `tool_precedence_nudge(tool_names, languages_text)` to
+  `tool_precedence_nudge(specs, languages_text)`.
+- Read name from `spec["function"]["name"]`, one-liner from
+  `spec["short_description"]` (generic fallback if missing), section from
+  `spec.get("nudge_section")` falling back to the existing `_CODE_TOOLS` /
+  `_FILE_TOOLS` name tuples for specs that don't declare it.
+- Delete `TOOL_DESCRIPTIONS`.
+
+### 5. Call sites (all four)
+
+Simplify from `[spec["function"]["name"] for spec in TOOLS]` to passing the
+specs directly:
+
+- `ralph/iteration.py` (~line 43)
+- `ralphman/loop/context.py` (~line 86)
+- `ralphman/agent/runner.py` (~line 366)
+- `ralphman/chat_engine/context.py` (~line 207) — chat currently passes
+  `_CHAT_TOOL_NAMES` derived from `_CHAT_TOOL_SPECS`; pass the specs instead.
 
 ## Constraints
 
-- The nudge must remain appended at every assembly point — this goal
-  only removes the old hardcoded text.
-- Do not weaken or delete tests to make them pass; update assertions to
-  match the new prompt text.
-- Follow AGENTS.md: no goal/file numbers in comments, full test suite
-  before completing.
+- Island guard (`tests/test_v1_island.py`) must still pass.
+- No behavior change to dispatch (`tools/core/dispatch.py` only reads
+  `spec["function"]["name"]` — unaffected by extra top-level keys).
+- The nudge output must be IDENTICAL before and after this goal (same names,
+  same one-liners, same order) — this is a source-of-truth migration, not a
+  wording change.
+- No goal/file numbers in comments.
+- New Python files must stay under 500 lines.
 
 ## Verification
 
-- `python run_tests.py` (full suite) passes.
-- Build a v2 loop system prompt: contains the precedence block, does
-  NOT contain the old "Prefer the file tools over shell equivalents"
-  paragraph.
-- Build a review agent system prompt: read-only variant present, no
-  code_edit_node/code_wrap_node/write_file/edit_file mentioned anywhere
-  in the prompt.
-- Grep for the removed paragraphs: no remaining copies in defaults or
-  settings.json.
+1. Full test suite passes.
+2. Guard test: every spec in every registry (core, code, readonly-code,
+   chat) has a `short_description`; no internal keys (`short_description`,
+   `nudge_section`) appear in any API payload.
+3. Live check: build the API payload for one call and assert each tool entry
+   contains only `type` and `function` keys.
+4. Snapshot check: render the nudge for each registry before and after the
+   change; outputs must match exactly.
+5. Island guard tests pass.

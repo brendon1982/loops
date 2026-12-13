@@ -22,6 +22,8 @@ DEFAULT_TASKKILL_TIMEOUT = 10.0
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "run one non-interactive shell "
+                         "command in the workspace",
     "function": {
         "name": TOOL_NAME,
         "description": (

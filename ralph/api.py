@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.request
 
+from tools.core import api_spec
 from tools.loop_registry import TOOLS
 
 
@@ -83,7 +84,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         {
             "model": model,
             "messages": messages,
-            "tools": TOOLS,
+            "tools": [api_spec(spec) for spec in TOOLS],
             "tool_choice": tool_choice,
             "temperature": temperature,
             "max_tokens": max_tokens,

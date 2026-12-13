@@ -13,6 +13,9 @@ TOOL_NAME = "read_file"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "read a file, optionally by line range, "
+                         "with a byte cap",
+    "nudge_section": "file",
     "function": {
         "name": TOOL_NAME,
         "description": (

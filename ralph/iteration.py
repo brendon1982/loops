@@ -44,8 +44,7 @@ def tool_precedence_nudge() -> str:
         from tools.code.descriptions import supported_languages_text
     except Exception:  # noqa: BLE001 - no nudge beats a broken prompt
         return ""
-    names = [spec["function"]["name"] for spec in TOOLS]
-    return _generate(names, supported_languages_text())
+    return _generate(TOOLS, supported_languages_text())
 
 
 @dataclass

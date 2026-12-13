@@ -5,17 +5,31 @@ vendored ``api.py`` (raw requests and chat) with ``resolve_model``
 ported from ``ralph/api.py``. It is registry-neutral: :func:`chat` takes the
 tool list as a required ``tools`` parameter, so this module never
 imports a tool registry or any of ``ralph/``, ``ralphman/`` (including
-``ralphman.loop``).
+``ralphman.loop``). Its only ``tools`` import is the pure derivation
+helper ``tools.core.api_spec`` (no registry, no I/O), used to strip
+internal-only spec keys from the payload.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import socket
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+
+# The workspace root (parent of ``shared/``) holds the ``tools`` package;
+# make it importable when the module is loaded directly. ``api_spec`` is
+# a pure derivation helper, not a registry import (this module stays
+# registry-neutral — it never imports a tool registry).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from tools.core.api_spec import api_spec  # noqa: E402
 
 
 class ModelResolutionError(RuntimeError):
@@ -141,7 +155,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         {
             "model": model,
             "messages": messages,
-            "tools": tools,
+            "tools": [api_spec(tool) for tool in tools],
             "tool_choice": tool_choice,
             "temperature": temperature,
             "max_tokens": max_tokens,

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 import ralphman.loop.api as loop_api
 import shared.api_client
+from tools.core.api_spec import api_spec
 from tools.loop_registry_v2 import TOOLS
 
 
@@ -38,7 +39,9 @@ class _FakeResponse:
 
 class ChatBindingTests(unittest.TestCase):
     def test_chat_sends_v2_tool_registry(self):
-        """The binding must send ``loop_registry_v2.TOOLS`` verbatim."""
+        """The binding must send ``loop_registry_v2.TOOLS`` with the
+        internal-only spec keys stripped (only ``type`` and ``function``
+        reach the API payload)."""
         payload = {"choices": [{"message": {"content": "ok"}}]}
         with mock.patch.object(
                 shared.api_client.urllib.request, "urlopen",
@@ -51,7 +54,7 @@ class ChatBindingTests(unittest.TestCase):
         self.assertEqual(message, {"content": "ok", "usage": None})
         request = urlopen.call_args[0][0]
         sent = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(sent["tools"], TOOLS)
+        self.assertEqual(sent["tools"], [api_spec(spec) for spec in TOOLS])
 
     def test_v2_tool_list_is_core_plus_code_plus_progress_update(self):
         """The v2 registry is the core tools + the six code_* tools +

@@ -153,8 +153,7 @@ class NudgeAssemblyPointTest(unittest.TestCase):
             self.assertNotIn(name, prompt)
 
     def test_chat_system_message_carries_the_nudge(self):
-        tool_names = [spec["function"]["name"] for spec in CHAT_TOOL_SPECS]
-        built = build_chat_messages([], tool_names=tool_names)
+        built = build_chat_messages([], tool_specs=CHAT_TOOL_SPECS)
         system = built[0]["content"]
         self._assert_nudge_present(system)
         for name in _nudge_tool_names(CHAT_TOOL_SPECS):

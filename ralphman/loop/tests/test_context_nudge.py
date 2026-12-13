@@ -59,8 +59,7 @@ class V2SystemPromptNudgeTest(unittest.TestCase):
 
     def test_nudge_matches_the_registry_specs(self):
         expected = tool_precedence_nudge(
-            [spec["function"]["name"] for spec in LOOP_TOOL_SPECS],
-            supported_languages_text())
+            LOOP_TOOL_SPECS, supported_languages_text())
         self.assertIn(expected, self.build())
 
     def test_nudge_follows_base_and_precedes_guidance_and_context(self):

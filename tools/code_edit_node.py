@@ -49,6 +49,9 @@ TOOL_NAME = "code_edit_node"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "replace a whole "
+                         "function/class by its handle",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (

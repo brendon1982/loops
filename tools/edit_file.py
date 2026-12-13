@@ -19,6 +19,9 @@ DEFAULT_MAX_HUNKS = 50
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "apply exact-match find/replace hunks "
+                         "to a file",
+    "nudge_section": "file",
     "function": {
         "name": TOOL_NAME,
         "description": (

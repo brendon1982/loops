@@ -42,6 +42,9 @@ TOOL_NAME = "code_search_def"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "find where a symbol is "
+                         "defined by exact name (workspace-wide)",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (

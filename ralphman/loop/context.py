@@ -83,9 +83,8 @@ def build_system_prompt(
     # The tool-precedence nudge is generated from the v2 loop registry's
     # actual tool specs and appended after the base prompt, so stale
     # stored instruction text cannot hide it.
-    nudge = tool_precedence_nudge(
-        [spec["function"]["name"] for spec in LOOP_TOOL_SPECS],
-        supported_languages_text())
+    nudge = tool_precedence_nudge(LOOP_TOOL_SPECS,
+                                  supported_languages_text())
 
     parts = [base.strip()]
     if nudge:

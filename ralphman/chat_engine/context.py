@@ -146,7 +146,7 @@ def build_guidance_section(settings: dict = None,
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
                         strip_compacted: bool = True,
-                        workspace=None, tool_names=None) -> list[dict]:
+                        workspace=None, tool_specs=None) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -157,7 +157,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     message (the current chat's title and id). The classifier
     reuses this function without it, so its trimmed history is unaffected.
 
-    ``tool_names`` (optional) is the list of tool names the chat
+    ``tool_specs`` (optional) is the list of tool specs the chat
     registry offers; when given, the tool-precedence nudge is generated
     from them and appended after the compact-tool note (same append
     pattern), so it rides on every system message even when
@@ -203,9 +203,9 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # The tool-precedence nudge rides on every system message too,
     # generated from the registry's actual tool specs (same append
     # pattern as the compact note).
-    if tool_names:
+    if tool_specs:
         nudge = tool_precedence_nudge(
-            list(tool_names), supported_languages_text())
+            list(tool_specs), supported_languages_text())
         if nudge:
             system = system + "\n\n" + nudge
     # The project-guidance section rides on every system

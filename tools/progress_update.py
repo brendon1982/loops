@@ -67,6 +67,8 @@ TOOL_NAME = "progress_update"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "record iteration progress against the "
+                         "current goal",
     "function": {
         "name": TOOL_NAME,
         "description": (

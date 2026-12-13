@@ -29,14 +29,11 @@ from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
 from tools.nudge import tool_precedence_nudge  # noqa: E402
 
-#: The chat registry's tool names, read from its specs at runtime.
-CHAT_TOOL_NAMES = [spec["function"]["name"] for spec in CHAT_TOOL_SPECS]
-
 
 class BuildChatMessagesNudgeTest(unittest.TestCase):
     def test_nudge_appended_after_compact_note(self):
         built = chat_engine.build_chat_messages(
-            [], tool_names=CHAT_TOOL_NAMES)
+            [], tool_specs=CHAT_TOOL_SPECS)
         system = built[0]["content"]
         self.assertIn("Tool precedence", system)
         note_at = system.index(chat_engine.COMPACT_TOOL_NOTE)
@@ -46,13 +43,13 @@ class BuildChatMessagesNudgeTest(unittest.TestCase):
     def test_nudge_survives_a_user_configured_prompt(self):
         settings = dict(SETTINGS, chatSystemPrompt="You are a pirate.")
         built = chat_engine.build_chat_messages([], settings=settings,
-                                                tool_names=CHAT_TOOL_NAMES)
+                                                tool_specs=CHAT_TOOL_SPECS)
         system = built[0]["content"]
         self.assertTrue(system.startswith("You are a pirate."))
         self.assertIn("Tool precedence", system)
 
-    def test_no_tool_names_means_no_nudge(self):
-        # The classifier's trimmed-history path passes no tool names.
+    def test_no_tool_specs_means_no_nudge(self):
+        # The classifier's trimmed-history path passes no tool specs.
         built = chat_engine.build_chat_messages([])
         self.assertNotIn("Tool precedence", built[0]["content"])
 
@@ -65,7 +62,7 @@ class ChatTurnNudgeTest(ChatEngineTestCase):
         self.assertIn("Tool precedence", system)
         # The block matches the chat registry's actual specs.
         expected = tool_precedence_nudge(
-            CHAT_TOOL_NAMES, supported_languages_text())
+            CHAT_TOOL_SPECS, supported_languages_text())
         self.assertIn(expected, system)
 
 

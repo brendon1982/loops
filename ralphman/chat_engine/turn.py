@@ -50,10 +50,6 @@ from .tools_fn import (
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
-#: The chat registry's tool names, read from its specs at runtime: the
-#: tool-precedence nudge is generated from these on every turn.
-_CHAT_TOOL_NAMES = [spec["function"]["name"] for spec in _CHAT_TOOL_SPECS]
-
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
                   max_output: int, api_key: str = None,
@@ -162,7 +158,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     messages = build_chat_messages(
         history, settings, chat_context=chat_context,
         compactions=compactions, strip_compacted=True,
-        workspace=workspace, tool_names=_CHAT_TOOL_NAMES)
+        workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
 
     # Goal F4: context-pressure nudge state. ``last_usage_percent`` is
     # the percent from the most recent model call that carried usage;
@@ -378,7 +374,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     messages = build_chat_messages(
                         history, settings, chat_context=chat_context,
                         compactions=compactions, strip_compacted=True,
-                        workspace=workspace, tool_names=_CHAT_TOOL_NAMES)
+                        workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
                 elif is_watch_tool(name):
                     # Watch parking: park — the watch call stays dangling in
                     # the persisted history; no tool result is appended

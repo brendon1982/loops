@@ -19,6 +19,8 @@ DEFAULT_MAX_WRITE_SIZE = 1_000_000
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "create or append to a file in one call",
+    "nudge_section": "file",
     "function": {
         "name": TOOL_NAME,
         "description": (

@@ -363,7 +363,9 @@ class RegistryNeutralityTests(unittest.TestCase):
         """``shared/api_client.py`` must not import any registry or any of
         ``ralph/``, ``ralphman/`` (including ``ralphman.loop``)
         (checked via the AST so docstring mentions of the provenance
-        are fine)."""
+        are fine). The one allowed ``tools`` import is the pure
+        derivation helper ``tools.core.api_spec`` (no registry, no
+        I/O); any other ``tools`` import fails."""
         import ast
 
         path = Path(__file__).resolve().parent.parent / "api_client.py"
@@ -376,7 +378,13 @@ class RegistryNeutralityTests(unittest.TestCase):
                 imported.append(node.module or "")
         for name in imported:
             root = name.split(".")[0]
-            self.assertNotIn(root, ("ralph", "ralphman", "tools"),
+            if root == "tools":
+                self.assertEqual(
+                    name, "tools.core.api_spec",
+                    f"api_client.py may only import tools.core.api_spec, "
+                    f"not {name!r}")
+                continue
+            self.assertNotIn(root, ("ralph", "ralphman"),
                              f"api_client.py must not import {name!r}")
             self.assertNotIn("registry", name,
                              f"api_client.py must not import {name!r}")

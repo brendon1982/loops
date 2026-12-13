@@ -363,9 +363,8 @@ def _build_system_prompt(goal_text: str, instructions: str,
     """
     nudge = ""
     if registry is not None:
-        nudge = tool_precedence_nudge(
-            [spec["function"]["name"] for spec in registry.TOOLS],
-            supported_languages_text())
+        nudge = tool_precedence_nudge(registry.TOOLS,
+                                      supported_languages_text())
     instructions_text = (
         f"{instructions}\n\n{nudge}" if nudge else f"{instructions}\n\n")
     parts = [

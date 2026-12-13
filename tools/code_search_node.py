@@ -62,6 +62,9 @@ TOOL_NAME = "code_search_node"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "find code by shape "
+                         "(long functions, bare excepts, TODOs)",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (

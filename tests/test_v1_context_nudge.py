@@ -61,8 +61,7 @@ class V1SystemPromptNudgeTest(unittest.TestCase):
     def test_nudge_matches_the_registry_specs(self):
         # The block is generated from the loop registry's actual specs.
         expected = tool_precedence_nudge(
-            [spec["function"]["name"] for spec in LOOP_TOOL_SPECS],
-            supported_languages_text())
+            LOOP_TOOL_SPECS, supported_languages_text())
         self.assertIn(expected, self.build())
 
     def test_nudge_follows_the_base_prompt(self):

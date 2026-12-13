@@ -20,6 +20,9 @@ TOOL_NAME = "search_file"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "find a pattern in a file or directory, "
+                         "with context lines",
+    "nudge_section": "file",
     "function": {
         "name": TOOL_NAME,
         "description": (

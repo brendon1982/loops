@@ -7,41 +7,21 @@ accurate, registry-driven list of the tools it really has — stale stored
 prompt text cannot hide it, and the list never drifts from what the
 registry offers.
 
-The generator is pure data: it takes the tool names present in the
-registry (callers read their own registry's specs) and never imports a
-registry itself, so there are no circular-import constraints. Tool
-names are never hardcoded here beyond the per-tool description table:
-a name absent from the table still renders (with a generic line), and
-names the registry does not contain are never mentioned.
+The generator is pure data: it takes the registry's tool specs (callers
+read their own registry) and never imports a registry itself, so there
+are no circular-import constraints. Names and one-line capability
+descriptions come from the specs themselves (``short_description``);
+section membership comes from each spec's ``nudge_section`` key, with
+the legacy name tuples as fallback for specs that do not declare it.
+A spec without a ``short_description`` still renders (with a generic
+line), and tools the registry does not contain are never mentioned.
 """
 
 from __future__ import annotations
 
-#: One-line capability descriptions keyed by tool name. Capability
-#: framing only: each line describes what the tool does, never
-#: references other tools by name.
-TOOL_DESCRIPTIONS = {
-    "code_outline": "structural map of a file (classes, functions, "
-                    "methods with line ranges)",
-    "code_symbol_at": "which definition contains a given line",
-    "code_search_def": "find where a symbol is defined by exact name "
-                     "(workspace-wide)",
-    "code_search_node": "find code by shape (long functions, bare "
-                      "excepts, TODOs)",
-    "code_edit_node": "replace a whole function/class by its handle",
-    "code_wrap_node": "wrap a function body in the language's "
-                      "error-handling idiom or add a decorator",
-    "read_file": "read a file, optionally by line range, with a byte cap",
-    "write_file": "create or append to a file in one call",
-    "edit_file": "apply exact-match find/replace hunks to a file",
-    "search_file": "find a pattern in a file or directory, with context "
-                   "lines",
-    "run_command": "run one non-interactive shell command in the "
-                   "workspace",
-}
-
-#: The code tools, in listing order. Membership decides which names
-#: land in section 1; the descriptions come from ``TOOL_DESCRIPTIONS``.
+#: Fallback section membership for specs that do not declare a
+#: ``nudge_section`` key: the code tools, in listing order. Membership
+#: decides which specs land in section 1.
 _CODE_TOOLS = (
     "code_outline",
     "code_symbol_at",
@@ -51,7 +31,8 @@ _CODE_TOOLS = (
     "code_wrap_node",
 )
 
-#: The file tools, in listing order (section 2).
+#: Fallback section membership for specs that do not declare a
+#: ``nudge_section`` key: the file tools, in listing order (section 2).
 _FILE_TOOLS = (
     "read_file",
     "write_file",
@@ -60,32 +41,53 @@ _FILE_TOOLS = (
 )
 
 
-def _tool_line(name: str) -> str:
-    """Return the ``- <name>: <capability>`` line for one tool."""
-    description = TOOL_DESCRIPTIONS.get(
-        name, "run the %s tool" % name.replace("_", " "))
+def _section_of(spec: dict) -> str | None:
+    """Return the spec's nudge section (``"code"``/``"file"``) or None.
+
+    The spec's own ``nudge_section`` key wins; specs without it fall
+    back to the legacy name tuples. Tools outside both (run_command,
+    progress_update, board tools, ...) return None and never render.
+    """
+    name = spec["function"]["name"]
+    section = spec.get("nudge_section")
+    if section in ("code", "file"):
+        return section
+    if name in _CODE_TOOLS:
+        return "code"
+    if name in _FILE_TOOLS:
+        return "file"
+    return None
+
+
+def _tool_line(spec: dict) -> str:
+    """Return the ``- <name>: <capability>`` line for one tool spec."""
+    name = spec["function"]["name"]
+    description = spec.get(
+        "short_description", "run the %s tool" % name.replace("_", " "))
     return "- %s: %s" % (name, description)
 
 
-def tool_precedence_nudge(tool_names: list[str],
+def tool_precedence_nudge(specs: list[dict],
                           languages_text: str = "") -> str:
-    """Return the tool-precedence block for the tools in ``tool_names``.
+    """Return the tool-precedence block for the tools in ``specs``.
 
-    ``tool_names`` is the list of tool names present in the registry.
+    ``specs`` is the list of tool specs present in the registry; names
+    and one-line descriptions are read from the specs themselves.
     ``languages_text`` is the comma-joined language list (e.g. "Python,
     JavaScript, Go") from the language registry; when empty, the code
     tools section omits the language list.
 
     The block has three sections (code tools, file tools, run_command),
-    each listing only the tools present in ``tool_names``. Sections with
+    each listing only the tools present in ``specs``. Sections with
     no tools are omitted. run_command is always section 3 when present.
-    Returns an empty string when ``tool_names`` contains no code tools,
-    no file tools, and no run_command.
+    Returns an empty string when ``specs`` contains no code tools, no
+    file tools, and no run_command.
     """
-    present = set(tool_names or [])
-    code = [name for name in _CODE_TOOLS if name in present]
-    files = [name for name in _FILE_TOOLS if name in present]
-    has_run = "run_command" in present
+    specs = specs or []
+    code = [spec for spec in specs if _section_of(spec) == "code"]
+    files = [spec for spec in specs if _section_of(spec) == "file"]
+    has_run = any(spec["function"]["name"] == "run_command"
+                  for spec in specs)
     if not code and not files and not has_run:
         return ""
 
@@ -102,15 +104,15 @@ def tool_precedence_nudge(tool_names: list[str],
             header += " (Tree-sitter)"
         header += " — the most efficient way to work with code:"
         sections.append(header)
-        sections.extend(_tool_line(name) for name in code)
+        sections.extend(_tool_line(spec) for spec in code)
 
     if files:
         number += 1
         sections.append(
             "%d. File tools — the most efficient way to work with "
             "files:" % number)
-        sections.extend(_tool_line(name) for name in files)
-        if "read_file" in files:
+        sections.extend(_tool_line(spec) for spec in files)
+        if any(spec["function"]["name"] == "read_file" for spec in files):
             sections.append(
                 "Read whole regions, not fragments: when you have read "
                 "fragments of the same file or region more than once, "
@@ -129,4 +131,4 @@ def tool_precedence_nudge(tool_names: list[str],
     return "\n".join(sections)
 
 
-__all__ = ["TOOL_DESCRIPTIONS", "tool_precedence_nudge"]
+__all__ = ["tool_precedence_nudge"]

@@ -50,6 +50,9 @@ TOOL_NAME = "code_outline"
 
 TOOL_SPEC = {
     "type": "function",
+    "short_description": "structural map of a file (classes, functions, "
+                         "methods with line ranges)",
+    "nudge_section": "code",
     "function": {
         "name": TOOL_NAME,
         "description": (
