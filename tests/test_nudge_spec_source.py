@@ -74,7 +74,9 @@ Tool precedence — use the most efficient tool for the job:
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
+PROTOCOL — when you call run_command, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it.
+Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
+A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "v2": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -91,7 +93,9 @@ Tool precedence — use the most efficient tool for the job:
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
+PROTOCOL — when you call run_command, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it.
+Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
+A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "review": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -104,7 +108,9 @@ Tool precedence — use the most efficient tool for the job:
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
+PROTOCOL — when you call run_command, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it.
+Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
+A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "consolidation": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -117,7 +123,9 @@ Tool precedence — use the most efficient tool for the job:
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
+PROTOCOL — when you call run_command, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it.
+Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
+A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
     "chat": """\
 Tool precedence — use the most efficient tool for the job:
 1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
@@ -134,7 +142,9 @@ Tool precedence — use the most efficient tool for the job:
 - search_file: find a pattern in a file or directory, with context lines
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-Every run_command call must state what you are doing and what you expect to see. If you cannot state an expected outcome, you are about to repeat yourself — stop and re-read the last result instead.""",
+PROTOCOL — when you call run_command, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it.
+Format the content as: 'Doing: <what you are about to run and why>. Expecting: <the result>.'
+A run_command tool call whose message content is empty or does not state the expected outcome is a protocol violation. If your previous run_command result did not match what you expected, do not call run_command again — re-read the last result first.""",
 }
 
 
