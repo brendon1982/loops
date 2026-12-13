@@ -104,6 +104,22 @@ When a goal says "pure refactor", all of the following must hold:
 - **The parallel runner isolates test modules into separate processes**,
   so a single-module tripwire cannot catch cross-module leaks — the
   discipline must live in each test base, not in one guard module.
+- **Test bases that construct production services (consumers, watchdogs,
+  coordinators, schedulers) must inject fakes at every external
+  boundary** — model calls (`classify_fn` / `chat_fn` / `chat=` /
+  `agent_runner=`), HTTP, and the filesystem. A service built with its
+  production defaults is one stray event row or one lazily-resolved
+  `paths` lookup away from a real API call or a real `ralphman/data/`
+  read; "nothing triggers it today" is not isolation. When a service
+  has no seam for a boundary, add one rather than relying on the
+  default never firing.
+- **Every test module that can reach the network must install a
+  fail-fast network guard** (the `tests/network_guard.py` pattern:
+  block `socket.create_connection` in `setUpModule`, restore it in
+  `tearDownModule`). A missed mock should fail the test immediately,
+  not hang until the harness timeout or silently hit the configured
+  API. Per-module installation is required — see the parallel-runner
+  rule above — but the guard itself is shared, not reimplemented.
 
 ## Failure-logging discipline
 
