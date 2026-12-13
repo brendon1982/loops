@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools import consolidation_registry, review_registry
+from tools.code.descriptions import supported_languages_text
+from tools.nudge import tool_precedence_nudge
 
 from ralphman.loop.progress_store import ProgressStore
 from ralphman.loop.state import resolve_shell
@@ -286,7 +288,7 @@ def run_agent(
             )
             system_prompt = _build_system_prompt(
                 goal_text, instructions, state.shell_label,
-                progress_text=progress_text)
+                progress_text=progress_text, registry=registry)
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,
             })
@@ -341,7 +343,8 @@ def run_agent(
 
 def _build_system_prompt(goal_text: str, instructions: str,
                          shell_label: str,
-                         progress_text: str | None = None) -> str:
+                         progress_text: str | None = None,
+                         registry=None) -> str:
     """The agent's system prompt: instructions + goal + shell context.
 
     Deliberately minimal — no promise-tag contract: the runner is a
@@ -351,9 +354,22 @@ def _build_system_prompt(goal_text: str, instructions: str,
     ``## Progress record`` section is injected (mirroring
     ``ralphman/loop/context.py``'s builder). Pipeline runs pass it;
     standalone runs without a store do not.
+
+    ``registry`` (optional) is the run's tool registry; when given, the
+    tool-precedence nudge is generated from its actual tool specs and
+    appended after the instructions text (review/consolidation runs get
+    the read-only variant automatically, since their registries carry
+    only the read-only code tools).
     """
+    nudge = ""
+    if registry is not None:
+        nudge = tool_precedence_nudge(
+            [spec["function"]["name"] for spec in registry.TOOLS],
+            supported_languages_text())
+    instructions_text = (
+        f"{instructions}\n\n{nudge}" if nudge else f"{instructions}\n\n")
     parts = [
-        f"{instructions}\n\n"
+        f"{instructions_text}"
         f"## Goal\n\n{goal_text}\n\n",
         f"## Environment\n\n"
         f"- Workspace: the current working directory.\n"

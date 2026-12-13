@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.loop_registry import execute_tool, tool_metadata
+from tools.loop_registry import TOOLS, execute_tool, tool_metadata
 
 import ralph as _ralph
 from .constants import (
@@ -27,6 +27,25 @@ from .duplicates import (
 )
 from .normalization import normalize_tool_calls, normalize_tool_result
 from .prompts import progress_message, reflection_message
+
+
+def tool_precedence_nudge() -> str:
+    """Return the tool-precedence block for the loop registry's tools.
+
+    The tool names are read from the loop registry's specs at runtime
+    (never hardcoded), and the language list from the language plugin
+    registry. This lives in the iteration module because the v1 island
+    guard only grandfathered ``tools`` imports in this file; the
+    registry import is lazy so a registry that cannot be imported
+    yields no nudge instead of breaking the prompt.
+    """
+    try:
+        from tools.nudge import tool_precedence_nudge as _generate
+        from tools.code.descriptions import supported_languages_text
+    except Exception:  # noqa: BLE001 - no nudge beats a broken prompt
+        return ""
+    names = [spec["function"]["name"] for spec in TOOLS]
+    return _generate(names, supported_languages_text())
 
 
 @dataclass

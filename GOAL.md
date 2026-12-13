@@ -1,157 +1,184 @@
-# Goal 12 — Dynamic tool descriptions from the language registry
+# Goal 13A — Registry-driven tool-precedence nudge generator + wiring (additive)
 
 ## Problem
 
-The Tree-sitter code tools hardcode "Python" in their descriptions even
-though the plugin registry supports Python, JavaScript, and Go. Goal 11
-added the metadata needed to fix this (`LanguagePlugin.name`,
-`supported_languages_text()`, `except_clause_description()`). This goal
-consumes that metadata to make the tool descriptions language-accurate.
+The loop agent barely uses the Tree-sitter code tools (0.12% of calls
+since they were introduced). Root cause: the system prompt the loop
+actually receives never mentions them. The prompt resolution chain is:
+
+1. Board DB `loop_config` row (workspace layer) — **wins**, and currently
+   says "You have six tools" with no mention of code tools.
+2. Global `loopPrompt` setting — mentions code tools, but is shadowed.
+3. `shared/prompts.py::DEFAULT_PROMPT` — mentions code tools, shadowed.
+
+The DB row differs from `LEGACY_LOOP_PROMPT`, so the seed logic in
+`ralphman/board/cards.py::_seed_loop_config` treats it as user-owned and
+never replaces it.
+
+Beyond the loop, tool guidance is duplicated as hardcoded paragraphs in
+at least three places, and they drift:
+
+- `shared/prompts.py::DEFAULT_PROMPT` — "Prefer the file tools over
+  shell equivalents..." + a code-tools paragraph.
+- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE` — mirrors the
+  chat guidance, but references `code_edit_node`, which the review
+  registry does NOT register (read-only subset).
+- `chatSystemPrompt` default in `ralphman/settings/defaults.py` — same
+  paragraphs again.
+
+Static paragraphs drift from what each registry actually offers, and
+they can be shadowed by stale stored text (the DB row problem above).
+
+## Solution overview (split across two goals)
+
+Create a generator that produces a **tool-precedence block** from the
+tool specs a registry actually contains, and append it to every system
+prompt at build time.
+
+- **This goal (13A)**: build the generator and wire it into all four
+  prompt assembly points. Purely additive — the existing hardcoded
+  guidance paragraphs stay for now. Prompts will temporarily contain
+  both the nudge and the old paragraphs; that redundancy is harmless
+  and nothing can break.
+- **Follow-up goals**: 13B verifies the nudge is live at every assembly
+  point (no removals); goal 17 removes the hardcoded paragraphs once the
+  nudge is proven live in the loop's actual iteration logs.
+
+Because the block is appended at build time from the registry's actual
+specs, it is:
+- **Accurate**: lists exactly the tools the registry offers.
+- **Stale-proof**: appended after the base prompt text, so outdated DB
+  rows or settings text cannot hide it.
+- **Registry-aware**: review/consolidation get read-only guidance; the
+  loop gets full guidance.
+
+## The nudge text
+
+### Full loop registry (v1 loop, v2 loop, chat)
+
+```
+Tool precedence — use the most efficient tool for the job:
+
+1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most
+   efficient way to work with code:
+- code_outline: structural map of a file (classes, functions, methods with line ranges)
+- code_symbol_at: which definition contains a given line
+- code_search_def: find where a symbol is defined by exact name (workspace-wide)
+- code_search_node: find code by shape (long functions, bare excepts, TODOs)
+- code_edit_node: replace a whole function/class by its handle
+- code_wrap_node: wrap a function body in the language's error-handling idiom or add a decorator
+
+2. File tools — the most efficient way to work with files:
+- read_file: read a file, optionally by line range, with a byte cap
+- write_file: create or append to a file in one call
+- edit_file: apply exact-match find/replace hunks to a file
+- search_file: find a pattern in a file or directory, with context lines
+
+3. run_command — last resort for file work: use it only when the file and
+   code tools cannot do the job. It remains the right tool for tests, git,
+   builds, and other shell operations.
+```
+
+### Read-only review registry (and consolidation, which reuses it)
+
+Same structure, but:
+- Section 1 lists only the four read-only code tools (outline,
+  symbol_at, search_def, search_node) — no write tools.
+- Section 2 lists only `read_file` and `search_file` — reviewers do not
+  modify files, so write_file/edit_file are omitted.
+- Section 3 unchanged.
+
+Note: tool names above reflect the post-rename names from the rename
+goal. The generator must read names from the registry's specs at
+runtime, so it produces whatever the registry actually contains — before
+and after the rename. Do not hardcode tool names in the generator.
 
 ## What to do
 
-### 1. Rewrite the six code tool descriptions
+### 1. Create the nudge generator
 
-Each description must:
-- List the supported languages dynamically (from the registry), not
-  hardcoded "Python".
-- Describe what the tool is good at (capability framing).
-- NOT reference other tools by name (no "prefer over search_file", no
-  "use instead of read_file" — those are registry-dependent and may not
-  exist in a given registry). Describing the tool's own behavior is fine
-  ("returns a compact structural map", "validated by parsing; a broken
-  file is never written").
+Add to `shared/prompts.py` (or a new `shared/nudge.py` if prompts.py is
+getting large):
 
-The descriptions are built at import time from `PLUGINS` (the explicit
-registry list in `tools/code/languages/__init__.py`). This is acceptable:
-the description text is fixed at process start; workspace-level language
-restrictions are handled by runtime error messages, not descriptions.
+```python
+def tool_precedence_nudge(tool_names: list[str], languages_text: str = "") -> str:
+    """Return the tool-precedence block for the tools in ``tool_names``.
 
-#### `code_outline` (tools/code_outline.py)
+    ``tool_names`` is the list of tool names present in the registry.
+    ``languages_text`` is the comma-joined language list (e.g. "Python,
+    JavaScript, Go") from the language registry; when empty, the code
+    tools section omits the language list.
 
-Current: "Return a compact structural map of a Python file: ..."
+    The block has three sections (code tools, file tools, run_command),
+    each listing only the tools present in ``tool_names``. Sections with
+    no tools are omitted. run_command is always section 3 when present.
+    Returns an empty string when ``tool_names`` contains no code tools,
+    no file tools, and no run_command.
+    """
+```
 
-New framing: "Return a compact structural map of a source file
-(Python, JavaScript, or Go — languages are auto-detected from the
-extension): every class, function, and method with its qualified name,
-kind, and 1-based inclusive line range, one definition per line (e.g.
-'class SchedulerService (8-17)'). Files with syntax errors return a
-partial outline plus a warning."
+Per-tool one-line descriptions live in a dict inside the generator
+(name → short capability line). Capability framing only: describe what
+the tool does, never reference other tools by name.
 
-Use `supported_languages_text()` to inject the language list so it stays
-in sync with the registry.
+### 2. Wire the nudge into prompt assembly
 
-#### `code_symbol_at` (tools/code_symbol_at.py)
+Four assembly points. Each appends the nudge generated from its
+registry's actual tool specs. **Do not remove any existing prompt text
+in this goal** — the nudge is appended alongside it.
 
-Current: "...Language is auto-detected from the extension." (already
-language-neutral, but the module docstring says "currently Python,
-JavaScript, and Go"). Keep the description mostly as-is but ensure it
-does not say "Python" anywhere. The description is already good; just
-verify and adjust if needed.
+#### a. v1 loop: `ralph/context.py::build_system_prompt`
 
-#### `code_find_def` (tools/code_find_def.py)
+Uses `tools/loop_registry.py` (CORE + CODE tools). Append the nudge to
+the base prompt.
 
-Current: "Find where a symbol is defined: search Python files for ..."
+#### b. v2 loop: `ralphman/loop/context.py::build_system_prompt`
 
-New framing: "Find where a symbol is defined: search source files
-(Python, JavaScript, Go) for classes, functions, and methods whose name
-matches exactly (no fuzzy or substring matching). Returns one line per
-match: 'qualified_name  path:start-end' (1-based inclusive lines),
-sorted by path then line. Optionally restrict the search to one file or
-directory via 'path'; omit it to search the whole workspace."
+Uses `tools/loop_registry_v2.py` (CORE + CODE + progress_update).
+Append the nudge.
 
-Inject the language list from the registry.
+#### c. Review/consolidation agent: `ralphman/agent/runner.py::_build_system_prompt`
 
-#### `code_find_node` (tools/code_find_node.py)
+The runner knows its registry (the `registry` parameter; default
+review_registry, consolidation passes consolidation_registry). Generate
+the nudge from that registry's specs and append after the instructions
+text.
 
-Current: "Search Python files for code by shape (structural search) ..."
+#### d. Chat: `ralphman/chat_engine/context.py::build_chat_messages`
 
-New framing: "Search source files (Python, JavaScript, Go) for code by
-shape (structural search) using curated queries. Kinds: 'long_function'
-(...), 'bare_except' (...), 'class_inheriting' (...), 'todo_comment'
-(...). Returns one line per match: 'kind qualified_name path:start-end
-detail', sorted by path then line. Optionally restrict the search to one
-file or directory via 'path'; omit it to search the whole workspace."
-
-Note: the curated kinds are language-aware per plugin (the queries dict
-omits kinds a language doesn't support). The description should mention
-this: "Kinds not supported by a file's language are silently skipped."
-
-Inject the language list from the registry.
-
-#### `code_edit_node` (tools/code_edit_node.py)
-
-Current description is already language-neutral. Verify it does not say
-"Python" anywhere. If it does, fix it. The description is about the
-handle-based edit mechanism, not language-specific.
-
-#### `code_wrap_node` (tools/code_wrap_node.py)
-
-Current: "...'try_except' (wrap the body in try/except for Python or
-try/catch for JavaScript; optional 'except_clause', default 'Exception'
-for Python or 'e' for JavaScript, handler body is 'raise' for Python or
-'throw e;' for JavaScript) or 'decorator' (Python-only; ...)"
-
-This is the most language-specific description. Rewrite it to compose
-from the plugins:
-
-- For `try_except`: mention that the idiom depends on the file's language
-  (try/except, try/catch, defer/recover). Use each plugin's
-  `try_except_label()` to build the list dynamically.
-- For `except_clause`: compose one clause per language from
-  `except_clause_description()` (added in Goal 11).
-- For `decorator`: state which languages support it (from
-  `supports_decorator()`), dynamically.
-
-Example framing:
-"Apply a structural transform to a function or method identified by its
-handle, not by exact text matching. 'qualified_name' is the '::'-joined
-chain, e.g. 'SchedulerService::run'. 'transform' is 'try_except' (wrap
-the body in the language's error-handling idiom: try/except for Python,
-try/catch for JavaScript, defer/recover for Go) or 'decorator' (add a
-decorator line above the definition; supported for Python only). The
-'except_clause' parameter: an exception type for Python (default
-'Exception'), the catch parameter name for JavaScript (default 'e'), or
-the recovered value's name for Go (default 'r'). The handler body is
-the language's re-raise idiom. The result is validated by parsing; a
-broken file is never written. Set 'dry_run' to preview without writing."
-
-Build this dynamically from the plugins where practical. If full dynamic
-composition makes the description unreadable, a hybrid approach is fine:
-dynamic language list + static prose for the rest, as long as no
-language is hardcoded incorrectly.
-
-### 2. Update module docstrings
-
-The module docstrings in `code_find_def.py` and `code_find_node.py` say
-"Searches the workspace's Python files" — update to reflect multi-language
-support.
+Uses `tools/chat_registry.py` (full set). Append the nudge after the
+compact-tool note (same append pattern as `COMPACT_TOOL_NOTE`), so it
+rides on every system message even when `chatSystemPrompt` is
+user-configured.
 
 ### 3. Tests
 
-- Update any tests that assert on description text (search for
-  "Python" in test assertions about descriptions).
-- Add a test that each code tool's description does NOT contain the
-  hardcoded word "Python" in a language-restrictive way (i.e., the
-  description mentions all registered languages, not just Python).
-- Add a test that `code_wrap_node`'s description mentions all three
-  language idioms.
+- Test `tool_precedence_nudge()` with: the full tool list, the read-only
+  list, a list with no code tools, and an empty list.
+- Test section omission (no write tools → section 2 lists only
+  read_file/search_file; no code tools → section 1 omitted).
+- Test that each of the four assembly points appends the nudge.
+- Test that the consolidation agent's prompt contains the read-only
+  variant (it reuses the review registry).
 
 ## Constraints
 
-- The descriptions are built at import time. Do not add runtime
-  dependencies that could fail at import (the PLUGINS registry is a
-  plain dict, no I/O).
-- Do NOT change any tool behavior — only description text and docstrings.
+- **Purely additive**: no existing prompt text, constant, or setting is
+  removed or modified in this goal. Removal is the follow-up goal's job.
+- The nudge must be appended, never replace, the base prompt text.
+- The generator must not import from registries at module level (circular
+  imports). Pass tool names as arguments; callers read their registry.
+- Tool names come from the registry specs at runtime — never hardcoded
+  in the generator.
 - Follow AGENTS.md: no goal/file numbers in comments, full test suite
   before completing.
-- Keep descriptions concise. The model reads them on every call; bloat
-  costs context.
+- The nudge must not reference tools that aren't in the registry.
 
 ## Verification
 
 - `python run_tests.py` (full suite) passes.
-- Grep the six tool files for hardcoded "Python" in description strings
-  (excluding docstrings that legitimately discuss Python-specific
-  behavior like `ast.parse` validation).
-- Print each TOOL_SPEC description and verify it reads well.
+- Build a v2 loop system prompt: contains the full precedence block.
+- Build a review agent system prompt: read-only variant, no
+  code_edit_node/code_wrap_node/write_file/edit_file mentioned.
+- Build a chat system prompt: contains the block after the compact note.
+- Existing prompt tests still pass unchanged (nothing was removed).

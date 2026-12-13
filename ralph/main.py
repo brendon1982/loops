@@ -17,7 +17,7 @@ from .constants import (
     DUPLICATE_WARN_AT,
 )
 from .context import build_system_prompt
-from .iteration import run_iteration
+from .iteration import run_iteration, tool_precedence_nudge
 from .progress_notes import append_blocked_note, append_stuck_note
 
 
@@ -109,6 +109,7 @@ def main() -> int:
                 progress_path,
                 args.goal,
                 shell_label,
+                nudge=tool_precedence_nudge(),
             )
             (run_dir / f"iter-{iteration:02d}.system.txt").write_text(
                 system_prompt, encoding="utf-8"

@@ -33,7 +33,7 @@ from .constants import (
 )
 from .context import append_jsonl, build_system_prompt, read_text
 from .duplicates import DuplicateState, command_key
-from .iteration import IterationResult, run_iteration
+from .iteration import IterationResult, run_iteration, tool_precedence_nudge
 from .main import detect_shell, main
 from .normalization import normalize_tool_calls, normalize_tool_result
 from .progress_notes import (
@@ -58,6 +58,7 @@ __all__ = [
     "ToolOutcome",
     "execute_tool",
     "IterationResult",
+    "tool_precedence_nudge",
     "api_request",
     "append_blocked_note",
     "append_jsonl",

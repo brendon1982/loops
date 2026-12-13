@@ -26,6 +26,7 @@ def build_system_prompt(
     progress_path: Path,
     goal_override: str | None,
     shell_label: str,
+    nudge: str = "",
 ) -> str:
     base = read_text(prompt_path) or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
@@ -34,6 +35,7 @@ def build_system_prompt(
     return "\n\n".join(
         [
             base.strip(),
+            nudge.strip(),
             "# Run context",
             f"Workspace: {workspace}",
             f"Shell: {shell_label}",

@@ -22,6 +22,8 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 from shared.prompt_files import guidance_sections  # noqa: E402
+from tools.code.descriptions import supported_languages_text  # noqa: E402
+from tools.nudge import tool_precedence_nudge  # noqa: E402
 
 # Single source of the default chat system prompt: ``defaults.py`` owns
 # the text (where every other default lives, and where
@@ -144,7 +146,7 @@ def build_guidance_section(settings: dict = None,
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
                         strip_compacted: bool = True,
-                        workspace=None) -> list[dict]:
+                        workspace=None, tool_names=None) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -154,6 +156,13 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     ``chat_context`` is an optional extra line appended to the system
     message (the current chat's title and id). The classifier
     reuses this function without it, so its trimmed history is unaffected.
+
+    ``tool_names`` (optional) is the list of tool names the chat
+    registry offers; when given, the tool-precedence nudge is generated
+    from them and appended after the compact-tool note (same append
+    pattern), so it rides on every system message even when
+    ``chatSystemPrompt`` is user-configured. Callers that do not pass
+    it (the classifier's trimmed-history path) get no nudge.
 
     ``compactions`` (goal F1) is the optional list of recorded compactions
     (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turned the
@@ -191,6 +200,14 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
+    # The tool-precedence nudge rides on every system message too,
+    # generated from the registry's actual tool specs (same append
+    # pattern as the compact note).
+    if tool_names:
+        nudge = tool_precedence_nudge(
+            list(tool_names), supported_languages_text())
+        if nudge:
+            system = system + "\n\n" + nudge
     # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.

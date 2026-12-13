@@ -13,6 +13,9 @@ from pathlib import Path
 
 from shared.prompts import DEFAULT_PROMPT
 from shared.prompt_files import guidance_sections
+from tools.code.descriptions import supported_languages_text
+from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
+from tools.nudge import tool_precedence_nudge
 
 
 def read_text(path: Path, limit: int = 20000) -> str | None:
@@ -77,7 +80,16 @@ def build_system_prompt(
         workspace, prompt_files, project_guidance_hint,
         per_file_cap=prompt_file_limit)
 
+    # The tool-precedence nudge is generated from the v2 loop registry's
+    # actual tool specs and appended after the base prompt, so stale
+    # stored instruction text cannot hide it.
+    nudge = tool_precedence_nudge(
+        [spec["function"]["name"] for spec in LOOP_TOOL_SPECS],
+        supported_languages_text())
+
     parts = [base.strip()]
+    if nudge:
+        parts.append(nudge)
     if guidance is not None:
         parts.append(guidance)
     parts.extend([
