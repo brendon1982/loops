@@ -155,8 +155,12 @@ def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
     may replace ``paths.watch_dispatcher`` directly.
     """
     if paths.watch_dispatcher is None:
+        # The dispatcher publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
         paths.watch_dispatcher = watch_dispatcher_module.WatchDispatcher(
-            paths.get_board_store(), paths.get_chat_store())
+            paths.get_board_store(), paths.get_chat_store(),
+            health_bus=paths.health_bus)
     return paths.watch_dispatcher
 
 

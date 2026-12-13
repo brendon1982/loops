@@ -82,6 +82,7 @@ from ._common import (
     contract,
     events_log,
     turn_manager_module,
+    watch_support,
 )
 from .delivery import DeliveryMixin
 from .evaluation import EvaluationMixin
@@ -122,10 +123,12 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
 
     def __init__(self, board_store, chat_store, event_log=None,
                  turn_manager=None, resume_fn=None,
-                 poll_interval: float = POLL_INTERVAL):
+                 poll_interval: float = POLL_INTERVAL,
+                 health_bus=None):
         ThreadedService.__init__(
             self, name="ralphman-watch-dispatcher",
-            poll_interval=poll_interval, abandon_log="watch dispatcher")
+            poll_interval=poll_interval, abandon_log="watch dispatcher",
+            health_bus=health_bus)
         self.store = board_store
         self.chat_store = chat_store
         self.event_log = event_log
@@ -162,6 +165,11 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
         # the turn starts, so the turn object does not exist yet at
         # registration time.
         self._hooked: set = set()
+        # Health bookkeeping: the last event this dispatcher processed
+        # and how many rows the most recent pass acked. Cheap
+        # in-memory counters read by the heartbeat payload.
+        self._last_processed_seq: int | None = None
+        self._last_pass_acked = 0
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -212,7 +220,10 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
         rows = log.read_events(CONSUMER_NAME)
         if not rows:
             return 0
-        return consume_rows(log, CONSUMER_NAME, rows, self._evaluate_event)
+        acked = consume_rows(log, CONSUMER_NAME, rows, self._evaluate_event)
+        # Health bookkeeping: how many rows the most recent pass acked.
+        self._last_pass_acked = acked
+        return acked
 
     def _evaluate_event(self, row: dict) -> str:
         """Evaluate one durable log row against the pending subscriptions.
@@ -241,29 +252,75 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin):
                 if contract.is_card_event(event_type):
                     self.evaluate_goal(
                         contract.decode_board_card_id(row))
+                    self._last_processed_seq = row.get("seq")
                     return HANDLED
                 if contract.is_feature_event(event_type):
                     self.evaluate_feature(
                         contract.decode_board_feature_id(row))
+                    self._last_processed_seq = row.get("seq")
                     return HANDLED
                 return IGNORED
             if channel == events_log.GOAL_TRANSITION_TOPIC:
                 self.evaluate_goal(
                     contract.decode_transition(row, "cardId"))
+                self._last_processed_seq = row.get("seq")
                 return HANDLED
             if channel == events_log.FEATURE_TRANSITION_TOPIC:
                 self.evaluate_feature(
                     contract.decode_transition(row, "featureId"))
+                self._last_processed_seq = row.get("seq")
                 return HANDLED
             if channel == events_log.PIPELINE_FINISHED_TOPIC:
                 self.evaluate_feature(
                     contract.decode_transition(row, "featureId"))
+                self._last_processed_seq = row.get("seq")
                 return HANDLED
         except Exception:
             logger.error("watch dispatcher: evaluation of seq %s raised",
                          row.get("seq"), exc_info=True)
             return FAILED
         return IGNORED
+
+    def _health_data(self) -> dict:
+        """The heartbeat payload: cursor position, lag, subscription state.
+
+        Cheap reads only (the log and the board db are local SQLite);
+        a lookup failure degrades to ``None`` fields rather than
+        breaking the pass. ``pending_subscriptions`` counts the rows
+        still awaiting evaluation (triage aid); ``queued_notifications``
+        counts the in-memory per-chat serialization queues.
+        """
+        data = {
+            "last_processed_seq": self._last_processed_seq,
+            "jobs_acked": self._last_pass_acked,
+            "pending_subscriptions": None,
+            "queued_notifications": sum(
+                len(queue) for queue in self._pending.values()),
+            "cursor": None,
+            "latest_seq": None,
+            "lag": None,
+        }
+        try:
+            log = self._log()
+            cursor = log.get_cursor(CONSUMER_NAME)
+            latest = log.latest_seq()
+            data["cursor"] = cursor
+            data["latest_seq"] = latest
+            data["lag"] = max(0, latest - cursor)
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("watch dispatcher: health data lookup failed",
+                         exc_info=True)
+        try:
+            with self.store._board() as conn:  # noqa: SLF001 - store seam
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM watch_subscriptions "
+                    "WHERE status = ?",
+                    (watch_support.STATUS_PENDING,)).fetchone()
+            data["pending_subscriptions"] = row[0]
+        except Exception:  # noqa: BLE001 - health data is informational
+            logger.debug("watch dispatcher: pending subscription count "
+                         "failed", exc_info=True)
+        return data
 
     def _log(self):
         return self.event_log or events_log.get_default_log()

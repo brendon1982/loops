@@ -1,39 +1,46 @@
-# Progress — Goal 29 (pipeline consumer health publishing)
+# Progress — Goal 30 (watch_dispatcher health publishing)
 
-## Done
+## Status: COMPLETE
 
-- `ralphman/pipeline_consumer.py`:
-  - `PipelineConsumer.__init__` accepts `health_bus` and passes it to
-    the shared `ThreadedService` base (goal 28 put the per-pass
-    heartbeat publish in the base loop, so only the data hook was
-    needed here).
-  - Health bookkeeping counters: `_last_feature_id`,
-    `_last_processed_seq` (set in `_handle_event` on HANDLED),
-    `_last_pass_acked` (set in `consume_once`).
-  - `_health_data()` override publishes: `cursor`, `latest_seq`,
-    `lag`, `last_feature_id`, `last_processed_seq`, `jobs_acked`,
-    `current_feature_id`, `current_run_id` (read from the coordinator
-    via getattr; degrades to None). Log lookups degrade to None fields
-    on failure (debug-logged).
-- `ralphman/scheduler_service/services.py`: `get_pipeline_consumer()`
-  now builds the health aggregator and wires `paths.health_bus` into
-  the consumer (same pattern as `get_chat_consumer()`).
-- New test module `ralphman/tests/test_pipeline_consumer_health.py`
-  (8 tests): expected data keys on a work pass, in-flight run
-  surfacing, empty pass, backlog lag, degraded publish with error
-  detail, no-bus no-op, broken-bus isolation, lookup-failure
-  degradation. Fakes injected at every external boundary; network
-  guard installed.
+## This iteration
 
-## Cadence note
+Fixed the pending-count failure and landed the goal.
 
-A long pipeline run (agent subprocess) means the heartbeat simply
-pauses for the run's duration; the aggregator's default staleness
-threshold is 120s with per-subsystem overrides available, so a
-pipeline-consumer override can be configured where runs are expected
-to exceed it. No aggregator/endpoint changes (out of scope).
+### Diagnosis of the 3 failing tests
 
-## Verification
+1. **`NameError: name 'watch_support' is not defined`** in
+   `_health_data` — `core.py` used `watch_support.STATUS_PENDING`
+   without importing it (the mixin modules import it from `._common`,
+   but `core.py` did not). Fixed by adding `watch_support` to the
+   `._common` import list in `core.py`.
+2. **Work-pass test expected `pending_subscriptions == 0`** but the
+   subscription stayed pending: the test published a `card_moved`
+   event without moving the card, and the default condition is
+   `any` (goal leaves `wip`) — a card created in `todo` does not
+   satisfy it. Fixed the test (not the code): move the card to
+   `done` before publishing, so the pass genuinely fires the
+   subscription.
 
-- `python run_tests.py` — full suite PASS (183 modules, 2211 tests,
-  0 failures; js 20 files, 0 failed).
+### Verification
+
+- `python -m unittest ralphman.tests.test_watch_dispatcher_health -v`
+  — 6 tests, all pass.
+- `python -m unittest ralphman.tests.test_watch_dispatcher
+  ralphman.tests.test_watch_dispatcher_stop` — 19 tests, pass.
+- Full suite `python run_tests_parallel.py` — 184 modules, 2217
+  tests, 0 failures. VERDICT: PASS.
+
+## Summary of the change
+
+- `ralphman/watch_dispatcher/core.py` — health publishing wired:
+  `health_bus` constructor arg passed to `ThreadedService`
+  (subsystem `watch-dispatcher`); `_last_processed_seq` /
+  `_last_pass_acked` bookkeeping; `_health_data()` returning
+  `cursor`, `latest_seq`, `lag`, `last_processed_seq`, `jobs_acked`,
+  `pending_subscriptions`, `queued_notifications` (lookup failures
+  degrade to `None`, logged at debug).
+- `ralphman/scheduler_service/services.py` — `get_watch_dispatcher()`
+  passes `health_bus=paths.health_bus` from `get_health_aggregator()`.
+- `ralphman/tests/test_watch_dispatcher_health.py` — new test module
+  (6 tests): heartbeat keys on a work pass, empty pass, pending
+  count, degraded detail, no-bus no-op, broken-bus isolation.
