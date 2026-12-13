@@ -44,9 +44,9 @@ function createSettingsModule(deps) {
     settingCodeToolsEnabled: byId("setting-code-tools-enabled"),
     settingCodeToolsMaxFileSize: byId("setting-code-tools-max-file-size"),
     settingCodeOutlineMaxEntries: byId("setting-code-outline-max-entries"),
-    settingCodeFindDefMaxResults: byId("setting-code-find-def-max-results"),
-    settingCodeFindDefMaxBytes: byId("setting-code-find-def-max-bytes"),
-    settingCodeFindNodeMaxResults: byId("setting-code-find-node-max-results"),
+    settingCodeSearchDefMaxResults: byId("setting-code-search-def-max-results"),
+    settingCodeSearchDefMaxBytes: byId("setting-code-search-def-max-bytes"),
+    settingCodeSearchNodeMaxResults: byId("setting-code-search-node-max-results"),
     settingCodeToolsDryRunDefault: byId("setting-code-tools-dry-run-default"),
     settingCodeEditNodeMaxReplacements: byId(
       "setting-code-edit-node-max-replacements"),
@@ -109,9 +109,9 @@ function createSettingsModule(deps) {
     ["settingCodeToolsEnabled", "codeToolsEnabled", "bool"],
     ["settingCodeToolsMaxFileSize", "codeToolsMaxFileSize", "number"],
     ["settingCodeOutlineMaxEntries", "codeOutlineMaxEntries", "number"],
-    ["settingCodeFindDefMaxResults", "codeFindDefMaxResults", "number"],
-    ["settingCodeFindDefMaxBytes", "codeFindDefMaxBytes", "number"],
-    ["settingCodeFindNodeMaxResults", "codeFindNodeMaxResults", "number"],
+    ["settingCodeSearchDefMaxResults", "codeSearchDefMaxResults", "number"],
+    ["settingCodeSearchDefMaxBytes", "codeSearchDefMaxBytes", "number"],
+    ["settingCodeSearchNodeMaxResults", "codeSearchNodeMaxResults", "number"],
     ["settingCodeToolsDryRunDefault", "codeToolsDryRunDefault", "bool"],
     ["settingCodeEditNodeMaxReplacements",
       "codeEditNodeMaxReplacements", "number"],
@@ -163,12 +163,12 @@ function createSettingsModule(deps) {
       String(settings.codeToolsMaxFileSize);
     el.settingCodeOutlineMaxEntries.value =
       String(settings.codeOutlineMaxEntries);
-    el.settingCodeFindDefMaxResults.value =
-      String(settings.codeFindDefMaxResults);
-    el.settingCodeFindDefMaxBytes.value =
-      String(settings.codeFindDefMaxBytes);
-    el.settingCodeFindNodeMaxResults.value =
-      String(settings.codeFindNodeMaxResults);
+    el.settingCodeSearchDefMaxResults.value =
+      String(settings.codeSearchDefMaxResults);
+    el.settingCodeSearchDefMaxBytes.value =
+      String(settings.codeSearchDefMaxBytes);
+    el.settingCodeSearchNodeMaxResults.value =
+      String(settings.codeSearchNodeMaxResults);
     el.settingCodeToolsDryRunDefault.checked =
       Boolean(settings.codeToolsDryRunDefault);
     el.settingCodeEditNodeMaxReplacements.value =
@@ -446,9 +446,9 @@ function createSettingsModule(deps) {
       codeToolsEnabled: el.settingCodeToolsEnabled.checked,
       codeToolsMaxFileSize: Number(el.settingCodeToolsMaxFileSize.value),
       codeOutlineMaxEntries: Number(el.settingCodeOutlineMaxEntries.value),
-      codeFindDefMaxResults: Number(el.settingCodeFindDefMaxResults.value),
-      codeFindDefMaxBytes: Number(el.settingCodeFindDefMaxBytes.value),
-      codeFindNodeMaxResults: Number(el.settingCodeFindNodeMaxResults.value),
+      codeSearchDefMaxResults: Number(el.settingCodeSearchDefMaxResults.value),
+      codeSearchDefMaxBytes: Number(el.settingCodeSearchDefMaxBytes.value),
+      codeSearchNodeMaxResults: Number(el.settingCodeSearchNodeMaxResults.value),
       codeToolsDryRunDefault: el.settingCodeToolsDryRunDefault.checked,
       codeEditNodeMaxReplacements: Number(
         el.settingCodeEditNodeMaxReplacements.value),
@@ -565,13 +565,13 @@ function createSettingsModule(deps) {
     if (!Number.isInteger(data.codeOutlineMaxEntries) || data.codeOutlineMaxEntries < 1) {
       return "Code outline max entries must be at least 1.";
     }
-    if (!Number.isInteger(data.codeFindDefMaxResults) || data.codeFindDefMaxResults < 1) {
+    if (!Number.isInteger(data.codeSearchDefMaxResults) || data.codeSearchDefMaxResults < 1) {
       return "Code find-def max results must be at least 1.";
     }
-    if (!Number.isInteger(data.codeFindDefMaxBytes) || data.codeFindDefMaxBytes < 500) {
+    if (!Number.isInteger(data.codeSearchDefMaxBytes) || data.codeSearchDefMaxBytes < 500) {
       return "Code find-def max bytes must be at least 500.";
     }
-    if (!Number.isInteger(data.codeFindNodeMaxResults) || data.codeFindNodeMaxResults < 1) {
+    if (!Number.isInteger(data.codeSearchNodeMaxResults) || data.codeSearchNodeMaxResults < 1) {
       return "Code find-node max results must be at least 1.";
     }
     if (!Number.isInteger(data.codeEditNodeMaxReplacements) || data.codeEditNodeMaxReplacements < 1) {

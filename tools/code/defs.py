@@ -11,7 +11,7 @@ Public helpers built on the foundation's node utilities:
   double-counted.
 
 Additive module: existing tools keep their own private copies; this
-module is the shared home for new tools (``code_find_def`` and later).
+module is the shared home for new tools (``code_search_def`` and later).
 """
 
 from tools.code.ts_adapter import node_text

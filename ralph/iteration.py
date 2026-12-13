@@ -94,9 +94,9 @@ def run_iteration(
     code_tools_enabled: bool = None,
     code_tools_max_file_size: int = None,
     code_outline_max_entries: int = None,
-    code_find_def_max_results: int = None,
-    code_find_def_max_bytes: int = None,
-    code_find_node_max_results: int = None,
+    code_search_def_max_results: int = None,
+    code_search_def_max_bytes: int = None,
+    code_search_node_max_results: int = None,
     code_tools_dry_run_default: bool = None,
     code_edit_node_max_replacements: int = None,
 ) -> IterationResult:
@@ -311,15 +311,15 @@ def run_iteration(
                             if code_outline_max_entries is not None:
                                 tool_kwargs["code_outline_max_entries"] = (
                                     code_outline_max_entries)
-                            if code_find_def_max_results is not None:
-                                tool_kwargs["code_find_def_max_results"] = (
-                                    code_find_def_max_results)
-                            if code_find_def_max_bytes is not None:
-                                tool_kwargs["code_find_def_max_bytes"] = (
-                                    code_find_def_max_bytes)
-                            if code_find_node_max_results is not None:
-                                tool_kwargs["code_find_node_max_results"] = (
-                                    code_find_node_max_results)
+                            if code_search_def_max_results is not None:
+                                tool_kwargs["code_search_def_max_results"] = (
+                                    code_search_def_max_results)
+                            if code_search_def_max_bytes is not None:
+                                tool_kwargs["code_search_def_max_bytes"] = (
+                                    code_search_def_max_bytes)
+                            if code_search_node_max_results is not None:
+                                tool_kwargs["code_search_node_max_results"] = (
+                                    code_search_node_max_results)
                             if code_tools_dry_run_default is not None:
                                 tool_kwargs["code_dry_run_default"] = (
                                     code_tools_dry_run_default)

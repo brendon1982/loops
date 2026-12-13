@@ -80,8 +80,8 @@ REVIEW_TOOL_GUIDANCE = (
     "those, prefer the Tree-sitter code tools over text search: "
     "`code_outline` to understand a file's structure (what "
     "functions/classes it contains) instead of reading the whole "
-    "file; `code_find_def` to find where a symbol is defined; "
-    "`code_find_node` to find code by shape (long functions, bare "
+    "file; `code_search_def` to find where a symbol is defined; "
+    "`code_search_node` to find code by shape (long functions, bare "
     "excepts); `code_symbol_at` to check what a line belongs to. To "
     "edit a function or class, prefer `code_edit_node` over "
     "`edit_file` - it addresses the whole definition, not exact "
@@ -165,9 +165,9 @@ DEFAULTS = {
     "codeToolsEnabled": True,
     "codeToolsMaxFileSize": 1_000_000,
     "codeOutlineMaxEntries": 50,
-    "codeFindDefMaxResults": 20,
-    "codeFindDefMaxBytes": 102_400,
-    "codeFindNodeMaxResults": 20,
+    "codeSearchDefMaxResults": 20,
+    "codeSearchDefMaxBytes": 102_400,
+    "codeSearchNodeMaxResults": 20,
     "codeToolsDryRunDefault": False,
     "codeEditNodeMaxReplacements": 50,
     # Workspace-scoped language plugins: list of file extensions
@@ -263,8 +263,8 @@ DEFAULTS = {
         "those, prefer the Tree-sitter code tools over text search: "
         "`code_outline` to understand a file's structure (what "
         "functions/classes it contains) instead of reading the whole "
-        "file; `code_find_def` to find where a symbol is defined; "
-        "`code_find_node` to find code by shape (long functions, bare "
+        "file; `code_search_def` to find where a symbol is defined; "
+        "`code_search_node` to find code by shape (long functions, bare "
         "excepts); `code_symbol_at` to check what a line belongs to. To "
         "edit a function or class, prefer `code_edit_node` over "
         "`edit_file` - it addresses the whole definition, not exact "
@@ -306,8 +306,8 @@ DEFAULTS = {
         "JavaScript, or Go file (Tree-sitter).\n"
         "- `code_symbol_at`: report which definition contains a given "
         "line.\n"
-        "- `code_find_def`: find where a symbol is defined by exact name.\n"
-        "- `code_find_node`: find code by shape (long functions, bare "
+        "- `code_search_def`: find where a symbol is defined by exact name.\n"
+        "- `code_search_node`: find code by shape (long functions, bare "
         "excepts, ...).\n"
         "- `code_edit_node`: replace a whole function/class by its "
         "handle.\n"
@@ -329,9 +329,9 @@ DEFAULTS = {
         "prefer the Tree-sitter code tools over text search: to "
         "understand a file's structure (what functions/classes "
         "it contains), use `code_outline` instead of reading the whole "
-        "file; to find where a symbol is defined, use `code_find_def`; to "
+        "file; to find where a symbol is defined, use `code_search_def`; to "
         "find code by shape (long functions, bare excepts), use "
-        "`code_find_node`; to check what a line belongs to, use "
+        "`code_search_node`; to check what a line belongs to, use "
         "`code_symbol_at`. To edit a function or class, prefer "
         "`code_edit_node` over `edit_file` — it addresses the whole "
         "definition, not exact text; the order is `code_outline` (locate) "

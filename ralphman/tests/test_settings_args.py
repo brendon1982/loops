@@ -46,9 +46,9 @@ class BuildRalphArgsTest(unittest.TestCase):
             "--code-tools-enabled", "true",
             "--code-tools-max-file-size", "1000000",
             "--code-outline-max-entries", "50",
-            "--code-find-def-max-results", "20",
-            "--code-find-def-max-bytes", "102400",
-            "--code-find-node-max-results", "20",
+            "--code-search-def-max-results", "20",
+            "--code-search-def-max-bytes", "102400",
+            "--code-search-node-max-results", "20",
             "--code-tools-dry-run-default", "false",
             "--code-edit-node-max-replacements", "50",
             "--interval", "1",
@@ -129,9 +129,9 @@ class BuildRalphArgsTest(unittest.TestCase):
             "codeToolsEnabled": False,
             "codeToolsMaxFileSize": 4096,
             "codeOutlineMaxEntries": 10,
-            "codeFindDefMaxResults": 5,
-            "codeFindDefMaxBytes": 2048,
-            "codeFindNodeMaxResults": 7,
+            "codeSearchDefMaxResults": 5,
+            "codeSearchDefMaxBytes": 2048,
+            "codeSearchNodeMaxResults": 7,
             "codeToolsDryRunDefault": True,
             "codeEditNodeMaxReplacements": 3,
         })
@@ -142,11 +142,11 @@ class BuildRalphArgsTest(unittest.TestCase):
                          "4096")
         self.assertEqual(args[args.index("--code-outline-max-entries") + 1],
                          "10")
-        self.assertEqual(args[args.index("--code-find-def-max-results") + 1],
+        self.assertEqual(args[args.index("--code-search-def-max-results") + 1],
                          "5")
-        self.assertEqual(args[args.index("--code-find-def-max-bytes") + 1],
+        self.assertEqual(args[args.index("--code-search-def-max-bytes") + 1],
                          "2048")
-        self.assertEqual(args[args.index("--code-find-node-max-results") + 1],
+        self.assertEqual(args[args.index("--code-search-node-max-results") + 1],
                          "7")
         self.assertEqual(args[args.index("--code-tools-dry-run-default") + 1],
                          "true")

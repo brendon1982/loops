@@ -22,14 +22,14 @@ from tools.nudge import tool_precedence_nudge  # noqa: E402
 #: The full loop/chat tool set (the names the loop registry offers).
 FULL_TOOLS = [
     "run_command", "read_file", "write_file", "edit_file", "search_file",
-    "code_outline", "code_symbol_at", "code_find_def", "code_find_node",
+    "code_outline", "code_symbol_at", "code_search_def", "code_search_node",
     "code_edit_node", "code_wrap_node",
 ]
 
 #: The read-only review registry's tool set.
 READONLY_TOOLS = [
     "run_command", "read_file", "search_file",
-    "code_outline", "code_symbol_at", "code_find_def", "code_find_node",
+    "code_outline", "code_symbol_at", "code_search_def", "code_search_node",
 ]
 
 
@@ -78,8 +78,8 @@ class ReadonlyListTest(unittest.TestCase):
 
     def test_readonly_code_section_lists_only_readonly_code_tools(self):
         block = tool_precedence_nudge(READONLY_TOOLS)
-        for name in ("code_outline", "code_symbol_at", "code_find_def",
-                     "code_find_node"):
+        for name in ("code_outline", "code_symbol_at", "code_search_def",
+                     "code_search_node"):
             self.assertIn(name, block)
 
 

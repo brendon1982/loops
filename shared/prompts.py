@@ -24,8 +24,8 @@ You have twelve tools:
 - `search_file`: find a pattern in a file or directory, with context lines.
 - `code_outline`: list the functions/classes in a Python, JavaScript, or Go file (Tree-sitter).
 - `code_symbol_at`: report which definition contains a given line.
-- `code_find_def`: find where a symbol is defined by exact name.
-- `code_find_node`: find code by shape (long functions, bare excepts, ...).
+- `code_search_def`: find where a symbol is defined by exact name.
+- `code_search_node`: find code by shape (long functions, bare excepts, ...).
 - `code_edit_node`: replace a whole function/class by its handle.
 - `code_wrap_node`: wrap a function/class body in try/except or a decorator.
 - `progress_update`: update the progress record (stored in the goal
@@ -44,8 +44,8 @@ The code tools support Python, JavaScript, and Go files; for those, prefer the
 Tree-sitter code tools over text search:
 to understand a file's structure (what functions/classes it contains), use
 `code_outline` instead of reading the whole file; to find where a symbol is
-defined, use `code_find_def`; to find code by shape (long functions, bare
-excepts), use `code_find_node`; to check what a line belongs to, use
+defined, use `code_search_def`; to find code by shape (long functions, bare
+excepts), use `code_search_node`; to check what a line belongs to, use
 `code_symbol_at`. To edit a function or class, prefer `code_edit_node` over
 `edit_file` — it addresses the whole definition, not exact text; the order
 is `code_outline` (locate) -> `code_edit_node` (edit) -> `code_symbol_at`

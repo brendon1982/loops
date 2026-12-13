@@ -104,14 +104,14 @@ class Settings:
     #: Cap on definitions returned by ``code_outline``
     #: (``codeOutlineMaxEntries``).
     code_outline_max_entries: int = 50
-    #: Cap on matches returned by ``code_find_def``
-    #: (``codeFindDefMaxResults``).
-    code_find_def_max_results: int = 20
-    #: Output byte budget for ``code_find_def`` (``codeFindDefMaxBytes``).
-    code_find_def_max_bytes: int = 102_400
-    #: Cap on matches returned by ``code_find_node``
-    #: (``codeFindNodeMaxResults``).
-    code_find_node_max_results: int = 20
+    #: Cap on matches returned by ``code_search_def``
+    #: (``codeSearchDefMaxResults``).
+    code_search_def_max_results: int = 20
+    #: Output byte budget for ``code_search_def`` (``codeSearchDefMaxBytes``).
+    code_search_def_max_bytes: int = 102_400
+    #: Cap on matches returned by ``code_search_node``
+    #: (``codeSearchNodeMaxResults``).
+    code_search_node_max_results: int = 20
     #: When true, ``code_edit_node``/``code_wrap_node`` default to
     #: dry-run mode (``codeToolsDryRunDefault``); the model can override
     #: per call.

@@ -1,7 +1,7 @@
 """Tests for JavaScript support in the code tools.
 
 Covers: the ``.js`` registry entry, ``code_outline`` / ``code_symbol_at``
-on the ``sample.js`` fixture, ``code_find_def`` and ``code_find_node``
+on the ``sample.js`` fixture, ``code_search_def`` and ``code_search_node``
 iterating both ``.py`` and ``.js`` files, ``code_edit_node`` handle
 resolution and replacement in a ``.js`` file, and ``code_wrap_node``'s
 Python-only ``ast.parse`` gate skipping ``.js`` files.
@@ -15,8 +15,8 @@ from pathlib import Path
 from tools.code import get_tree, language_for_path
 from tools.code.languages import PLUGINS
 from tools.code_edit_node import code_edit_node
-from tools.code_find_def import code_find_def
-from tools.code_find_node import code_find_node
+from tools.code_search_def import code_search_def
+from tools.code_search_node import code_search_node
 from tools.code_outline import code_outline
 from tools.code_symbol_at import code_symbol_at
 from tools.code_wrap_node import code_wrap_node
@@ -85,24 +85,24 @@ class SymbolAtTests(unittest.TestCase):
         )
 
 
-class FindDefTests(unittest.TestCase):
-    def test_find_def_in_js_file(self):
-        result = code_find_def("SchedulerService", FIXTURES,
+class SearchDefTests(unittest.TestCase):
+    def test_search_def_in_js_file(self):
+        result = code_search_def("SchedulerService", FIXTURES,
                                path="sample.js")
         self.assertEqual(
             result.splitlines(),
             ["SchedulerService  sample.js:3-12"],
         )
 
-    def test_find_def_helper_matches_py_and_js(self):
-        result = code_find_def("helper", FIXTURES, path=".")
+    def test_search_def_helper_matches_py_and_js(self):
+        result = code_search_def("helper", FIXTURES, path=".")
         self.assertIn("helper  sample.js:14-16", result)
         self.assertIn("helper  sample.py:20-22", result)
 
 
-class FindNodeTests(unittest.TestCase):
-    def test_find_node_long_function_finds_py_and_js(self):
-        result = code_find_node("long_function", FIXTURES, path=".")
+class SearchNodeTests(unittest.TestCase):
+    def test_search_node_long_function_finds_py_and_js(self):
+        result = code_search_node("long_function", FIXTURES, path=".")
         # The 62-line JS function matches at the default threshold;
         # the 9-line JS decoy does not.
         self.assertIn("longFunction", result)
@@ -111,14 +111,14 @@ class FindNodeTests(unittest.TestCase):
         # The Python fixture still matches too.
         self.assertIn("queries_sample.py", result)
 
-    def test_find_node_todo_comment_finds_py_and_js(self):
-        result = code_find_node("todo_comment", FIXTURES, path=".")
+    def test_search_node_todo_comment_finds_py_and_js(self):
+        result = code_search_node("todo_comment", FIXTURES, path=".")
         self.assertIn("// TODO: fix this later", result)
         self.assertIn("// FIXME: this is broken", result)
         self.assertIn("# TODO: fix this later", result)
         self.assertIn("# FIXME: this is broken", result)
 
-    def test_find_node_kind_without_query_for_extension_is_skipped(
+    def test_search_node_kind_without_query_for_extension_is_skipped(
         self,
     ):
         # ``.py`` files have no ``bare_except`` query in a hypothetical
@@ -128,19 +128,19 @@ class FindNodeTests(unittest.TestCase):
         self.assertIsNone(query_for("bare_except", ".rb"))
         self.assertIsNone(query_for("no_such_kind", ".py"))
         # The tool itself never errors on unsupported extensions.
-        result = code_find_node("todo_comment", FIXTURES, path="queries_sample.js")
+        result = code_search_node("todo_comment", FIXTURES, path="queries_sample.js")
         self.assertIn("queries_sample.js", result)
 
-    def test_find_node_iterates_py_and_js(self):
-        result = code_find_node("class_inheriting", FIXTURES, path=".",
+    def test_search_node_iterates_py_and_js(self):
+        result = code_search_node("class_inheriting", FIXTURES, path=".",
                                 base="Base")
         self.assertIn("class_inheriting Child queries_sample.js:86-86",
                       result)
         self.assertIn("class_inheriting Child queries_sample.py:88-88",
                       result)
 
-    def test_find_node_bare_except_iterates_py_and_js(self):
-        result = code_find_node("bare_except", FIXTURES, path=".")
+    def test_search_node_bare_except_iterates_py_and_js(self):
+        result = code_search_node("bare_except", FIXTURES, path=".")
         self.assertIn("queries_sample.js", result)
         self.assertIn("queries_sample.py", result)
 

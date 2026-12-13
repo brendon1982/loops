@@ -1,108 +1,117 @@
-# Goal 15 — Fix the stale board DB loop prompt
+# Goal 16 — Rename code_find_* to code_search_*
 
 ## Problem
 
-The loop's instruction text is resolved in this order
-(`ralphman/scheduler_service/loop_runner.py::resolve_loop_instructions`):
+The Tree-sitter tools `code_find_def` and `code_find_node` use "find" in
+their names, which doesn't advertise their search capability. Agents
+observe that these tools are rarely used, preferring `search_file` +
+`read_file` instead. Renaming to `code_search_def` and `code_search_node`
+makes the search capability discoverable from the tool name alone.
 
-1. Board DB `loop_config` row (workspace layer) — **wins**
-2. Global `loopPrompt` setting
-3. `shared/prompts.py::DEFAULT_PROMPT`
+## Scope
 
-The board DB row (`ralphman/data/board.db`, table `loop_config`, id=1)
-currently holds a stale prompt that says "You have six tools" and never
-mentions the Tree-sitter code tools. It shadows the other two layers
-(which do mention them). Because the row differs from
-`LEGACY_LOOP_PROMPT` (the old four-tool text), the seed logic in
-`ralphman/board/cards.py::_seed_loop_config` treats it as user-owned and
-never replaces it.
+Rename two tools:
+- `code_find_def` → `code_search_def`
+- `code_find_node` → `code_search_node`
 
-Goals 13A/13B add a registry-driven nudge block that is appended at prompt
-build time, which mitigates this. But the base prompt text should also
-be accurate: a prompt that says "You have six tools" when the model
-actually receives twelve is confusing and wastes the model's trust.
+The other four code tools (`code_outline`, `code_symbol_at`,
+`code_edit_node`, `code_wrap_node`) keep their names.
 
 ## What to do
 
-### 1. Update the board DB `loop_config` row
+### 1. Rename the tool modules and constants
 
-Update the row in `ralphman/data/board.db` to match the current
-`shared/prompts.py::DEFAULT_PROMPT` (or the `loopPrompt` setting text,
-whichever is the intended current default). The row should:
-- List all tools the loop registry actually offers (run_command,
-  read_file, write_file, edit_file, search_file, code_outline,
-  code_symbol_at, code_find_def, code_find_node, code_edit_node,
-  code_wrap_node, progress_update).
-- Include the code-tools guidance paragraph (or a pointer to the nudge
-  block that Goals 13A/13B add).
-- Be consistent with `shared/prompts.py::DEFAULT_PROMPT`.
+- `tools/code_find_def.py` → `tools/code_search_def.py`
+  - `TOOL_NAME = "code_search_def"`
+  - Update the function name if it's `code_find_def` → `code_search_def`
+  - Update `DEFAULT_MAX_RESULTS`, `DEFAULT_MAX_BYTES` constant names if
+    they contain "find_def"
+- `tools/code_find_node.py` → `tools/code_search_node.py`
+  - `TOOL_NAME = "code_search_node"`
+  - Update the function name if it's `code_find_node` → `code_search_node`
+  - Update `DEFAULT_MAX_RESULTS` constant name if it contains "find_node"
 
-Write a small migration script or use the existing seed mechanism. The
-cleanest approach: update `_seed_loop_config` so that when the current
-row matches a known-stale pattern (e.g., contains "You have six tools"
-or "You have five tools"), it is replaced with the current default. This
-is similar to the existing `LEGACY_LOOP_PROMPT` check but for the
-intermediate stale versions.
+### 2. Update `tools/core/registry_names.py`
 
-Alternative (simpler): just UPDATE the row directly in the DB as a
-one-time fix, and add a test that the seed logic replaces known-stale
-prompts. Choose whichever is more maintainable.
+- Rename imports: `CODE_FIND_DEF_SPEC` → `CODE_SEARCH_DEF_SPEC`,
+  `CODE_FIND_NODE_SPEC` → `CODE_SEARCH_NODE_SPEC`
+- Update `CODE_TOOL_SPECS` and `READONLY_CODE_TOOL_SPECS` lists
+- Update `CODE_TOOLS` frozenset (derived from spec names, should update
+  automatically)
 
-### 2. Update `LEGACY_LOOP_PROMPT` handling
+### 3. Update `tools/core/code_dispatch.py`
 
-The current `LEGACY_LOOP_PROMPT` in `ralphman/settings/defaults.py` is
-the original four-tool prompt. The seed logic replaces the row only when
-it matches this exact text. Add a second known-stale pattern (the
-six-tool prompt) so the seed replaces it too. Or: change the seed logic
-to replace the row whenever it does NOT contain "code_outline" (i.e.,
-any prompt that predates the code tools is considered stale).
+- Rename imports from the new module paths
+- Update the dispatch branches: `if name == "code_find_def"` →
+  `if name == "code_search_def"`, same for `code_find_node`
+- Update keyword argument names if they contain "find_def"/"find_node"
+  (e.g. `code_find_def_max_results` → `code_search_def_max_results`)
 
-The second approach is more robust: any prompt text that doesn't mention
-the code tools is stale, because the code tools are now part of every
-loop registry. But be careful: a user might have intentionally written a
-custom prompt without code tools. The safest heuristic: replace only
-when the row matches a known-stale pattern (the six-tool text or the
-five-tool text), not any arbitrary custom prompt.
+### 4. Update settings and CLI
 
-### 3. Update the `loopPrompt` setting default
+- `ralph/cli.py`: rename CLI flags and env vars:
+  - `RALPH_CODE_FIND_DEF_MAX_RESULTS` → `RALPH_CODE_SEARCH_DEF_MAX_RESULTS`
+  - `RALPH_CODE_FIND_DEF_MAX_BYTES` → `RALPH_CODE_SEARCH_DEF_MAX_BYTES`
+  - `RALPH_CODE_FIND_NODE_MAX_RESULTS` → `RALPH_CODE_SEARCH_NODE_MAX_RESULTS`
+  - Update argparse flag names and help text
+- `ralphman/loop/settings.py`: rename settings fields if they contain
+  "find_def"/"find_node"
+- `ralphman/coordinator/defaults.py`: update settings key mappings
+- `ralphman/scheduler_service/loop_runner.py`: update settings builder
 
-The `loopPrompt` default in `ralphman/settings/defaults.py` says "You
-have eleven tools" (missing progress_update). Update it to match the
-actual tool count and include all tools. This is the fallback when the
-DB row is empty/missing.
+### 5. Update prompt text
 
-### 4. Update `shared/prompts.py::DEFAULT_PROMPT`
+- `shared/prompts.py`: update DEFAULT_PROMPT tool list and code-tools
+  paragraph to use the new names
+- `ralphman/settings/defaults.py`: update `loopPrompt` default and
+  `REVIEW_TOOL_GUIDANCE` (if it references the old names)
+- `ralphman/data/settings.json`: update the live `loopPrompt` and
+  `reviewPipeline` step prompts if they reference the old names
+- `ralph/PROMPT.md` (workspace file): update if it references the old
+  names (it currently doesn't mention code tools, but check)
 
-Ensure DEFAULT_PROMPT lists all twelve tools accurately and the
-code-tools paragraph is consistent with the nudge block from Goals 13A/13B. If
-03 removes the code-tools paragraph from DEFAULT_PROMPT (letting the
-nudge carry it), make sure DEFAULT_PROMPT still lists the tools in the
-"You have N tools" section.
+### 6. Update tests
 
-### 5. Tests
+- Rename test files:
+  - `tests/test_code_tools_find_def.py` → `tests/test_code_tools_search_def.py`
+  - Any test file referencing `code_find_node`
+- Update all test assertions that reference the old tool names
+- Update `ralphman/loop/tests/test_api.py` (references tool names)
+- Update any test that checks dispatch routing for the old names
 
-- Test that `_seed_loop_config` replaces a known-stale six-tool prompt
-  with the current default.
-- Test that `_seed_loop_config` does NOT replace a genuinely custom
-  prompt (one that doesn't match any known-stale pattern).
-- Test that `resolve_loop_instructions` returns the DB row when it's
-  current (not stale).
-- Update any existing tests that assert on prompt text or tool counts.
+### 7. Update intent signatures (if applicable)
+
+Check `tools/intent/signature.py` — the `intent_signature` function
+falls through to `f"other:{name}"` for unrecognized tools, so the rename
+should work without changes. But verify that no intent logic special-cases
+`code_find_def` or `code_find_node`.
+
+### 8. Backward compatibility (optional, decide)
+
+Consider whether to keep backward-compatible aliases:
+- Option A: Hard rename. Old names stop working. Cleanest, but breaks
+  any saved prompts or settings that reference the old names.
+- Option B: Accept both names in dispatch (alias `code_find_def` →
+  `code_search_def`). More forgiving during transition.
+
+Recommendation: Option A (hard rename). The tools were introduced very
+recently (Dec 12), so there's minimal backward-compatibility burden.
+The prompt text and settings are updated in the same goal.
 
 ## Constraints
 
-- Do NOT break the existing seed logic for genuinely custom prompts.
-- The DB update must be safe: use the existing `_board()` context
-  manager, not raw sqlite3.
+- This is a mechanical rename: no behavior changes.
+- All existing tests must pass (after renaming).
 - Follow AGENTS.md: no goal/file numbers in comments, full test suite
   before completing.
-- This goal depends on Goals 13A/13B being done first (or at least the nudge
-  generator existing), so the DEFAULT_PROMPT text is consistent.
+- The rename must be consistent across all files: modules, dispatch,
+  settings, prompts, tests.
 
 ## Verification
 
 - `python run_tests.py` (full suite) passes.
-- Query the board DB: `SELECT prompt FROM loop_config WHERE id=1` and
-  verify it mentions code tools.
-- Run a loop iteration and check the system prompt in `.ralph/` logs
-  contains the code-tools guidance.
+- Grep the entire repo for "code_find_def" and "code_find_node" — zero
+  hits (excluding .ralph logs and git history).
+- Build a loop system prompt and verify it lists `code_search_def` and
+  `code_search_node`.
+- Call `code_search_def` through the dispatch and verify it works.

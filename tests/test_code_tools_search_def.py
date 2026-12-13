@@ -1,4 +1,4 @@
-"""Tests for the `code_find_def` tool (tools/code_find_def.py).
+"""Tests for the `code_search_def` tool (tools/code_search_def.py).
 
 Covers: exact matches with correct qualified names and ranges on the
 committed fixtures, decoy variables not matching, the ``path``
@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tools.code_find_def import code_find_def
+from tools.code_search_def import code_search_def
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE = FIXTURES / "sample.py"
@@ -22,7 +22,7 @@ BROKEN = FIXTURES / "broken.py"
 
 def find(name, workspace=FIXTURES, **kwargs):
     """Call the tool with `path` relative to `workspace`."""
-    return code_find_def(name, workspace, **kwargs)
+    return code_search_def(name, workspace, **kwargs)
 
 
 class ExactMatchTests(unittest.TestCase):
@@ -130,7 +130,7 @@ class ErrorTests(unittest.TestCase):
         self.assertEqual(
             result,
             "No definition named 'NoSuchSymbol' found. Check spelling, "
-            "or use code_find_node to search by structure.",
+            "or use code_search_node to search by structure.",
         )
 
     def test_empty_name_rejected(self):
@@ -153,7 +153,7 @@ class CapTests(unittest.TestCase):
                 (root / f"mod{i}.py").write_text(
                     f"def dup():\n    return {i}\n", encoding="utf-8"
                 )
-            result = code_find_def("dup", root, max_results=2)
+            result = code_search_def("dup", root, max_results=2)
             lines = result.splitlines()
             self.assertEqual(len(lines), 3)
             self.assertTrue(lines[0].startswith("dup  mod0.py:1-2"))
@@ -168,7 +168,7 @@ class CapTests(unittest.TestCase):
                 (root / f"mod{i}.py").write_text(
                     f"def dup():\n    return {i}\n", encoding="utf-8"
                 )
-            result = code_find_def("dup", root, max_bytes=60)
+            result = code_search_def("dup", root, max_bytes=60)
             self.assertIn("byte budget: 60 bytes", result)
             body = [line for line in result.splitlines()
                     if not line.startswith("...")]
@@ -191,7 +191,7 @@ class PerformanceTests(unittest.TestCase):
                     encoding="utf-8",
                 )
             start = time.monotonic()
-            result = code_find_def("Widget", root)
+            result = code_search_def("Widget", root)
             elapsed = time.monotonic() - start
             self.assertLess(elapsed, 2.0)
             self.assertIn("Widget  mod0.py:1-3", result)

@@ -37,15 +37,15 @@ CODE_SETTINGS = {
     "codeOutlineMaxEntries": ("code_outline_max_entries",
                               "--code-outline-max-entries",
                               "RALPH_CODE_OUTLINE_MAX_ENTRIES", 50),
-    "codeFindDefMaxResults": ("code_find_def_max_results",
-                              "--code-find-def-max-results",
-                              "RALPH_CODE_FIND_DEF_MAX_RESULTS", 20),
-    "codeFindDefMaxBytes": ("code_find_def_max_bytes",
-                            "--code-find-def-max-bytes",
-                            "RALPH_CODE_FIND_DEF_MAX_BYTES", 102_400),
-    "codeFindNodeMaxResults": ("code_find_node_max_results",
-                               "--code-find-node-max-results",
-                               "RALPH_CODE_FIND_NODE_MAX_RESULTS", 20),
+    "codeSearchDefMaxResults": ("code_search_def_max_results",
+                              "--code-search-def-max-results",
+                              "RALPH_CODE_SEARCH_DEF_MAX_RESULTS", 20),
+    "codeSearchDefMaxBytes": ("code_search_def_max_bytes",
+                            "--code-search-def-max-bytes",
+                            "RALPH_CODE_SEARCH_DEF_MAX_BYTES", 102_400),
+    "codeSearchNodeMaxResults": ("code_search_node_max_results",
+                               "--code-search-node-max-results",
+                               "RALPH_CODE_SEARCH_NODE_MAX_RESULTS", 20),
     "codeToolsDryRunDefault": ("code_tools_dry_run_default",
                                "--code-tools-dry-run-default",
                                "RALPH_CODE_TOOLS_DRY_RUN_DEFAULT", False),
@@ -59,9 +59,9 @@ CODE_SETTINGS = {
 _INT_RULES = {
     "codeToolsMaxFileSize": 1,
     "codeOutlineMaxEntries": 1,
-    "codeFindDefMaxResults": 1,
-    "codeFindDefMaxBytes": 500,
-    "codeFindNodeMaxResults": 1,
+    "codeSearchDefMaxResults": 1,
+    "codeSearchDefMaxBytes": 500,
+    "codeSearchNodeMaxResults": 1,
     "codeEditNodeMaxReplacements": 1,
 }
 
@@ -143,9 +143,9 @@ class CodeToolsCliTest(unittest.TestCase):
         self.assertTrue(args.code_tools_enabled)
         self.assertEqual(args.code_tools_max_file_size, 1_000_000)
         self.assertEqual(args.code_outline_max_entries, 50)
-        self.assertEqual(args.code_find_def_max_results, 20)
-        self.assertEqual(args.code_find_def_max_bytes, 102_400)
-        self.assertEqual(args.code_find_node_max_results, 20)
+        self.assertEqual(args.code_search_def_max_results, 20)
+        self.assertEqual(args.code_search_def_max_bytes, 102_400)
+        self.assertEqual(args.code_search_node_max_results, 20)
         self.assertFalse(args.code_tools_dry_run_default)
         self.assertEqual(args.code_edit_node_max_replacements, 50)
 
@@ -154,18 +154,18 @@ class CodeToolsCliTest(unittest.TestCase):
             "--code-tools-enabled", "false",
             "--code-tools-max-file-size", "4096",
             "--code-outline-max-entries", "10",
-            "--code-find-def-max-results", "5",
-            "--code-find-def-max-bytes", "2048",
-            "--code-find-node-max-results", "7",
+            "--code-search-def-max-results", "5",
+            "--code-search-def-max-bytes", "2048",
+            "--code-search-node-max-results", "7",
             "--code-tools-dry-run-default", "true",
             "--code-edit-node-max-replacements", "3",
         ])
         self.assertFalse(args.code_tools_enabled)
         self.assertEqual(args.code_tools_max_file_size, 4096)
         self.assertEqual(args.code_outline_max_entries, 10)
-        self.assertEqual(args.code_find_def_max_results, 5)
-        self.assertEqual(args.code_find_def_max_bytes, 2048)
-        self.assertEqual(args.code_find_node_max_results, 7)
+        self.assertEqual(args.code_search_def_max_results, 5)
+        self.assertEqual(args.code_search_def_max_bytes, 2048)
+        self.assertEqual(args.code_search_node_max_results, 7)
         self.assertTrue(args.code_tools_dry_run_default)
         self.assertEqual(args.code_edit_node_max_replacements, 3)
 
@@ -174,18 +174,18 @@ class CodeToolsCliTest(unittest.TestCase):
             "RALPH_CODE_TOOLS_ENABLED": "false",
             "RALPH_CODE_TOOLS_MAX_FILE_SIZE": "8192",
             "RALPH_CODE_OUTLINE_MAX_ENTRIES": "12",
-            "RALPH_CODE_FIND_DEF_MAX_RESULTS": "4",
-            "RALPH_CODE_FIND_DEF_MAX_BYTES": "4096",
-            "RALPH_CODE_FIND_NODE_MAX_RESULTS": "6",
+            "RALPH_CODE_SEARCH_DEF_MAX_RESULTS": "4",
+            "RALPH_CODE_SEARCH_DEF_MAX_BYTES": "4096",
+            "RALPH_CODE_SEARCH_NODE_MAX_RESULTS": "6",
             "RALPH_CODE_TOOLS_DRY_RUN_DEFAULT": "true",
             "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS": "9",
         })
         self.assertFalse(args.code_tools_enabled)
         self.assertEqual(args.code_tools_max_file_size, 8192)
         self.assertEqual(args.code_outline_max_entries, 12)
-        self.assertEqual(args.code_find_def_max_results, 4)
-        self.assertEqual(args.code_find_def_max_bytes, 4096)
-        self.assertEqual(args.code_find_node_max_results, 6)
+        self.assertEqual(args.code_search_def_max_results, 4)
+        self.assertEqual(args.code_search_def_max_bytes, 4096)
+        self.assertEqual(args.code_search_node_max_results, 6)
         self.assertTrue(args.code_tools_dry_run_default)
         self.assertEqual(args.code_edit_node_max_replacements, 9)
 
@@ -195,12 +195,12 @@ class CodeToolsCliTest(unittest.TestCase):
              "--code-tools-max-file-size"),
             (["--code-outline-max-entries", "0"],
              "--code-outline-max-entries"),
-            (["--code-find-def-max-results", "0"],
-             "--code-find-def-max-results"),
-            (["--code-find-def-max-bytes", "499"],
-             "--code-find-def-max-bytes"),
-            (["--code-find-node-max-results", "0"],
-             "--code-find-node-max-results"),
+            (["--code-search-def-max-results", "0"],
+             "--code-search-def-max-results"),
+            (["--code-search-def-max-bytes", "499"],
+             "--code-search-def-max-bytes"),
+            (["--code-search-node-max-results", "0"],
+             "--code-search-node-max-results"),
             (["--code-edit-node-max-replacements", "0"],
              "--code-edit-node-max-replacements"),
         ]

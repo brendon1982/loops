@@ -1,7 +1,7 @@
 """Tests for Go support in the code tools.
 
 Covers: the ``.go`` registry entry, ``code_outline`` / ``code_symbol_at``
-on the ``go_sample.go`` fixture, ``code_find_def`` and ``code_find_node``
+on the ``go_sample.go`` fixture, ``code_search_def`` and ``code_search_node``
 iterating ``.go`` files, ``code_edit_node`` handle resolution and
 replacement in a ``.go`` file (including Go methods, whose handles are
 prefixed with the receiver type), and ``code_wrap_node``'s Go
@@ -16,8 +16,8 @@ from pathlib import Path
 from tools.code import get_tree, language_for_path
 from tools.code.languages import PLUGINS
 from tools.code_edit_node import code_edit_node
-from tools.code_find_def import code_find_def
-from tools.code_find_node import code_find_node
+from tools.code_search_def import code_search_def
+from tools.code_search_node import code_search_node
 from tools.code_outline import code_outline
 from tools.code_symbol_at import code_symbol_at
 from tools.code_wrap_node import code_wrap_node
@@ -97,16 +97,16 @@ class SymbolAtTests(unittest.TestCase):
         )
 
 
-class FindDefTests(unittest.TestCase):
-    def test_find_def_struct_in_go_file(self):
-        result = code_find_def("Greeter", FIXTURES, path="go_sample.go")
+class SearchDefTests(unittest.TestCase):
+    def test_search_def_struct_in_go_file(self):
+        result = code_search_def("Greeter", FIXTURES, path="go_sample.go")
         self.assertEqual(
             result.splitlines(),
             ["Greeter  go_sample.go:6-8"],
         )
 
-    def test_find_def_method_matches_both_receivers(self):
-        result = code_find_def("Greet", FIXTURES, path="go_sample.go")
+    def test_search_def_method_matches_both_receivers(self):
+        result = code_search_def("Greet", FIXTURES, path="go_sample.go")
         self.assertEqual(
             result.splitlines(),
             [
@@ -115,14 +115,14 @@ class FindDefTests(unittest.TestCase):
             ],
         )
 
-    def test_find_def_workspace_includes_go(self):
-        result = code_find_def("doWork", FIXTURES, path=".")
+    def test_search_def_workspace_includes_go(self):
+        result = code_search_def("doWork", FIXTURES, path=".")
         self.assertIn("doWork  go_sample.go:31-33", result)
 
 
-class FindNodeTests(unittest.TestCase):
-    def test_find_node_todo_comment_in_go_file(self):
-        result = code_find_node("todo_comment", FIXTURES,
+class SearchNodeTests(unittest.TestCase):
+    def test_search_node_todo_comment_in_go_file(self):
+        result = code_search_node("todo_comment", FIXTURES,
                                 path="go_sample.go")
         self.assertEqual(
             result.splitlines(),
@@ -132,23 +132,23 @@ class FindNodeTests(unittest.TestCase):
             ],
         )
 
-    def test_find_node_todo_comment_workspace_includes_go(self):
-        result = code_find_node("todo_comment", FIXTURES, path=".")
+    def test_search_node_todo_comment_workspace_includes_go(self):
+        result = code_search_node("todo_comment", FIXTURES, path=".")
         self.assertIn("go_sample.go", result)
 
-    def test_find_node_long_function_workspace_includes_go(self):
-        result = code_find_node("long_function", FIXTURES, path=".",
+    def test_search_node_long_function_workspace_includes_go(self):
+        result = code_search_node("long_function", FIXTURES, path=".",
                                 min_lines=1)
         self.assertIn("main go_sample.go:23-29", result)
         self.assertIn("doWork go_sample.go:31-33", result)
 
-    def test_find_node_kind_without_go_query_reports_no_matches(self):
+    def test_search_node_kind_without_go_query_reports_no_matches(self):
         # Go has no ``bare_except`` or ``class_inheriting`` query; the
         # tool reports no matches instead of crashing.
-        result = code_find_node("bare_except", FIXTURES,
+        result = code_search_node("bare_except", FIXTURES,
                                 path="go_sample.go")
         self.assertIn("No matches for kind 'bare_except'", result)
-        result = code_find_node("class_inheriting", FIXTURES,
+        result = code_search_node("class_inheriting", FIXTURES,
                                 path="go_sample.go", base="Greeter")
         self.assertIn("No matches for kind 'class_inheriting'", result)
 

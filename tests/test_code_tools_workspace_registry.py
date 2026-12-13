@@ -33,8 +33,8 @@ from tools.code.ts_languages import (
     workspace_registry_for,
 )
 from tools.code_edit_node import code_edit_node
-from tools.code_find_def import code_find_def
-from tools.code_find_node import code_find_node
+from tools.code_search_def import code_search_def
+from tools.code_search_node import code_search_node
 from tools.code_outline import code_outline
 from tools.code_symbol_at import code_symbol_at
 from tools.code_wrap_node import code_wrap_node
@@ -175,29 +175,29 @@ class ToolWorkspaceScopingTests(unittest.TestCase):
         self.assertTrue(result.startswith("error: Unsupported file type"))
         self.assertIn("codeToolsWorkspaceLanguages", result)
 
-    def test_find_def_workspace_search_skips_disabled_extensions(self):
+    def test_search_def_workspace_search_skips_disabled_extensions(self):
         registry = WorkspaceLanguageRegistry(self.workspace, [".py"])
-        result = code_find_def(
+        result = code_search_def(
             "jsOnlyHelper", self.workspace, registry=registry)
         self.assertNotIn("js_only.js", result)
         self.assertNotIn("jsOnlyHelper", result)
         # The same search with the full registry DOES find it.
         full = WorkspaceLanguageRegistry(self.workspace)
-        result = code_find_def("jsOnlyHelper", self.workspace, registry=full)
+        result = code_search_def("jsOnlyHelper", self.workspace, registry=full)
         self.assertIn("js_only.js", result)
 
-    def test_find_def_restricted_to_disabled_file_errors(self):
+    def test_search_def_restricted_to_disabled_file_errors(self):
         registry = WorkspaceLanguageRegistry(self.workspace, [".py"])
-        result = code_find_def(
+        result = code_search_def(
             "jsOnlyHelper", self.workspace, path="js_only.js",
             registry=registry)
         # The file exists but its language is not enabled here; the
         # search simply finds nothing rather than crashing.
         self.assertIn("No definition named 'jsOnlyHelper' found", result)
 
-    def test_find_node_workspace_search_skips_disabled_extensions(self):
+    def test_search_node_workspace_search_skips_disabled_extensions(self):
         registry = WorkspaceLanguageRegistry(self.workspace, [".py"])
-        result = code_find_node(
+        result = code_search_node(
             "long_function", self.workspace, registry=registry)
         self.assertNotIn(".js", result)
         # Sanity: the Python fixture is still searched.

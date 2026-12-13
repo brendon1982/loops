@@ -84,21 +84,21 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["path"] = path
             metadata["line"] = line
             metadata["label"] = f"code_symbol_at {path}:{line}"
-        elif name == "code_find_def" and name in registered:
+        elif name == "code_search_def" and name in registered:
             symbol = str(arguments.get("name", ""))
             path = str(arguments.get("path") or "")
             metadata["name"] = symbol
             metadata["path"] = path
-            label = f"code_find_def {symbol}"
+            label = f"code_search_def {symbol}"
             if path:
                 label += f" in {path}"
             metadata["label"] = label
-        elif name == "code_find_node" and name in registered:
+        elif name == "code_search_node" and name in registered:
             kind = str(arguments.get("kind", ""))
             path = str(arguments.get("path") or "")
             metadata["kind"] = kind
             metadata["path"] = path
-            label = f"code_find_node {kind}"
+            label = f"code_search_node {kind}"
             if path:
                 label += f" in {path}"
             metadata["label"] = label

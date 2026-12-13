@@ -202,27 +202,27 @@ def parse_args() -> argparse.Namespace:
         "(default: 50).",
     )
     parser.add_argument(
-        "--code-find-def-max-results",
+        "--code-search-def-max-results",
         type=int,
         default=int(os.environ.get(
-            "RALPH_CODE_FIND_DEF_MAX_RESULTS", "20")),
-        help="Cap on matches returned by code_find_def "
+            "RALPH_CODE_SEARCH_DEF_MAX_RESULTS", "20")),
+        help="Cap on matches returned by code_search_def "
         "(default: 20).",
     )
     parser.add_argument(
-        "--code-find-def-max-bytes",
+        "--code-search-def-max-bytes",
         type=int,
         default=int(os.environ.get(
-            "RALPH_CODE_FIND_DEF_MAX_BYTES", "102400")),
-        help="Output byte budget for code_find_def "
+            "RALPH_CODE_SEARCH_DEF_MAX_BYTES", "102400")),
+        help="Output byte budget for code_search_def "
         "(default: 102400).",
     )
     parser.add_argument(
-        "--code-find-node-max-results",
+        "--code-search-node-max-results",
         type=int,
         default=int(os.environ.get(
-            "RALPH_CODE_FIND_NODE_MAX_RESULTS", "20")),
-        help="Cap on matches returned by code_find_node "
+            "RALPH_CODE_SEARCH_NODE_MAX_RESULTS", "20")),
+        help="Cap on matches returned by code_search_node "
         "(default: 20).",
     )
     parser.add_argument(
@@ -287,12 +287,12 @@ def parse_args() -> argparse.Namespace:
         parser.error("--code-tools-max-file-size must be at least 1")
     if args.code_outline_max_entries < 1:
         parser.error("--code-outline-max-entries must be at least 1")
-    if args.code_find_def_max_results < 1:
-        parser.error("--code-find-def-max-results must be at least 1")
-    if args.code_find_def_max_bytes < 500:
-        parser.error("--code-find-def-max-bytes must be at least 500")
-    if args.code_find_node_max_results < 1:
-        parser.error("--code-find-node-max-results must be at least 1")
+    if args.code_search_def_max_results < 1:
+        parser.error("--code-search-def-max-results must be at least 1")
+    if args.code_search_def_max_bytes < 500:
+        parser.error("--code-search-def-max-bytes must be at least 500")
+    if args.code_search_node_max_results < 1:
+        parser.error("--code-search-node-max-results must be at least 1")
     if args.code_edit_node_max_replacements < 1:
         parser.error("--code-edit-node-max-replacements must be at least 1")
     return args

@@ -1,7 +1,7 @@
 """Tree-sitter code tools foundation.
 
 This package is the shared base for the ``code_*`` tools
-(``code_outline``, ``code_find_def``, ``code_find_node``,
+(``code_outline``, ``code_search_def``, ``code_search_node``,
 ``code_symbol_at``, ``code_edit_node``, ``code_wrap_node``). It adds
 no behavior of its own; later goals build each tool on top of it.
 

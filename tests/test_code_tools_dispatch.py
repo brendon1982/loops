@@ -18,11 +18,11 @@ import unittest
 from pathlib import Path
 
 from tools.code_edit_node import DEFAULT_MAX_REPLACEMENT_LINES
-from tools.code_find_def import (
-    DEFAULT_MAX_BYTES as FIND_DEF_DEFAULT_MAX_BYTES,
+from tools.code_search_def import (
+    DEFAULT_MAX_BYTES as SEARCH_DEF_DEFAULT_MAX_BYTES,
 )
-from tools.code_find_def import DEFAULT_MAX_RESULTS as FIND_DEF_DEFAULT_MAX_RESULTS
-from tools.code_find_node import DEFAULT_MAX_RESULTS as FIND_NODE_DEFAULT_MAX_RESULTS
+from tools.code_search_def import DEFAULT_MAX_RESULTS as SEARCH_DEF_DEFAULT_MAX_RESULTS
+from tools.code_search_node import DEFAULT_MAX_RESULTS as SEARCH_NODE_DEFAULT_MAX_RESULTS
 from tools.code_outline import (
     DEFAULT_MAX_ENTRIES as OUTLINE_DEFAULT_MAX_ENTRIES,
 )
@@ -35,8 +35,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 CODE_TOOL_NAMES = [
     "code_outline",
     "code_symbol_at",
-    "code_find_def",
-    "code_find_node",
+    "code_search_def",
+    "code_search_node",
     "code_edit_node",
     "code_wrap_node",
 ]
@@ -122,12 +122,12 @@ class DispatchSmokeTests(unittest.TestCase):
         )
         self.assertIn("helper", result)
 
-    def test_code_find_def(self):
-        result = self.call("code_find_def", {"name": "helper"})
+    def test_code_search_def(self):
+        result = self.call("code_search_def", {"name": "helper"})
         self.assertIn("sample.py:20-22", result)
 
-    def test_code_find_node(self):
-        result = self.call("code_find_node", {"kind": "long_function"})
+    def test_code_search_node(self):
+        result = self.call("code_search_node", {"kind": "long_function"})
         self.assertIn("queries_sample.py:10-70", result)
 
     def test_code_edit_node_dry_run(self):
@@ -219,20 +219,20 @@ class DispatchDefaultsTests(unittest.TestCase):
         )
         self.assertIn("class SchedulerService (8-17)", result)
 
-    def test_find_def_defaults_are_module_constants(self):
+    def test_search_def_defaults_are_module_constants(self):
         result = self.call(
-            "code_find_def",
+            "code_search_def",
             {"name": "helper"},
-            code_find_def_max_results=None,
-            code_find_def_max_bytes=None,
+            code_search_def_max_results=None,
+            code_search_def_max_bytes=None,
         )
         self.assertIn("sample.py:20-22", result)
 
-    def test_find_node_defaults_are_module_constants(self):
+    def test_search_node_defaults_are_module_constants(self):
         result = self.call(
-            "code_find_node",
+            "code_search_node",
             {"kind": "long_function"},
-            code_find_node_max_results=None,
+            code_search_node_max_results=None,
         )
         self.assertIn("queries_sample.py:10-70", result)
 
@@ -281,9 +281,9 @@ class DispatchDefaultsTests(unittest.TestCase):
         # values; changing them here means the tool defaults changed.
         self.assertEqual(OUTLINE_DEFAULT_MAX_ENTRIES, 50)
         self.assertEqual(OUTLINE_DEFAULT_MAX_FILE_SIZE, 1_000_000)
-        self.assertEqual(FIND_DEF_DEFAULT_MAX_RESULTS, 20)
-        self.assertEqual(FIND_DEF_DEFAULT_MAX_BYTES, 102_400)
-        self.assertEqual(FIND_NODE_DEFAULT_MAX_RESULTS, 20)
+        self.assertEqual(SEARCH_DEF_DEFAULT_MAX_RESULTS, 20)
+        self.assertEqual(SEARCH_DEF_DEFAULT_MAX_BYTES, 102_400)
+        self.assertEqual(SEARCH_NODE_DEFAULT_MAX_RESULTS, 20)
         self.assertEqual(DEFAULT_MAX_REPLACEMENT_LINES, 50)
 
 

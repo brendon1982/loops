@@ -1,22 +1,22 @@
-# code_find_def demo
+# code_search_def demo
 
 Searches the whole workspace for real symbols.
 
-## code_find_def(name='EventLog')
+## code_search_def(name='EventLog')
 
 ```
 EventLog  ralphman/events_log/store.py:60-347
 Skipped 1 file(s) with syntax errors.
 ```
 
-## code_find_def(name='SchedulerService')
+## code_search_def(name='SchedulerService')
 
 ```
 SchedulerService  tests/fixtures/code_tools/sample.py:8-17
 Skipped 1 file(s) with syntax errors.
 ```
 
-## code_find_def(name='run')
+## code_search_def(name='run')
 
 ```
 send_chat_message::run  ralphman/chat_api.py:225-288
@@ -30,14 +30,14 @@ SchedulerService::run  tests/fixtures/code_tools/sample.py:11-13
 Skipped 1 file(s) with syntax errors.
 ```
 
-## code_find_def(name='code_outline')
+## code_search_def(name='code_outline')
 
 ```
 code_outline  tools/code_outline.py:159-243
 Skipped 1 file(s) with syntax errors.
 ```
 
-## code_find_def(name='get_tree')
+## code_search_def(name='get_tree')
 
 ```
 get_tree  tools/code/ts_cache.py:27-45

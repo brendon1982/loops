@@ -77,9 +77,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         search_line_max_chars: int = None,
         code_outline_max_entries: int | None = None,
         code_outline_max_file_size: int | None = None,
-        code_find_def_max_results: int | None = None,
-        code_find_def_max_bytes: int | None = None,
-        code_find_node_max_results: int | None = None,
+        code_search_def_max_results: int | None = None,
+        code_search_def_max_bytes: int | None = None,
+        code_search_node_max_results: int | None = None,
         code_edit_node_max_replacement_lines: int | None = None,
         code_dry_run_default: bool | None = None,
         code_tools_enabled: bool = True,
@@ -115,7 +115,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         hard-codes, so direct callers and tests are unaffected.
 
         The ``code_*`` keyword arguments carry the code-tool
-        settings (``codeOutlineMaxEntries``, ``codeFindDefMaxResults``,
+        settings (``codeOutlineMaxEntries``, ``codeSearchDefMaxResults``,
         ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
         into the ``code_*`` tool branches; each defaults to ``None``,
         which keeps the tool module's hard-coded default, so direct
@@ -237,9 +237,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             workspace=workspace,
             code_outline_max_entries=code_outline_max_entries,
             code_outline_max_file_size=code_outline_max_file_size,
-            code_find_def_max_results=code_find_def_max_results,
-            code_find_def_max_bytes=code_find_def_max_bytes,
-            code_find_node_max_results=code_find_node_max_results,
+            code_search_def_max_results=code_search_def_max_results,
+            code_search_def_max_bytes=code_search_def_max_bytes,
+            code_search_node_max_results=code_search_node_max_results,
             code_edit_node_max_replacement_lines=(
                 code_edit_node_max_replacement_lines),
             code_dry_run_default=code_dry_run_default,

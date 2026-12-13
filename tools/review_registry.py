@@ -5,7 +5,7 @@ binds this registry into its runs: the review steps inspect and verify
 the change with the read-only tool set — the core tools minus the
 workspace writers (run_command, read_file, search_file) plus the four
 read-only Tree-sitter code tools (code_outline, code_symbol_at,
-code_find_def, code_find_node) — plus ``progress_update`` (the
+code_search_def, code_search_node) — plus ``progress_update`` (the
 reviewer's write path to the per-feature progress record), and nothing
 else: no board tools, no ``write_file``/``edit_file``. (``run_command``
 stays, so workspace mutation is still technically possible via shell —

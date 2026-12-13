@@ -10,8 +10,8 @@ Six Tree-sitter code tools are registered via `CODE_TOOL_SPECS` in
 | --- | --- |
 | `code_outline` | list the functions/classes in a Python file |
 | `code_symbol_at` | report which definition contains a given line |
-| `code_find_def` | find where a symbol is defined by exact name |
-| `code_find_node` | find code by shape (long functions, bare excepts, ...) |
+| `code_search_def` | find where a symbol is defined by exact name |
+| `code_search_node` | find code by shape (long functions, bare excepts, ...) |
 | `code_edit_node` | replace a whole function/class by its handle |
 | `code_wrap_node` | wrap a function/class body in try/except or a decorator |
 
@@ -41,8 +41,8 @@ Registry invariants are covered by:
 `tools/core/code_dispatch.py::_code_dispatch` (extracted to keep
 dispatch.py under the 500-line guardrail). Each settings kwarg
 (`code_outline_max_entries`, `code_outline_max_file_size`,
-`code_find_def_max_results`, `code_find_def_max_bytes`,
-`code_find_node_max_results`, `code_edit_node_max_replacement_lines`,
+`code_search_def_max_results`, `code_search_def_max_bytes`,
+`code_search_node_max_results`, `code_edit_node_max_replacement_lines`,
 `code_dry_run_default`) defaults to `None`; when `None`, the tool
 module's own default constant is substituted so module defaults apply
 unchanged.
@@ -71,8 +71,8 @@ guidance paragraph:
 > For Python files, prefer the Tree-sitter code tools over text
 > search: to understand a file's structure (what functions/classes it
 > contains), use `code_outline` instead of reading the whole file; to
-> find where a symbol is defined, use `code_find_def`; to find code by
-> shape (long functions, bare excepts), use `code_find_node`; to check
+> find where a symbol is defined, use `code_search_def`; to find code by
+> shape (long functions, bare excepts), use `code_search_node`; to check
 > what a line belongs to, use `code_symbol_at`. To edit a function or
 > class, prefer `code_edit_node` over `edit_file` — it addresses the
 > whole definition, not exact text; the order is `code_outline`

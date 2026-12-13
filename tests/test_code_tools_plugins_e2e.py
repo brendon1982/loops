@@ -3,7 +3,7 @@
 Covers: ``code_outline`` on a ``.js`` file returns the
 expected entries via the JavaScript plugin; ``code_wrap_node``
 dispatches to the correct plugin method (Python gets ``try/except``,
-JS gets ``try/catch``); and ``code_find_node`` gets its queries from
+JS gets ``try/catch``); and ``code_search_node`` gets its queries from
 the plugins (``plugin.queries()``) rather than a module-level dict.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from tools.code import get_tree
 from tools.code.languages import JAVASCRIPT, PYTHON
-from tools.code_find_node import code_find_node
+from tools.code_search_node import code_search_node
 from tools.code_outline import code_outline
 from tools.code_wrap_node import code_wrap_node
 
@@ -105,8 +105,8 @@ class WrapNodePluginDispatchTests(unittest.TestCase):
         self.assertIn("Decorators are not supported in JavaScript", result)
 
 
-class FindNodePluginQueriesTests(unittest.TestCase):
-    """``code_find_node`` gets its queries from the plugins."""
+class SearchNodePluginQueriesTests(unittest.TestCase):
+    """``code_search_node`` gets its queries from the plugins."""
 
     def test_queries_come_from_plugins(self):
         # The tool's per-file query lookup is plugin.queries().get(kind);
@@ -118,13 +118,13 @@ class FindNodePluginQueriesTests(unittest.TestCase):
             JAVASCRIPT.queries()["bare_except"], "(catch_clause) @exc"
         )
 
-    def test_find_node_matches_py_and_js_via_plugins(self):
-        result = code_find_node("todo_comment", FIXTURES, path=".")
+    def test_search_node_matches_py_and_js_via_plugins(self):
+        result = code_search_node("todo_comment", FIXTURES, path=".")
         self.assertIn("queries_sample.py", result)
         self.assertIn("queries_sample.js", result)
 
-    def test_find_node_bare_except_matches_py_and_js_via_plugins(self):
-        result = code_find_node("bare_except", FIXTURES, path=".")
+    def test_search_node_bare_except_matches_py_and_js_via_plugins(self):
+        result = code_search_node("bare_except", FIXTURES, path=".")
         self.assertIn("queries_sample.py", result)
         self.assertIn("queries_sample.js", result)
 

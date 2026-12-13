@@ -1,5 +1,5 @@
 /**
- * Fixture for code_find_node tests.
+ * Fixture for code_search_node tests.
  *
  * Contains: a 60-line function, a 10-line function, bare ``catch``
  * blocks, ``catch (ValueError)``-style typed catches, classes

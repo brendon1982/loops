@@ -44,8 +44,8 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "write_file", "edit_file",
              "search_file",
-             "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node", "code_edit_node", "code_wrap_node",
+             "code_outline", "code_symbol_at", "code_search_def",
+             "code_search_node", "code_edit_node", "code_wrap_node",
              "goal_list", "goal_read", "goal_create", "goal_update",
              "goal_delete", "goal_move", "board_history",
              "goal_events", "board_stats", "board_query",
@@ -66,8 +66,8 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "write_file", "edit_file",
              "search_file",
-             "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node", "code_edit_node", "code_wrap_node"]
+             "code_outline", "code_symbol_at", "code_search_def",
+             "code_search_node", "code_edit_node", "code_wrap_node"]
         )
 
     def test_review_registry_exposes_readonly_tools_only(self):
@@ -79,8 +79,8 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "search_file",
-             "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node", "progress_update"]
+             "code_outline", "code_symbol_at", "code_search_def",
+             "code_search_node", "progress_update"]
         )
 
     def test_consolidation_registry_extends_the_review_tools(self):
@@ -92,8 +92,8 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["run_command", "read_file", "search_file",
-             "code_outline", "code_symbol_at", "code_find_def",
-             "code_find_node", "progress_update", "propose_goal"]
+             "code_outline", "code_symbol_at", "code_search_def",
+             "code_search_node", "progress_update", "propose_goal"]
         )
 
     def test_write_tools_not_visible_in_review_registry(self):
@@ -129,14 +129,14 @@ class RegistrySplitTests(unittest.TestCase):
         self.assertIn("helper", outcome.result)
 
         outcome = self._dispatch(
-            review_execute_tool, "code_find_def", {"name": "helper"})
+            review_execute_tool, "code_search_def", {"name": "helper"})
         self.assertIn("sample.py", outcome.result)
 
         outcome = self._dispatch(
-            review_execute_tool, "code_find_node",
+            review_execute_tool, "code_search_node",
             {"kind": "bare_except"})
         self.assertIsInstance(outcome.result, str)
-        self.assertEqual(outcome.metadata["tool"], "code_find_node")
+        self.assertEqual(outcome.metadata["tool"], "code_search_node")
 
     def test_review_registry_does_not_share_the_tools_list_object(self):
         self.assertIsNot(TOOLS, REVIEW_TOOLS)

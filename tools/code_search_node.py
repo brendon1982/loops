@@ -1,4 +1,4 @@
-"""The `code_find_node` tool: structural search by curated queries.
+"""The `code_search_node` tool: structural search by curated queries.
 
 Searches the workspace's source files (the registered languages) for
 code *by shape, not by text*, using a small set of hand-written
@@ -24,7 +24,7 @@ Kinds
 
 Output format: one line per match,
 ``kind qualified_name path:start-end  detail``, sorted by path then
-line, capped at ``max_results`` (``codeFindNodeMaxResults``, default
+line, capped at ``max_results`` (``codeSearchNodeMaxResults``, default
 20) with a truncation marker reporting the true total.
 
 Design notes:
@@ -33,7 +33,7 @@ Design notes:
   or omit it to search the whole workspace.
 * The walk skips ``__pycache__``, ``.venv``, ``venv``, ``node_modules``,
   ``.git``, ``vendor``, ``vendored``, and ``third_party`` (the same
-  exclusion list as ``code_find_def``).
+  exclusion list as ``code_search_def``).
 * Files with syntax errors are skipped silently but counted; a note
   reports how many were skipped.
 * Every error message includes an actionable next step.
@@ -58,7 +58,7 @@ from tools.code.ts_queries import (
     valid_kinds_text,
 )
 
-TOOL_NAME = "code_find_node"
+TOOL_NAME = "code_search_node"
 
 TOOL_SPEC = {
     "type": "function",
@@ -119,13 +119,13 @@ TOOL_SPEC = {
     },
 }
 
-#: Default cap on matches returned (``codeFindNodeMaxResults``).
+#: Default cap on matches returned (``codeSearchNodeMaxResults``).
 DEFAULT_MAX_RESULTS = 20
 
 #: Default minimum body length for ``long_function``.
 DEFAULT_MIN_LINES = 50
 
-#: Directories that are never walked (same list as ``code_find_def``).
+#: Directories that are never walked (same list as ``code_search_def``).
 EXCLUDED_DIRS = {
     "__pycache__",
     ".venv",
@@ -265,7 +265,7 @@ def _search_file(path: Path, kind: str, base: str | None,
     return matches, False
 
 
-def code_find_node(
+def code_search_node(
     kind: str,
     workspace: Path,
     path: str | None = None,

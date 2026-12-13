@@ -25,8 +25,8 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
                "searchLineMaxChars", "compactAtPercent", "promptFileLimit",
                "codeToolsMaxFileSize", "codeOutlineMaxEntries",
-               "codeFindDefMaxResults", "codeFindDefMaxBytes",
-               "codeFindNodeMaxResults", "codeEditNodeMaxReplacements")
+               "codeSearchDefMaxResults", "codeSearchDefMaxBytes",
+               "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -297,11 +297,11 @@ def validate_settings(data) -> dict:
         raise ValueError("Code tools max file size must be at least 1.")
     if result["codeOutlineMaxEntries"] < 1:
         raise ValueError("Code outline max entries must be at least 1.")
-    if result["codeFindDefMaxResults"] < 1:
+    if result["codeSearchDefMaxResults"] < 1:
         raise ValueError("Code find-def max results must be at least 1.")
-    if result["codeFindDefMaxBytes"] < 500:
+    if result["codeSearchDefMaxBytes"] < 500:
         raise ValueError("Code find-def max bytes must be at least 500.")
-    if result["codeFindNodeMaxResults"] < 1:
+    if result["codeSearchNodeMaxResults"] < 1:
         raise ValueError("Code find-node max results must be at least 1.")
     if result["codeEditNodeMaxReplacements"] < 1:
         raise ValueError("Code edit-node max replacements must be at least 1.")

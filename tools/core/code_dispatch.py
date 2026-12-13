@@ -13,11 +13,11 @@ from pathlib import Path
 
 from tools.code_edit_node import DEFAULT_MAX_REPLACEMENT_LINES
 from tools.code_edit_node import code_edit_node
-from tools.code_find_def import DEFAULT_MAX_BYTES as CODE_FIND_DEF_DEFAULT_MAX_BYTES
-from tools.code_find_def import DEFAULT_MAX_RESULTS as CODE_FIND_DEF_DEFAULT_MAX_RESULTS
-from tools.code_find_def import code_find_def
-from tools.code_find_node import DEFAULT_MAX_RESULTS as CODE_FIND_NODE_DEFAULT_MAX_RESULTS
-from tools.code_find_node import code_find_node
+from tools.code_search_def import DEFAULT_MAX_BYTES as CODE_SEARCH_DEF_DEFAULT_MAX_BYTES
+from tools.code_search_def import DEFAULT_MAX_RESULTS as CODE_SEARCH_DEF_DEFAULT_MAX_RESULTS
+from tools.code_search_def import code_search_def
+from tools.code_search_node import DEFAULT_MAX_RESULTS as CODE_SEARCH_NODE_DEFAULT_MAX_RESULTS
+from tools.code_search_node import code_search_node
 from tools.code_outline import DEFAULT_MAX_ENTRIES as CODE_OUTLINE_DEFAULT_MAX_ENTRIES
 from tools.code_outline import DEFAULT_MAX_FILE_SIZE as CODE_OUTLINE_DEFAULT_MAX_FILE_SIZE
 from tools.code_outline import code_outline
@@ -34,9 +34,9 @@ def _code_dispatch(
     workspace: Path,
     code_outline_max_entries: int | None = None,
     code_outline_max_file_size: int | None = None,
-    code_find_def_max_results: int | None = None,
-    code_find_def_max_bytes: int | None = None,
-    code_find_node_max_results: int | None = None,
+    code_search_def_max_results: int | None = None,
+    code_search_def_max_bytes: int | None = None,
+    code_search_node_max_results: int | None = None,
     code_edit_node_max_replacement_lines: int | None = None,
     code_dry_run_default: bool | None = None,
     code_tools_enabled: bool = True,
@@ -45,7 +45,7 @@ def _code_dispatch(
     """Dispatch one ``code_*`` tool call; ``None`` for other names.
 
     The ``code_*`` keyword arguments carry the code-tool settings
-    (``codeOutlineMaxEntries``, ``codeFindDefMaxResults``,
+    (``codeOutlineMaxEntries``, ``codeSearchDefMaxResults``,
     ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
     into the branches; each defaults to ``None``, which keeps the tool
     module's hard-coded default, so direct callers and tests are
@@ -106,23 +106,23 @@ def _code_dispatch(
             metadata={"tool": name, "path": path, "line": line},
         )
 
-    if name == "code_find_def":
+    if name == "code_search_def":
         symbol = str(arguments.get("name", ""))
         path = str(arguments.get("path") or "")
-        result = code_find_def(
+        result = code_search_def(
             symbol,
             workspace,
             path=path or None,
             max_results=arguments.get("max_results"),
             max_bytes=arguments.get("max_bytes"),
             default_max_results=(
-                code_find_def_max_results
-                if code_find_def_max_results is not None
-                else CODE_FIND_DEF_DEFAULT_MAX_RESULTS),
+                code_search_def_max_results
+                if code_search_def_max_results is not None
+                else CODE_SEARCH_DEF_DEFAULT_MAX_RESULTS),
             default_max_bytes=(
-                code_find_def_max_bytes
-                if code_find_def_max_bytes is not None
-                else CODE_FIND_DEF_DEFAULT_MAX_BYTES),
+                code_search_def_max_bytes
+                if code_search_def_max_bytes is not None
+                else CODE_SEARCH_DEF_DEFAULT_MAX_BYTES),
             registry=registry,
         )
         return ToolOutcome(
@@ -130,14 +130,14 @@ def _code_dispatch(
             exit_code=None,
             duration_s=0.0,
             timed_out=False,
-            command=f"code_find_def {symbol}",
+            command=f"code_search_def {symbol}",
             metadata={"tool": name, "name": symbol, "path": path},
         )
 
-    if name == "code_find_node":
+    if name == "code_search_node":
         kind = str(arguments.get("kind", ""))
         path = str(arguments.get("path") or "")
-        result = code_find_node(
+        result = code_search_node(
             kind,
             workspace,
             path=path or None,
@@ -145,9 +145,9 @@ def _code_dispatch(
             base=arguments.get("base"),
             max_results=arguments.get("max_results"),
             default_max_results=(
-                code_find_node_max_results
-                if code_find_node_max_results is not None
-                else CODE_FIND_NODE_DEFAULT_MAX_RESULTS),
+                code_search_node_max_results
+                if code_search_node_max_results is not None
+                else CODE_SEARCH_NODE_DEFAULT_MAX_RESULTS),
             registry=registry,
         )
         return ToolOutcome(
@@ -155,7 +155,7 @@ def _code_dispatch(
             exit_code=None,
             duration_s=0.0,
             timed_out=False,
-            command=f"code_find_node {kind}",
+            command=f"code_search_node {kind}",
             metadata={"tool": name, "kind": kind, "path": path},
         )
 

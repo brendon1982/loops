@@ -1,4 +1,4 @@
-# Demo: `code_find_node` against the real repo
+# Demo: `code_search_node` against the real repo
 
 Run on 2026-02-14 against the whole workspace (Git Bash, Windows).
 Performance: whole-workspace searches complete in ~0.75s with a warm

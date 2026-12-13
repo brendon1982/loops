@@ -116,12 +116,12 @@ def _build_loop_settings(settings: dict):
             settings.get("codeToolsMaxFileSize", 1_000_000)),
         code_outline_max_entries=int(
             settings.get("codeOutlineMaxEntries", 50)),
-        code_find_def_max_results=int(
-            settings.get("codeFindDefMaxResults", 20)),
-        code_find_def_max_bytes=int(
-            settings.get("codeFindDefMaxBytes", 102_400)),
-        code_find_node_max_results=int(
-            settings.get("codeFindNodeMaxResults", 20)),
+        code_search_def_max_results=int(
+            settings.get("codeSearchDefMaxResults", 20)),
+        code_search_def_max_bytes=int(
+            settings.get("codeSearchDefMaxBytes", 102_400)),
+        code_search_node_max_results=int(
+            settings.get("codeSearchNodeMaxResults", 20)),
         code_tools_dry_run_default=bool(
             settings.get("codeToolsDryRunDefault", False)),
         code_edit_node_max_replacements=int(

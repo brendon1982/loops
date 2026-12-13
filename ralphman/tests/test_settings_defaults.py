@@ -40,8 +40,8 @@ class DefaultSettingsTest(unittest.TestCase):
         # tools and the fragmented-read rule (goal: reword the chat
         # system prompt to match the loop prompt's tool guidance).
         prompt = loop_settings.default_settings()["chatSystemPrompt"]
-        for name in ("code_outline", "code_symbol_at", "code_find_def",
-                     "code_find_node", "code_edit_node"):
+        for name in ("code_outline", "code_symbol_at", "code_search_def",
+                     "code_search_node", "code_edit_node"):
             self.assertIn(name, prompt)
         self.assertIn("read_file(path, start_line, end_line)", prompt)
         self.assertIn("whole region", prompt)
@@ -60,7 +60,7 @@ class DefaultSettingsTest(unittest.TestCase):
             prompt = step["systemPrompt"]
             self.assertTrue(prompt.endswith(REVIEW_TOOL_GUIDANCE))
             for name in ("code_outline", "code_symbol_at",
-                         "code_find_def", "code_find_node",
+                         "code_search_def", "code_search_node",
                          "code_edit_node"):
                 self.assertIn(name, prompt)
             self.assertIn("search_file", prompt)

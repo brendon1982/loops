@@ -91,9 +91,9 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         code_tools_enabled=bool(data["codeToolsEnabled"]),
         code_tools_max_file_size=int(data["codeToolsMaxFileSize"]),
         code_outline_max_entries=int(data["codeOutlineMaxEntries"]),
-        code_find_def_max_results=int(data["codeFindDefMaxResults"]),
-        code_find_def_max_bytes=int(data["codeFindDefMaxBytes"]),
-        code_find_node_max_results=int(data["codeFindNodeMaxResults"]),
+        code_search_def_max_results=int(data["codeSearchDefMaxResults"]),
+        code_search_def_max_bytes=int(data["codeSearchDefMaxBytes"]),
+        code_search_node_max_results=int(data["codeSearchNodeMaxResults"]),
         code_tools_dry_run_default=bool(data["codeToolsDryRunDefault"]),
         code_edit_node_max_replacements=int(
             data["codeEditNodeMaxReplacements"]),

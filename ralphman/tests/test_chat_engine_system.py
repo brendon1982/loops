@@ -51,8 +51,8 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         # and the fragmented-read rule (goal: reword the chat system
         # prompt to match the loop prompt's tool guidance).
         prompt = chat_engine.CHAT_SYSTEM_PROMPT
-        for name in ("code_outline", "code_symbol_at", "code_find_def",
-                     "code_find_node", "code_edit_node"):
+        for name in ("code_outline", "code_symbol_at", "code_search_def",
+                     "code_search_node", "code_edit_node"):
             self.assertIn(name, prompt)
         # The fragmented-read rule: whole region in one read_file call.
         self.assertIn("read_file(path, start_line, end_line)", prompt)

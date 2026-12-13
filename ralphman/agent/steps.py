@@ -203,12 +203,12 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                     state.settings.code_tools_max_file_size),
                 code_outline_max_entries=(
                     state.settings.code_outline_max_entries),
-                code_find_def_max_results=(
-                    state.settings.code_find_def_max_results),
-                code_find_def_max_bytes=(
-                    state.settings.code_find_def_max_bytes),
-                code_find_node_max_results=(
-                    state.settings.code_find_node_max_results),
+                code_search_def_max_results=(
+                    state.settings.code_search_def_max_results),
+                code_search_def_max_bytes=(
+                    state.settings.code_search_def_max_bytes),
+                code_search_node_max_results=(
+                    state.settings.code_search_node_max_results),
                 code_edit_node_max_replacement_lines=(
                     state.settings.code_edit_node_max_replacements),
                 code_dry_run_default=(

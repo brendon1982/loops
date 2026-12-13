@@ -16,7 +16,7 @@ Run `pip install -r requirements.txt` before first use. The pinned
 dependencies are:
 
 * `tree-sitter` — the Tree-sitter parsing library used by the
-  `code_*` tools (`code_outline`, `code_find_def`, and friends).
+  `code_*` tools (`code_outline`, `code_search_def`, and friends).
 * `tree-sitter-python` — the Python grammar for those tools.
 * `tree-sitter-javascript` — the JavaScript grammar for those tools.
 * `tree-sitter-go` — the Go grammar for the Go language plugin.

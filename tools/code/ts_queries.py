@@ -1,4 +1,4 @@
-"""Curated Tree-sitter queries for the ``code_find_node`` tool.
+"""Curated Tree-sitter queries for the ``code_search_node`` tool.
 
 Each plugin owns its language's S-expression queries
 (``plugin.queries()``); this module exposes the canonical kind list

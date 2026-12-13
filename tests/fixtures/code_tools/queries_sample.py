@@ -1,4 +1,4 @@
-"""Fixture for code_find_node tests.
+"""Fixture for code_search_node tests.
 
 Contains: a 60-line function, a 10-line function, a bare ``except:``,
 an ``except ValueError:``, classes inheriting from named bases, and

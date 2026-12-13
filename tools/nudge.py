@@ -24,9 +24,9 @@ TOOL_DESCRIPTIONS = {
     "code_outline": "structural map of a file (classes, functions, "
                     "methods with line ranges)",
     "code_symbol_at": "which definition contains a given line",
-    "code_find_def": "find where a symbol is defined by exact name "
+    "code_search_def": "find where a symbol is defined by exact name "
                      "(workspace-wide)",
-    "code_find_node": "find code by shape (long functions, bare "
+    "code_search_node": "find code by shape (long functions, bare "
                       "excepts, TODOs)",
     "code_edit_node": "replace a whole function/class by its handle",
     "code_wrap_node": "wrap a function body in the language's "
@@ -45,8 +45,8 @@ TOOL_DESCRIPTIONS = {
 _CODE_TOOLS = (
     "code_outline",
     "code_symbol_at",
-    "code_find_def",
-    "code_find_node",
+    "code_search_def",
+    "code_search_node",
     "code_edit_node",
     "code_wrap_node",
 )

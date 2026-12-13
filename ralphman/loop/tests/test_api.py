@@ -62,8 +62,8 @@ class ChatBindingTests(unittest.TestCase):
             sorted(names),
             sorted(["run_command", "read_file", "write_file", "edit_file",
                     "search_file",
-                    "code_outline", "code_symbol_at", "code_find_def",
-                    "code_find_node", "code_edit_node", "code_wrap_node",
+                    "code_outline", "code_symbol_at", "code_search_def",
+                    "code_search_node", "code_edit_node", "code_wrap_node",
                     "progress_update"]),
         )
 

@@ -1,4 +1,4 @@
-"""The `code_find_def` tool: where is a symbol defined?
+"""The `code_search_def` tool: where is a symbol defined?
 
 Searches the workspace's source files (the registered languages) for
 definition nodes (classes, functions, methods) whose name matches
@@ -19,8 +19,8 @@ Design notes:
 * Files with syntax errors are skipped silently but counted; a note
   reports how many were skipped.
 * Results are sorted by path then line, capped at ``max_results``
-  (``codeFindDefMaxResults``, default 20) and bounded by ``max_bytes``
-  (``codeFindDefMaxBytes``, default 102400), each with a truncation
+  (``codeSearchDefMaxResults``, default 20) and bounded by ``max_bytes``
+  (``codeSearchDefMaxBytes``, default 102400), each with a truncation
   marker reporting the true total.
 
 This tool is NOT registered in any registry yet; registration is a
@@ -38,7 +38,7 @@ from tools.code.languages import supported_extensions
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import spec_for_path
 
-TOOL_NAME = "code_find_def"
+TOOL_NAME = "code_search_def"
 
 TOOL_SPEC = {
     "type": "function",
@@ -76,10 +76,10 @@ TOOL_SPEC = {
     },
 }
 
-#: Default cap on matches returned (``codeFindDefMaxResults``).
+#: Default cap on matches returned (``codeSearchDefMaxResults``).
 DEFAULT_MAX_RESULTS = 20
 
-#: Default byte budget for the output (``codeFindDefMaxBytes``).
+#: Default byte budget for the output (``codeSearchDefMaxBytes``).
 DEFAULT_MAX_BYTES = 102_400
 
 #: Directories that are never walked (same list as the file-size
@@ -143,7 +143,7 @@ def _search_file(path: Path, name: str, definition_types, spec=None):
     return matches, False
 
 
-def code_find_def(
+def code_search_def(
     name: str,
     workspace: Path,
     path: str | None = None,
@@ -164,7 +164,7 @@ def code_find_def(
     if not name or not name.strip():
         return (
             "error: name must not be empty. Pass the exact symbol name, "
-            "e.g. code_find_def(name='SchedulerService')."
+            "e.g. code_search_def(name='SchedulerService')."
         )
     name = name.strip()
     if max_results is None:
@@ -251,6 +251,6 @@ def code_find_def(
     if not lines:
         return (
             f"No definition named '{name}' found. Check spelling, or use "
-            f"code_find_node to search by structure."
+            f"code_search_node to search by structure."
         )
     return "\n".join(lines)

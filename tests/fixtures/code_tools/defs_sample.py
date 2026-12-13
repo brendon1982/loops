@@ -1,4 +1,4 @@
-"""Fixture for `code_find_def` tests.
+"""Fixture for `code_search_def` tests.
 
 Contains a class, its methods, standalone functions, a decorated
 function, and decoy variables whose names are similar to (but not

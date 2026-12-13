@@ -11,8 +11,8 @@ import unittest
 
 from tools import (
     code_edit_node,
-    code_find_def,
-    code_find_node,
+    code_search_def,
+    code_search_node,
     code_outline,
     code_symbol_at,
     code_wrap_node,
@@ -28,8 +28,8 @@ from tools.code.languages import PLUGINS
 TOOL_MODULES = (
     code_outline,
     code_symbol_at,
-    code_find_def,
-    code_find_node,
+    code_search_def,
+    code_search_node,
     code_edit_node,
     code_wrap_node,
 )
@@ -48,7 +48,7 @@ class TestDescriptionLanguageList(unittest.TestCase):
     def test_search_tools_list_all_languages(self):
         # The tools that search source files must name every registered
         # language, not just Python.
-        for module in (code_find_def, code_find_node):
+        for module in (code_search_def, code_search_node):
             desc = _description(module)
             for plugin in PLUGINS.values():
                 self.assertIn(

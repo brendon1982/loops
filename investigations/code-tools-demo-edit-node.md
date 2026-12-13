@@ -1,6 +1,6 @@
 # Demo: `code_edit_node` on a real repo file
 
-Scratch copy of `tools/code_find_def.py` (226 lines before, 211 after).
+Scratch copy of `tools/code_search_def.py` (226 lines before, 211 after).
 Reverted afterwards: True.
 
 ## 1. Dry-run preview (no write)

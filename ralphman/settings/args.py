@@ -44,12 +44,12 @@ def build_ralph_args(settings: dict) -> list:
                  str(int(settings["codeToolsMaxFileSize"]))])
     args.extend(["--code-outline-max-entries",
                  str(int(settings["codeOutlineMaxEntries"]))])
-    args.extend(["--code-find-def-max-results",
-                 str(int(settings["codeFindDefMaxResults"]))])
-    args.extend(["--code-find-def-max-bytes",
-                 str(int(settings["codeFindDefMaxBytes"]))])
-    args.extend(["--code-find-node-max-results",
-                 str(int(settings["codeFindNodeMaxResults"]))])
+    args.extend(["--code-search-def-max-results",
+                 str(int(settings["codeSearchDefMaxResults"]))])
+    args.extend(["--code-search-def-max-bytes",
+                 str(int(settings["codeSearchDefMaxBytes"]))])
+    args.extend(["--code-search-node-max-results",
+                 str(int(settings["codeSearchNodeMaxResults"]))])
     args.extend(["--code-tools-dry-run-default",
                  "true" if settings["codeToolsDryRunDefault"] else "false"])
     args.extend(["--code-edit-node-max-replacements",
