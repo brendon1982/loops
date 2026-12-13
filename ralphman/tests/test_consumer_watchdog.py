@@ -34,6 +34,16 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import events_log  # noqa: E402
+# The watchdog's stuck-chat sweep publishes through the dual-import
+# pattern (``from ralphman import events_log``), so the package-qualified
+# twin module is a distinct object with its own ``_default_log`` global.
+# The test base must set the default on both aliases (see
+# ``coordinator_helpers.py`` for the pattern).
+_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+
+import paths  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import PathsSnapshotMixin  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
@@ -74,11 +84,26 @@ class _FakeStore:
         return True
 
 
-class WatchdogTestCase(unittest.TestCase):
-    """Shared fixture: a real durable log + a fast-polling consumer."""
+class WatchdogTestCase(PathsSnapshotMixin, unittest.TestCase):
+    """Shared fixture: a real durable log + a fast-polling consumer.
+
+    ``PathsSnapshotMixin`` snapshots every mutable ``paths`` attribute
+    before ``setUp`` and restores it after ``tearDown``; ``setUp`` then
+    reconfigures ``paths`` into the temp dir so the watchdog's
+    stuck-chat sweep (``paths.get_chat_store()``) resolves a throwaway
+    catalogue instead of the real ``ralphman/data/chats.db``.
+    """
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-watchdog-")
+        # Keep every lazily-resolved store, settings file and log path
+        # inside the temp dir: the real data directory is never touched.
+        # ``journal_mode="OFF"`` is the test-only seam (see
+        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # close-time checkpoint.
+        paths.configure(root=self.tmpdir,
+                        data_dir=os.path.join(self.tmpdir, "data"),
+                        journal_mode="OFF")
         self.db_path = os.path.join(self.tmpdir, "board.db")
         conn = migrations.connect(self.db_path, journal_mode="OFF")
         try:
@@ -87,6 +112,11 @@ class WatchdogTestCase(unittest.TestCase):
             conn.close()
         self.log = events_log.EventLog(self.db_path, journal_mode="OFF")
         events_log.set_default_log(self.log)
+        # The package-qualified twin (bound by the sweep's dual-import)
+        # needs the same default log, otherwise its publishes lazily
+        # create a default log over the real data/board.db.
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(self.log)
         reset_watchdog_state()
         self.services = []
 
@@ -96,6 +126,8 @@ class WatchdogTestCase(unittest.TestCase):
         for service in self.services:
             service.stop(timeout=2.0)
         events_log.set_default_log(None)
+        if _pkg_events_log is not None:
+            _pkg_events_log.set_default_log(None)
         reset_watchdog_state()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
