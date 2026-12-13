@@ -220,19 +220,24 @@ class PipelineMixin:
         self._condense_progress(progress_store, round_number)
 
         # -- consolidation: the review registry plus propose_goal -----------
-        consolidation_status = self._run_consolidation(
-            feature_id, run_id, settings, progress_store)
-        if self._shutting_down:
-            # Shutdown cancelled the consolidation run — same
-            # rule as the review steps: leave the row for recovery.
-            return "stopped"
-        if consolidation_status != "complete":
-            run_status = ("stopped" if consolidation_status == "stopped"
-                          else "failed")
-            outcome = "consolidation: %s" % consolidation_status
-            self.store.finish_pipeline_run(run_id, run_status, outcome=outcome)
-            self._flag_failed_run(feature_id, run_status, outcome)
-            return run_status
+        # A pipeline with no review steps is a no-op: there are no
+        # findings to consolidate, so the consolidation agent never
+        # runs and the round completes clean without a model call.
+        if pipeline:
+            consolidation_status = self._run_consolidation(
+                feature_id, run_id, settings, progress_store)
+            if self._shutting_down:
+                # Shutdown cancelled the consolidation run — same
+                # rule as the review steps: leave the row for recovery.
+                return "stopped"
+            if consolidation_status != "complete":
+                run_status = ("stopped" if consolidation_status == "stopped"
+                              else "failed")
+                outcome = "consolidation: %s" % consolidation_status
+                self.store.finish_pipeline_run(run_id, run_status,
+                                               outcome=outcome)
+                self._flag_failed_run(feature_id, run_status, outcome)
+                return run_status
 
         # -- materialization --------------------------------------------------
         proposals = self.store.list_proposals(feature_id=feature_id,

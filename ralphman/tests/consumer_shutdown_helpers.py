@@ -132,9 +132,17 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
             self.store, self.chat_store, event_log=self.log,
             turn_manager=turn_manager_module.manager,
             resume_fn=fake_resume, poll_interval=0.02)
+        # A non-empty review pipeline: the shutdown tests exercise
+        # the in-flight agent run (review step + consolidation), so
+        # the pipeline must not resolve to the empty no-op round.
+        self.settings = {
+            "reviewPipeline": [
+                {"name": "lint", "systemPrompt": "Check the lint."},
+            ],
+        }
         self.coordinator = Coordinator(
             self.store, agent_runner=self._fake_runner(),
-            settings_provider=lambda: {},
+            settings_provider=lambda: self.settings,
             board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.02)
         self.consumer = PipelineConsumer(

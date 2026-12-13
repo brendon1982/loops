@@ -245,6 +245,47 @@ class RollupTest(CoordinatorTestBase):
             self.store.get_feature(feature["id"])["needs_attention"], 0)
 
 
+class EmptyPipelineTest(CoordinatorTestBase):
+    """A pipeline with no review steps is a no-op round.
+
+    With an empty ``reviewPipeline`` there are no findings to
+    consolidate, so the consolidation agent never runs: the round
+    completes clean with zero agent calls and the feature completes.
+    """
+
+    def test_empty_pipeline_completes_without_any_agent_call(self):
+        self.settings["reviewPipeline"] = []
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        runner = FakeAgentRunner()
+        self.coordinator._agent_runner = runner
+        self.start_handoff()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        # The feature moved to reviewing; the no-op round completed it.
+        self.assertTrue(self.wait_for(
+            lambda: self.store.get_feature(feature["id"])["status"]
+            == "complete"))
+        # No agent ran at all — not even the consolidation agent.
+        self.assertEqual(runner.calls, [])
+        runs = self.store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["status"], "complete")
+        self.assertEqual(runs[0]["outcome"], "clean")
+        # No pipeline steps were recorded (no review steps, no
+        # consolidation step).
+        self.assertEqual(self.store.list_pipeline_steps(runs[0]["id"]), [])
+        # No proposals were recorded, so nothing materialized.
+        self.assertEqual(
+            self.store.list_proposals(feature_id=feature["id"]), [])
+        # The status transitions are recorded in the feature history.
+        history = self.store.feature_history(feature["id"])
+        transitions = [(row["from_column"], row["to_column"])
+                       for row in history if row["reason"] == "status"]
+        self.assertIn(("running", "reviewing"), transitions)
+        self.assertIn(("reviewing", "complete"), transitions)
+
+
 class PipelineStepTokenTest(CoordinatorTestBase):
     """Regression: a step's ``tokens`` is tokens, not iterations.
 
