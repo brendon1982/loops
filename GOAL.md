@@ -1,117 +1,79 @@
-# Goal 16 — Rename code_find_* to code_search_*
+# Goal 17 — Remove the hardcoded tool-guidance paragraphs (final cleanup)
 
 ## Problem
 
-The Tree-sitter tools `code_find_def` and `code_find_node` use "find" in
-their names, which doesn't advertise their search capability. Agents
-observe that these tools are rarely used, preferring `search_file` +
-`read_file` instead. Renaming to `code_search_def` and `code_search_node`
-makes the search capability discoverable from the tool name alone.
+Tool guidance is duplicated: the registry-driven tool-precedence nudge
+is appended at prompt-build time to every prompt that uses a tool
+registry, AND the old hardcoded paragraphs still exist in:
 
-## Scope
+- `shared/prompts.py::DEFAULT_PROMPT` — "Prefer the file tools over
+  shell equivalents..." + a code-tools paragraph.
+- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE` — mirrors the
+  chat guidance, but references `code_edit_node`, which the review
+  registry does NOT register (read-only subset).
+- `chatSystemPrompt` default in `ralphman/settings/defaults.py` — same
+  paragraphs again, duplicated in the live `ralphman/data/settings.json`
+  override layer.
 
-Rename two tools:
-- `code_find_def` → `code_search_def`
-- `code_find_node` → `code_search_node`
+The duplication was deliberate insurance while the nudge was proven out.
+The verification goal confirmed the nudge is live at all four assembly
+points and the loop agent is responding to it. This goal removes the
+static paragraphs so the nudge becomes the single source of tool
+guidance.
 
-The other four code tools (`code_outline`, `code_symbol_at`,
-`code_edit_node`, `code_wrap_node`) keep their names.
+## Precondition (gate)
+
+Do NOT start removals until the verification goal's evidence is in:
+the nudge block appears in recent live loop iteration logs and code-tool
+usage is trending upward. If the evidence is not there, fix the nudge
+first — removing the fallback while the nudge is unproven leaves the
+loop agent with zero tool guidance.
 
 ## What to do
 
-### 1. Rename the tool modules and constants
+- `shared/prompts.py::DEFAULT_PROMPT`: remove the "Prefer the file tools
+  over shell equivalents..." paragraph and the code-tools paragraph.
+  Keep the "You have N tools" list (fix the count to match the registry)
+  and the work-loop/rules sections.
+- `ralphman/settings/defaults.py::REVIEW_TOOL_GUIDANCE`: remove the
+  entire constant — the review steps' systemPrompts keep their role text
+  only; the nudge carries tool guidance. Update the two default
+  `reviewPipeline` steps that append it.
+- `ralphman/data/settings.json` (live override layer): update the
+  `reviewPipeline` step prompts and `chatSystemPrompt` to drop the
+  hardcoded tool-guidance paragraphs, keeping role text.
+- `ralphman/settings/defaults.py::chatSystemPrompt` default: remove the
+  tool-guidance paragraphs, keep the role text.
+- Keep the "read whole regions, not fragments" guidance: move it into
+  the nudge's file-tools section (one line) or keep it in the base
+  prompt guidance — decide by cohesion, but it must survive somewhere.
 
-- `tools/code_find_def.py` → `tools/code_search_def.py`
-  - `TOOL_NAME = "code_search_def"`
-  - Update the function name if it's `code_find_def` → `code_search_def`
-  - Update `DEFAULT_MAX_RESULTS`, `DEFAULT_MAX_BYTES` constant names if
-    they contain "find_def"
-- `tools/code_find_node.py` → `tools/code_search_node.py`
-  - `TOOL_NAME = "code_search_node"`
-  - Update the function name if it's `code_find_node` → `code_search_node`
-  - Update `DEFAULT_MAX_RESULTS` constant name if it contains "find_node"
+## Tests
 
-### 2. Update `tools/core/registry_names.py`
-
-- Rename imports: `CODE_FIND_DEF_SPEC` → `CODE_SEARCH_DEF_SPEC`,
-  `CODE_FIND_NODE_SPEC` → `CODE_SEARCH_NODE_SPEC`
-- Update `CODE_TOOL_SPECS` and `READONLY_CODE_TOOL_SPECS` lists
-- Update `CODE_TOOLS` frozenset (derived from spec names, should update
-  automatically)
-
-### 3. Update `tools/core/code_dispatch.py`
-
-- Rename imports from the new module paths
-- Update the dispatch branches: `if name == "code_find_def"` →
-  `if name == "code_search_def"`, same for `code_find_node`
-- Update keyword argument names if they contain "find_def"/"find_node"
-  (e.g. `code_find_def_max_results` → `code_search_def_max_results`)
-
-### 4. Update settings and CLI
-
-- `ralph/cli.py`: rename CLI flags and env vars:
-  - `RALPH_CODE_FIND_DEF_MAX_RESULTS` → `RALPH_CODE_SEARCH_DEF_MAX_RESULTS`
-  - `RALPH_CODE_FIND_DEF_MAX_BYTES` → `RALPH_CODE_SEARCH_DEF_MAX_BYTES`
-  - `RALPH_CODE_FIND_NODE_MAX_RESULTS` → `RALPH_CODE_SEARCH_NODE_MAX_RESULTS`
-  - Update argparse flag names and help text
-- `ralphman/loop/settings.py`: rename settings fields if they contain
-  "find_def"/"find_node"
-- `ralphman/coordinator/defaults.py`: update settings key mappings
-- `ralphman/scheduler_service/loop_runner.py`: update settings builder
-
-### 5. Update prompt text
-
-- `shared/prompts.py`: update DEFAULT_PROMPT tool list and code-tools
-  paragraph to use the new names
-- `ralphman/settings/defaults.py`: update `loopPrompt` default and
-  `REVIEW_TOOL_GUIDANCE` (if it references the old names)
-- `ralphman/data/settings.json`: update the live `loopPrompt` and
-  `reviewPipeline` step prompts if they reference the old names
-- `ralph/PROMPT.md` (workspace file): update if it references the old
-  names (it currently doesn't mention code tools, but check)
-
-### 6. Update tests
-
-- Rename test files:
-  - `tests/test_code_tools_find_def.py` → `tests/test_code_tools_search_def.py`
-  - Any test file referencing `code_find_node`
-- Update all test assertions that reference the old tool names
-- Update `ralphman/loop/tests/test_api.py` (references tool names)
-- Update any test that checks dispatch routing for the old names
-
-### 7. Update intent signatures (if applicable)
-
-Check `tools/intent/signature.py` — the `intent_signature` function
-falls through to `f"other:{name}"` for unrecognized tools, so the rename
-should work without changes. But verify that no intent logic special-cases
-`code_find_def` or `code_find_node`.
-
-### 8. Backward compatibility (optional, decide)
-
-Consider whether to keep backward-compatible aliases:
-- Option A: Hard rename. Old names stop working. Cleanest, but breaks
-  any saved prompts or settings that reference the old names.
-- Option B: Accept both names in dispatch (alias `code_find_def` →
-  `code_search_def`). More forgiving during transition.
-
-Recommendation: Option A (hard rename). The tools were introduced very
-recently (Dec 12), so there's minimal backward-compatibility burden.
-The prompt text and settings are updated in the same goal.
+- Update existing tests that assert on the removed paragraphs
+  (e.g. `ralphman/tests/test_settings_defaults.py` checks that review
+  step prompts end with `REVIEW_TOOL_GUIDANCE`).
+- Add/adjust a test asserting no prompt source still contains the old
+  guidance paragraphs.
+- The nudge generator's own tests must remain untouched and passing.
 
 ## Constraints
 
-- This is a mechanical rename: no behavior changes.
-- All existing tests must pass (after renaming).
+- The nudge must remain appended at every assembly point — this goal
+  only removes the old hardcoded text.
+- Do not weaken or delete tests to make them pass; update assertions to
+  match the new prompt text.
 - Follow AGENTS.md: no goal/file numbers in comments, full test suite
   before completing.
-- The rename must be consistent across all files: modules, dispatch,
-  settings, prompts, tests.
 
 ## Verification
 
 - `python run_tests.py` (full suite) passes.
-- Grep the entire repo for "code_find_def" and "code_find_node" — zero
-  hits (excluding .ralph logs and git history).
-- Build a loop system prompt and verify it lists `code_search_def` and
-  `code_search_node`.
-- Call `code_search_def` through the dispatch and verify it works.
+- Build a v2 loop system prompt: contains the precedence block, does
+  NOT contain the old "Prefer the file tools over shell equivalents"
+  paragraph.
+- Build a review agent system prompt: read-only variant present, no
+  code_edit_node/code_wrap_node/write_file/edit_file mentioned anywhere
+  in the prompt.
+- Grep for the removed paragraphs: no remaining copies in defaults or
+  settings.json.
