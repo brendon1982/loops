@@ -1,15 +1,20 @@
 """The v2 loop tool registry: the tool set offered to ``ralphman.loop``.
 
-``ralphman/loop/engine.py`` and ``ralphman/loop/api.py`` import ``TOOLS``,
-``execute_tool``, and ``tool_metadata`` from here. The v1 loop
+``ralphman/loop/engine.py`` and ``ralphman/loop/api.py`` import
+``execute_tool`` and ``tool_metadata`` from here (the engine builds its
+tool list per turn via ``tools_for``). The v1 loop
 (``ralph/``) keeps importing the unchanged ``tools/loop_registry.py``:
 this module exists so the v2 loop can offer tools (``progress_update``,
 goal C) that v1 must never see.
 
-The v2 tool set is the four core tools (run_command, read_file,
-write_file, edit_file) plus ``progress_update``. The dispatch logic and
-tool implementations stay shared with the other registries via
-``tools/core.py``; this module only decides which tools the v2 loop
+The base v2 tool set is the core tools plus ``progress_update``. One
+tool is gated on provider capabilities: ``read_image`` appears in
+``tools_for(capabilities)`` only when the provider accepts images in
+tool results (``shared/provider_capabilities.py``). The module-level
+``TOOLS`` is the conservative (gated-tools-excluded) list; the v2 loop
+engine computes its tool list per turn via ``tools_for``. The dispatch
+logic and tool implementations stay shared with the other registries
+via ``tools/core.py``; this module only decides which tools the v2 loop
 sees.
 """
 

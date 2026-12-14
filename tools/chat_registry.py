@@ -5,14 +5,18 @@
 are shared with the loop registry via ``tools/core.py``; this module only
 decides which tools the chat sees.
 
-The chat registry starts with the four core tools (run_command,
-read_file, write_file, edit_file). The board tools (``goal_list``,
+The base set is the core tools plus the board tools (``goal_list``,
 ``goal_read``, ``goal_create``, ``goal_update``, ``goal_delete``,
 ``goal_move``, ``board_history``, ``goal_events``, ``board_query``,
 ``board_stats``, ``board_search``, ``goal_tag``, ``goal_link``,
-``goal_comment``, ``goal_watch``, ``feature_watch``) are registered
-here ONLY — the loop registry (``tools/loop_registry.py``) must not
-include them.
+``goal_comment``, ``goal_watch``, ``feature_watch``) — the board tools
+are registered here ONLY; the loop registry (``tools/loop_registry.py``)
+must not include them. One tool is gated on provider capabilities:
+``read_image`` appears in ``tools_for(capabilities)`` only when the
+provider accepts images in tool results (``shared/
+provider_capabilities.py``). The module-level ``TOOLS`` is the
+conservative (gated-tools-excluded) list; engines that know the
+provider should call ``tools_for``.
 """
 
 from __future__ import annotations

@@ -109,11 +109,92 @@ round-trip per endpoint); `clear_model_cache()` drops the cache after
 a settings change. An endpoint with no models raises
 `ModelResolutionError`.
 
+## Provider capabilities
+
+Not every dialect accepts every feature. `shared/provider_capabilities.py`
+is a hard-coded, network-free table that maps the ``provider`` setting to
+a frozen :class:`ProviderCapabilities`; call sites ask "does this
+provider support X?" before offering a feature. There is deliberately
+no runtime probing — the table is the single source of truth. The one
+capability so far is ``tool_result_images`` (whether the provider
+accepts images in tool-result content), which gates the ``read_image`
+tool.
+
+Unknown, empty, or missing providers get ``CONSERVATIVE_CAPABILITIES``
+(every capability off): a dialect the table has never characterized is
+never offered a feature it might reject. Withholding a feature a
+provider supports is preferred over offering one it would reject.
+
+### How the registries gate tools
+
+`tools/chat_registry.py` and `tools/loop_registry_v2.py` each expose:
+
+- ``tools_for(capabilities)`` — the tool list for a provider's
+  capabilities. The ``read_image`` spec is appended only when
+  ``capabilities.tool_result_images`` is true; everything else is
+  capability-independent.
+- ``TOOLS`` — the conservative list (capability-gated tools excluded),
+  kept as a module-level default so existing imports keep working.
+- ``execute_tool`` / ``tool_metadata`` — built on the full superset
+  (conservative list plus every gated spec). A spec that was never
+  offered is already reported as unknown by the dispatch factories, so
+  routing through the superset cannot leak a gated tool into a
+  capability-gated session's visible list.
+
+The v2 loop computes its tool list **per turn** via
+``tools_for(capabilities_for(settings.provider))`` (``ralphman/loop/
+engine.py``), so a settings change takes effect immediately. The chat
+engine's gate is split in two: it always offers the conservative
+``TOOLS`` list (the chat path historically passed a static list, and a
+gated spec the model does not call is inert), while
+``capabilities_for(...).tool_result_images`` decides whether any image
+payload a tool produced reaches the API view — on a non-image provider
+the payload is dropped from both the API view and the persisted message
+(with a debug log), so a stale stored image can never be replayed to a
+capability-less dialect.
+
+### The ``read_image`` transport path per provider
+
+``read_image`` (``tools/core.py``) returns a :class:`ToolOutcome` whose
+``images`` channel carries ``{"name", "mime", "data"}`` dicts with
+base64 ``data``, capped by the ``readImageMaxSizeMB`` setting (an
+oversize file is rejected with an error result, never attached). The
+engines attach the images to the ``tool``-role message under the
+``attachments`` key when — and only when — the provider's
+``tool_result_images`` capability is on.
+
+- **Anthropic** (``shared/anthropic_client.py``): images are supported,
+  and the client translates them onto the wire. A ``tool``-role
+  message becomes a ``tool_result`` block whose content is the
+  block-array form the Messages API supports: a ``text`` block for the
+  result text (omitted when empty) plus one base64 ``image`` block per
+  image. Images arrive in two shapes and both are translated: the
+  ``attachments`` list (the in-turn tool message) and an OpenAI-style
+  content array with ``image_url`` parts (the chat resume view
+  rebuilds messages from their stored form). Text-only results stay
+  plain strings; unsupported entries (missing data or mime) are
+  skipped.
+- **OpenAI-compatible** (``shared/api_client.py``): the tool-result
+  shape has no image channel. ``read_image`` is absent from the tool
+  list entirely (the registry's conservative list is all this path
+  ever offers), and the engine-level gate means no image is ever
+  attached to a tool message. As a last-resort guarantee, the client
+  defensively strips images from ``tool``-role messages before sending:
+  the ``attachments`` key is dropped and any ``image_url`` parts in an
+  array-form content are flattened to their text parts, logged at
+  debug (reaching the strip means an upstream gate was bypassed). The
+  strip never touches inline user-message images — the attachment
+  feature's user images ride the normal ``image_url`` user-content
+  path and are unaffected.
+
 ## Adding a future provider
 
 1. Add a client module next to the two existing ones, implementing
    the shared `chat` contract above (OpenAI-shaped in, normalised
    dict out). Keep it self-contained; mirror the retry posture.
+   Decide what the dialect supports in tool-result content and record
+   it in `shared/provider_capabilities.py` (a provider absent from
+   the table conservatively gets no capability-gated tools).
 2. Add the provider value to `PROVIDER_CHOICES` in
    `ralphman/settings/validation.py` and to the settings UI dropdown.
 3. Extend `shared/api_router.py` with a branch for the new value.

@@ -86,27 +86,49 @@ def _strip_tool_message_images(messages: list[dict]) -> list[dict]:
     """Defensively strip images from ``tool``-role messages.
 
     The OpenAI-compatible tool-result shape has no supported image
-    channel, so a tool-role message carrying ``attachments`` would be
-    sent in an unsupported form. The engines gate tool-result images by
-    provider capability so this should never fire; the strip is the
-    last-resort guarantee that the payload never carries it. A stripped
-    message keeps its text content. Stripping is logged at debug —
-    reaching here means an upstream gate was bypassed.
+    channel, so a tool-role message carrying images would be sent in an
+    unsupported form. The engines gate tool-result images by provider
+    capability so this should never fire; the strip is the last-resort
+    guarantee that the payload never carries it. Images arrive in two
+    shapes: the ``attachments`` list (dropped entirely) and an
+    OpenAI-style content array carrying ``image_url`` parts (the chat
+    resume view rebuilds messages from their stored form) — the array
+    is flattened to its ``text`` parts. A stripped message keeps its
+    text content. Stripping is logged at debug — reaching here means an
+    upstream gate was bypassed.
     """
     stripped: list[dict] = []
     for message in messages:
-        if (message.get("role") == "tool"
-                and message.get("attachments")):
-            count = len(message["attachments"])
+        if message.get("role") != "tool":
+            stripped.append(message)
+            continue
+        count = 0
+        cleaned = message
+        if message.get("attachments"):
+            count += len(message["attachments"])
+            cleaned = {k: v for k, v in cleaned.items()
+                       if k != "attachments"}
+        content = cleaned.get("content")
+        if isinstance(content, list) and any(
+                isinstance(part, dict) and part.get("type") == "image_url"
+                for part in content):
+            count += sum(1 for part in content
+                         if isinstance(part, dict)
+                         and part.get("type") == "image_url")
+            text = "".join(
+                part.get("text") or "" for part in content
+                if isinstance(part, dict) and part.get("type") == "text")
+            cleaned = dict(cleaned)
+            cleaned["content"] = text
+        if count:
             logger.debug(
                 "stripping %d tool-result image(s) from the "
                 "tool message (id=%r): the OpenAI-compatible "
                 "tool-result shape does not support images",
-                count, message.get("tool_call_id"))
-            message = {k: v for k, v in message.items()
-                       if k != "attachments"}
-        stripped.append(message)
+                count, cleaned.get("tool_call_id"))
+        stripped.append(cleaned)
     return stripped
+
 
 
 def resolve_model(base_url: str, api_key: str, requested: str) -> str:

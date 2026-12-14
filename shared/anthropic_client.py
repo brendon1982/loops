@@ -14,7 +14,11 @@ Translation in (OpenAI shape -> Messages API):
   (the Messages API has no ``system`` message role).
 - ``assistant`` ``tool_calls`` become ``tool_use`` content blocks.
 - ``tool``-role messages become ``user`` messages containing
-  ``tool_result`` blocks keyed by ``tool_use_id``.
+  ``tool_result`` blocks keyed by ``tool_use_id``. Image-bearing
+  results — in either the ``attachments`` shape or an OpenAI-style
+  content array with ``image_url`` parts — become block-array
+  ``tool_result`` content (a ``text`` block plus base64 ``image``
+  blocks); text-only results stay plain strings.
 - ``image_url`` content parts (``data:<mime>;base64,<data>`` URLs)
   become Anthropic base64 ``image`` blocks.
 
@@ -169,21 +173,32 @@ def _content_to_blocks(content) -> list[dict]:
 def _tool_result_content(message: dict):
     """The ``tool_result`` content for one ``tool``-role message.
 
-    A plain string result stays a string. When the message carries
-    tool-result images (the ``attachments`` list the engines attach —
-    ``{"name", "mime", "data"}`` dicts with ``data`` base64), the
-    content becomes the block-array form the Messages API supports for
-    image-bearing results: a ``text`` block for the result text
-    (omitted when empty) plus one base64 ``image`` block per image.
-    Unsupported entries (missing data or mime) are skipped.
+    A plain string result with no images stays a string. Images arrive
+    in two shapes (the engines produce both): the ``attachments`` list
+    (``{"name", "mime", "data"}`` dicts with ``data`` base64 — the
+    in-turn tool message) and an OpenAI-style content array carrying
+    ``image_url`` parts (the chat resume view rebuilds every message
+    from its stored form). Either way the content becomes the block-
+    array form the Messages API supports for image-bearing results: a
+    ``text`` block for the result text (omitted when empty) plus one
+    base64 ``image`` block per image. Unsupported entries (missing data
+    or mime) are skipped.
     """
     content = message.get("content") or ""
     attachments = message.get("attachments") or []
-    if not attachments:
+    if isinstance(content, list):
+        blocks = _content_to_blocks(content)
+        if not attachments and all(b["type"] == "text" for b in blocks):
+            # A text-only array: unchanged from the pre-images path.
+            return content
+        text = "".join(b["text"] for b in blocks if b["type"] == "text")
+        blocks = [b for b in blocks if b["type"] == "image"]
+        if text:
+            blocks.insert(0, {"type": "text", "text": text})
+    elif attachments:
+        blocks = [{"type": "text", "text": content}] if content else []
+    else:
         return content
-    blocks: list[dict] = []
-    if content:
-        blocks.append({"type": "text", "text": content})
     for attachment in attachments:
         data = attachment.get("data") or ""
         media_type = attachment.get("mime") or "image/png"

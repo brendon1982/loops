@@ -265,6 +265,57 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(any("tool-result image" in r.getMessage()
                             for r in logs.records))
 
+    def test_content_array_tool_images_are_flattened_to_text(self):
+        # The chat resume view rebuilds a stored tool message into the
+        # OpenAI-shaped multimodal array (image_url parts, no
+        # attachments key): the defensive strip must see that shape
+        # too and flatten it to the text parts.
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        messages = [
+            {"role": "tool", "tool_call_id": "c1",
+             "content": [
+                 {"type": "text", "text": "image attached"},
+                 {"type": "image_url",
+                  "image_url": {"url": "data:image/png;base64,QUJD"}},
+             ]},
+        ]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            with self.assertLogs("shared.api_client", level="DEBUG") as logs:
+                api_client.chat("http://fake/v1", "key", "model-x",
+                                messages, [])
+        sent = captured["body"]["messages"]
+        self.assertEqual(sent[0]["content"], "image attached")
+        self.assertNotIn("QUJD", json.dumps(captured["body"]))
+        self.assertTrue(any("tool-result image" in r.getMessage()
+                            for r in logs.records))
+
+    def test_text_only_content_array_is_untouched(self):
+        # No image parts: the array is not the image path, the strip
+        # leaves it alone (no logging, no re-shaping).
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        content = [{"type": "text", "text": "file contents"}]
+        messages = [{"role": "tool", "tool_call_id": "c1",
+                     "content": content}]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            messages, [])
+        self.assertEqual(captured["body"]["messages"][0]["content"],
+                         content)
+
     def test_plain_messages_pass_through_unchanged(self):
         # The strip is a no-op on ordinary messages: no extra keys,
         # no reordering, no logging.
