@@ -36,7 +36,9 @@ with exponential backoff) but shares no HTTP helper code.
 from __future__ import annotations
 
 import json
+import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -57,24 +59,45 @@ _RETRYABLE_CODES = (429, 500, 502, 503, 504)
 _MAX_ATTEMPTS = 4
 
 
-def _messages_request(base_url: str, api_key: str, payload: dict,
-                      timeout: float = 600) -> dict:
-    """POST ``payload`` to ``{base_url}/v1/messages`` with retries.
+class ModelResolutionError(RuntimeError):
+    """Raised when no model can be resolved for a request.
 
-    Retries 429/5xx responses and network errors with exponential
-    backoff (1s, 2s, 4s), mirroring ``shared.api_client.api_request``.
-    Raises ``RuntimeError`` when the attempts are exhausted or the
-    failure is not retryable.
+    Mirrors :class:`shared.api_client.ModelResolutionError`: a proper
+    exception (not ``SystemExit``) so callers can catch and report it.
     """
-    body = json.dumps(payload).encode("utf-8")
-    url = base_url.rstrip("/") + "/v1/messages"
+
+
+def api_key_from_env() -> str:
+    """Resolve the Anthropic API key from the environment.
+
+    ``ANTHROPIC_API_KEY`` wins; otherwise the existing env posture
+    (``RALPH_API_KEY``, then ``OPENAI_API_KEY``) is used as a fallback
+    so a single configured key keeps working across providers. Empty
+    string when nothing is set.
+    """
+    return (os.environ.get("ANTHROPIC_API_KEY")
+            or os.environ.get("RALPH_API_KEY")
+            or os.environ.get("OPENAI_API_KEY", ""))
+
+
+def _request(base_url: str, path: str, api_key: str,
+             payload: dict | None = None, timeout: float = 600) -> dict:
+    """Request ``{base_url}{path}`` with retries.
+
+    ``payload`` is JSON-POSTed; ``None`` issues a GET. Retries 429/5xx
+    responses and network errors with exponential backoff (1s, 2s, 4s),
+    mirroring ``shared.api_client.api_request``. Raises ``RuntimeError``
+    when the attempts are exhausted or the failure is not retryable.
+    """
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    url = base_url.rstrip("/") + path
     last_error: Exception | None = None
 
     for attempt in range(_MAX_ATTEMPTS):
         request = urllib.request.Request(
             url,
             data=body,
-            method="POST",
+            method="POST" if body is not None else "GET",
             headers={
                 "Content-Type": "application/json",
                 "x-api-key": api_key or "",
@@ -86,8 +109,7 @@ def _messages_request(base_url: str, api_key: str, payload: dict,
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:2000]
-            last_error = RuntimeError(
-                f"HTTP {exc.code} from /v1/messages: {detail}")
+            last_error = RuntimeError(f"HTTP {exc.code} from {path}: {detail}")
             if exc.code not in _RETRYABLE_CODES or attempt == _MAX_ATTEMPTS - 1:
                 break
         except (urllib.error.URLError, TimeoutError, socket.timeout,
@@ -286,6 +308,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     Returns ``{"content": str, "tool_calls": [...] or None,
     "usage": {...}}`` — the same shape as ``shared.api_client.chat``.
     """
+    if not model:
+        # No model configured: resolve the endpoint's first model (once
+        # per base_url, cached) so every caller gets the fallback.
+        model = _resolve_cached_model(base_url, api_key)
     turns, system = _translate_messages(messages)
     payload: dict = {
         "model": model,
@@ -302,5 +328,59 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     if temperature:
         payload["temperature"] = temperature
 
-    response = _messages_request(base_url, api_key, payload)
+    response = _request(base_url, "/v1/messages", api_key, payload)
     return _normalize_response(response)
+
+
+def resolve_model(base_url: str, api_key: str, requested: str) -> str:
+    """Resolve the model to use, querying the models-list API if needed.
+
+    ``requested`` wins when non-empty. Otherwise the first model from
+    Anthropic's models-list endpoint (``GET /v1/models``) is used. The
+    response shape differs from OpenAI's ``/models``: it is
+    ``{"data": [{"id", "display_name", "created_at", ...}],
+    "has_more": bool, "first_id": ..., "last_id": ...}`` — a flat list
+    of model objects under ``data`` (no OpenAI-style nesting).
+    Raises :class:`ModelResolutionError` when no models are available.
+    """
+    if requested:
+        return requested
+    response = _request(base_url, "/v1/models", api_key)
+    models = response.get("data") or []
+    if not models:
+        raise ModelResolutionError(
+            f"no models available at {base_url.rstrip('/')}; "
+            "configure a model in settings or pass --model")
+    return str(models[0]["id"])
+
+
+#: Cache of resolved default models, keyed by normalised ``base_url``.
+#: Mirrors ``shared.api_client``'s cache: without it every call would
+#: pay an extra ``/v1/models`` round-trip. Call :func:`clear_model_cache`
+#: after a settings change if the new value must be picked up without a
+#: restart.
+_model_cache: dict[str, str] = {}
+_model_cache_lock = threading.Lock()
+
+
+def clear_model_cache() -> None:
+    """Drop every cached resolved model (e.g. after a settings change)."""
+    with _model_cache_lock:
+        _model_cache.clear()
+
+
+def _resolve_cached_model(base_url: str, api_key: str) -> str:
+    """Resolve the default model for ``base_url``, caching per endpoint.
+
+    Thread-safe: the lock is held across the models-list round-trip so
+    concurrent callers share one request instead of stampeding the
+    endpoint.
+    """
+    key = base_url.rstrip("/")
+    with _model_cache_lock:
+        cached = _model_cache.get(key)
+        if cached is not None:
+            return cached
+        model = resolve_model(base_url, api_key, "")
+        _model_cache[key] = model
+        return model
