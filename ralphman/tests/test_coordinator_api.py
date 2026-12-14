@@ -194,6 +194,42 @@ class CoordinatorApiTest(unittest.TestCase):
         self.assertEqual(store.get_feature(feature["id"])["status"],
                          "complete")
 
+    def test_empty_review_pipeline_completes_without_model_call(self):
+        store = paths.get_board_store()
+        feature = store.create_feature("F", status="running")
+        card = store.create_card("Goal", column="wip",
+                                 feature_id=feature["id"])
+
+        def failing_runner(*args, **kwargs):
+            """The empty pipeline must never invoke the agent runner."""
+            self.fail("agent runner invoked with an empty review pipeline")
+
+        # An empty ``reviewPipeline``: the review-step loop does not
+        # run, consolidation is skipped, and materialization finds no
+        # proposals — the round finishes clean without a model call.
+        paths.coordinator = coordinator.Coordinator(
+            store, agent_runner=failing_runner,
+            settings_provider=lambda: {"reviewPipeline": []},
+            board_path=paths.BOARD_DB_FILE)
+
+        paths.coordinator.on_card_done(
+            store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(store.get_feature(feature["id"])["status"],
+                         "reviewing")
+
+        # Stop the housekeeping thread before driving ``run_pipeline``
+        # inline (the journal-mode race pattern from the test above).
+        paths.coordinator.stop()
+        paths.coordinator.start()
+        paths.coordinator.run_pipeline(feature["id"])
+
+        runs = store.list_pipeline_runs(feature["id"])
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["status"], "complete")
+        self.assertEqual(runs[0]["outcome"], "clean")
+        self.assertEqual(store.get_feature(feature["id"])["status"],
+                         "complete")
+
     # -- system endpoints ------------------------------------------------------
 
     def test_system_start_stop_starts_both_components(self):
