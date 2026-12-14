@@ -434,9 +434,33 @@ function createGoalDialogModule(deps) {
 
   // Block 6: link rows, labelled by kind, opening the linked goal's
   // dialog on click. Read-only (no create/remove UI).
+  //
+  // Direction matters: the store returns every link touching this card
+  // (outbound AND inbound) with a `direction` field, but the kind label
+  // only reads correctly for outbound rows. "A depends on B" stored as
+  // an outbound link reads as "depends on B" here; the same row seen
+  // from B's card (direction "in") must flip to "depended on by A", or
+  // the reader concludes the dependent card depends on its own
+  // dependencies. related_to is symmetric and needs no flip.
   const LINK_KIND_LABELS = {
     depends_on: "depends on", blocks: "blocks", related_to: "linked to",
   };
+  const LINK_INBOUND_LABELS = {
+    depends_on: "\u2190 depended on by", blocks: "\u2190 blocked by",
+    related_to: "\u2194 linked to",
+  };
+
+  function linkRowText(link, otherTitle) {
+    const name = otherTitle || "?";
+    if (link.direction === "in" && link.kind !== "related_to") {
+      const label = LINK_INBOUND_LABELS[link.kind]
+        || (LINK_KIND_LABELS[link.kind] || link.kind || "linked to")
+          + " (inbound)";
+      return label + " " + name;
+    }
+    const label = LINK_KIND_LABELS[link.kind] || link.kind || "linked to";
+    return label + " \u2192 " + name;
+  }
 
   function renderGoalLinks() {
     clear(el.goalDetailLinks);
@@ -450,13 +474,12 @@ function createGoalDialogModule(deps) {
       const other = link.card;
       const otherId = typeof other === "string" ? other : (other && other.id);
       const otherTitle = typeof other === "string" ? other : (other && other.title);
-      const label = LINK_KIND_LABELS[link.kind] || link.kind || "linked to";
       el.goalDetailLinks.appendChild(h("div", {
         class: "board-goal-link-row" + (otherId ? "" : " board-goal-link-dead"),
         dataset: { linkCardId: otherId || "" },
         on: otherId ? { click: () => open(otherId) } : null,
       }, textNode("board-goal-link-text",
-        label + " \u2192 " + (otherTitle || otherId || "?"))));
+        linkRowText(link, otherTitle))));
     }
   }
 

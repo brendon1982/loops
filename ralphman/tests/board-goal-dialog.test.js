@@ -569,6 +569,38 @@ it("removing a tag chip calls the tags endpoint with remove", async () => {
   expect(JSON.parse(postCalls[0].options.body)).toEqual({ remove: ["ui"] });
 });
 
+it("inbound link rows flip their label: depended on by, not depends on", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
+    { method: "GET", url: "/api/board/cards/g3/links", body: { links: [
+      // g1 depends_on g3: seen from g3's card this row is INBOUND —
+      // the label must read "depended on by", never "depends on".
+      { id: 1, from_id: "g1", to_id: "g3", kind: "depends_on",
+        created: 100, direction: "in",
+        card: { id: "g1", title: "Backlog goal", column: "backlog" } },
+      // The same kind, outbound, keeps the original label.
+      { id: 2, from_id: "g3", to_id: "g2", kind: "depends_on",
+        created: 101, direction: "out",
+        card: { id: "g2", title: "Todo goal", column: "todo" } },
+    ] } },
+    { method: "GET", url: "/api/board/cards/g3/comments", body: { comments: [] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  const rows = Array.from(dom.getElementById("goal-detail-links").children)
+    .filter((c) => c.hasClass("board-goal-link-row"));
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("\u2190 depended on by Backlog goal");
+  expect(rows[0].textContent).not.toContain("depends on");
+  expect(rows[1].textContent).toContain("depends on \u2192 Todo goal");
+});
+
 it("clicking a link row opens the linked goal's dialog", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
