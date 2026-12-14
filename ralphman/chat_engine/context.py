@@ -75,6 +75,31 @@ STOPPED_DUPLICATE_REPLY = (
 )
 
 
+def _api_content(message: dict):
+    """The API-view content for one stored message.
+
+    A message with a non-empty ``attachments`` list becomes a multimodal
+    content array: a ``{"type": "text", "text": ...}`` part for the
+    message text (omitted when the text is empty) followed by one
+    ``{"type": "image_url", "image_url": {"url": "data:<mime>;base64,<data>"}}``
+    part per attachment. Messages without attachments keep their plain
+    string content, unchanged.
+    """
+    content = message.get("content") or ""
+    attachments = message.get("attachments") or []
+    if not attachments:
+        return content
+    parts = []
+    if content:
+        parts.append({"type": "text", "text": content})
+    for attachment in attachments:
+        parts.append({"type": "image_url",
+                      "image_url": {"url": "data:%s;base64,%s"
+                                     % (attachment.get("mime", ""),
+                                        attachment.get("data", ""))}})
+    return parts
+
+
 def chat_system_prompt(settings: dict) -> str:
     """Return the system prompt for a chat turn.
 
@@ -223,7 +248,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # No compactions: the plain path, unchanged from before goal F3.
         for message in history:
             entry = {"role": message["role"],
-                     "content": message.get("content") or ""}
+                     "content": _api_content(message)}
             if message.get("tool_calls"):
                 entry["tool_calls"] = message["tool_calls"]
             if message.get("tool_call_id"):
@@ -269,7 +294,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             messages.append(entry)
             continue
         entry = {"role": message["role"],
-                 "content": message.get("content") or ""}
+                 "content": _api_content(message)}
         if message.get("tool_calls"):
             entry["tool_calls"] = message["tool_calls"]
         if message.get("tool_call_id"):
