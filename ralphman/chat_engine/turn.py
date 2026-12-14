@@ -75,9 +75,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   user_attachments: list = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
-    ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
-    ``tools=TOOLS`` from ``tools.chat_registry`` (the full chat tool set,
-    core tools plus board tools). It can be replaced in tests. Returns the
+    ``chat_fn`` defaults to ``shared.api_router.chat`` and is called with
+    the provider-gated tool list from ``tools.chat_registry.tools_for``
+    (core + board tools; capability-gated tools like ``read_image`` appear
+    only when the provider supports them). It can be replaced in tests.
+    Returns the
     assistant reply text.
 
     ``emit(event_type, payload)`` is called for every lifecycle event
@@ -98,7 +100,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     from shared import api_router
     workspace = Path(workspace)
-    from tools.chat_registry import TOOLS, execute_tool, tool_metadata
+    from tools.chat_registry import tools_for, execute_tool, tool_metadata
     from shared.duplicates import (
         ACTION_BLOCK,
         ACTION_STOP,
@@ -129,8 +131,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # When off, any image payload a tool produced is dropped from both
     # the API view and the persisted message (with a debug log — the
     # drop is deliberate, not silent).
-    tool_result_images = (
-        capabilities_for(settings.get("provider")).tool_result_images)
+    provider_caps = capabilities_for(settings.get("provider"))
+    tool_result_images = provider_caps.tool_result_images
+    # The chat tool list is provider-gated: ``read_image`` is offered
+    # only when the provider accepts images in tool results.
+    chat_tools = tools_for(provider_caps)
 
     duplicate_states: dict = {}
     if api_key is None:
@@ -217,7 +222,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
         message = chat_fn(base_url, api_key, model, messages,
-                          tools=TOOLS, **chat_kwargs)
+                          tools=chat_tools, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
         # The model call may carry token usage.
