@@ -370,7 +370,9 @@ describe("Health screen", () => {
     // row; without the override the summary and the data payload sit
     // side by side and the payload collapses into a narrow column.
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.health-row\s*\{([^}]*)\}/.exec(css);
+    // The override must out-specify .item-list li (0,1,1): a bare
+    // .health-row (0,1,0) loses the cascade and the flex layout wins.
+    const body = /\.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("display: block");
   });

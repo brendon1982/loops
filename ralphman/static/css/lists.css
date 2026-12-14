@@ -111,7 +111,10 @@
    freshness signal): relative time first, then the absolute clock time
    and the staleness threshold as muted context; the stale flag is
    rendered inline after them. */
-.health-row {
+/* The selector must out-specify .item-list li (0,1,1) or that rule's
+   display: flex wins the cascade and the row collapses back into a
+   horizontal flex layout. */
+.item-list li.health-row {
   display: block;
   cursor: default;
 }
