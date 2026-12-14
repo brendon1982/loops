@@ -2,8 +2,8 @@
 
 // Settings view: loads the loop settings from the server, renders them in
 // a form, validates client-side (same rules as the server) and saves them.
-// Changes apply to the next loop: the feeder re-reads settings.json before
-// every loop it starts.
+// Changes apply to the next loop: the loop re-reads settings.json when
+// it starts.
 
 function createSettingsModule(deps) {
   const { api } = deps;

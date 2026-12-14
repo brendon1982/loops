@@ -108,7 +108,7 @@ function loadClientModules() {
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
                       "board.js",
-                      "feeder.js", "runs.js", "events-view.js", "health-view.js",
+                      "runs.js", "events-view.js", "health-view.js",
                       "settings.js"]) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
@@ -122,7 +122,7 @@ function loadClientModules() {
     "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
     "createNavModule, createGoalsModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, createChatAttachmentsModule, " +
-    "createBoardModule, createFeederModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
+    "createBoardModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
     context);
   return Object.assign(context, context.__exports);

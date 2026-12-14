@@ -296,6 +296,7 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         # Point the durable event log at a throwaway database (the same
         # seam the other API test modules use).
         self.log_path = os.path.join(self.tmpdir, "events.db")
+        self._bus_subs = {}
         conn = migrations.connect(self.log_path, journal_mode="OFF")
         try:
             board_migrations.BOARD_SCHEMA.migrate(conn)
@@ -306,14 +307,32 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
 
     def tearDown(self):
         events_log.set_default_log(None)
+        self._drain_bus()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         if paths.chat_store is not None:
             paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def _drain_bus(self):
+        """Unsubscribe every queue still on the process-wide bus.
+
+        Tests here subscribe directly to ``event_bus_module.bus`` and the
+        production publish paths subscribe on their own; if any queue is
+        left registered it leaks into later test modules (e.g. an SSE
+        test asserting a zero board-subscriber count).
+        """
+        for channel in list(self._bus_subs):
+            for q in self._bus_subs[channel]:
+                event_bus_module.bus.unsubscribe(channel, q)
+
+    def _subscribe(self, channel):
+        q = event_bus_module.bus.subscribe(channel)
+        self._bus_subs.setdefault(channel, []).append(q)
+        return q
+
     def test_publish_board_writes_durable_row_and_fans_out(self):
-        q = event_bus_module.bus.subscribe(board_api.BOARD_CHANNEL)
+        q = self._subscribe(board_api.BOARD_CHANNEL)
         board_api._publish_board("card_moved", {"cardId": "c1"})
         rows = events_log.read_events("consumer-a", channel="board")
         self.assertEqual(len(rows), 1)
@@ -326,8 +345,8 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(event["type"], "card_moved")
 
     def test_publish_pipeline_writes_feature_and_finished_rows(self):
-        q_feature = event_bus_module.bus.subscribe("feature-f1")
-        q_finished = event_bus_module.bus.subscribe(
+        q_feature = self._subscribe("feature-f1")
+        q_finished = self._subscribe(
             events_log.PIPELINE_FINISHED_TOPIC)
         board_api._publish_pipeline(
             "f1", "pipeline_run_finished", {"featureId": "f1"})

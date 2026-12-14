@@ -35,11 +35,7 @@ STATIC_DIR = os.path.join(APP_DIR, "static")
 ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
 GOALS_DIR = os.path.join(ROOT_DIR, "goals")
 RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
-FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
 DATA_DIR = os.path.join(APP_DIR, "data")
-FEEDER_LOG = os.path.join(DATA_DIR, "feeder.log")
-FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder.pid")
-LOOP_PID_FILE = os.path.join(DATA_DIR, "loop.pid")
 # The server's structured log file: written by the
 # RotatingFileHandler installed in ``logging_setup.setup_logging()``.
 # ``configure()`` recomputes it alongside the other data-dir files.
@@ -207,8 +203,7 @@ def configure(root=None, instance=None, data_dir=None,
     it.
     """
     global DATA_DIR
-    global ROOT_DIR, GOALS_DIR, RUNS_DIR, FEEDER_SCRIPT
-    global FEEDER_LOG, FEEDER_PID_FILE, LOOP_PID_FILE, INSTANCE
+    global ROOT_DIR, GOALS_DIR, RUNS_DIR, INSTANCE
     global SERVER_LOG
     global CHAT_DB_FILE, chat_store
     global settings_store
@@ -219,13 +214,9 @@ def configure(root=None, instance=None, data_dir=None,
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
-    FEEDER_SCRIPT = os.path.join(ROOT_DIR, "ralph_feeder.py")
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)
     os.makedirs(DATA_DIR, exist_ok=True)
-    FEEDER_LOG = os.path.join(DATA_DIR, "feeder%s.log" % suffix)
-    FEEDER_PID_FILE = os.path.join(DATA_DIR, "feeder%s.pid" % suffix)
-    LOOP_PID_FILE = os.path.join(DATA_DIR, "loop%s.pid" % suffix)
     SERVER_LOG = os.path.join(DATA_DIR, "server%s.log" % suffix)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     # Close the previous store's cached per-chat connections before

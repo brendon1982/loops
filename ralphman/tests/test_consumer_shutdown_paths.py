@@ -84,13 +84,7 @@ class OrderingTest(ConsumerShutdownTestBase):
         # once); ``shutdown_all()`` sets it again as part of the drain.
         turn_manager_module.shutdown_event.clear()
         saved_done = processes._shutdown_done
-        saved_read_pid = processes._read_pid
-        saved_read_loop_pid = processes._read_loop_pid
-        saved_feeder = processes._feeder_process
         processes._shutdown_done = False
-        processes._read_pid = lambda: None
-        processes._read_loop_pid = lambda: None
-        processes._feeder_process = None
         try:
             processes.shutdown_all()
         finally:
@@ -98,9 +92,6 @@ class OrderingTest(ConsumerShutdownTestBase):
             for name, value in saved.items():
                 setattr(paths, name, value)
             processes._shutdown_done = saved_done
-            processes._read_pid = saved_read_pid
-            processes._read_loop_pid = saved_read_loop_pid
-            processes._feeder_process = saved_feeder
         # No consumer thread was alive when the store closed.
         self.assertEqual(live_at_close, [])
         # And none outlived the shutdown.
@@ -153,14 +144,8 @@ class IdempotencyTest(ConsumerShutdownTestBase):
         paths.watch_dispatcher = self.dispatcher
         paths.chat_consumer = self.chat_consumer
         saved_done = processes._shutdown_done
-        saved_read_pid = processes._read_pid
-        saved_read_loop_pid = processes._read_loop_pid
-        saved_feeder = processes._feeder_process
         saved_shutdown_event = turn_manager_module.shutdown_event.is_set()
         processes._shutdown_done = False
-        processes._read_pid = lambda: None
-        processes._read_loop_pid = lambda: None
-        processes._feeder_process = None
         turn_manager_module.shutdown_event.clear()
         try:
             processes.shutdown_all()
@@ -169,9 +154,6 @@ class IdempotencyTest(ConsumerShutdownTestBase):
             for name, value in saved.items():
                 setattr(paths, name, value)
             processes._shutdown_done = saved_done
-            processes._read_pid = saved_read_pid
-            processes._read_loop_pid = saved_read_loop_pid
-            processes._feeder_process = saved_feeder
             if saved_shutdown_event:
                 turn_manager_module.shutdown_event.set()
         # Each consumer was drained exactly once (the second call is a
@@ -233,13 +215,7 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
         # once); ``shutdown_all()`` sets it again as part of the drain.
         turn_manager_module.shutdown_event.clear()
         saved_done = processes._shutdown_done
-        saved_read_pid = processes._read_pid
-        saved_read_loop_pid = processes._read_loop_pid
-        saved_feeder = processes._feeder_process
         processes._shutdown_done = False
-        processes._read_pid = lambda: None
-        processes._read_loop_pid = lambda: None
-        processes._feeder_process = None
         started = time.monotonic()
         try:
             processes.shutdown_all()
@@ -247,9 +223,6 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
             for name, value in saved.items():
                 setattr(paths, name, value)
             processes._shutdown_done = saved_done
-            processes._read_pid = saved_read_pid
-            processes._read_loop_pid = saved_read_loop_pid
-            processes._feeder_process = saved_feeder
         elapsed = time.monotonic() - started
         # Bounded budget: the drain plus the turn wait stays well
         # inside the shutdown's total budget.

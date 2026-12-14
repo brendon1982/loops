@@ -5,8 +5,6 @@ Serves a single page application (static/index.html) and a small JSON API
 built on Python's built-in http.server. The API provides:
 
 * CRUD access to the files in the goals folder.
-* Start / stop control for the Ralph Feeder (ralph_feeder.py).
-* A live tail of the Ralph Feeder's log output.
 
 This module is a thin HTTP router: the
 handler delegates to the focused modules (paths, processes,
@@ -52,10 +50,9 @@ import sse
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = chat_api.TurnBusyError
 
-# Re-exported for backwards compatibility: the goals/runs/log helpers now
+# Re-exported for backwards compatibility: the goals/runs helpers now
 # live in goals_api.py; the handler calls them through this module.
 MAX_FILE_SIZE = goals_api.MAX_FILE_SIZE
-LOG_TAIL_BYTES = goals_api.LOG_TAIL_BYTES
 
 
 # --------------------------------------------------------------------------
@@ -70,8 +67,8 @@ def get_settings() -> dict:
 def save_settings(data) -> dict:
     """Validate and save loop settings.
 
-    Changes apply to the next loop: the feeder re-reads the settings file
-    before every loop it starts, so saving while a loop runs is allowed.
+    Changes apply to the next loop: the loop re-reads the settings file
+    when it starts, so saving while a loop runs is allowed.
     """
     return paths.get_settings_store().save(data)
 
@@ -131,17 +128,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
         path = parsed.path
         if path == "/api/goals" or path.startswith("/api/goals/"):
             return goals_api.handle_goals_get(self, path, parsed)
-        if path == "/api/feeder/status":
-            return self._send_json({"running": processes.feeder_running(),
-                                    "loopRunning": processes.loop_running()})
-        if path == "/api/feeder/log":
-            offset = 0
-            if "offset=" in parsed.query:
-                try:
-                    offset = int(parsed.query.split("offset=", 1)[1].split("&", 1)[0])
-                except ValueError:
-                    pass
-            return self._send_json(goals_api.read_log(offset))
         if path == "/api/settings":
             try:
                 return self._send_json({"settings": get_settings()})
@@ -221,9 +207,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/goals":
             return goals_api.handle_goals_post(self, parsed.path, parsed)
-        if parsed.path == "/api/feeder/start":
-            ok, message = processes.feeder_start()
-            return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
         if parsed.path == "/api/settings":
             try:
                 body = json.loads(self._read_body() or b"{}")
@@ -283,12 +266,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_feature_delete(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_delete(self, parsed.path, parsed)
-        if parsed.path == "/api/feeder/stop":
-            ok, message = processes.stop_feeder_and_loop()
-            return self._send_json({"ok": ok, "message": message}, 200 if ok else 409)
-        if parsed.path == "/api/feeder/log":
-            goals_api.clear_log()
-            return self._send_json({"ok": True})
         if parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_delete(self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)

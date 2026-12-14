@@ -47,8 +47,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "configure", "get_chat_store", "get_board_store",
             "get_settings_store",
             "APP_DIR", "STATIC_DIR", "ROOT_DIR", "GOALS_DIR", "RUNS_DIR",
-            "FEEDER_SCRIPT", "FEEDER_LOG", "FEEDER_PID_FILE",
-            "LOOP_PID_FILE", "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
+            "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
             "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
             "scheduler", "coordinator", "log_exporter",
             "pipeline_consumer", "watch_dispatcher", "chat_consumer",
@@ -61,9 +60,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
 
     def test_processes(self):
         self.assert_names(processes, [
-            "feeder_start", "feeder_stop", "feeder_running",
-            "stop_loop", "loop_running", "stop_feeder_and_loop",
-            "shutdown_all", "_shutdown_all_once",
+            "shutdown_all", "_shutdown_all_once", "CONSUMER_DRAIN_TIMEOUT",
         ])
 
     def test_scheduler_service(self):
@@ -134,9 +131,9 @@ class ModuleSplitSmokeTest(unittest.TestCase):
 
     def test_goals_api(self):
         self.assert_names(goals_api, [
-            "ensure_goals_dir", "list_goals", "read_goal", "read_log",
+            "ensure_goals_dir", "list_goals", "read_goal",
             "list_runs", "read_run", "validate_run_id",
-            "MAX_FILE_SIZE", "LOG_TAIL_BYTES",
+            "MAX_FILE_SIZE",
         ])
 
     def test_index_render(self):

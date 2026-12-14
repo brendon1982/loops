@@ -10,12 +10,10 @@ re-exports everything callers import:
 * :mod:`ralphman.settings.validation` — ``validate_settings``,
   ``validate_review_pipeline``, ``resolve_review_pipeline``.
 * :mod:`ralphman.settings.store` — ``SettingsStore``.
-* :mod:`ralphman.settings.args` — ``build_ralph_args``.
 """
 
 from __future__ import annotations
 
-from .args import build_ralph_args
 from .defaults import (
     DATA_DIR,
     DEFAULTS,
@@ -42,7 +40,6 @@ __all__ = [
     "SETTINGS_FILE",
     "STALE_LOOP_PROMPTS",
     "SettingsStore",
-    "build_ralph_args",
     "default_settings",
     "instance_suffix",
     "resolve_review_pipeline",

@@ -31,8 +31,7 @@ from tools.compact import MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC, compact
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR", "FEEDER_SCRIPT",
-               "FEEDER_LOG", "FEEDER_PID_FILE", "LOOP_PID_FILE",
+_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR",
                "INSTANCE",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store",
                "settings_store")

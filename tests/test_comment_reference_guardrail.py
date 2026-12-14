@@ -21,9 +21,8 @@ Scope decisions
   extractor. The pattern is specific enough ("goal" immediately followed
   by an optional separator and 1-3 digits) that false positives in code
   are negligible.
-* ``GOAL.md`` (the active goal file) is excluded: it is consumed by the
-  feeder and legitimately describes the current goal, including
-  references to other goals.
+* ``GOAL.md`` (the active goal file) is excluded: it legitimately
+  describes the current goal, including references to other goals.
 * ``goals/`` and ``.ralph/`` are excluded wholesale: goal files are
   historical records whose whole purpose is to carry goal numbers.
 * No allowlist. If a legitimate non-reference use of the pattern ever
@@ -49,8 +48,8 @@ EXCLUDED_PREFIXES = ("goals/", ".ralph/", ".git/", "__pycache__/")
 
 # Files never scanned (relative to the repo root, POSIX separators).
 EXCLUDED_FILES = {
-    "GOAL.md",  # active goal file; consumed by the feeder
-    "PROGRESS.md",  # active progress file; consumed by the feeder
+    "GOAL.md",  # active goal file; describes the current goal
+    "PROGRESS.md",  # active progress file; describes current progress
     "tests/test_comment_reference_guardrail.py",  # this test
 }
 

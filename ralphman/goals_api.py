@@ -1,10 +1,10 @@
-"""Goals folder, loop history (.ralph) and feeder log helpers.
+"""Goals folder and loop history (.ralph) helpers.
 
 Sections extracted from ``server.py``: the goals
-folder helpers (list/read/write/delete/rename of goal files), the loop
-history helpers (run folders and iteration files under .ralph), and the
-feeder log tail/clear helpers. All paths are read through ``paths``
-(attribute access, so ``configure()`` is always honoured).
+folder helpers (list/read/write/delete/rename of goal files) and the loop
+history helpers (run folders and iteration files under .ralph). All paths
+are read through ``paths`` (attribute access, so ``configure()`` is always
+honoured).
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ if _WORKSPACE_ROOT not in sys.path:
 from shared.token_usage import accumulate  # noqa: E402
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
-LOG_TAIL_BYTES = 64 * 1024                   # how much of the log to return
 
 
 # --------------------------------------------------------------------------
@@ -252,34 +251,6 @@ def read_run_iteration(run_id: str, iteration: int) -> dict:
             system_prompt = ""
     return {"id": run_id, "iteration": iteration, "events": events,
             "system_prompt": system_prompt}
-
-
-# --------------------------------------------------------------------------
-# Feeder log helpers
-# --------------------------------------------------------------------------
-
-def read_log(offset: int = 0, max_bytes: int = LOG_TAIL_BYTES) -> dict:
-    """Return log text starting at byte offset, plus the new offset."""
-    try:
-        size = os.path.getsize(paths.FEEDER_LOG)
-    except OSError:
-        return {"offset": 0, "eof": 0, "text": ""}
-    if offset > size or offset < 0:
-        offset = max(0, size - max_bytes)
-    start = max(offset, size - max_bytes)
-    with open(paths.FEEDER_LOG, "rb") as fh:
-        fh.seek(start)
-        data = fh.read(max_bytes)
-    return {"offset": start + len(data), "eof": size, "text": data.decode("utf-8", "replace")}
-
-
-def clear_log() -> None:
-    """Truncate the feeder log file so the UI Clear button really clears it."""
-    try:
-        with open(paths.FEEDER_LOG, "r+b") as fh:
-            fh.truncate(0)
-    except FileNotFoundError:
-        pass
 
 
 # --------------------------------------------------------------------------

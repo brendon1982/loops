@@ -18,7 +18,6 @@ describe("Side navigation", () => {
     const el = {
       views: {
         goals: dom.getElementById("goals-view"),
-        feeder: dom.getElementById("feeder-view"),
         settings: dom.getElementById("settings-view"),
         chat: dom.getElementById("chat-view"),
         board: dom.getElementById("board-view"),
@@ -39,19 +38,8 @@ describe("Side navigation", () => {
     setup();
     nav.show("goals");
     expect(dom.getElementById("goals-view").hidden).toBeFalsy();
-    expect(dom.getElementById("feeder-view").hidden).toBeTruthy();
+    expect(dom.getElementById("settings-view").hidden).toBeTruthy();
     expect(dom.getElementById("logs-view").hidden).toBeTruthy();
-  });
-
-  it("switches to the feeder view when the feeder button is clicked", () => {
-    setup();
-    const feederButton = dom.querySelectorAll("nav.side-nav button")
-      .find((b) => b.dataset.view === "feeder");
-    expect(feederButton).toBeTruthy();
-    feederButton.click();
-    expect(nav.active()).toBe("feeder");
-    expect(dom.getElementById("feeder-view").hidden).toBeFalsy();
-    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
   });
 
   it("switches to the logs view and marks the logs button active", () => {
@@ -102,8 +90,8 @@ describe("Side navigation", () => {
 
   it("show() sets data-active-view on the body", () => {
     setup();
-    nav.show("feeder");
-    expect(dom.body.getAttribute("data-active-view")).toBe("feeder");
+    nav.show("settings");
+    expect(dom.body.getAttribute("data-active-view")).toBe("settings");
     nav.show("goals");
     expect(dom.body.getAttribute("data-active-view")).toBe("goals");
   });

@@ -35,7 +35,7 @@ class ChannelParityTest(unittest.TestCase):
     not silently at runtime. The channels are:
 
     * ``ralphman/loop/settings.py`` ``Settings`` (engine path),
-    * ``ralphman/settings.py`` ``DEFAULTS`` (feeder path / settings.json).
+    * the ``ralphman.settings`` package ``DEFAULTS`` (settings.json).
     """
 
     # Settings field -> (ralphman DEFAULTS key, CLI flag, env var).

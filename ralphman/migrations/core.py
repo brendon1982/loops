@@ -24,8 +24,8 @@ Design notes / correctness properties
   file instead of one per migration — card creation migrates a new
   per-goal database on every ``create_card``, so the difference is
   measurable.
-* **``BEGIN IMMEDIATE``**: the server and feeder are separate processes
-  that can open the same databases. The write lock is acquired at
+* **``BEGIN IMMEDIATE``**: multiple processes can open the same
+  databases (server workers, CLI tools). The write lock is acquired at
   transaction start (with a connect timeout) so two processes racing to
   migrate produce one winner and one waiter, not a lock deadlock.
 * **Ahead-of-code detection**: if a database's ``user_version`` is higher
@@ -86,10 +86,9 @@ from __future__ import annotations
 
 import sqlite3
 
-# Default connect timeout (seconds) used by :func:`connect`. The server
-# and feeder are separate processes that may open the same database; the
-# timeout makes a racing migrator wait for the write lock instead of
-# failing immediately.
+# Default connect timeout (seconds) used by :func:`connect`. Multiple
+# processes may open the same database; the timeout makes a racing
+# migrator wait for the write lock instead of failing immediately.
 DEFAULT_TIMEOUT = 30.0
 
 

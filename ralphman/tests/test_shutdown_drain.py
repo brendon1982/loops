@@ -53,13 +53,8 @@ class ShutdownDrainTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
-        self._orig_read_pid = processes._read_pid
-        self._orig_read_loop_pid = processes._read_loop_pid
         self._orig_shutdown_done = processes._shutdown_done
         self._orig_shutdown_event = turns.shutdown_event.is_set()
-        processes._feeder_process = None
-        processes._read_pid = lambda: None
-        processes._read_loop_pid = lambda: None
         processes._shutdown_done = False
         turns.shutdown_event.clear()
         paths.configure(root=self.tmpdir,
@@ -88,9 +83,6 @@ class ShutdownDrainTest(unittest.TestCase):
             paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
-        processes._read_pid = self._orig_read_pid
-        processes._read_loop_pid = self._orig_read_loop_pid
-        processes._feeder_process = None
         processes._shutdown_done = self._orig_shutdown_done
         if self._orig_shutdown_event:
             turns.shutdown_event.set()

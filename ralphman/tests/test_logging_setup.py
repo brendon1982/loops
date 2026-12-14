@@ -35,8 +35,8 @@ class SetupLoggingTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
         saved = {name: getattr(paths, name) for name in
-                 ("DATA_DIR", "SERVER_LOG", "FEEDER_LOG", "FEEDER_PID_FILE",
-                  "LOOP_PID_FILE", "CHAT_DB_FILE", "BOARD_DB_FILE",
+                 ("DATA_DIR", "SERVER_LOG", "CHAT_DB_FILE",
+                  "BOARD_DB_FILE",
                   "chat_store", "board_store", "settings_store")}
         saved_handlers = list(logging.getLogger().handlers)
         saved_level = logging.getLogger().level

@@ -6,19 +6,13 @@ scheduler can construct one per card without argparse.
 Configuration channels (one source of truth per value):
 
 * **Engine path** (RalphMan board/scheduler): this module. The values are
-  read from ``ralphman/data/settings*.json`` (via
-  ``ralphman/settings.py``) by ``ralphman/server.py::_build_loop_settings``
-  and passed straight into :class:`Settings`.
-* **Feeder path** (``ralph_feeder.py`` -> ``ralph.cmd``):
-  ``ralphman/settings.py`` is the source of truth; its
-  :func:`~ralphman.settings.build_ralph_args` turns the settings file into
-  the CLI flags below.
+  read from ``ralphman/data/settings*.json`` (via the ``ralphman.settings``
+  package) and passed straight into :class:`Settings`.
 * **Standalone path** (``python -m ralph``): the CLI flags and ``RALPH_*``
   environment variables in ``ralph/cli.py``.
 
-Every knob here must have a matching key in ``ralphman/settings.py``
-(DEFAULTS + validation) and a matching CLI flag/env var in ``ralph/cli.py``;
-``ralphman/tests/test_settings.py::ChannelParityTest`` fails loudly when a
+Every knob here must have a matching key in the ``ralphman.settings``
+package (DEFAULTS + validation); ``ChannelParityTest`` fails loudly when a
 key is missing from any channel.
 """
 

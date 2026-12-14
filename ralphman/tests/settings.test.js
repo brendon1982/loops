@@ -1036,7 +1036,6 @@ describe("Settings view", () => {
     // Navigate away and back: the nav onShow hook triggers a refresh.
     const views = {
       goals: dom.getElementById("goals-view"),
-      feeder: dom.getElementById("feeder-view"),
       settings: dom.getElementById("settings-view"),
       chat: dom.getElementById("chat-view"),
       board: dom.getElementById("board-view"),

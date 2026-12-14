@@ -2,18 +2,15 @@
 """Default settings values and prompt-text constants for RalphMan.
 
 Settings live in ``ralphman/data/settings.json`` and are the single source of
-truth for the flags the feeder passes to ``ralph.cmd``. The defaults match
-the values ``ralph.cmd`` used to hard-code, so behaviour is unchanged when
-no settings file exists.
+truth for the loop configuration. The defaults match the values ``ralph.cmd``
+used to hard-code, so behaviour is unchanged when no settings file exists.
 
-Changes made while a loop is running apply to the *next* loop: the feeder
-re-reads this file before every loop it starts.
+Changes made while a loop is running apply to the *next* loop: the loop
+re-reads this file when it starts.
 
 Channel ownership (one source of truth per value):
 
-* This package owns the **feeder path** (``ralph_feeder.py`` -> ``ralph.cmd``)
-  and the **RalphMan UI**; :func:`ralphman.settings.build_ralph_args` turns
-  the settings file into the CLI flags defined in ``ralph/cli.py``.
+* This package owns the **RalphMan UI** settings surface.
 * ``ralphman/loop/settings.py`` (``Settings``) owns the **engine path**
   (RalphMan board/scheduler); ``ralphman/server.py::_build_loop_settings``
   maps this module's keys onto the dataclass.
@@ -27,10 +24,9 @@ key is missing from any channel.
 
 This module holds the ``DEFAULTS`` dict, the prompt-text constants
 (:data:`LOOP_PROMPT_MAX`, :data:`LEGACY_LOOP_PROMPT`), and
-:func:`default_settings`. Validation lives in ``ralphman/settings/validation.py``,
-persistence in ``ralphman/settings/store.py``, and the CLI-argument builder
-in ``ralphman/settings/args.py``; the package ``__init__`` re-exports the
-full public API.
+:func:`default_settings`. Validation lives in ``ralphman/settings/validation.py``
+and persistence in ``ralphman/settings/store.py``; the package ``__init__``
+re-exports the full public API.
 """
 
 from __future__ import annotations
