@@ -26,6 +26,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from shared.context_pressure import NudgeDecision
+
 from tools import consolidation_registry, review_registry
 from tools.code.descriptions import supported_languages_text
 from tools.nudge import tool_precedence_nudge
@@ -51,6 +53,20 @@ from ralphman.agent.steps import (  # noqa: F401
 STATUS_COMPLETE = "complete"
 STATUS_FAILED = "failed"
 STATUS_STOPPED = "stopped"
+
+#: The compact-tool note for the agent's system prompt (mirrors the
+#: loop's ``ralphman/loop/context.py`` note and the chat engine's):
+#: appended after the base prompt so the model always knows the
+#: compact tool exists, even when the instruction text is
+#: user-configured. The agent's variant collapses the run's message
+#: list, not one iteration's.
+COMPACT_TOOL_NOTE = (
+    "A compact tool is available for managing context: when a "
+    "context-pressure nudge arrives, or older tool results no longer "
+    "matter, call it with a short summary. It replaces older tool "
+    "results in this run's message list with your summary while "
+    "keeping the most recent ones verbatim."
+)
 
 
 @dataclass
@@ -106,6 +122,11 @@ class _AgentState:
     #: peak prompt size even though only the completion sum is
     #: reported. ``None`` until the first usable call.
     _token_total: dict | None = None
+    #: The run's context-pressure nudge state machine: one instance
+    #: per run (the "at most once" guard is once-per-run), fed every
+    #: model call's usage by ``_run_iteration`` and reset when the
+    #: ``compact`` tool runs. Mirrors the loop engine's contract.
+    nudge: NudgeDecision = field(default_factory=NudgeDecision)
     started: float = field(default_factory=time.time)
     #: The run's tool registry wiring (set by :func:`run_agent`): the
     #: dispatch/labelling functions, the tool specs bound into the chat
@@ -306,7 +327,8 @@ def run_agent(
                 "content": system_prompt,
             })
 
-            outcome = _run_iteration(state, iteration, system_prompt, chat)
+            outcome = _run_iteration(state, iteration, system_prompt, chat,
+                                     nudge=state.nudge)
 
             status = outcome["status"]
 
@@ -385,6 +407,10 @@ def _build_system_prompt(goal_text: str, instructions: str,
     parts = [
         f"{instructions_text}"
         f"## Goal\n\n{goal_text}\n\n",
+        # The compact-tool note rides on every system prompt too (same
+        # append pattern as the loop's), so the model always knows the
+        # compact tool exists.
+        COMPACT_TOOL_NOTE,
         f"## Environment\n\n"
         f"- Workspace: the current working directory.\n"
         f"- Shell: {shell_label}\n"

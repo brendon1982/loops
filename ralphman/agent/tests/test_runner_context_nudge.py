@@ -1,11 +1,11 @@
 """The agent runner's context-pressure nudge wiring.
 
 ``ralphman/agent/steps.py::_run_iteration`` mirrors the loop engine's
-contract: one ``shared.context_pressure.NudgeDecision`` per iteration,
-fed each model call's usage; before the next call, a crossed threshold
+contract: one ``shared.context_pressure.NudgeDecision`` per run, fed
+each model call's usage; before the next call, a crossed threshold
 injects the advisory nudge message and records a ``context_nudge``
-event. The agent registry has no compact tool — the nudge text simply
-tells the model older tool results may be dropped.
+event. The companion compact-tool coverage lives in
+``test_runner_context_pressure.py``.
 
 Run with:  python -m unittest ralphman.agent.tests.test_runner_context_nudge -v
 """

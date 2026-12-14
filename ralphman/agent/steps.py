@@ -10,9 +10,15 @@ probe (:func:`_chat_accepts_tool_specs`).
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from shared.context_pressure import NudgeDecision, nudge_text
+from shared.context_pressure import (
+    DEFAULT_KEEP_RECENT,
+    NudgeDecision,
+    collapse_tool_results,
+    nudge_text,
+)
 from shared.normalization import normalize_tool_calls
 from shared.prompts import progress_message
 from shared.token_usage import accumulate
@@ -20,6 +26,53 @@ from shared.token_usage import accumulate
 if TYPE_CHECKING:  # pragma: no cover — typing only; avoids a circular
     # import (``runner`` re-exports this module's helpers).
     from .runner import _AgentState
+
+
+def _make_loop_compact_fn(state: _AgentState, iteration: int, step: int,
+                          messages: list[dict],
+                          nudge: NudgeDecision) -> Callable[[str], dict]:
+    """Build the agent's compact callable for one assistant turn.
+
+    Mirrors the v2 loop's ``ralphman/loop/steps.py`` builder: the
+    callable ``compact(summary) -> dict`` the ``compact`` tool runs
+    against the run's in-memory message list — it collapses older tool
+    results (keep-recent) via
+    :func:`shared.context_pressure.collapse_tool_results` and records
+    the compaction as an event (the message log is the diagnosability
+    surface). ``nudge`` is reset afterwards: the compaction is the
+    pressure relief, so a later crossing may nudge again. The input
+    list is never mutated in place — the new list is swapped into the
+    caller's list so every later reference (including the live
+    ``messages`` in ``_execute_calls``) sees the collapse.
+    """
+    def loop_compact_fn(summary: str) -> dict:
+        before = list(messages)
+        total = sum(1 for m in before
+                    if isinstance(m, dict) and m.get("role") == "tool")
+        if total <= DEFAULT_KEEP_RECENT:
+            return {"collapsed": 0, "stripped_chars": 0}
+        collapsed = collapse_tool_results(
+            before, summary, keep_recent=DEFAULT_KEEP_RECENT)
+        stripped_chars = sum(
+            len(m.get("content") or "") for m in before
+            if isinstance(m, dict) and m.get("role") == "tool"
+        ) - sum(
+            len(m.get("content") or "") for m in collapsed
+            if isinstance(m, dict) and m.get("role") == "tool"
+        )
+        count = total - DEFAULT_KEEP_RECENT
+        messages[:] = collapsed
+        nudge.nudged = False
+        nudge.last_percent = None
+        state.emit(iteration, "compact", step, {
+            "collapsed": count,
+            "stripped_chars": stripped_chars,
+            "summary_chars": len(summary or ""),
+            "keep_recent": DEFAULT_KEEP_RECENT,
+        })
+        return {"collapsed": count, "stripped_chars": stripped_chars}
+
+    return loop_compact_fn
 
 
 def _chat_accepts_tool_specs(chat) -> bool:
@@ -39,7 +92,7 @@ def _chat_accepts_tool_specs(chat) -> bool:
 
 
 def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
-                   chat) -> dict:
+                   chat, nudge: NudgeDecision | None = None) -> dict:
     """Run one iteration; returns a dict with ``status`` and details.
 
     Statuses: ``complete`` (text reply, no tool calls), ``stopped``
@@ -90,12 +143,12 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         work_steps = max(1, state.max_steps - progress_steps)
         progress_phase = False
 
-    # Context-pressure nudge state for this iteration (same contract as
-    # the loop engine's ``run_iteration``): one NudgeDecision per
-    # iteration, fed each model call's usage, asked before the next
-    # call. Advisory only — the agent has no compact tool, the nudge
-    # text simply tells the model older tool results will be dropped.
-    nudge = NudgeDecision()
+    # Context-pressure nudge state: the runner owns one NudgeDecision
+    # per run (the "at most once" guard is once-per-run, not
+    # once-per-iteration) and passes it in. A caller that omits it gets
+    # a per-iteration decision instead — the loop engine's contract.
+    if nudge is None:
+        nudge = NudgeDecision()
 
     for step in range(1, state.max_steps + 1):
         if state.cancelled():
@@ -113,10 +166,10 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
                 "progress_steps": progress_steps,
             })
 
-        # Context-pressure nudge (advisory only, at most once per
-        # iteration, skipped when nothing is compactable): inject the
-        # nudge message and emit the event before the next call once
-        # the last known percent crosses the threshold.
+        # Context-pressure nudge (advisory only, at most once per run,
+        # skipped when nothing is compactable): inject the nudge
+        # message and emit the event before the next call once the last
+        # known percent crosses the threshold.
         if nudge.should_nudge(messages, {"compactAtPercent":
                                          state.settings.compact_at_percent}):
             text = nudge_text(nudge.last_percent)
@@ -155,7 +208,8 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
                 "content": content or None,
                 "tool_calls": calls,
             })
-            _execute_calls(state, iteration, step, messages, calls)
+            _execute_calls(state, iteration, step, messages, calls,
+                           nudge=nudge)
             continue
 
         if content:
@@ -177,8 +231,19 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
 
 
 def _execute_calls(state: _AgentState, iteration: int, step: int,
-                   messages: list[dict], calls: list[dict]) -> None:
-    """Execute one assistant turn's tool calls, appending tool results."""
+                   messages: list[dict], calls: list[dict],
+                   nudge: NudgeDecision | None = None) -> None:
+    """Execute one assistant turn's tool calls, appending tool results.
+
+    ``nudge`` (optional) is the run's context-pressure nudge state
+    machine: it is reset when the ``compact`` tool runs (the compaction
+    relieves the pressure), so a later threshold crossing may nudge
+    again.
+    """
+    loop_compact_fn = (
+        _make_loop_compact_fn(state, iteration, step, messages, nudge)
+        if nudge is not None else None)
+
     for call in calls:
         if state.cancelled():
             return
@@ -263,6 +328,14 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                     if state.progress_store is not None else None
                 ),
                 progress_max_read=state.settings.max_output,
+                # The agent's compact branch runs against this run's
+                # in-memory message list (same wiring as the v2 loop's
+                # ``execute_calls``): the callable is only routed to the
+                # compact call; every other tool sees ``None``.
+                loop_compact_fn=(
+                    loop_compact_fn
+                    if name == "compact" else None
+                ),
             )
             result = outcome.result
             exit_code = outcome.exit_code

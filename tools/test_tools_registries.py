@@ -74,15 +74,15 @@ class RegistrySplitTests(unittest.TestCase):
 
     def test_review_registry_exposes_readonly_tools_only(self):
         """The review registry is the read-only tools plus
-        progress_update: no board tools, no write_file/edit_file, and
-        only the four read-only code tools (no
-        code_edit_node/code_wrap_node)."""
+        progress_update and the in-memory compact tool: no board
+        tools, no write_file/edit_file, and only the four read-only
+        code tools (no code_edit_node/code_wrap_node)."""
         names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
         self.assertEqual(
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update"]
+             "code_search_node", "progress_update", "compact"]
         )
 
     def test_consolidation_registry_extends_the_review_tools(self):
@@ -95,7 +95,8 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update", "propose_goal"]
+             "code_search_node", "progress_update", "compact",
+             "propose_goal"]
         )
 
     def test_write_tools_not_visible_in_review_registry(self):

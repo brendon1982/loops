@@ -19,6 +19,11 @@ and wires its ``read``/``replace`` callables into ``execute_tool`` the
 same way the v2 loop registry does. Without a wired store the
 dispatch branch reports an error instead of writing.
 
+The compact tool (``tools/compact.py``'s loop variant) rides along too:
+the agent runner collapses its run's in-memory message list with it
+(keep-recent via ``shared.context_pressure.collapse_tool_results``), the
+same wiring the v2 loop uses. The consolidation registry inherits it.
+
 The dispatch logic and tool implementations stay shared with the other
 registries via ``tools/core.py``; this module only decides which tools
 the review agent sees.
@@ -26,6 +31,7 @@ the review agent sees.
 
 from __future__ import annotations
 
+from tools.compact import LOOP_COMPACT_TOOL_SPEC
 from tools.core import (
     READONLY_CODE_TOOL_SPECS,
     ToolOutcome,
@@ -39,10 +45,12 @@ from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
 
 #: The tools the review agent offers to the model: the read-only core
 #: tools (no ``write_file``/``edit_file``), the four read-only
-#: Tree-sitter code tools, and ``progress_update`` (the reviewer's
-#: write path to the per-feature progress record).
+#: Tree-sitter code tools, ``progress_update`` (the reviewer's write
+#: path to the per-feature progress record), and the in-memory
+#: ``compact`` tool (the runner collapses its message list with it).
 TOOLS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, SEARCH_FILE_SPEC] \
-    + list(READONLY_CODE_TOOL_SPECS) + [PROGRESS_UPDATE_SPEC]
+    + list(READONLY_CODE_TOOL_SPECS) + [PROGRESS_UPDATE_SPEC,
+                                        LOOP_COMPACT_TOOL_SPEC]
 
 execute_tool = make_execute_tool(TOOLS)
 tool_metadata = make_tool_metadata(TOOLS)

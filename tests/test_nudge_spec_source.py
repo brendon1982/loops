@@ -47,8 +47,8 @@ REGISTRIES = {
 #: Registries whose every spec must carry a ``short_description``: the
 #: core/code/readonly-code spec sets. Registry extras that never render
 #: in the nudge (the chat registry's board/feature/compact/chat_rename
-#: tools, the v2 loop registry's compact tool, the consolidation
-#: registry's ``propose_goal``) are exempt.
+#: tools, the v2 loop and review registries' compact tool, the
+#: consolidation registry's ``propose_goal``) are exempt.
 NUDGE_REGISTRIES = {
     "v1": V1_TOOLS,
     "v2": V2_TOOLS,
@@ -165,10 +165,12 @@ def _ok_response(payload: dict):
 
 #: Per-registry exemption for specs that never render in the nudge and
 #: therefore never carry a ``short_description``. The v2 loop registry
-#: offers the in-memory ``compact`` tool alongside its nudge-rendering
-#: specs; the tool itself is exempt like the chat registry's extras.
+#: and the review registry (bound by the pipeline agent) offer the
+#: in-memory ``compact`` tool alongside their nudge-rendering specs;
+#: the tool itself is exempt like the chat registry's extras.
 SHORT_DESCRIPTION_EXEMPT = {
     ("v2", "compact"),
+    ("review", "compact"),
 }
 
 
