@@ -2,9 +2,7 @@
 """RalphMan - dependency free web UI for managing Ralph.
 
 Serves a single page application (static/index.html) and a small JSON API
-built on Python's built-in http.server. The API provides:
-
-* CRUD access to the files in the goals folder.
+built on Python's built-in http.server.
 
 This module is a thin HTTP router: the
 handler delegates to the focused modules (paths, processes,
@@ -50,8 +48,8 @@ import sse
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = chat_api.TurnBusyError
 
-# Re-exported for backwards compatibility: the goals/runs helpers now
-# live in goals_api.py; the handler calls them through this module.
+# Re-exported for backwards compatibility: the runs/log-history helpers
+# now live in goals_api.py; the handler calls them through this module.
 MAX_FILE_SIZE = goals_api.MAX_FILE_SIZE
 
 
@@ -126,8 +124,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
-        if path == "/api/goals" or path.startswith("/api/goals/"):
-            return goals_api.handle_goals_get(self, path, parsed)
         if path == "/api/settings":
             try:
                 return self._send_json({"settings": get_settings()})
@@ -201,12 +197,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
         """Validate a board-scoped SSE channel name (delegates to sse)."""
         return sse.validate_sse_channel(self, channel)
 
-    # -- goals CRUD --------------------------------------------------------
-
     def do_POST(self):
         parsed = urlparse(self.path)
-        if parsed.path == "/api/goals":
-            return goals_api.handle_goals_post(self, parsed.path, parsed)
         if parsed.path == "/api/settings":
             try:
                 body = json.loads(self._read_body() or b"{}")
@@ -242,14 +234,10 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_feature_put(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_put(self, parsed.path, parsed)
-        if parsed.path.startswith("/api/goals/"):
-            return goals_api.handle_goals_put(self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)
 
     def do_DELETE(self):
         parsed = urlparse(self.path)
-        if parsed.path.startswith("/api/goals/"):
-            return goals_api.handle_goals_delete(self, parsed.path, parsed)
         if parsed.path == "/api/scheduler/stop":
             ok, message = scheduler_service.scheduler_stop()
             return self._send_json({"ok": ok, "message": message},
@@ -344,7 +332,6 @@ def main():
     logging_setup.install_excepthook()
     log = logging.getLogger("ralphman.server")
 
-    goals_api.ensure_goals_dir()
     # Crash recovery: any card left in wip died with the previous server
     # process; move it to failed so state never silently rots.
     scheduler_service.get_scheduler().recover()

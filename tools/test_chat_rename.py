@@ -27,7 +27,7 @@ from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 
-_PATH_ATTRS = ("ROOT_DIR", "GOALS_DIR", "RUNS_DIR",
+_PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
                "INSTANCE",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store",
                "settings_store")

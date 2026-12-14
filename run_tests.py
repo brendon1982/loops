@@ -19,7 +19,6 @@ Suites
 ------
 ``tests``        Loop-program tests (duplicates, progress, main, normalize,
                  network guard). Discovered from the repository root.
-``feeder``       ``test_ralph_feeder.py`` at the repository root.
 ``tools``        ``tools/test_tools.py`` and ``tools/test_intent.py``.
 ``ralphman``     Web UI server tests. Discovered from inside
                  ``ralphman/`` because that directory is not an
@@ -51,8 +50,6 @@ SUITES = [
     ("tests", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
       "-s", "tests", "-t", ".", "-p", "test_*.py"]),
-    ("feeder", "unittest", ROOT,
-     [sys.executable, "-m", "unittest", "test_ralph_feeder", "-v"]),
     ("tools", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
       "-s", "tools", "-t", ".", "-p", "test_*.py"]),
@@ -75,7 +72,6 @@ def run_suite(name, kind, cwd, argv, verbose):
         return (name, True, 0.0, True)
 
     if verbose and kind == "unittest":
-        # ``-v`` is already baked into the feeder suite; avoid duplicating.
         argv = [a for a in argv if a != "-v"] + ["-v"]
 
     start = time.monotonic()

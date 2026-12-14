@@ -91,7 +91,7 @@ describe("page load state", () => {
     expect(html).toContain("<confirm-dialog");
   });
 
-  it("marks every view except goals hidden in the initial HTML", () => {
+  it("marks every view except chat hidden in the initial HTML", () => {
     const viewRe = /<section[^>]*id="([a-z-]+)-view"[^>]*>/g;
 
     let m;
@@ -99,13 +99,13 @@ describe("page load state", () => {
     while ((m = viewRe.exec(html)) !== null) {
       count++;
       const tag = m[0];
-      if (m[1] === "goals") {
+      if (m[1] === "chat") {
         expect(tag.includes("hidden")).toBeFalsy();
       } else {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(7);
+    expect(count).toBe(6);
   });
 });
 
@@ -120,15 +120,14 @@ describe("button cluster styling", () => {
     expect(body).toContain("flex-wrap: wrap");
   });
 
-  it("applies btn-cluster to the goals editor, board and settings clusters", () => {
+  it("applies btn-cluster to the board, chat and settings clusters", () => {
     const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
     const matches = html.match(clusterRe) || [];
     // The board view contributes three clusters (header system controls,
     // feature dialog footer, goal dialog footer); the chat view header
     // contributes one (context meter + Delete Chat); the health view
     // header contributes one (verdict badge + Refresh).
-    expect(matches.length).toBe(7);
-    expect(/<div class="btn-cluster">\s*<input id="goal-name"/.test(html)).toBeTruthy();
+    expect(matches.length).toBe(6);
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
   });
 });

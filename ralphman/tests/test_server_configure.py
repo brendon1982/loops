@@ -67,8 +67,6 @@ class ConfigureTest(unittest.TestCase):
         paths.APP_DIR = sandbox_app
         paths.configure()
         self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
-        self.assertEqual(paths.GOALS_DIR,
-                         os.path.join(paths.ROOT_DIR, "goals"))
         self.assertEqual(paths.RUNS_DIR,
                          os.path.join(paths.ROOT_DIR, ".ralph"))
         # The real data directory must never be touched.
@@ -78,8 +76,6 @@ class ConfigureTest(unittest.TestCase):
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"))
         self.assertEqual(paths.ROOT_DIR, os.path.abspath(self.tmpdir))
-        self.assertEqual(paths.GOALS_DIR,
-                         os.path.join(self.tmpdir, "goals"))
         self.assertEqual(paths.RUNS_DIR,
                          os.path.join(self.tmpdir, ".ralph"))
 
@@ -168,7 +164,6 @@ class MainArgsTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_serve = server.ThreadingHTTPServer
-        self._orig_ensure = goals_api.ensure_goals_dir
         self._orig_shutdown = processes.shutdown_all
         self._orig_sigterm = signal.getsignal(signal.SIGTERM)
         # server.main() calls setup_logging(), which would
@@ -201,7 +196,6 @@ class MainArgsTest(unittest.TestCase):
         for name, value in self._orig.items():
             setattr(paths, name, value)
         server.ThreadingHTTPServer = self._orig_serve
-        goals_api.ensure_goals_dir = self._orig_ensure
         processes.shutdown_all = self._orig_shutdown
         signal.signal(signal.SIGTERM, self._orig_sigterm)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -217,7 +211,6 @@ class MainArgsTest(unittest.TestCase):
                 raise KeyboardInterrupt
 
         server.ThreadingHTTPServer = FakeServer
-        goals_api.ensure_goals_dir = lambda: None
         processes.shutdown_all = lambda: None
         old_argv = sys.argv
         sys.argv = ["server.py"] + argv

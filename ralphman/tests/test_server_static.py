@@ -31,7 +31,7 @@ class IndexRenderTest(unittest.TestCase):
     def test_render_assembles_partials_without_markers(self):
         data = index_render._render_index().decode("utf-8")
         self.assertNotIn("<!-- partial:", data)
-        for needle in ('id="goal-list"', 'id="chat-thread"',
+        for needle in ('id="board-view"', 'id="chat-thread"',
                        '<confirm-dialog', 'id="run-list"'):
             self.assertIn(needle, data)
         self.assertTrue(data.startswith("<!DOCTYPE html>"))
@@ -106,7 +106,7 @@ class StaticCacheControlTest(unittest.TestCase):
             self.assertEqual(resp.headers.get("Cache-Control"), "no-cache")
             body = resp.read().decode("utf-8")
         self.assertNotIn("<!-- partial:", body)
-        for needle in ('id="goal-list"', 'id="chat-thread"',
+        for needle in ('id="board-view"', 'id="chat-thread"',
                        '<confirm-dialog'):
             self.assertIn(needle, body)
 
@@ -115,7 +115,7 @@ class StaticCacheControlTest(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             body = resp.read().decode("utf-8")
         self.assertNotIn("<!-- partial:", body)
-        self.assertIn('id="goal-list"', body)
+        self.assertIn('id="board-view"', body)
 
     def test_missing_partial_yields_500(self):
         template_path = os.path.join(paths.STATIC_DIR, "index.html")

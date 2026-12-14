@@ -1,7 +1,6 @@
-"""Goals folder and loop history (.ralph) helpers.
+"""Loop history (.ralph) helpers.
 
-Sections extracted from ``server.py``: the goals
-folder helpers (list/read/write/delete/rename of goal files) and the loop
+Sections extracted from ``server.py``: the loop
 history helpers (run folders and iteration files under .ralph). All paths
 are read through ``paths`` (attribute access, so ``configure()`` is always
 honoured).
@@ -12,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sys
 from urllib.parse import unquote
 
@@ -28,91 +26,6 @@ if _WORKSPACE_ROOT not in sys.path:
 from shared.token_usage import accumulate  # noqa: E402
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
-
-
-# --------------------------------------------------------------------------
-# Goals folder helpers
-# --------------------------------------------------------------------------
-
-_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._\-()]*$")
-
-
-def ensure_goals_dir() -> None:
-    os.makedirs(paths.GOALS_DIR, exist_ok=True)
-
-
-def list_goals() -> list[dict]:
-    ensure_goals_dir()
-    entries = []
-    for name in sorted(os.listdir(paths.GOALS_DIR)):
-        path = os.path.join(paths.GOALS_DIR, name)
-        if not os.path.isfile(path):
-            continue
-        stat = os.stat(path)
-        entries.append({
-            "name": name,
-            "size": stat.st_size,
-            "modified": int(stat.st_mtime),
-        })
-    return entries
-
-
-def validate_name(name: str) -> str:
-    """Validate a goal file name. Returns the name or raises ValueError."""
-    name = (name or "").strip()
-    if not name or name in (".", "..") or "/" in name or "\\" in name:
-        raise ValueError("Invalid file name.")
-    if not _SAFE_NAME_RE.match(name):
-        raise ValueError(
-            "File name may contain letters, digits, spaces, '.', '_', '-', '(', ')' "
-            "and must start with a letter or digit."
-        )
-    return name
-
-
-def goal_path(name: str) -> str:
-    return os.path.join(paths.GOALS_DIR, name)
-
-
-def read_goal(name: str) -> dict:
-    path = goal_path(name)
-    if not os.path.isfile(path):
-        raise FileNotFoundError("Goal file not found: %s" % name)
-    size = os.path.getsize(path)
-    if size > MAX_FILE_SIZE:
-        raise ValueError("File too large to display (%d bytes)." % size)
-    with open(path, "r", encoding="utf-8") as fh:
-        content = fh.read()
-    return {"name": name, "size": size, "content": content}
-
-
-def write_goal(name: str, content: str) -> dict:
-    ensure_goals_dir()
-    path = goal_path(name)
-    data = content.encode("utf-8")
-    if len(data) > MAX_FILE_SIZE:
-        raise ValueError("File too large to save (%d bytes)." % len(data))
-    with open(path, "wb") as fh:
-        fh.write(data)
-    return {"name": name, "size": len(data)}
-
-
-def delete_goal(name: str) -> None:
-    path = goal_path(name)
-    if not os.path.isfile(path):
-        raise FileNotFoundError("Goal file not found: %s" % name)
-    os.remove(path)
-
-
-def rename_goal(old: str, new: str) -> dict:
-    src = goal_path(old)
-    dst = goal_path(new)
-    if not os.path.isfile(src):
-        raise FileNotFoundError("Goal file not found: %s" % old)
-    if os.path.exists(dst):
-        raise ValueError("A file named '%s' already exists." % new)
-    shutil.move(src, dst)
-    return {"name": new}
 
 
 # --------------------------------------------------------------------------
@@ -256,65 +169,6 @@ def read_run_iteration(run_id: str, iteration: int) -> dict:
 # --------------------------------------------------------------------------
 # HTTP route bodies (moved verbatim out of server.py)
 # --------------------------------------------------------------------------
-
-def handle_goals_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/goals and /api/goals/<name>."""
-    if path == "/api/goals":
-        return handler._send_json({"goals": list_goals()})
-    if path.startswith("/api/goals/"):
-        name = unquote(path[len("/api/goals/"):])
-        try:
-            return handler._send_json(read_goal(name))
-        except FileNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
-
-
-def handle_goals_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/goals."""
-    try:
-        body = json.loads(handler._read_body() or b"{}")
-        name = validate_name(body.get("name", ""))
-        content = body.get("content", "")
-        if not isinstance(content, str):
-            raise ValueError("Content must be a string.")
-        return handler._send_json(write_goal(name, content), 201)
-    except ValueError as exc:
-        return handler._send_error_json(str(exc), 400)
-
-
-def handle_goals_put(handler, path: str, parsed) -> None:
-    """Serve PUT /api/goals/<name> (rename or save content)."""
-    old = unquote(path[len("/api/goals/"):])
-    try:
-        body = json.loads(handler._read_body() or b"{}")
-        new = validate_name(body.get("name", old))
-        if new != old:
-            return handler._send_json(rename_goal(old, new))
-        content = body.get("content")
-        if content is None:
-            raise ValueError("Content is required when saving.")
-        if not isinstance(content, str):
-            raise ValueError("Content must be a string.")
-        return handler._send_json(write_goal(old, content))
-    except FileNotFoundError as exc:
-        return handler._send_error_json(str(exc), 404)
-    except ValueError as exc:
-        return handler._send_error_json(str(exc), 400)
-
-
-def handle_goals_delete(handler, path: str, parsed) -> None:
-    """Serve DELETE /api/goals/<name>."""
-    name = unquote(path[len("/api/goals/"):])
-    try:
-        delete_goal(name)
-        return handler._send_json({"ok": True})
-    except FileNotFoundError as exc:
-        return handler._send_error_json(str(exc), 404)
-    except OSError as exc:
-        return handler._send_error_json(str(exc), 500)
-
 
 def handle_runs_get(handler, path: str, parsed) -> None:
     """Serve GET /api/runs and /api/runs/<id>[/iterations/<n>]."""

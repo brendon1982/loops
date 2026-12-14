@@ -38,7 +38,6 @@ const SETTINGS = {
 // The registration metadata every view module declares (registry.js).
 // main.js must turn exactly these into intervals.
 const EXPECTED_INTERVALS = [
-  { view: "goals", ms: 5000, whenActive: false },
   { view: "board", ms: 5000, whenActive: true },
   { view: "logs", ms: 10000, whenActive: true },
   // The chat module's own safety-net reconcile timer (chat.js), which
@@ -58,7 +57,6 @@ describe("main.js wiring", () => {
     const intervals = [];
     ctx.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
     fetchMock = installFetch([
-      { method: "GET", url: "/api/goals", body: { goals: [] } },
       { method: "GET", url: "/api/chats", body: { chats: [] } },
       { method: "GET", url: "/api/board/features", body: { features: [] } },
       { method: "GET", url: "/api/scheduler/status",
@@ -104,21 +102,20 @@ describe("main.js wiring", () => {
     expect(lookups).toEqual(["getElementById(entry.meta.viewId)"]);
   });
 
-  it("all seven views register themselves with viewId and refresh", () => {
+  it("all six views register themselves with viewId and refresh", () => {
     const { ctx } = boot();
     const registry = ctx.getViewRegistry();
     // Array.from (not registry.map) so the array is built in this realm:
     // registry.map would use the vm context's Array.prototype.map and
     // return a cross-realm array that deepStrictEqual rejects.
     const names = Array.from(registry, (e) => e.name).sort();
-    expect(names).toEqual(["board", "chat", "events", "goals", "health", "logs", "settings"]);
+    expect(names).toEqual(["board", "chat", "events", "health", "logs", "settings"]);
     for (const entry of registry) {
       expect(typeof entry.factory).toBe("function");
       expect(typeof entry.meta.viewId).toBe("string");
       expect(typeof entry.meta.refresh).toBe("function");
     }
     const byName = Object.fromEntries(registry.map((e) => [e.name, e]));
-    expect(byName.goals.meta.viewId).toBe("goals-view");
     expect(byName.chat.meta.viewId).toBe("chat-view");
     expect(byName.board.meta.viewId).toBe("board-view");
     expect(byName.logs.meta.viewId).toBe("logs-view");
@@ -128,14 +125,14 @@ describe("main.js wiring", () => {
 
   it("registers the periodic intervals declared by the metadata", () => {
     const { intervals } = boot();
-    // The exact set of intervals the app must start: goals 5s,
-    // board system status 5s (active only), runs 10s (active only),
-    // plus the chat module's own 12s reconcile safety net (chat.js, not
-    // registration metadata).
+    // The exact set of intervals the app must start: board system
+    // status 5s (active only), runs 10s (active only), plus the chat
+    // module's own 12s reconcile safety net (chat.js, not registration
+    // metadata).
     expect(intervals.map((i) => i.ms).sort((a, b) => a - b))
-      .toEqual([5000, 5000, 10000, 12000]);
+      .toEqual([5000, 10000, 12000]);
     // The whenActive intervals must not run while their view is hidden.
-    // Boot shows the goals view, so the board (5s) and runs (10s) timers
+    // Boot shows the chat view, so the board (5s) and runs (10s) timers
     // are the whenActive ones; fire them and assert no extra fetch.
     const before = fetchMock.calls.length;
     for (const { fn, ms } of intervals) {
@@ -144,8 +141,8 @@ describe("main.js wiring", () => {
     // (The 12s chat reconcile timer is a no-op without a selected chat.)
     // Give any in-flight requests a chance to land.
     return flush().then(() => flush()).then(() => {
-      // Only the goals 5s timer fired a request (goals refresh); the
-      // whenActive timers were skipped because their views are hidden.
+      // The whenActive timers were skipped because their views are
+      // hidden (the chat view is active at boot).
       const extra = fetchMock.calls.slice(before);
       const urls = extra.map((c) => c.url);
       expect(urls).not.toContain("/api/board/features");
@@ -167,7 +164,6 @@ describe("main.js wiring", () => {
     const settingsAtBoot = count("/api/settings");
     const chatsAtBoot = count("/api/chats");
     const featuresAtBoot = count("/api/board/features");
-    const goalsAtBoot = count("/api/goals");
 
     // Navigating to settings/chat/board refreshes them (onShow metadata).
     click("settings");
@@ -182,12 +178,8 @@ describe("main.js wiring", () => {
     await flush(); await flush();
     expect(count("/api/board/features")).toBe(featuresAtBoot + 1);
 
-    // Navigating to goals/logs does not refresh them (no onShow).
-    const goalsBefore = count("/api/goals");
+    // Navigating to logs does not refresh it (no onShow).
     const runsBefore = count("/api/runs");
-    click("goals");
-    await flush(); await flush();
-    expect(count("/api/goals")).toBe(goalsBefore);
     click("logs");
     await flush(); await flush();
     expect(count("/api/runs")).toBe(runsBefore);
@@ -213,7 +205,6 @@ describe("main.js wiring", () => {
     ctx.EventSource = FakeEventSource;
     ctx.setInterval = () => 0;
     fetchMock = installFetch([
-      { method: "GET", url: "/api/goals", body: { goals: [] } },
       { method: "GET", url: "/api/chats", body: { chats: [] } },
       { method: "GET", url: "/api/board/features", body: { features: [] } },
       { method: "GET", url: "/api/scheduler/status",
@@ -249,7 +240,7 @@ describe("main.js wiring", () => {
     expect(dummyButton).toBeTruthy();
     dummyButton.click();
     expect(dom.getElementById("dummy-view").hidden).toBeFalsy();
-    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-view").hidden).toBeTruthy();
   });
 });
 

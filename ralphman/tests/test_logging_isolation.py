@@ -174,19 +174,16 @@ class ServerMainIsolationTest(_LoggingStateMixin, unittest.TestCase):
     """
 
     def test_main_with_temp_data_dir_keeps_handler_off_production_log(self):
-        import goals_api
         import processes
         import server
 
         saved_serve = server.ThreadingHTTPServer
-        saved_ensure = goals_api.ensure_goals_dir
         saved_shutdown = processes.shutdown_all
         saved_sigterm = __import__("signal").getsignal(
             __import__("signal").SIGTERM)
 
         def restore():
             server.ThreadingHTTPServer = saved_serve
-            goals_api.ensure_goals_dir = saved_ensure
             processes.shutdown_all = saved_shutdown
             __import__("signal").signal(__import__("signal").SIGTERM,
                                         saved_sigterm)
@@ -200,7 +197,6 @@ class ServerMainIsolationTest(_LoggingStateMixin, unittest.TestCase):
                 raise KeyboardInterrupt
 
         server.ThreadingHTTPServer = FakeServer
-        goals_api.ensure_goals_dir = lambda: None
         processes.shutdown_all = lambda: None
         old_argv = sys.argv
         sys.argv = ["server.py", "--root", self.tmpdir,

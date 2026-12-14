@@ -16,11 +16,6 @@ const api = {
     }
     return data;
   },
-  listGoals() { return api.request("GET", "/api/goals"); },
-  getGoal(name) { return api.request("GET", "/api/goals/" + encodeURIComponent(name)); },
-  createGoal(name, content) { return api.request("POST", "/api/goals", { name, content }); },
-  saveGoal(name, payload) { return api.request("PUT", "/api/goals/" + encodeURIComponent(name), payload); },
-  deleteGoal(name) { return api.request("DELETE", "/api/goals/" + encodeURIComponent(name)); },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listChats() { return api.request("GET", "/api/chats"); },

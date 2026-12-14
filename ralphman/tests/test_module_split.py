@@ -46,7 +46,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
         self.assert_names(paths, [
             "configure", "get_chat_store", "get_board_store",
             "get_settings_store",
-            "APP_DIR", "STATIC_DIR", "ROOT_DIR", "GOALS_DIR", "RUNS_DIR",
+            "APP_DIR", "STATIC_DIR", "ROOT_DIR", "RUNS_DIR",
             "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
             "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
             "scheduler", "coordinator", "log_exporter",
@@ -131,7 +131,6 @@ class ModuleSplitSmokeTest(unittest.TestCase):
 
     def test_goals_api(self):
         self.assert_names(goals_api, [
-            "ensure_goals_dir", "list_goals", "read_goal",
             "list_runs", "read_run", "validate_run_id",
             "MAX_FILE_SIZE",
         ])

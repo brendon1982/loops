@@ -33,7 +33,6 @@ if board_module is not globals().get("board"):
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
-GOALS_DIR = os.path.join(ROOT_DIR, "goals")
 RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 DATA_DIR = os.path.join(APP_DIR, "data")
 # The server's structured log file: written by the
@@ -203,7 +202,7 @@ def configure(root=None, instance=None, data_dir=None,
     it.
     """
     global DATA_DIR
-    global ROOT_DIR, GOALS_DIR, RUNS_DIR, INSTANCE
+    global ROOT_DIR, RUNS_DIR, INSTANCE
     global SERVER_LOG
     global CHAT_DB_FILE, chat_store
     global settings_store
@@ -212,7 +211,6 @@ def configure(root=None, instance=None, data_dir=None,
     global health_bus, health_aggregator
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
-    GOALS_DIR = os.path.join(ROOT_DIR, "goals")
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)

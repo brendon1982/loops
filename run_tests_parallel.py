@@ -65,7 +65,6 @@ def discover_tasks():
       path; the top-level-directory form works for every module.)
     * ``ralphman/loop/tests/`` is discovered from the repository root.
     * ``shared/tests/`` is discovered from the repository root.
-    * ``test_ralph_feeder.py`` runs as a single module from the root.
     """
     tasks = []
 
@@ -109,9 +108,6 @@ def discover_tasks():
             add("ralphman/loop/tests/" + f[:-3], ROOT,
                 [py, "-m", "unittest",
                  "ralphman.loop.tests." + f[:-3]])
-
-    # feeder (single module at the repo root)
-    add("test_ralph_feeder", ROOT, [py, "-m", "unittest", "test_ralph_feeder"])
 
     # Deterministic order: sort by label so sharding is reproducible.
     tasks.sort(key=lambda t: t[0])

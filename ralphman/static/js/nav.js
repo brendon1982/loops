@@ -14,7 +14,7 @@ function createNavModule(deps) {
   let current = null;
 
   function show(view) {
-    if (!VIEWS.includes(view)) view = "goals";
+    if (!VIEWS.includes(view)) view = "chat";
     const previous = current;
     current = view;
     if (typeof onShow === "function") onShow(view, previous);

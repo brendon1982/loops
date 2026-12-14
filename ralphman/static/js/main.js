@@ -50,9 +50,9 @@
   });
   nav.wire();
 
-  // Deep-link support: open the view named by the URL hash (e.g. #chat),
-  // falling back to the goals view for an empty or unknown hash.
-  nav.show(nav.viewFromHash() || "goals");
+  // Deep-link support: open the view named by the URL hash (e.g. #board),
+  // falling back to the chat view for an empty or unknown hash.
+  nav.show(nav.viewFromHash() || "chat");
 
   // Initial refresh and periodic intervals, per registration metadata.
   for (const entry of getViewRegistry()) {

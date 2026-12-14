@@ -1035,7 +1035,6 @@ describe("Settings view", () => {
       && c.url === "/api/settings").length;
     // Navigate away and back: the nav onShow hook triggers a refresh.
     const views = {
-      goals: dom.getElementById("goals-view"),
       settings: dom.getElementById("settings-view"),
       chat: dom.getElementById("chat-view"),
       board: dom.getElementById("board-view"),
@@ -1049,7 +1048,7 @@ describe("Settings view", () => {
       onShow: (view) => { if (view === "settings") mod.refresh(); },
     });
     nav.wire();
-    nav.show("goals");
+    nav.show("chat");
     nav.show("settings");
     await flush();
     const after = fetchMock.calls.filter((c) => c.method === "GET"

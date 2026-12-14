@@ -17,7 +17,6 @@ describe("Side navigation", () => {
     shown = [];
     const el = {
       views: {
-        goals: dom.getElementById("goals-view"),
         settings: dom.getElementById("settings-view"),
         chat: dom.getElementById("chat-view"),
         board: dom.getElementById("board-view"),
@@ -34,10 +33,10 @@ describe("Side navigation", () => {
     nav.wire();
   }
 
-  it("shows the goals view by default", () => {
+  it("shows the chat view by default", () => {
     setup();
-    nav.show("goals");
-    expect(dom.getElementById("goals-view").hidden).toBeFalsy();
+    nav.show("chat");
+    expect(dom.getElementById("chat-view").hidden).toBeFalsy();
     expect(dom.getElementById("settings-view").hidden).toBeTruthy();
     expect(dom.getElementById("logs-view").hidden).toBeTruthy();
   });
@@ -52,10 +51,10 @@ describe("Side navigation", () => {
     expect(dom.getElementById("logs-view").hidden).toBeFalsy();
   });
 
-  it("falls back to the goals view for unknown views", () => {
+  it("falls back to the chat view for unknown views", () => {
     setup();
     nav.show("nonsense");
-    expect(nav.active()).toBe("goals");
+    expect(nav.active()).toBe("chat");
   });
 
   it("reports the shown view via the onShow callback", () => {
@@ -77,7 +76,7 @@ describe("Side navigation", () => {
     expect(nav.isActive("settings")).toBe(false);
     nav.show("settings");
     expect(nav.isActive("settings")).toBe(true);
-    expect(nav.isActive("goals")).toBe(false);
+    expect(nav.isActive("chat")).toBe(false);
   });
 
   it("show() updates location.hash to the view name", () => {
@@ -92,8 +91,8 @@ describe("Side navigation", () => {
     setup();
     nav.show("settings");
     expect(dom.body.getAttribute("data-active-view")).toBe("settings");
-    nav.show("goals");
-    expect(dom.body.getAttribute("data-active-view")).toBe("goals");
+    nav.show("chat");
+    expect(dom.body.getAttribute("data-active-view")).toBe("chat");
   });
 
   it("show() marks exactly one nav button with aria-current", () => {
@@ -113,21 +112,21 @@ describe("Side navigation", () => {
 
   it("initial load with a known hash selects the matching view", () => {
     setup();
-    ctx.location.hash = "#chat";
-    nav.show(nav.viewFromHash() || "goals");
-    expect(nav.active()).toBe("chat");
-    expect(dom.getElementById("chat-view").hidden).toBeFalsy();
-    expect(dom.getElementById("goals-view").hidden).toBeTruthy();
-    expect(ctx.location.hash).toBe("chat");
+    ctx.location.hash = "#logs";
+    nav.show(nav.viewFromHash() || "chat");
+    expect(nav.active()).toBe("logs");
+    expect(dom.getElementById("logs-view").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-view").hidden).toBeTruthy();
+    expect(ctx.location.hash).toBe("logs");
   });
 
-  it("an unknown hash falls back to the goals view", () => {
+  it("an unknown hash falls back to the chat view", () => {
     setup();
     ctx.location.hash = "#nonsense";
-    nav.show(nav.viewFromHash() || "goals");
-    expect(nav.active()).toBe("goals");
-    expect(dom.getElementById("goals-view").hidden).toBeFalsy();
-    expect(ctx.location.hash).toBe("goals");
+    nav.show(nav.viewFromHash() || "chat");
+    expect(nav.active()).toBe("chat");
+    expect(dom.getElementById("chat-view").hidden).toBeFalsy();
+    expect(ctx.location.hash).toBe("chat");
   });
 });
 

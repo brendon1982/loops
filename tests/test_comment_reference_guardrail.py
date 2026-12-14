@@ -44,6 +44,9 @@ PATTERN = re.compile(r"goal[- _]?[0-9]{1,3}\b", re.IGNORECASE)
 SCANNED_SUFFIXES = {".py", ".js", ".md"}
 
 # Path prefixes never scanned.
+# ``goals/`` still exists on disk (its removal lands with the root-files
+# goal) but the Goals screen and its feeder are gone; the exclusion stays
+# until the directory itself is deleted.
 EXCLUDED_PREFIXES = ("goals/", ".ralph/", ".git/", "__pycache__/")
 
 # Files never scanned (relative to the repo root, POSIX separators).
