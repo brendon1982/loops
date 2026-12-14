@@ -128,23 +128,19 @@ def tool_precedence_nudge(specs: list[dict],
             "the right tool for tests, git, builds, and other shell "
             "operations." % number)
         sections.append(
-            "PROTOCOL — when you call run_command, the same assistant "
+            "PROTOCOL — when you call a tool, the same assistant "
             "message that carries the tool call must also carry its "
             "rationale in that message's content field. Do not send the "
             "tool call alone, and do not send the rationale as a "
-            "separate message before it.")
-        sections.append(
-            "Format the content as: "
-            "'Doing: <what you are about to run and why>. Expecting: "
-            "<the result>.'")
-        sections.append(
-            "A run_command tool call whose message content is empty or "
-            "does not state the expected outcome is a protocol "
-            "violation. If your previous run_command result did not "
-            "match what you expected, do not call run_command again — "
-            "re-read the last result first.")
+            "separate message before it. Explain what you are doing or "
+            "what you are trying to accomplish — a short sentence is "
+            "enough. A tool call whose message content is empty is a "
+            "protocol violation. If a previous tool result did not "
+            "match what you expected, do not call the tool again the "
+            "same way — re-read the last result first.")
 
     return "\n".join(sections)
+
 
 
 __all__ = ["tool_precedence_nudge"]
