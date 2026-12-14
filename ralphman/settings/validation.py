@@ -21,7 +21,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
-               "chatDuplicateStopAt", "boardQueryLimit", "boardSearchLimit",
+               "chatDuplicateStopAt", "chatImageMaxSizeMB",
+               "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
                "searchLineMaxChars", "compactAtPercent", "promptFileLimit",
                "codeToolsMaxFileSize", "codeOutlineMaxEntries",
@@ -279,6 +280,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Interval must be at least 0.")
     if result["chatDuplicateStopAt"] < 1:
         raise ValueError("Chat duplicate stop threshold must be at least 1.")
+    if result["chatImageMaxSizeMB"] < 1:
+        raise ValueError("Chat image max size must be at least 1 MB.")
     if result["compactAtPercent"] < 1 or result["compactAtPercent"] > 100:
         raise ValueError("Compact at percent must be between 1 and 100.")
     if result["boardQueryLimit"] < 1:

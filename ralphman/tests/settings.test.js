@@ -45,6 +45,7 @@ const SETTINGS = {
   verbose: true,
   chatSystemPrompt: "You are a helpful assistant.",
   chatDuplicateStopAt: 8,
+  chatImageMaxSizeMB: 10,
   loopPrompt: "You are Ralph, an autonomous coding agent.",
   maxPipelineRounds: 5,
   reviewPipeline: [
@@ -101,6 +102,7 @@ describe("Settings view", () => {
       settingVerbose: dom.getElementById("setting-verbose"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
+      settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
       settingMaxPipelineRounds: dom.getElementById("setting-max-pipeline-rounds"),
       pipelineSteps: dom.getElementById("pipeline-steps"),
@@ -191,6 +193,7 @@ describe("Settings view", () => {
       "setting-max-edit-hunks", "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-chat-image-max-size-mb",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
@@ -201,7 +204,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(34);
+    expect(fieldIds).toHaveLength(35);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -224,6 +227,7 @@ describe("Settings view", () => {
       "setting-max-edit-hunks", "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-chat-image-max-size-mb",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
@@ -234,7 +238,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(34);
+    expect(fieldIds).toHaveLength(35);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -718,6 +722,19 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.chatDuplicateStopAt).toBe(12);
+  });
+
+  it("sends chatImageMaxSizeMB in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingChatImageMaxSizeMB.value = "20";
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.chatImageMaxSizeMB).toBe(20);
   });
 
   it("rejects a max output below 500", async () => {

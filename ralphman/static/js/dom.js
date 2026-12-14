@@ -206,13 +206,25 @@ function byId(id) {
 // domSetMessage(node, text, severity) — set a status line's text and its
 // severity class. Any previous "error"/"warning" class is removed first,
 // so a later call can never leave a stale severity behind; `severity`
-// only adds a class when it is "error" or "warning".
+// only adds a class when it is "error" or "warning". Empty text hides the
+// line (the node carries a `hidden` attribute when present) so an empty
+// status line never reserves space or shows a dismiss affordance.
 function domSetMessage(node, text, severity) {
-  node.textContent = text || "";
+  const value = text || "";
+  // Structured line (text span + dismiss button): set the text on the
+  // span so the button survives. The span is resolved by id, so a plain
+  // text-only line (no span child) keeps the simple textContent path.
+  const span = node.getElementById ? node.getElementById("chat-message-text") : null;
+  if (span) {
+    span.textContent = value;
+  } else {
+    node.textContent = value;
+  }
   node.classList.remove("error", "warning");
   if (severity === "error" || severity === "warning") {
     node.classList.add(severity);
   }
+  if (node.hidden !== undefined) node.hidden = !value;
 }
 
 // Distance (px) from the bottom that still counts as "at the bottom",

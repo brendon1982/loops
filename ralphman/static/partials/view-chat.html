@@ -34,7 +34,11 @@
               <button id="btn-send-chat">Send</button>
               <button id="btn-stop-chat" class="danger" hidden>Stop</button>
             </div>
-            <p id="chat-message" class="chat-message-line"></p>
+            <div id="chat-message" class="chat-message-line" hidden>
+              <span id="chat-message-text"></span>
+              <button id="btn-dismiss-message" class="chat-message-dismiss"
+                      title="Dismiss" aria-label="Dismiss">&times;</button>
+            </div>
           </div>
         </div>
       </section>

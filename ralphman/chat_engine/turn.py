@@ -66,7 +66,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   search_skip_dirs: list = None,
                   search_context_lines: int = None,
                   search_max_matches: int = None,
-                  search_line_max_chars: int = None) -> dict:
+                  search_line_max_chars: int = None,
+                  user_attachments: list = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_client.chat`` and is called with
@@ -145,7 +146,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # needed here. A resume turn runs from the persisted history
         # only: the dispatcher-appended result is already stored, no
         # user text is appended.
-        _add("user", user_text)
+        _add("user", user_text, attachments=user_attachments)
         history = store.list_messages(chat_id)
     # Inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.

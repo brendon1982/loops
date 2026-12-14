@@ -30,7 +30,7 @@ from chat_api import (
 
 
 def _run_engine_turn(store, chat_id: str, text, settings, shell,
-                     shell_kind, turn) -> None:
+                     shell_kind, turn, attachments=None) -> None:
     """Run one engine turn with the shared kwargs block.
 
     The single call site for ``chat_engine.run_chat_turn``: both the
@@ -61,6 +61,7 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         search_max_matches=int(settings["searchMaxMatches"]),
         search_line_max_chars=int(settings["searchLineMaxChars"]),
         duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
+        user_attachments=attachments,
         emit=lambda event_type, payload: event_bus_module.bus.publish(
             chat_id, event_type, payload),
         # Treat a server shutdown like a cancellation: the engine
@@ -80,7 +81,8 @@ def _handle_turn_error(turn, chat_id: str, exc) -> None:
                                   "error": turn.error})
 
 
-def send_chat_message(chat_id: str, text: str) -> dict:
+def send_chat_message(chat_id: str, text: str,
+                      attachments: list = None) -> dict:
     """Validate a message and start a chat turn on a worker thread.
 
     Returns the chat record. Raises :class:`ValueError` for an empty
@@ -91,6 +93,10 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     text = (text or "").strip()
     if not text:
         raise ValueError("Message must not be empty.")
+    # Attachments are validated by the route handler; an empty list is
+    # normalised to None so the stored message carries no attachments
+    # column payload.
+    attachments = attachments or None
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     store.get_chat(chat_id)
@@ -111,7 +117,7 @@ def send_chat_message(chat_id: str, text: str) -> dict:
     def run(turn):
         try:
             _run_engine_turn(store, chat_id, text, settings, shell,
-                             shell_kind, turn)
+                             shell_kind, turn, attachments=attachments)
             turn.state = "completed"
             # Auto-classify the chat after its first turn: a cheap guard
             # plus a durable-queue publish; the

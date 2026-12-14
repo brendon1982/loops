@@ -205,6 +205,11 @@ DEFAULTS = {
         "use the chat_rename tool to rename it when the user asks."
     ),
     "chatDuplicateStopAt": 8,
+    # Maximum decoded size (in megabytes) of a single image attachment
+    # accepted on the chat send route. Base64 transport inflates the
+    # payload ~33%, so the route's body-size allowance is derived from
+    # this limit.
+    "chatImageMaxSizeMB": 10,
     # The loop's instruction text (the system prompt base). Seeded into
     # the board database's ``loop_config`` table when the board is
     # created/migrated; the scheduler resolves workspace DB row -> this

@@ -10,6 +10,7 @@ in ``chat_endpoints_helpers.py``.
 Run with:  python -m unittest ralphman.tests.test_chat_endpoints_messages -v
 """
 
+import base64
 import os
 import sys
 import time
@@ -63,6 +64,116 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         self.assertTrue(self._wait_turn(chat_id))
         self.assertEqual(captured.get("query_limit"), 100)
         self.assertEqual(captured.get("search_limit"), 20)
+
+    def test_send_with_multiple_images_is_accepted_and_persisted(self):
+        # Happy path: two valid image attachments pass validation and
+        # are persisted on the stored user message.
+        # The fake turn persists the user message with the attachments
+        # the engine would have received (``user_attachments``), so the
+        # stored record can be asserted.
+        def fake_turn(*, store, chat_id, user_text, user_attachments=None,
+                      **kwargs):
+            store.add_message(chat_id, "user", user_text,
+                              attachments=user_attachments)
+            store.add_message(chat_id, "assistant", "pong")
+            return {"reply": "pong"}
+        chat_api.chat_engine.run_chat_turn = fake_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        attachments = [
+            {"name": "a.png", "mime": "image/png",
+             "data": base64.b64encode(b"aaaa").decode("ascii")},
+            {"name": "b.jpg", "mime": "image/jpeg",
+             "data": base64.b64encode(b"bbbb").decode("ascii")},
+        ]
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping",
+                                      "attachments": attachments})
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        user = [m for m in body["messages"] if m["role"] == "user"][0]
+        self.assertEqual(user["attachments"], attachments)
+
+    def test_send_with_oversized_image_is_400(self):
+        # The decoded payload exceeds the configured limit (10 MB by
+        # default); the error names the offending image.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # 11 MB of incompressible bytes: the base64 body (~14.7 MB)
+        # exceeds the route's body cap, so the route must reject it with
+        # a 400 naming the configured limit rather than dropping the
+        # connection or returning a generic error.
+        big = base64.b64encode(os.urandom(11 * 1024 * 1024)).decode("ascii")
+        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                                "POST",
+                                {"text": "ping",
+                                 "attachments": [
+                                     {"name": "huge.png",
+                                      "mime": "image/png", "data": big}]})
+        self.assertEqual(status, 400)
+        self.assertIn("too large", body["error"])
+        self.assertIn("10 MB", body["error"])
+
+    def test_send_with_oversized_but_body_fitting_image_is_400(self):
+        # The decoded payload exceeds the configured limit but the
+        # base64 body still fits under the route's body cap, so the
+        # attachment validator rejects it and names the offending image.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        # 10.5 MB of zeros: compresses to a small base64 body, but the
+        # decoded size exceeds the 10 MB limit.
+        big = base64.b64encode(b"\x00" * (10 * 1024 * 1024 + 512 * 1024))
+        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                                "POST",
+                                {"text": "ping",
+                                 "attachments": [
+                                     {"name": "big.png",
+                                      "mime": "image/png",
+                                      "data": big.decode("ascii")}]})
+        self.assertEqual(status, 400)
+        self.assertIn("big.png", body["error"])
+        self.assertIn("too large", body["error"])
+
+    def test_send_with_non_image_mime_is_400(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                                "POST",
+                                {"text": "ping",
+                                 "attachments": [
+                                     {"name": "doc.pdf",
+                                      "mime": "application/pdf",
+                                      "data": base64.b64encode(b"x")
+                                      .decode("ascii")}]})
+        self.assertEqual(status, 400)
+        self.assertIn("doc.pdf", body["error"])
+        self.assertIn("image", body["error"])
+
+    def test_send_with_malformed_attachment_is_400(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        cases = [
+            # Not an object.
+            ["not-an-object"],
+            # Missing base64 data.
+            [{"name": "a.png", "mime": "image/png"}],
+            # Invalid base64 payload.
+            [{"name": "a.png", "mime": "image/png", "data": "!!!not-base64"}],
+            # Attachments is not a list.
+            {"name": "a.png", "mime": "image/png", "data": "eA=="},
+        ]
+        for attachments in cases:
+            status, body = _request(
+                self.base + "/api/chats/%s/messages" % chat_id,
+                "POST", {"text": "ping", "attachments": attachments})
+            self.assertEqual(status, 400, attachments)
+            self.assertIn("error", body)
 
     def test_double_send_while_turn_running_is_409(self):
         def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):

@@ -20,6 +20,7 @@ function createChatModule(deps) {
     chatMessages: byId("chat-messages"),
     chatInput: byId("chat-input"),
     chatMessage: byId("chat-message"),
+    btnDismissMessage: byId("btn-dismiss-message"),
     chatWatchPending: byId("chat-watch-pending"),
     btnCancelWatch: byId("btn-cancel-watch"),
     btnNewChat: byId("btn-new-chat"),
@@ -396,6 +397,11 @@ function createChatModule(deps) {
     }
     if (el.btnCancelWatch) {
       el.btnCancelWatch.addEventListener("click", cancelWatch);
+    }
+    // The status line's dismiss affordance: clears the line (errors
+    // included) so the user can get rid of a stale message.
+    if (el.btnDismissMessage) {
+      el.btnDismissMessage.addEventListener("click", () => setMessage(""));
     }
     el.chatInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {

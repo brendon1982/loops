@@ -288,7 +288,9 @@ describe("Chat view", () => {
     // are all cleared.
     expect(messageDivs()).toHaveLength(0);
     expect(dom.getElementById("chat-title").textContent).toBe("Chat");
-    expect(dom.getElementById("chat-message").textContent).toBe("");
+    // The message line is cleared (its textContent includes the dismiss
+    // button's "×" glyph, so assert on the text span).
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
   });
 
   it("refresh() re-syncs the panels with state.selected", async () => {
@@ -489,6 +491,37 @@ describe("Chat view", () => {
     expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
     expect(dom.getElementById("chat-message").textContent)
       .toContain("Thinking...");
+  });
+
+  it("surfaces the server's error message when the send POST fails", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 400, body: { error: "image too large: 12 MB exceeds the 10 MB limit" } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    dom.getElementById("chat-input").value = "see attached";
+    dom.getElementById("btn-send-chat").click();
+    await flush();
+    await flush();
+    // The server's message is shown verbatim on the error line, which is
+    // visible (not hidden) and carries the error severity class.
+    const line = dom.getElementById("chat-message");
+    expect(line.textContent).toContain("image too large");
+    expect(line.hasClass("error")).toBeTruthy();
+    expect(line.hidden).toBeFalsy();
+    // The input is not cleared: the message was not sent.
+    expect(dom.getElementById("chat-input").value).toBe("see attached");
+    // The dismiss button clears the line and hides it. The line's
+    // textContent includes the dismiss button's "×" glyph, so assert on
+    // the text span (shape-independent).
+    dom.getElementById("btn-dismiss-message").click();
+    await flush();
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
+    expect(line.hidden).toBeTruthy();
   });
 
   // -- Watch parking: watch-pending waiting state -------------------------------
@@ -773,7 +806,7 @@ describe("Chat view", () => {
     // The cancellation line clears after a short delay.
     await new Promise((resolve) => setTimeout(resolve, 3100));
     await flush();
-    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
     // A new turn shows the Stop button again; turn_error reports failure.
     dom.getElementById("chat-input").value = "again";
     dom.getElementById("btn-send-chat").click();
@@ -807,7 +840,7 @@ describe("Chat view", () => {
     // The turn finished: the composer message line is cleared.
     streamStub.emit("turn_completed", { chatId: "c1" });
     await flush();
-    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
     expect(chat.state.turnRunning).toBeFalsy();
     expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
     expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
@@ -883,7 +916,7 @@ describe("Chat view", () => {
     // The turn UI is reconciled: no running turn clears the indicator,
     // the Stop button and the disabled Send button.
     expect(chat.state.turnRunning).toBeFalsy();
-    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
     expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
     expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
   });
@@ -1709,7 +1742,7 @@ describe("Chat view", () => {
     // The open refetch plus the reconcile refetch.
     expect(gets.length).toBe(2);
     expect(chat.state.turnRunning).toBeFalsy();
-    expect(dom.getElementById("chat-message").textContent).toBe("");
+    expect(dom.getElementById("chat-message-text").textContent).toBe("");
     expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
     expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
   });

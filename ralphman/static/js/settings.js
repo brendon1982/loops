@@ -54,6 +54,7 @@ function createSettingsModule(deps) {
     settingVerbose: byId("setting-verbose"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
     settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
+    settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
     settingLoopPrompt: byId("setting-loop-prompt"),
     settingMaxPipelineRounds: byId("setting-max-pipeline-rounds"),
     pipelineSteps: byId("pipeline-steps"),
@@ -119,6 +120,7 @@ function createSettingsModule(deps) {
     ["settingVerbose", "verbose", "bool"],
     ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
     ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
+    ["settingChatImageMaxSizeMB", "chatImageMaxSizeMB", "number"],
     ["settingLoopPrompt", "loopPrompt", "text"],
     ["settingMaxPipelineRounds", "maxPipelineRounds", "number"],
   ];
@@ -177,6 +179,7 @@ function createSettingsModule(deps) {
     el.settingVerbose.checked = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
+    el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
     el.settingMaxPipelineRounds.value = String(settings.maxPipelineRounds);
     state.pipeline = Array.isArray(settings.reviewPipeline)
@@ -456,6 +459,7 @@ function createSettingsModule(deps) {
       verbose: el.settingVerbose.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
+      chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
       maxPipelineRounds: Number(el.settingMaxPipelineRounds.value),
       reviewPipeline: state.pipeline.map((step) => {
@@ -582,6 +586,9 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1) {
       return "Chat duplicate stop threshold must be at least 1.";
+    }
+    if (!Number.isInteger(data.chatImageMaxSizeMB) || data.chatImageMaxSizeMB < 1) {
+      return "Chat image max size must be at least 1 MB.";
     }
     if (!data.loopPrompt) {
       return "Loop prompt must not be empty.";

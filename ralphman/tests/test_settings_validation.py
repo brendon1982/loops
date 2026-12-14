@@ -64,6 +64,17 @@ class ValidateSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: 0})
 
+    def test_chat_image_max_size_must_be_int_and_at_least_1(self):
+        for bad in ("10", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"chatImageMaxSizeMB": bad})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"chatImageMaxSizeMB": 0})
+        ok = loop_settings.validate_settings(
+            {"chatImageMaxSizeMB": 1})
+        self.assertEqual(ok["chatImageMaxSizeMB"], 1)
+
     def test_progress_prompt_limit_must_be_int_and_at_least_1000(self):
         for bad in ("1000", True, 1.5):
             with self.assertRaises(ValueError):

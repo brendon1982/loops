@@ -109,6 +109,10 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["boardQueryLimit"], 100)
         self.assertEqual(defaults["boardSearchLimit"], 20)
 
+    def test_chat_image_max_size_default(self):
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["chatImageMaxSizeMB"], 10)
+
     def test_progress_prompt_limit_default(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["progressPromptLimit"], 20000)

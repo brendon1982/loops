@@ -100,9 +100,27 @@ class RalphManHandler(BaseHTTPRequestHandler):
     def _send_error_json(self, message, status=400):
         self._send_json({"error": message}, status)
 
-    def _read_body(self) -> bytes:
+    def _read_body(self, max_bytes: int = None) -> bytes:
+        """Read the request body, capped at ``max_bytes``.
+
+        The default cap is the generic one (twice ``MAX_FILE_SIZE``);
+        routes that legitimately carry larger payloads (the chat
+        messages route, which accepts base64 image attachments) pass an
+        explicit ``max_bytes``.
+        """
+        if max_bytes is None:
+            max_bytes = MAX_FILE_SIZE * 2
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_FILE_SIZE * 2:
+        if length > max_bytes:
+            # Drain the body before raising: closing the connection with
+            # unread request data pending makes Windows reset the socket,
+            # which destroys the error response the client is waiting for.
+            remaining = length
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
             raise ValueError("Request body too large.")
         return self.rfile.read(length)
 

@@ -9,12 +9,85 @@ logic (store access, message send, turn management) stays in
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 from urllib.parse import unquote
 
 import chat_api
 import paths
 from chats import ChatNotFoundError
+
+#: Body-size allowance for the chat messages route. Base64 inflates the
+#: decoded payload by ~33%, so the allowance is the configured image
+#: limit plus that overhead (plus slack for JSON quoting and the text
+#: field). Other routes keep the handler's default cap.
+_MESSAGES_BODY_SLACK_BYTES = 1024 * 1024
+
+
+def _messages_body_limit() -> int:
+    """Return the request-body cap for the chat messages route."""
+    limit_mb = int(chat_api.get_settings().get("chatImageMaxSizeMB", 10))
+    return int(limit_mb * 1024 * 1024 * 4 // 3) + _MESSAGES_BODY_SLACK_BYTES
+
+
+def _body_too_large_error(exc) -> str:
+    """Turn the handler's generic body-cap error into a route-specific one.
+
+    The handler raises ``ValueError("Request body too large.")`` when the
+    request exceeds the cap. On the chat messages route that almost always
+    means a single attachment exceeds the configured image limit, so the
+    message names the limit instead of being generic.
+    """
+    if str(exc) == "Request body too large.":
+        limit_mb = int(
+            chat_api.get_settings().get("chatImageMaxSizeMB", 10))
+        return ("Request body too large: an attachment exceeds the "
+                "configured image limit of %d MB." % limit_mb)
+    return str(exc)
+
+
+def _validate_attachments(attachments, max_bytes: int) -> list:
+    """Validate the ``attachments`` list of a chat send request.
+
+    Each entry must be a dict with a string ``name``, a ``mime``
+    starting with ``image/``, and base64 ``data`` whose decoded size
+    does not exceed ``max_bytes``. Returns the cleaned list (empty
+    input becomes ``None``). Raises :class:`ValueError` naming the
+    offending image on any violation.
+    """
+    if attachments is None:
+        return None
+    if not isinstance(attachments, list):
+        raise ValueError("Attachments must be a list.")
+    cleaned = []
+    for index, entry in enumerate(attachments):
+        label = "attachment %d" % index
+        if not isinstance(entry, dict):
+            raise ValueError("Attachment %d must be an object." % index)
+        name = entry.get("name")
+        if isinstance(name, str) and name.strip():
+            label = name.strip()
+        mime = entry.get("mime")
+        if not isinstance(mime, str) or not mime.startswith("image/"):
+            raise ValueError(
+                "Attachment %s must be an image (mime must start with "
+                "'image/')." % label)
+        data = entry.get("data")
+        if not isinstance(data, str) or not data:
+            raise ValueError("Attachment %s must carry base64 data." % label)
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError(
+                "Attachment %s has invalid base64 data." % label)
+        if len(raw) > max_bytes:
+            raise ValueError(
+                "Attachment %s is too large: %d bytes exceeds the "
+                "%d MB limit." % (label, len(raw), max_bytes // (1024 * 1024)))
+        cleaned.append({"name": name.strip() if isinstance(name, str) else "",
+                        "mime": mime, "data": data})
+    return cleaned or None
 
 
 def handle_chats_get(handler, path: str, parsed) -> None:
@@ -46,18 +119,23 @@ def handle_chats_post(handler, path: str, parsed) -> None:
     if path.startswith("/api/chats/") and path.endswith("/messages"):
         chat_id = unquote(path[len("/api/chats/"):-len("/messages")])
         try:
-            body = json.loads(handler._read_body() or b"{}")
+            body = json.loads(
+                handler._read_body(max_bytes=_messages_body_limit()) or b"{}")
             text = body.get("text", "")
             if not isinstance(text, str):
                 raise ValueError("Message must be a string.")
-            chat = chat_api.send_chat_message(chat_id, text)
+            limit_mb = int(
+                chat_api.get_settings().get("chatImageMaxSizeMB", 10))
+            attachments = _validate_attachments(
+                body.get("attachments"), limit_mb * 1024 * 1024)
+            chat = chat_api.send_chat_message(chat_id, text, attachments)
             return handler._send_json(chat, 202)
         except ChatNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)
         except chat_api.TurnBusyError as exc:
             return handler._send_error_json(str(exc), 409)
         except ValueError as exc:
-            return handler._send_error_json(str(exc), 400)
+            return handler._send_error_json(_body_too_large_error(exc), 400)
     if path.startswith("/api/chats/") and path.endswith("/stop"):
         chat_id = unquote(path[len("/api/chats/"):-len("/stop")])
         try:
