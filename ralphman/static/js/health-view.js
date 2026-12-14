@@ -135,37 +135,54 @@ function createHealthViewModule(deps) {
   // the prominent last-publish time with the staleness flag surfaced)
   // stacked above the arbitrary data payload, which fills the row's
   // full width as a responsive grid of key/value pairs.
+    // One subsystem row, stacked in three regions:
+  //   1. a heading row — the subsystem name on the left, the status
+  //      badge and the last-publish time on the right;
+  //   2. a muted subheading — the absolute clock time, the staleness
+  //      threshold and the stale flag as secondary context;
+  //   3. the arbitrary data payload, filling the row's full width as a
+  //      responsive grid of key/value pairs.
   function buildSubsystemRow(name, report) {
     const info = report || {};
     const status = info.effective_status || info.status || "unknown";
     const stale = Boolean(info.stale);
     const now = Date.now() / 1000;
-    // The relative time is the primary freshness signal; the absolute
-    // clock time and the staleness threshold are secondary context.
+    // The relative time is the primary freshness signal; it sits with
+    // the badge on the heading row's right side.
     const published = h("span", { class: "health-row-published" },
       h("span", { class: "health-row-ago", text: formatAgo(info.published_at, now) }));
+    // The subheading carries the secondary freshness context: the
+    // absolute clock time and the staleness threshold, plus the stale
+    // flag when the aggregator raised it.
+    const subParts = [];
     const clock = formatClock(info.published_at);
     if (clock) {
-      published.appendChild(h("span", { class: "meta health-row-clock", text: clock }));
+      subParts.push(h("span", { class: "health-row-clock", text: clock }));
     }
     const threshold = formatThreshold(info.stale_threshold);
     if (threshold) {
-      published.appendChild(h("span", {
-        class: "meta health-row-threshold", text: "threshold " + threshold,
-      }));
+      subParts.push(h("span", { class: "health-row-threshold", text: "threshold " + threshold }));
     }
     if (stale) {
-      published.appendChild(h("span", { class: "health-row-stale", text: "(stale)" }));
+      subParts.push(h("span", { class: "health-row-stale", text: "(stale)" }));
     }
-    const summary = h("div", { class: "health-row-summary" },
+    const heading = h("div", { class: "health-row-heading" },
       h("span", { class: "health-row-name", text: name }),
-      h("span", {
-        class: "status health-status-badge " + healthStatusClass(status),
-        text: status,
-      }),
-      published);
-    return h("li", { class: "health-row" }, summary, buildDataList(info.data));
+      h("span", { class: "health-row-right" },
+        h("span", {
+          class: "status health-status-badge " + healthStatusClass(status),
+          text: status,
+        }),
+        published));
+    const subheading = subParts.length > 0
+      ? h("div", { class: "meta health-row-sub" }, ...subParts)
+      : null;
+    const row = h("li", { class: "health-row" }, heading);
+    if (subheading) row.appendChild(subheading);
+    row.appendChild(buildDataList(info.data));
+    return row;
   }
+
 
   // The arbitrary payload as a grid of key/value pairs. No field is
   // hardcoded: whatever keys the endpoint returns become pairs, in the

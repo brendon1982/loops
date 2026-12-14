@@ -240,14 +240,61 @@ describe("Health screen", () => {
     expect(values).toEqual(["3", "ok"]);
   });
 
-  it("lays each row out as a summary header stacked above the data region", async () => {
+  it("lays each row out as heading, subheading, then data region", async () => {
     setup();
     await mod.refresh();
     const row = rows()[0];
-    // The row is a vertical stack: the summary line first, then the
-    // data region — not a single flex row that collapses the payload
-    // into a narrow column.
-    expect(row.children[0].hasClass("health-row-summary")).toBeTruthy();
+    // The row is a vertical stack: the heading row first, then the
+    // muted subheading, then the data region — not a single flex row
+    // that collapses the payload into a narrow column.
+    expect(row.children[0].hasClass("health-row-heading")).toBeTruthy();
+    expect(row.children[1].hasClass("health-row-sub")).toBeTruthy();
+    expect(row.children[2].hasClass("health-row-data")).toBeTruthy();
+    expect(row.children).toHaveLength(3);
+  });
+
+  it("the heading row puts the name left and the badge + time right", async () => {
+    setup();
+    await mod.refresh();
+    const heading = rows()[0].querySelectorAll(".health-row-heading")[0];
+    // Exactly two regions: the name, then the right cluster.
+    expect([...heading.children].map((c) => c.className))
+      .toEqual(["health-row-name", "health-row-right"]);
+    expect(heading.children[0].textContent).toBe("watch-dispatcher");
+    // The right cluster holds the status badge and the relative time.
+    const right = heading.children[1];
+    expect(right.hasClass("health-row-right")).toBeTruthy();
+    expect(right.querySelectorAll(".health-status-badge")).toHaveLength(1);
+    expect(right.querySelectorAll(".health-row-ago")).toHaveLength(1);
+  });
+
+  it("the subheading is muted and carries the secondary time context", async () => {
+    setup();
+    await mod.refresh();
+    const sub = rows()[0].querySelectorAll(".health-row-sub")[0];
+    expect(sub.hasClass("meta")).toBeTruthy();
+    // The absolute clock time and the staleness threshold live here,
+    // not on the heading row.
+    expect(sub.querySelectorAll(".health-row-clock")).toHaveLength(1);
+    expect(sub.querySelectorAll(".health-row-threshold")).toHaveLength(1);
+    const heading = rows()[0].querySelectorAll(".health-row-heading")[0];
+    expect(heading.querySelectorAll(".health-row-clock")).toHaveLength(0);
+    expect(heading.querySelectorAll(".health-row-threshold")).toHaveLength(0);
+  });
+
+  it("a subsystem with no subheading context renders no subheading", async () => {
+    setup(healthFixture({
+      subsystems: {
+        "legacy": { status: "healthy", published_at: null,
+                    stale: false, effective_status: "healthy", data: {} },
+      },
+    }));
+    await mod.refresh();
+    const row = rows()[0];
+    // No clock (never published) and no threshold: the subheading is
+    // omitted entirely, leaving heading + data region.
+    expect(row.querySelectorAll(".health-row-sub")).toHaveLength(0);
+    expect(row.children[0].hasClass("health-row-heading")).toBeTruthy();
     expect(row.children[1].hasClass("health-row-data")).toBeTruthy();
     expect(row.children).toHaveLength(2);
   });
@@ -298,6 +345,9 @@ describe("Health screen", () => {
     // a muted footnote (the container no longer carries the muted class).
     expect(published.hasClass("meta")).toBeFalsy();
     expect(ago.hasClass("meta")).toBeFalsy();
+    // It sits on the heading row's right side, with the status badge.
+    const heading = rows()[0].querySelectorAll(".health-row-heading")[0];
+    expect(heading.querySelectorAll(".health-row-published")).toHaveLength(1);
   });
 
   it("shows the absolute clock time alongside the relative time", async () => {
@@ -331,8 +381,7 @@ describe("Health screen", () => {
     setup(healthFixture({
       subsystems: {
         "silent": { status: "healthy", published_at: null,
-                    stale_threshold: 120, stale: false,
-                    effective_status: "healthy", data: {} },
+                    stale: false, effective_status: "healthy", data: {} },
       },
     }));
     await mod.refresh();
@@ -341,8 +390,10 @@ describe("Health screen", () => {
     expect(ago.textContent).toBe("never");
     // Prominent, not a tiny muted word: no muted class on the element.
     expect(ago.hasClass("meta")).toBeFalsy();
-    // No absolute time to correlate with.
+    // No absolute time to correlate with, and no threshold in the
+    // fixture: the muted subheading is omitted entirely.
     expect(row.querySelectorAll(".health-row-clock").length).toBe(0);
+    expect(row.querySelectorAll(".health-row-sub").length).toBe(0);
   });
 
   it("a stale subsystem is visually distinct even when healthy", async () => {

@@ -102,15 +102,15 @@
   font-size: 0.75rem;
 }
 
-/* Health screen rows: a left-aligned summary line (name, status badge,
-   last publish time) plus the subsystem's arbitrary data payload as a
-   responsive grid of key/value pairs. The row overrides the shared
-   .item-list li flex row with a vertical stack so the summary and the
-   data grid each use the full panel width instead of collapsing into
-   one narrow column. The publish time is prominent (it is the primary
-   freshness signal): relative time first, then the absolute clock time
-   and the staleness threshold as muted context; the stale flag is
-   rendered inline after them. */
+/* Health screen rows: a three-region vertical stack — a heading row
+   (subsystem name on the left, status badge and last-publish time on
+   the right), a muted subheading (absolute clock time, staleness
+   threshold, stale flag), and the subsystem's arbitrary data payload
+   as a responsive grid of key/value pairs. The row overrides the
+   shared .item-list li flex row with a vertical stack so each region
+   uses the full panel width instead of collapsing into one narrow
+   column. The relative publish time is prominent (it is the primary
+   freshness signal) and sits with the badge on the heading row. */
 /* The selector must out-specify .item-list li (0,1,1) or that rule's
    display: flex wins the cascade and the row collapses back into a
    horizontal flex layout. */
@@ -119,7 +119,9 @@
   cursor: default;
 }
 
-.health-row-summary {
+/* The heading row: name pinned left, badge + relative time right.
+   flex-wrap keeps the layout usable on narrow screens. */
+.health-row-heading {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
@@ -128,6 +130,16 @@
 }
 
 .health-row-name { font-weight: 600; white-space: nowrap; }
+
+/* The right cluster: status badge and the prominent relative time,
+   pushed to the row's right edge. */
+.health-row-right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
 .health-row-published {
   display: inline-flex;
   align-items: baseline;
@@ -135,6 +147,17 @@
   white-space: nowrap;
 }
 .health-row-ago { font-weight: 600; }
+
+/* The muted subheading: secondary freshness context (absolute clock
+   time, staleness threshold) plus the stale flag, which keeps its own
+   warning color on top of the muted base. */
+.health-row-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.15rem;
+}
 .health-row-clock { font-size: 0.75rem; }
 .health-row-threshold { font-size: 0.75rem; }
 .health-row-stale { color: var(--warn); font-weight: 600; }
