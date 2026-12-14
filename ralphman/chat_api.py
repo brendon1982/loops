@@ -14,7 +14,7 @@ from urllib.parse import unquote
 
 import chat_classifier
 import chat_engine
-from chat_engine.context import _dangling_watch_calls
+from chat_engine.context import _dangling_watch_calls, newest_attachment_seq
 import chats
 from chats import ChatNotFoundError
 import events as event_bus_module
@@ -102,13 +102,22 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
 
 def _mark_compacted_messages(store, chat_id: str,
                              messages: list[dict]) -> None:
-    """Set ``compacted=True`` on tool messages whose result was stripped.
+    """Set ``compacted=True`` on messages the API view stripped.
 
-    Goal F3: the API view drops compacted tool results, but the UI must
-    still show them - flagged instead of vanished. The flag is derived
-    from the chat's recorded compactions (goal F1's store API); when the
-    lookup fails (unreadable table) no message is flagged rather than
-    breaking the chat view.
+    Two rules, both derived from the chat's recorded compactions
+    (goal F1's store API); when the lookup fails (unreadable table) no
+    message is flagged rather than breaking the chat view:
+
+    1. Tool messages whose ``tool_call_id`` is in the compacted set
+       (goal F3): the API view drops compacted tool results, but the UI
+       must still show them - flagged instead of vanished.
+    2. User messages whose image parts were stripped from the API view
+       (the image strip rule in ``build_chat_messages``): every user
+       message carrying attachments except the newest one. This rule
+       runs even when no tool results were compacted (a compaction can
+       record zero tool ids).
+
+    The stored transcript stays whole in both cases.
     """
     try:
         compactions = store.list_compactions(chat_id)
@@ -125,12 +134,20 @@ def _mark_compacted_messages(store, chat_id: str,
         except AttributeError:
             continue
         compacted_ids.update(str(t) for t in tool_call_ids)
-    if not compacted_ids:
-        return
     for message in messages:
         if (message.get("role") == "tool"
                 and message.get("tool_call_id") is not None
                 and str(message["tool_call_id"]) in compacted_ids):
+            message["compacted"] = True
+    # Image strip rule: flag the user messages whose images the API
+    # view stripped (all user messages with attachments except the
+    # newest one). Runs regardless of whether any tool ids were
+    # compacted.
+    keep_seq = newest_attachment_seq(messages)
+    for message in messages:
+        if (message.get("role") == "user"
+                and message.get("attachments")
+                and message.get("seq") != keep_seq):
             message["compacted"] = True
 
 

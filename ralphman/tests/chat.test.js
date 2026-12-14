@@ -1200,6 +1200,42 @@ describe("Chat view", () => {
       (c) => c.hasClass("chat-message-compacted-marker"))).toBeFalsy();
   });
 
+  it("renders a compacted marker on a user message whose images were stripped", async () => {
+    // The image strip rule: a user message whose image parts were
+    // stripped from the API view (carrying the server's authoritative
+    // ``compacted`` flag from get_chat) gets the same compacted
+    // treatment as a stripped tool result; unflagged user messages
+    // carry no marker.
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: {
+        id: "c1", title: "First", created: 100, updated: 200,
+        messages: [
+          { seq: 1, role: "user", content: "first look", compacted: true },
+          { seq: 2, role: "assistant", content: "ok" },
+          { seq: 3, role: "user", content: "second look" },
+        ],
+      } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const messages = messageDivs();
+    expect(messages).toHaveLength(3);
+    // The stripped user message carries the marker class and label.
+    const stripped = messages[0];
+    expect(stripped.hasClass("chat-message-compacted")).toBeTruthy();
+    const marker = stripped.find(
+      (c) => c.hasClass("chat-message-compacted-marker"));
+    expect(marker).toBeTruthy();
+    expect(marker.textContent).toBe("compacted");
+    // The unflagged user message carries no marker.
+    const plain = messages[2];
+    expect(plain.hasClass("chat-message-compacted")).toBeFalsy();
+    expect(plain.find(
+      (c) => c.hasClass("chat-message-compacted-marker"))).toBeFalsy();
+  });
+
   it("marks compacted tool results in place on compaction_recorded", async () => {
     // The compaction_recorded event flags the matching
     // tool-result bubbles in place (no full re-render) and updates the

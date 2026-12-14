@@ -132,6 +132,26 @@ def stripped_tool_call_ids(compactions) -> set:
     return ids
 
 
+def newest_attachment_seq(history: list[dict]):
+    """The ``seq`` of the newest user message carrying attachments.
+
+    Returns ``None`` when no user message in *history* carries a
+    non-empty ``attachments`` list. Shared by the API-view strip rule
+    (:func:`build_chat_messages`), the chat record's ``compacted``
+    flagging (``ralphman/chat_api.py``) and the compact tool's summary
+    note (``ralphman/chat_engine/tools_fn.py``) so all three agree on
+    which message keeps its images.
+    """
+    newest = None
+    for message in history or []:
+        if message.get("role") != "user":
+            continue
+        if not (message.get("attachments") or []):
+            continue
+        newest = message.get("seq")
+    return newest
+
+
 def build_guidance_section(settings: dict = None,
                            workspace=None) -> str | None:
     """Return the ``## Project guidance`` section, or ``None`` when empty.
@@ -198,6 +218,14 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     ``tool_calls`` arrays become empty as a result are omitted too
     (unless they carry non-empty content). The stored transcript is
     never touched.
+
+    Image strip rule (independent of the group rules above, layered on
+    the same ``compactions`` input): when compactions exist, the image
+    parts are stripped from the API view of every user message carrying
+    attachments EXCEPT the newest one (``newest_attachment_seq``). A
+    stripped user message keeps its text part; when its text is empty
+    the whole message is omitted from the API list. The stored rows are
+    never touched - only the API view.
 
     Group rules (goal C2):
 
@@ -269,9 +297,33 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         return [call for call in calls
                 if str(call.get("id")) not in compacted]
 
+    # Image strip rule: the newest user message with attachments keeps
+    # its images; every older one loses its image parts in the API view
+    # (the stored rows are never touched).
+    keep_seq = newest_attachment_seq(history)
+
+    def _stripped_user_content(message):
+        """The text-only API content for a stripped user message.
+
+        Returns ``None`` when the message must be omitted entirely (its
+        text is empty once the image parts are gone).
+        """
+        text = message.get("content") or ""
+        return text if text.strip() else None
+
     for message in history:
         if _is_stripped(message):
             # Rule 1: the compacted tool result is omitted entirely.
+            continue
+        if (message.get("role") == "user"
+                and message.get("attachments")
+                and message.get("seq") != keep_seq):
+            # Image strip rule: images are gone from the API view; the
+            # message survives only when it still carries text.
+            text = _stripped_user_content(message)
+            if text is None:
+                continue
+            messages.append({"role": "user", "content": text})
             continue
         if message.get("role") == "assistant" and message.get("tool_calls"):
             survivors = _surviving_calls(message)

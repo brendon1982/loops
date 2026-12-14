@@ -146,6 +146,34 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         stored = paths.chat_store.list_messages(chat_id)
         self.assertNotIn("compacted", stored[1])
 
+    def test_get_chat_marks_compacted_user_image_messages(self):
+        # The image strip rule: when a compaction exists, every user
+        # message with attachments except the newest one loses its
+        # images in the API view and carries the ``compacted`` flag so
+        # the UI can render the marker. The rule runs even when the
+        # compaction recorded zero tool ids; the stored transcript
+        # stays whole and unflagged.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        attachment = {"name": "a.png", "mime": "image/png",
+                      "data": "aaaa"}
+        paths.chat_store.add_message(chat_id, "user", "first look",
+                                     attachments=[attachment])
+        paths.chat_store.add_message(chat_id, "user", "second look",
+                                     attachments=[attachment])
+        paths.chat_store.record_compaction(chat_id, [], "no tool results")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        flags = {m["seq"]: m.get("compacted", False)
+                 for m in body["messages"] if m["role"] == "user"}
+        self.assertEqual(flags, {1: True, 2: False})
+        # The stored messages are unchanged: no flag was persisted and
+        # the attachments are intact.
+        stored = paths.chat_store.list_messages(chat_id)
+        self.assertNotIn("compacted", stored[0])
+        self.assertEqual(stored[0]["attachments"], [attachment])
+
     def test_get_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope")
         self.assertEqual(status, 404)

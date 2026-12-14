@@ -153,6 +153,12 @@ function createChatMessagesModule(deps) {
       div = h("div", { class: "chat-message chat-message-" + message.role },
         buildRoleLine(message, message.role),
         buildMessageBody(message));
+      // A user message whose image parts were stripped from the API
+      // view (the server's authoritative ``compacted`` flag) gets the
+      // same compacted treatment as a stripped tool result.
+      if (message.compacted) {
+        markCompacted(div);
+      }
     }
     return div;
   }

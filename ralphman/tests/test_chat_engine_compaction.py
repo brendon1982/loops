@@ -414,6 +414,69 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
             self.assertEqual(old.get("tool_call_id"),
                              new.get("tool_call_id"))
 
+    # -- The engine-appended image strip note -----------------------------
+
+    def _seed_image_message(self, text, attachments):
+        """Store one user message with attachments directly."""
+        self.store.add_message(self.chat["id"], "user", text,
+                               attachments=attachments)
+
+    def test_compact_summary_notes_stripped_images(self):
+        # When the compaction also strips images from the API view (an
+        # older user message with attachments exists beyond the newest
+        # one), the engine appends a one-line note to the recorded
+        # summary - the model's summary text stays intact above it.
+        self._seed_older_tool_result()
+        self._seed_image_message("first look", [
+            {"name": "a.png", "mime": "image/png",
+             "data": "aaaa"}])
+        self._seed_image_message("second look", [
+            {"name": "b.jpg", "mime": "image/jpeg",
+             "data": "bbbb"}])
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "summary": "seeded turn",
+                             })},
+            }]},
+            {"content": "compacted"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        self._turn(chat_fn, text="third turn")
+        compactions = self.store.list_compactions(self.chat["id"])
+        self.assertEqual(len(compactions), 1)
+        summary = compactions[0]["summary"]
+        self.assertTrue(summary.startswith("seeded turn"))
+        self.assertIn("1 image attachment(s)", summary)
+        self.assertIn("stripped", summary)
+
+    def test_compact_summary_has_no_note_when_nothing_stripped(self):
+        # No older user message with attachments: the strip rule strips
+        # nothing, so the summary carries no engine-appended note.
+        self._seed_older_tool_result()
+        self._seed_image_message("only look", [
+            {"name": "a.png", "mime": "image/png",
+             "data": "aaaa"}])
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "callc1",
+                "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({
+                                 "summary": "seeded turn",
+                             })},
+            }]},
+            {"content": "compacted"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        self._turn(chat_fn, text="third turn")
+        compactions = self.store.list_compactions(self.chat["id"])
+        self.assertEqual(len(compactions), 1)
+        self.assertEqual(compactions[0]["summary"], "seeded turn")
+
 
 if __name__ == "__main__":
     unittest.main()

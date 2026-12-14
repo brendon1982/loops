@@ -14,6 +14,7 @@ from __future__ import annotations
 from .context import (
     COMPACT_AT_PERCENT_DEFAULT,
     COMPACT_NUDGE_TEXT,
+    newest_attachment_seq,
     stripped_tool_call_ids,
 )
 
@@ -102,6 +103,23 @@ def _make_compact_fn(store, chat_id: str):
         stripped_chars = sum(
             len(str(m.get("content") or ""))
             for m in tool_messages if m["tool_call_id"] in set(ids))
+        # Image strip note: recording this compaction also strips the
+        # image parts from the API view of every user message with
+        # attachments except the newest one (the engine's strip rule in
+        # ``build_chat_messages``). The engine appends a one-line note
+        # to the summary so the record mentions it - the model does not
+        # write this line.
+        keep_seq = newest_attachment_seq(messages)
+        stripped_images = sum(
+            len(m.get("attachments") or [])
+            for m in messages
+            if m.get("role") == "user" and m.get("attachments")
+            and m.get("seq") != keep_seq)
+        if stripped_images:
+            summary = (summary + "\n\n" +
+                       "Note: %d image attachment(s) from older user "
+                       "messages were stripped from the model context "
+                       "by this compaction." % stripped_images)
         record = store.record_compaction(chat_id, ids, summary)
         # Publish the moment the compaction is recorded so every
         # connected tab can flag the stripped tool results in place — the

@@ -103,6 +103,124 @@ class BuildChatMessagesAttachmentsTest(unittest.TestCase):
         self.assertEqual(built[1]["content"][1]["type"], "image_url")
 
 
+class BuildChatMessagesImageStripTest(unittest.TestCase):
+    """The compaction-path image strip rule on the API view.
+
+    When compactions exist, image parts are stripped from the API view
+    of every user message carrying attachments EXCEPT the newest one.
+    A stripped user message keeps its text part; when its text is empty
+    the whole message is omitted. The stored rows are never touched -
+    only the API view.
+    """
+
+    COMPACTIONS = [{"id": 1, "tool_call_ids": ["call_1"],
+                    "summary": "ran", "created": 1.0}]
+
+    def _build(self, history, compactions=None):
+        return chat_engine.build_chat_messages(
+            history, compactions=self.COMPACTIONS if compactions is None
+            else compactions, strip_compacted=True)
+
+    def test_older_user_images_stripped_newest_keeps(self):
+        history = [
+            {"seq": 1, "role": "user", "content": "first look",
+             "attachments": [_attachment("a.png")]},
+            {"seq": 2, "role": "assistant", "content": "ok"},
+            {"seq": 3, "role": "user", "content": "second look",
+             "attachments": [_attachment("b.jpg", "image/jpeg", b"bbbb")]},
+        ]
+        built = self._build(history)
+        self.assertEqual([m["role"] for m in built],
+                         ["system", "user", "assistant", "user"])
+        # The older message keeps only its text part.
+        self.assertEqual(built[1]["content"], "first look")
+        # The newest user message with attachments keeps its images.
+        content = built[3]["content"]
+        self.assertEqual(content[0], {"type": "text", "text": "second look"})
+        self.assertEqual(content[1]["type"], "image_url")
+
+    def test_stripped_user_message_with_empty_text_is_omitted(self):
+        history = [
+            {"seq": 1, "role": "user", "content": "",
+             "attachments": [_attachment()]},
+            {"seq": 2, "role": "assistant", "content": "ok"},
+            {"seq": 3, "role": "user", "content": "look again",
+             "attachments": [_attachment()]},
+        ]
+        built = self._build(history)
+        # The empty-text stripped message is gone from the API list.
+        self.assertEqual([m["role"] for m in built],
+                         ["system", "assistant", "user"])
+        self.assertEqual(built[2]["content"][0],
+                         {"type": "text", "text": "look again"})
+
+    def test_no_compactions_keeps_every_image(self):
+        # The plain path is unchanged: no compactions, no stripping.
+        history = [
+            {"seq": 1, "role": "user", "content": "first look",
+             "attachments": [_attachment()]},
+            {"seq": 2, "role": "user", "content": "second look",
+             "attachments": [_attachment()]},
+        ]
+        built = self._build(history, compactions=[])
+        self.assertEqual([m["role"] for m in built],
+                         ["system", "user", "user"])
+        for entry in built[1:]:
+            self.assertEqual([p["type"] for p in entry["content"]],
+                             ["text", "image_url"])
+
+    def test_group_rules_unaffected_by_the_strip(self):
+        # The strip rule is independent: the tool-result stripping and
+        # the assistant tool_calls editing still apply on the same
+        # compaction path.
+        history = [
+            {"seq": 1, "role": "user", "content": "look",
+             "attachments": [_attachment()]},
+            {"seq": 2, "role": "assistant", "content": "",
+             "tool_calls": [{"id": "call_1", "type": "function",
+                             "function": {"name": "run",
+                                          "arguments": "{}"}}]},
+            {"seq": 3, "role": "tool", "content": "result",
+             "tool_call_id": "call_1"},
+            {"seq": 4, "role": "assistant", "content": "done"},
+            {"seq": 5, "role": "user", "content": "newest look",
+             "attachments": [_attachment()]},
+        ]
+        built = self._build(history)
+        # Tool result stripped, assistant tool_calls message omitted.
+        self.assertEqual([m["role"] for m in built],
+                         ["system", "user", "assistant", "user"])
+        self.assertEqual(built[1]["content"], "look")
+        self.assertEqual(built[2]["content"], "done")
+        self.assertEqual(built[3]["content"][1]["type"], "image_url")
+
+    def test_single_attachment_message_is_the_newest_and_keeps(self):
+        # With only one user message carrying attachments it is the
+        # newest: nothing is stripped even under compaction.
+        history = [
+            {"seq": 1, "role": "user", "content": "look",
+             "attachments": [_attachment()]},
+            {"seq": 2, "role": "assistant", "content": "done"},
+        ]
+        built = self._build(history)
+        content = built[1]["content"]
+        self.assertEqual(content[0], {"type": "text", "text": "look"})
+        self.assertEqual(content[1]["type"], "image_url")
+
+    def test_stored_rows_are_never_touched(self):
+        # The strip rule builds a new API view; the input dicts keep
+        # their attachments and content.
+        history = [
+            {"seq": 1, "role": "user", "content": "first look",
+             "attachments": [_attachment()]},
+            {"seq": 2, "role": "user", "content": "second look",
+             "attachments": [_attachment()]},
+        ]
+        self._build(history)
+        self.assertEqual(history[0]["content"], "first look")
+        self.assertEqual(len(history[0]["attachments"]), 1)
+
+
 class RunChatTurnAttachmentsTest(ChatEngineTestCase):
     """The turn persists ``user_attachments`` on the user message."""
 
