@@ -114,26 +114,31 @@
 /* The cards sit inside a darker container well (the board-column /
    chat-list idiom): the container carries the darker background and
    the cards the lighter panel background, so the card chrome reads
-   as a distinct layer instead of fading into the page. */
+   as a distinct layer instead of fading into the page. The container
+   fills the panel's remaining height (the chat-thread idiom) and the
+   card list scrolls inside it. */
 .health-container {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* The cards wrap horizontally: as many cards per row as fit the
    container width, wrapping to new rows when there is not enough
    horizontal space. Each card takes a fixed share of the row so the
-   grid stays even; the list is capped so cards do not stretch to
-   absurd widths on very wide screens. */
+   grid stays even; the list uses the full container width and
+   scrolls vertically when the cards overflow. */
 .health-container .item-list {
-  max-width: 72rem;
-  margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 0.5rem;
-  align-items: flex-start;
+  overflow-y: auto;
 }
 
 .health-container .item-list li.health-row {

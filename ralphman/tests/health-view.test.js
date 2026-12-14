@@ -545,20 +545,34 @@ describe("Health screen", () => {
     expect(body[1]).toContain("border-radius");
   });
 
-  it("the cards wrap horizontally and stack vertically when narrow", () => {
+  it("the cards wrap horizontally across the full width", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-container \.item-list\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
     // A wrapping flex row: cards sit side by side and wrap to new
-    // rows when there is not enough horizontal space.
+    // rows when there is not enough horizontal space. No width cap:
+    // the list uses the full container width, left-aligned.
     expect(body[1]).toContain("display: flex");
     expect(body[1]).toContain("flex-wrap: wrap");
-    expect(body[1]).toContain("max-width");
+    expect(body[1]).not.toContain("max-width");
+    expect(body[1]).toContain("overflow-y: auto");
     const card = /\.health-container \.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
     expect(card).toBeTruthy();
     // Each card takes a share of the row within a min/max width band.
     expect(card[1]).toContain("flex: 1 1 18rem");
     expect(card[1]).toContain("max-width");
+  });
+
+  it("the container fills the panel height and the list scrolls", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-container\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    // The chat-thread idiom: flex: 1 + min-height: 0 so the container
+    // takes all the panel's remaining height.
+    expect(body[1]).toContain("flex: 1");
+    expect(body[1]).toContain("min-height: 0");
+    expect(body[1]).toContain("display: flex");
+    expect(body[1]).toContain("flex-direction: column");
   });
 
   it("the module source sets up no EventSource, interval or timeout", () => {
