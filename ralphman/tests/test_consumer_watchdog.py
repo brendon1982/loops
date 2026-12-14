@@ -191,9 +191,19 @@ class RevivalTests(WatchdogTestCase):
         # orphaned pre-death thread may also have grabbed the row
         # (at-least-once), so the assertion is "processed at least
         # once", not "exactly once".
-        self.assertTrue(_wait_until(lambda: "chat-1" in classified),
-                        "the restarted consumer never processed the job")
-        self.assertEqual(self.log.get_cursor(chat_consumer.CONSUMER_NAME), 1)
+        # Wait on the durable cursor, not on the classify callback:
+        # the handler appends to ``classified`` BEFORE the ack commits
+        # the cursor, so observing the callback first races the ack
+        # write (the cursor can still read 0 a moment later under
+        # load). The cursor is the assertion target, so it is the
+        # thing to poll for; the callback list is then guaranteed to
+        # contain the job (the ack only happens after the handler ran).
+        self.assertTrue(
+            _wait_until(
+                lambda: self.log.get_cursor(
+                    chat_consumer.CONSUMER_NAME) == 1),
+            "the restarted consumer never processed the job")
+        self.assertIn("chat-1", classified)
         # The verdict is observable.
         status = watchdog_status()
         self.assertEqual(status["restarts"], 1)
