@@ -46,6 +46,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def _wait_until(predicate, timeout=5.0, interval=0.01):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -108,7 +114,7 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     def make_todo(self, title: str) -> dict:
-        return self.store.create_card(title, column="todo")
+        return self.store.create_card(title, column="todo", feature_id=_fid(self.store))
 
     def test_crash_with_card_in_flight_stamps_failed_and_publishes(self):
         # The crash is injected in _apply_result (the wip->lifecycle

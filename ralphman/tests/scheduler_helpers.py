@@ -85,9 +85,17 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
         events_log.set_default_log(None)
         super().tearDown()
 
-    def make_todo(self, title: str, position: float = None) -> dict:
+    def make_todo(self, title: str, position: float = None,
+                  feature_id: str = None) -> dict:
+        # Every card must be scoped to a feature; when the caller does
+        # not supply one, create a fresh ``running`` feature so the
+        # card is eligible by default.
+        if not feature_id:
+            feature_id = self.store.create_feature(
+                "Feature", status="running")["id"]
         card = self.store.create_card(title, column="todo",
-                                      position=position)
+                                      position=position,
+                                      feature_id=feature_id)
         return card
 
     def subscribe_board(self):

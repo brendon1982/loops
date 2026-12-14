@@ -19,9 +19,15 @@ from tools.goal_tools_helpers import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class GoalStopTests(GoalToolTestCase):
     def test_happy_path_stops_current_loop(self):
-        goal = self.store.create_card("Running")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         sched = FakeScheduler(current_card_id=goal["id"])
@@ -31,7 +37,7 @@ class GoalStopTests(GoalToolTestCase):
         self.assertEqual(sched.stop_calls, 1)
 
     def test_not_wip_card_is_error(self):
-        goal = self.store.create_card("Backlogged")
+        goal = self.store.create_card("Backlogged", feature_id=_fid(self.store))
         sched = FakeScheduler(current_card_id=goal["id"])
         result = goal_stop(self.store, goal_id=goal["id"], scheduler=sched)
         self.assertTrue(result.startswith("error:"))
@@ -51,7 +57,7 @@ class GoalStopTests(GoalToolTestCase):
         self.assertIn("goal_id is required", result)
 
     def test_scheduler_not_running_is_error(self):
-        goal = self.store.create_card("Running")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         sched = FakeScheduler(running=False, current_card_id=goal["id"])
@@ -61,7 +67,7 @@ class GoalStopTests(GoalToolTestCase):
         self.assertEqual(sched.stop_calls, 0)
 
     def test_no_scheduler_at_all_is_error(self):
-        goal = self.store.create_card("Running")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         # scheduler=None resolves through ralphman.paths; the test
@@ -72,8 +78,8 @@ class GoalStopTests(GoalToolTestCase):
         self.assertIn("Scheduler is not running", result)
 
     def test_card_not_current_is_error(self):
-        goal = self.store.create_card("Running")
-        other = self.store.create_card("Other")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
+        other = self.store.create_card("Other", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         sched = FakeScheduler(current_card_id=other["id"])
@@ -83,7 +89,7 @@ class GoalStopTests(GoalToolTestCase):
         self.assertEqual(sched.stop_calls, 0)
 
     def test_stop_current_false_is_error(self):
-        goal = self.store.create_card("Running")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         sched = FakeScheduler(current_card_id=goal["id"], stop_result=False)

@@ -65,11 +65,14 @@ class BoardApiHistoryTest(BoardApiTestCase):
         self._move(a["id"], column="todo")
         self._move(b["id"], column="todo")
         self._move(a["id"], column="done")
-        # Rows: a-create, b-create, a->todo, b->todo, a->done (5 total).
+        # Rows: a-feature-create, b-feature-create, a-create, b-create,
+        # a->todo, b->todo, a->done (7 total — every card is
+        # feature-scoped, and each feature's ``create`` history row
+        # precedes its card's rows).
         status, body = _request(self.base + "/api/board/history")
         self.assertEqual(status, 200)
         history = body["history"]
-        self.assertEqual(len(history), 5)
+        self.assertEqual(len(history), 7)
         ids = [h["id"] for h in history]
         self.assertEqual(ids, sorted(ids, reverse=True))  # newest first
         self.assertEqual(history[0]["to_column"], "done")

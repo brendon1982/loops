@@ -23,11 +23,17 @@ import events_log  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class SelectionTest(SchedulerTestBase):
     def test_picks_lowest_position_todo_card_and_moves_it_to_wip(self):
         first = self.make_todo("first", position=1.0)
         second = self.make_todo("second", position=2.0)
-        self.store.create_card("backlog card", column="backlog")
+        self.store.create_card("backlog card", column="backlog", feature_id=_fid(self.store))
         # The second card's loop blocks until cancelled, so it stays in
         # wip while the first card's outcome is asserted.
         runner = FakeRunner([FakeResult("complete"), "wait"])
@@ -300,7 +306,7 @@ class DependencyGatingTest(SchedulerTestBase):
     """The scheduler skips todo cards blocked by depends_on links."""
 
     def test_eligible_pick_order_with_dependencies(self):
-        dep = self.store.create_card("dependency", column="backlog")
+        dep = self.store.create_card("dependency", column="backlog", feature_id=_fid(self.store))
         dependent = self.make_todo("dependent", position=1.0)
         free = self.make_todo("free", position=2.0)
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
@@ -331,7 +337,7 @@ class DependencyGatingTest(SchedulerTestBase):
         # the scheduler would pick it (the old fixed sleep masked that
         # window). The blocker stays in backlog forever, mirroring the
         # ``test_all_blocked_scheduler_stays_idle`` fixture.
-        blocker = self.store.create_card("blocker", column="backlog")
+        blocker = self.store.create_card("blocker", column="backlog", feature_id=_fid(self.store))
         self.store.add_link(blocked["id"], blocker["id"], "depends_on")
         # The scripted "wait" result for the second call simulates a
         # loop that observes a user stop: ``stop()`` sets its cancel
@@ -359,7 +365,7 @@ class DependencyGatingTest(SchedulerTestBase):
         dependent = self.make_todo("dependent", position=2.0)
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         # The dependency itself is blocked by a card outside todo.
-        outside = self.store.create_card("outside", column="backlog")
+        outside = self.store.create_card("outside", column="backlog", feature_id=_fid(self.store))
         self.store.add_link(dep["id"], outside["id"], "depends_on")
         runner = FakeRunner([])
         scheduler = Scheduler(self.store, runner, poll_interval=0.01)

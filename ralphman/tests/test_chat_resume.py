@@ -63,6 +63,12 @@ SETTINGS = {
 }
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def fake_chat_fn(responses):
     """Build a chat_fn that returns the given responses in order."""
     calls = {"count": 0, "messages": []}
@@ -251,7 +257,7 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
     # -- helpers -----------------------------------------------------------
 
     def make_card(self, title="Ship the widget") -> dict:
-        return self.store.create_card(title, column="wip")
+        return self.store.create_card(title, column="wip", feature_id=_fid(self.store))
 
     def subscribe(self, chat_id, kind, target_id, condition=None):
         sub_id, error = watch_support.register_subscription(

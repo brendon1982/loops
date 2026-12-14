@@ -23,6 +23,12 @@ from board_api_helpers import (  # noqa: F401
 import paths  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class BoardApiSchedulerTest(BoardApiTestCase):
 
     # -- scheduler endpoints --------------------------------------------------
@@ -57,8 +63,8 @@ class BoardApiSchedulerTest(BoardApiTestCase):
 
     def test_scheduler_status_reports_blocked_cards(self):
         store = paths.get_board_store()
-        dep = store.create_card("Dependency", column="todo")
-        dependent = store.create_card("Dependent", column="todo")
+        dep = store.create_card("Dependency", column="todo", feature_id=_fid(store))
+        dependent = store.create_card("Dependent", column="todo", feature_id=_fid(store))
         store.add_link(dependent["id"], dep["id"], "depends_on")
         status, body = _request(self.base + "/api/scheduler/status")
         self.assertEqual(status, 200)

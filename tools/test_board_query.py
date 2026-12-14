@@ -30,6 +30,12 @@ from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 from tools.test_db import inspect_connect  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
@@ -59,8 +65,8 @@ class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
 
 class BoardQuerySelectTests(QueryToolTestCase):
     def test_select_on_board_db(self):
-        self.store.create_card("Alpha")
-        self.store.create_card("Beta")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
+        self.store.create_card("Beta", feature_id=_fid(self.store))
         result = board_query(self.store, db="board",
                              sql="SELECT title FROM cards ORDER BY title")
         self.assertIn("2 row(s)", result)
@@ -69,7 +75,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
         self.assertEqual(json.loads(lines[2])["title"], "Beta")
 
     def test_select_with_cte(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = board_query(
             self.store, db="board",
             sql="WITH c AS (SELECT id, title FROM cards) "
@@ -78,7 +84,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
         self.assertIn("Alpha", result)
 
     def test_select_on_goal_db(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         # Seed the goal row the way goal_create does (a fresh goal's
         # goal table is empty until the goal text is written).
         conn = inspect_connect(card["goal_db"])
@@ -92,13 +98,13 @@ class BoardQuerySelectTests(QueryToolTestCase):
         self.assertIn("Alpha", result)
 
     def test_trailing_semicolon_is_fine(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = board_query(self.store, db="board",
                              sql="SELECT title FROM cards;")
         self.assertIn("1 row(s)", result)
 
     def test_comments_are_stripped_before_check(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = board_query(
             self.store, db="board",
             sql="-- list the cards\nSELECT title FROM cards /* ok */")
@@ -130,7 +136,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
 
 class BoardQueryRejectionTests(QueryToolTestCase):
     def test_write_statements_are_rejected(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         for sql in (
             "INSERT INTO cards (id) VALUES ('x')",
             "UPDATE cards SET title = 'x'",
@@ -162,7 +168,7 @@ class BoardQueryRejectionTests(QueryToolTestCase):
                 self.assertIn("exactly one statement", result)
 
     def test_semicolon_inside_string_literal_does_not_split(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = board_query(self.store, db="board",
                              sql="SELECT 'a;b' AS s")
         self.assertIn("1 row(s)", result)
@@ -175,7 +181,7 @@ class BoardQueryRejectionTests(QueryToolTestCase):
         self.assertIn("no goal", result)
 
     def test_missing_goal_db_is_error(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         os.remove(card["goal_db"])
         result = board_query(self.store, db="goal:%s" % card["id"],
                              sql="SELECT 1")
@@ -192,7 +198,7 @@ class BoardQueryRejectionTests(QueryToolTestCase):
 class BoardQueryLimitTests(QueryToolTestCase):
     def _seed_cards(self, count):
         for i in range(count):
-            self.store.create_card("Card %03d" % i)
+            self.store.create_card("Card %03d" % i, feature_id=_fid(self.store))
 
     def test_default_limit_truncates_with_marker(self):
         # Change-detector: the shipped default constant is what
@@ -246,7 +252,7 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
         cannot mutate the database because the connection is opened
         ``mode=ro``.
         """
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         before = self.snapshot(self.board_path)
         for sql in ("INSERT INTO cards (id) VALUES ('x')",
                     "UPDATE cards SET title = 'x'",
@@ -274,7 +280,7 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
         self.assertFalse(os.path.exists(missing))
 
     def test_query_does_not_mutate_the_board_database(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         before = self.snapshot(self.board_path)
         result = board_query(self.store, db="board",
                              sql="SELECT id, title FROM cards")
@@ -284,7 +290,7 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
 
 class BoardQueryDispatchTests(QueryToolTestCase):
     def test_dispatchable_through_chat_registry(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("board_query", {
             "db": "board", "sql": "SELECT title FROM cards"})
         self.assertFalse(outcome.result.startswith("error:"))
@@ -319,7 +325,7 @@ class BoardQueryInjectedLimitTests(QueryToolTestCase):
 
     def _seed_cards(self, count):
         for i in range(count):
-            self.store.create_card("Card %03d" % i)
+            self.store.create_card("Card %03d" % i, feature_id=_fid(self.store))
 
     def test_injected_query_limit_truncates(self):
         self._seed_cards(5)

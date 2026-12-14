@@ -39,6 +39,12 @@ from ralphman.health.report import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class _RecordingBus:
     """A bus stand-in that records publishes without dispatching."""
 
@@ -87,7 +93,7 @@ class WatchDispatcherHeartbeatTests(BoardTemplateMixin, unittest.TestCase):
             bus=None)
 
     def test_heartbeat_on_a_work_pass_carries_the_expected_keys(self):
-        card = self.store.create_card("Card", column="todo")
+        card = self.store.create_card("Card", column="todo", feature_id=_fid(self.store))
         sub_id, error = watch_support.register_subscription(
             self.store, "chat-1", "goal", card["id"])
         self.assertIsNone(error)
@@ -137,7 +143,7 @@ class WatchDispatcherHeartbeatTests(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(report.data["queued_notifications"], 0)
 
     def test_pending_subscriptions_are_counted(self):
-        card = self.store.create_card("Card", column="todo")
+        card = self.store.create_card("Card", column="todo", feature_id=_fid(self.store))
         for _ in range(2):
             sub_id, error = watch_support.register_subscription(
                 self.store, "chat-1", "goal", card["id"])
@@ -182,7 +188,7 @@ class WatchDispatcherHeartbeatTests(BoardTemplateMixin, unittest.TestCase):
             def publish(self, report):
                 raise RuntimeError("bus down")
 
-        card = self.store.create_card("Card", column="todo")
+        card = self.store.create_card("Card", column="todo", feature_id=_fid(self.store))
         self._publish_card_moved(card["id"])
         dispatcher = self._dispatcher()
         dispatcher._health_bus = _BrokenBus()

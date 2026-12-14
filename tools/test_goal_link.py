@@ -24,6 +24,12 @@ from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class LinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
@@ -46,14 +52,14 @@ class LinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Tes
 
 class GoalLinkListTests(LinkToolTestCase):
     def test_listing_unlinked_goal(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=goal["id"])
         self.assertIn("no links", result)
         self.assertIn(goal["id"], result)
 
     def test_listing_shows_kind_and_target_title(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         result = goal_link(self.store, goal_id=a["id"])
         self.assertIn("depends_on", result)
@@ -61,8 +67,8 @@ class GoalLinkListTests(LinkToolTestCase):
         self.assertIn("out", result)
 
     def test_listing_shows_incoming_links(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(b["id"], a["id"], "blocks")
         result = goal_link(self.store, goal_id=a["id"])
         self.assertIn("in", result)
@@ -73,8 +79,8 @@ class GoalLinkListTests(LinkToolTestCase):
         # delete_card removes the goal's link rows, so a dangling row
         # can only appear via raw SQL; the tool must still resolve it
         # to "(deleted)" instead of crashing.
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.delete_card(b["id"])
         result = goal_link(self.store, goal_id=a["id"])
@@ -90,8 +96,8 @@ class GoalLinkListTests(LinkToolTestCase):
 
 class GoalLinkAddTests(LinkToolTestCase):
     def test_add_link(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=b["id"], kind="depends_on")
         self.assertIn("depends_on", result)
@@ -99,8 +105,8 @@ class GoalLinkAddTests(LinkToolTestCase):
         self.assertEqual(len(self.store.links_for_card(a["id"])), 1)
 
     def test_add_link_is_idempotent(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         goal_link(self.store, goal_id=a["id"], link_to=b["id"],
                   kind="related_to")
         result = goal_link(self.store, goal_id=a["id"],
@@ -108,8 +114,8 @@ class GoalLinkAddTests(LinkToolTestCase):
         self.assertEqual(result.count("related_to"), 1)
 
     def test_add_link_cycle_is_error(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         goal_link(self.store, goal_id=a["id"], link_to=b["id"],
                   kind="depends_on")
         result = goal_link(self.store, goal_id=b["id"],
@@ -118,13 +124,13 @@ class GoalLinkAddTests(LinkToolTestCase):
         self.assertIn("cycle", result)
 
     def test_add_self_link_is_error(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=a["id"], kind="related_to")
         self.assertTrue(result.startswith("error:"))
 
     def test_add_link_unknown_target_is_error(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to="nope", kind="depends_on")
         self.assertTrue(result.startswith("error:"))
@@ -132,8 +138,8 @@ class GoalLinkAddTests(LinkToolTestCase):
 
 class GoalLinkRemoveTests(LinkToolTestCase):
     def test_remove_specific_link(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(a["id"], b["id"], "blocks")
         result = goal_link(self.store, goal_id=a["id"],
@@ -143,9 +149,9 @@ class GoalLinkRemoveTests(LinkToolTestCase):
         self.assertNotIn("depends_on", result)
 
     def test_remove_all_of_kind_either_direction(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
-        c = self.store.create_card("Gamma")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(c["id"], a["id"], "depends_on")
         self.store.add_link(a["id"], b["id"], "blocks")
@@ -155,8 +161,8 @@ class GoalLinkRemoveTests(LinkToolTestCase):
         self.assertNotIn("depends_on", result)
 
     def test_remove_unknown_link_is_a_noop(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=b["id"], kind="depends_on",
                            remove=True)
@@ -173,30 +179,30 @@ class GoalLinkErrorTests(LinkToolTestCase):
         self.assertTrue(result.startswith("error:"))
 
     def test_add_without_link_to_is_error(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            kind="depends_on")
         self.assertTrue(result.startswith("error:"))
         self.assertIn("link_to is required", result)
 
     def test_add_without_kind_is_error(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=b["id"])
         self.assertTrue(result.startswith("error:"))
         self.assertIn("kind is required", result)
 
     def test_invalid_kind_is_error(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=b["id"], kind="nope")
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid kind", result)
 
     def test_remove_without_kind_is_error(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_link(self.store, goal_id=a["id"], remove=True)
         self.assertTrue(result.startswith("error:"))
         self.assertIn("kind is required", result)
@@ -204,8 +210,8 @@ class GoalLinkErrorTests(LinkToolTestCase):
 
 class GoalLinkDispatchTests(LinkToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_link", {
             "goal_id": a["id"], "link_to": b["id"],
             "kind": "depends_on"})
@@ -215,13 +221,13 @@ class GoalLinkDispatchTests(LinkToolTestCase):
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
 
     def test_dispatch_listing(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_link", {"goal_id": goal["id"]})
         self.assertIn("no links", outcome.result)
 
     def test_dispatch_remove(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "blocks")
         outcome = self.dispatch("goal_link", {
             "goal_id": a["id"], "link_to": b["id"],
@@ -249,8 +255,8 @@ class GoalLinkDispatchTests(LinkToolTestCase):
 
 class GoalReadLinksTests(LinkToolTestCase):
     def test_goal_read_shows_links_section(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         result = goal_read(self.store, goal_id=a["id"])
         self.assertIn("links:", result)
@@ -258,7 +264,7 @@ class GoalReadLinksTests(LinkToolTestCase):
         self.assertIn("Beta", result)
 
     def test_goal_read_shows_no_links(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("links:", result)
         self.assertIn("(no links)", result)
@@ -266,8 +272,8 @@ class GoalReadLinksTests(LinkToolTestCase):
     def test_goal_read_links_show_deleted_target(self):
         # delete_card cleans up link rows; a dangling row (raw SQL)
         # must render as "(deleted)".
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "blocks")
         self.store.delete_card(b["id"])
         result = goal_read(self.store, goal_id=a["id"])
@@ -282,30 +288,30 @@ class GoalReadLinksTests(LinkToolTestCase):
 
 class GoalReadBlockedByTests(LinkToolTestCase):
     def test_goal_read_blocked_by_lists_unmet_dependency_titles(self):
-        dep = self.store.create_card("Dependency", column="todo")
-        dependent = self.store.create_card("Dependent", column="todo")
+        dep = self.store.create_card("Dependency", column="todo", feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="todo", feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         result = goal_read(self.store, goal_id=dependent["id"])
         self.assertIn("blocked_by: Dependency", result)
 
     def test_goal_read_blocked_by_empty_when_eligible(self):
-        dep = self.store.create_card("Dependency", column="todo")
-        dependent = self.store.create_card("Dependent", column="todo")
+        dep = self.store.create_card("Dependency", column="todo", feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="todo", feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         self.store.move_card(dep["id"], "done", reason="user")
         result = goal_read(self.store, goal_id=dependent["id"])
         self.assertIn("blocked_by: \n", result + "\n")
 
     def test_goal_read_blocked_by_empty_for_non_todo_goals(self):
-        dep = self.store.create_card("Dependency", column="backlog")
-        dependent = self.store.create_card("Dependent", column="backlog")
+        dep = self.store.create_card("Dependency", column="backlog", feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="backlog", feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         result = goal_read(self.store, goal_id=dependent["id"])
         self.assertIn("blocked_by: \n", result + "\n")
 
     def test_goal_read_blocked_by_shows_deleted_dependency(self):
-        dep = self.store.create_card("Dependency", column="todo")
-        dependent = self.store.create_card("Dependent", column="todo")
+        dep = self.store.create_card("Dependency", column="todo", feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="todo", feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         with self.store._board() as conn:
             conn.execute("DELETE FROM cards WHERE id = ?", (dep["id"],))

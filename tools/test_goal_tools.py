@@ -26,6 +26,12 @@ from tools.goal_tools import (  # noqa: E402
 from tools.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class GoalListTests(GoalToolTestCase):
     def test_empty_board_lists_all_columns(self):
         result = goal_list(self.store)
@@ -34,9 +40,9 @@ class GoalListTests(GoalToolTestCase):
 
     def test_goals_grouped_by_column_in_board_order(self):
         goal_list(self.store)  # noqa: B018 - keep import used
-        self.store.create_card("Alpha", column="backlog")
-        self.store.create_card("Beta", column="todo")
-        self.store.create_card("Gamma", column="wip")
+        self.store.create_card("Alpha", column="backlog", feature_id=_fid(self.store))
+        self.store.create_card("Beta", column="todo", feature_id=_fid(self.store))
+        self.store.create_card("Gamma", column="wip", feature_id=_fid(self.store))
         result = goal_list(self.store)
         self.assertIn("backlog (1):", result)
         self.assertIn("todo (1):", result)
@@ -50,17 +56,17 @@ class GoalListTests(GoalToolTestCase):
         self.assertLess(result.index("todo"), result.index("wip"))
 
     def test_column_filter(self):
-        self.store.create_card("Alpha", column="backlog")
-        self.store.create_card("Beta", column="todo")
+        self.store.create_card("Alpha", column="backlog", feature_id=_fid(self.store))
+        self.store.create_card("Beta", column="todo", feature_id=_fid(self.store))
         result = goal_list(self.store, column="todo")
         self.assertIn("Beta", result)
         self.assertNotIn("Alpha", result)
         self.assertNotIn("backlog (", result)
 
     def test_search_filters_on_title_substring(self):
-        self.store.create_card("Fix SSE dedupe")
-        self.store.create_card("Fix websocket reconnect")
-        self.store.create_card("Unrelated goal")
+        self.store.create_card("Fix SSE dedupe", feature_id=_fid(self.store))
+        self.store.create_card("Fix websocket reconnect", feature_id=_fid(self.store))
+        self.store.create_card("Unrelated goal", feature_id=_fid(self.store))
         result = goal_list(self.store, search="sse")
         self.assertIn("Fix SSE dedupe", result)
         self.assertNotIn("websocket", result)
@@ -68,7 +74,7 @@ class GoalListTests(GoalToolTestCase):
 
     def test_limit_truncates_with_marker(self):
         for index in range(5):
-            self.store.create_card(f"Goal {index}")
+            self.store.create_card(f"Goal {index}", feature_id=_fid(self.store))
         result = goal_list(self.store, limit=2)
         self.assertIn("3 more goal(s) not shown", result)
 
@@ -84,7 +90,7 @@ class GoalListTests(GoalToolTestCase):
 
 class GoalReadTests(GoalToolTestCase):
     def test_happy_path_by_goal_id(self):
-        goal = self.store.create_card("Alpha", "a description")
+        goal = self.store.create_card("Alpha", "a description", feature_id=_fid(self.store))
         result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("goal:", result)
         self.assertIn("Alpha", result)
@@ -94,7 +100,7 @@ class GoalReadTests(GoalToolTestCase):
         self.assertIn("create", result)
 
     def test_unique_title_lookup(self):
-        goal = self.store.create_card("Unique title")
+        goal = self.store.create_card("Unique title", feature_id=_fid(self.store))
         result = goal_read(self.store, title="Unique title")
         self.assertIn(goal["id"], result)
 
@@ -104,8 +110,8 @@ class GoalReadTests(GoalToolTestCase):
         self.assertIn("no goal with title", result)
 
     def test_multiple_title_matches_is_error(self):
-        self.store.create_card("Dup")
-        self.store.create_card("Dup")
+        self.store.create_card("Dup", feature_id=_fid(self.store))
+        self.store.create_card("Dup", feature_id=_fid(self.store))
         result = goal_read(self.store, title="Dup")
         self.assertTrue(result.startswith("error:"))
         self.assertIn("matches 2 goals", result)
@@ -121,7 +127,7 @@ class GoalReadTests(GoalToolTestCase):
         self.assertIn("deadbeef", result)
 
     def test_goal_text_included(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         from tools.goal_tools import write_goal_text
         write_goal_text(goal["goal_db"], "Goal title", "Goal body")
         result = goal_read(self.store, goal_id=goal["id"])
@@ -129,7 +135,7 @@ class GoalReadTests(GoalToolTestCase):
         self.assertIn("Goal body", result)
 
     def test_history_limit_returns_most_recent_rows(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         self.store.move_card(goal["id"], "wip", reason="user")
         result = goal_read(self.store, goal_id=goal["id"], history_limit=1)
@@ -139,7 +145,8 @@ class GoalReadTests(GoalToolTestCase):
 
 class GoalCreateTests(GoalToolTestCase):
     def test_happy_path_defaults_to_backlog(self):
-        result = goal_create(self.store, title="New goal")
+        result = goal_create(self.store, title="New goal",
+                             feature_id=_fid(self.store))
         self.assertIn("created goal:", result)
         self.assertIn("New goal", result)
         self.assertIn("backlog", result)
@@ -153,18 +160,20 @@ class GoalCreateTests(GoalToolTestCase):
 
     def test_goal_text_fields(self):
         result = goal_create(self.store, title="Goal", goal_title="GT",
-                             body="BODY")
+                             body="BODY", feature_id=_fid(self.store))
         goal = self.store.list_cards()[0]
         text = read_goal_text(goal["goal_db"])
         self.assertEqual(text, {"title": "GT", "body": "BODY"})
         self.assertIn("BODY", result)
 
     def test_todo_column_allowed(self):
-        goal_create(self.store, title="Queued", column="todo")
+        goal_create(self.store, title="Queued", column="todo",
+                    feature_id=_fid(self.store))
         self.assertEqual(self.store.list_cards()[0]["column"], "todo")
 
     def test_invalid_column_is_error(self):
-        result = goal_create(self.store, title="X", column="nowhere")
+        result = goal_create(self.store, title="X", column="nowhere",
+                             feature_id=_fid(self.store))
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid column", result)
 
@@ -173,22 +182,31 @@ class GoalCreateTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
 
     def test_position_insert_slot(self):
-        self.store.create_card("First")
-        self.store.create_card("Third")
-        goal_create(self.store, title="Second", position=1.5)
+        self.store.create_card("First", feature_id=_fid(self.store))
+        self.store.create_card("Third", feature_id=_fid(self.store))
+        goal_create(self.store, title="Second", position=1.5,
+                    feature_id=_fid(self.store))
         positions = [c["position"] for c in self.store.list_cards()]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(positions[1], 1.5)
 
     def test_bad_position_is_error(self):
-        result = goal_create(self.store, title="X", position="abc")
+        result = goal_create(self.store, title="X", position="abc",
+                             feature_id=_fid(self.store))
         self.assertTrue(result.startswith("error:"))
         self.assertIn("position", result)
+
+    def test_missing_feature_id_is_error(self):
+        # feature_id is required: a goal must have a feature parent.
+        result = goal_create(self.store, title="Orphan")
+        self.assertTrue(result.startswith("error:"))
+        self.assertIn("feature_id is required", result)
+        self.assertEqual(self.store.list_cards(), [])
 
 
 class GoalUpdateTests(GoalToolTestCase):
     def test_happy_path_backlog_goal(self):
-        goal = self.store.create_card("Old title", "old desc")
+        goal = self.store.create_card("Old title", "old desc", feature_id=_fid(self.store))
         result = goal_update(self.store, goal_id=goal["id"],
                              title="New title", description="new desc")
         self.assertIn("updated goal:", result)
@@ -197,7 +215,7 @@ class GoalUpdateTests(GoalToolTestCase):
         self.assertEqual(updated["description"], "new desc")
 
     def test_goal_text_update(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_update(self.store, goal_id=goal["id"], body="new body")
         text = read_goal_text(goal["goal_db"])
         self.assertEqual(text["body"], "new body")
@@ -208,7 +226,7 @@ class GoalUpdateTests(GoalToolTestCase):
         self.assertEqual(text["title"], "Renamed")
 
     def test_backlog_only_edit_rule(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         result = goal_update(self.store, goal_id=goal["id"], title="Nope")
         self.assertTrue(result.startswith("error:"))
@@ -221,7 +239,7 @@ class GoalUpdateTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
 
     def test_nothing_to_update_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_update(self.store, goal_id=goal["id"])
         self.assertTrue(result.startswith("error:"))
         self.assertIn("nothing to update", result)
@@ -233,7 +251,7 @@ class GoalUpdateTests(GoalToolTestCase):
 
 class GoalDeleteTests(GoalToolTestCase):
     def test_happy_path_removes_goal_and_goal_db(self):
-        goal = self.store.create_card("Doomed")
+        goal = self.store.create_card("Doomed", feature_id=_fid(self.store))
         goal_db = goal["goal_db"]
         self.assertTrue(os.path.isfile(goal_db))
         result = goal_delete(self.store, goal_id=goal["id"])
@@ -242,7 +260,7 @@ class GoalDeleteTests(GoalToolTestCase):
         self.assertFalse(os.path.isfile(goal_db))
 
     def test_history_rows_survive(self):
-        goal = self.store.create_card("Doomed")
+        goal = self.store.create_card("Doomed", feature_id=_fid(self.store))
         goal_delete(self.store, goal_id=goal["id"])
         history = self.store.card_history(goal["id"])
         self.assertTrue(history)
@@ -259,7 +277,7 @@ class GoalDeleteTests(GoalToolTestCase):
 
 class GoalMoveTests(GoalToolTestCase):
     def test_happy_path_records_user_reason(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_move(self.store, goal_id=goal["id"], column="todo")
         self.assertIn("moved goal", result)
         self.assertIn("todo", result)
@@ -270,8 +288,8 @@ class GoalMoveTests(GoalToolTestCase):
         self.assertEqual(history[-1]["to_column"], "todo")
 
     def test_reorder_within_column(self):
-        first = self.store.create_card("First")
-        self.store.create_card("Second")
+        first = self.store.create_card("First", feature_id=_fid(self.store))
+        self.store.create_card("Second", feature_id=_fid(self.store))
         # Slot 5.0 is past the end of the column, so the goal is appended
         # after the last goal (position 2.0 -> 3.0).
         goal_move(self.store, goal_id=first["id"], column="backlog",
@@ -284,7 +302,7 @@ class GoalMoveTests(GoalToolTestCase):
         self.assertEqual(self.store.get_card(first["id"])["position"], 0.75)
 
     def test_invalid_column_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_move(self.store, goal_id=goal["id"], column="nowhere")
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid column", result)
@@ -294,12 +312,12 @@ class GoalMoveTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
 
     def test_missing_column_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_move(self.store, goal_id=goal["id"], column="")
         self.assertTrue(result.startswith("error:"))
 
     def test_moving_wip_goal_is_error_and_column_unchanged(self):
-        goal = self.store.create_card("Running")
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         result = goal_move(self.store, goal_id=goal["id"], column="done")

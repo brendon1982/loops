@@ -204,6 +204,11 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         return self.chat_store.create_chat()["id"]
 
     def make_card(self, title="Card", column="todo", feature_id=None) -> dict:
+        # Every card must be scoped to a feature; when the caller does
+        # not supply one, create a fresh ``running`` feature so the
+        # card is eligible by default.
+        if not feature_id:
+            feature_id = self.make_feature(status="running")["id"]
         return self.store.create_card(title, column=column,
                                       feature_id=feature_id)
 

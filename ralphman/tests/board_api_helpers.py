@@ -140,10 +140,21 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
 
     # -- helpers -----------------------------------------------------------
 
+    def _create_feature(self, title="Feature"):
+        """Create a feature via the API; returns its body."""
+        status, body = _request(self.base + "/api/board/features", "POST",
+                                {"title": title})
+        self.assertEqual(status, 201, body)
+        return body
+
     def _create_card(self, title="Card", description="", goal=""):
+        # Cards must be scoped to a feature; create a fresh one each
+        # time so the card is always eligible for the board APIs.
+        feature = self._create_feature("Feature %s" % title)
         status, body = _request(self.base + "/api/board/cards", "POST",
                                 {"title": title, "description": description,
-                                 "goal": goal})
+                                 "goal": goal,
+                                 "feature_id": feature["id"]})
         self.assertEqual(status, 201, body)
         return body
 

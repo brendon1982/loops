@@ -77,8 +77,10 @@ def main() -> int:
 
         # -- board card + goal DB (production wiring) ------------------------
         store = BoardStore(os.path.join(tmpdir, "board.db"))
+        feature = store.create_feature("Verify feature")
         card = store.create_card("verify exporter", column="todo",
-                                 workspace=workspace)
+                                 workspace=workspace,
+                                 feature_id=feature["id"])
         store.move_card(card["id"], "wip", reason="scheduler")
         # The scheduler records started_at; do the same so the run id
         # derives from it.

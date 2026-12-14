@@ -192,12 +192,16 @@ def goal_create(store, title: str, description: str = None,
                 position=None, feature_id: str = None) -> str:
     """Create a goal, then write its goal text.
 
-    When ``feature_id`` is given the goal is a child of that feature
+    ``feature_id`` is required: the goal is a child of that feature
     (the feature must exist; the store raises for an unknown id).
     """
     title = str(title or "").strip()
     if not title:
         return "error: title must not be empty"
+    feature_id = str(feature_id).strip() if feature_id else ""
+    if not feature_id:
+        return "error: feature_id is required; a goal must have a " \
+               "feature parent"
     column = str(column).strip() if column else "backlog"
     if column not in COLUMNS:
         return (f"error: invalid column {column!r} "
@@ -207,7 +211,6 @@ def goal_create(store, title: str, description: str = None,
             position = float(position)
         except (TypeError, ValueError):
             return "error: position must be a number"
-    feature_id = str(feature_id).strip() if feature_id else None
 
     try:
         goal = store.create_card(

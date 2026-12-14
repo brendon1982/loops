@@ -31,13 +31,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
     # The shared harness (db_template.BoardTemplateMixin) builds one
     # pre-migrated template per class and copies it per test; setUp
     # provides self.tmpdir / self.board_path / self.store.
 
     def test_create_card_writes_history_row(self):
-        card = self.store.create_card("A")
+        card = self.store.create_card("A", feature_id=_fid(self.store))
         history = self.store.card_history(card["id"])
         self.assertEqual(len(history), 1)
         row = history[0]
@@ -50,7 +56,7 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         self.assertGreater(row["created"], 0)
 
     def test_move_writes_history_with_from_to_and_reason(self):
-        card = self.store.create_card("A")
+        card = self.store.create_card("A", feature_id=_fid(self.store))
         self.store.move_card(card["id"], "todo", reason="user")
         self.store.move_card(card["id"], "wip", reason="scheduler",
                              exit_status="running")
@@ -75,7 +81,7 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(to_failed["error"], "user stopped")
 
     def test_card_history_is_oldest_first(self):
-        card = self.store.create_card("A")
+        card = self.store.create_card("A", feature_id=_fid(self.store))
         self.store.move_card(card["id"], "todo")
         self.store.move_card(card["id"], "done")
         history = self.store.card_history(card["id"])
@@ -83,7 +89,7 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(ids, sorted(ids))
 
     def test_history_survives_card_deletion(self):
-        card = self.store.create_card("A")
+        card = self.store.create_card("A", feature_id=_fid(self.store))
         self.store.move_card(card["id"], "todo")
         self.store.delete_card(card["id"])
         history = self.store.card_history(card["id"])
@@ -92,8 +98,8 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(history[1]["to_column"], "todo")
 
     def test_board_history_is_newest_first(self):
-        a = self.store.create_card("A")
-        b = self.store.create_card("B")
+        a = self.store.create_card("A", feature_id=_fid(self.store))
+        b = self.store.create_card("B", feature_id=_fid(self.store))
         self.store.move_card(a["id"], "todo")
         self.store.move_card(b["id"], "todo")
         history = self.store.board_history()
@@ -103,17 +109,20 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(history[0]["card_id"], b["id"])
 
     def test_board_history_paging(self):
-        a = self.store.create_card("A")
+        # Every card is feature-scoped, so the feature's own ``create``
+        # history row (features reuse the card_history table) precedes
+        # the card's rows: 4 rows total.
+        a = self.store.create_card("A", feature_id=_fid(self.store))
         self.store.move_card(a["id"], "todo")
         self.store.move_card(a["id"], "done")
-        # Three rows total: create, ->todo, ->done.
         page1 = self.store.board_history(limit=2, offset=0)
         page2 = self.store.board_history(limit=2, offset=2)
         self.assertEqual(len(page1), 2)
-        self.assertEqual(len(page2), 1)
-        self.assertEqual(page1[0]["id"], 3)  # newest
-        self.assertEqual(page1[1]["id"], 2)
-        self.assertEqual(page2[0]["id"], 1)  # oldest
+        self.assertEqual(len(page2), 2)
+        self.assertEqual(page1[0]["id"], 4)  # newest (->done)
+        self.assertEqual(page1[1]["id"], 3)  # ->todo
+        self.assertEqual(page2[0]["id"], 2)  # card create
+        self.assertEqual(page2[1]["id"], 1)  # oldest (feature create)
         # No overlap between pages.
         self.assertEqual({r["id"] for r in page1} & {r["id"] for r in page2},
                          set())

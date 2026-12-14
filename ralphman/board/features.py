@@ -131,6 +131,11 @@ class FeaturesMixin:
         cancel event through the store's ``stop_hook`` (wired to
         ``Scheduler.stop_current`` by ``paths``) so the loop observes
         the cancellation before its rows are removed.
+
+        This NULL-clearing is the one sanctioned exception to the
+        "every card has a feature parent" invariant: done cards are
+        historical records, and their history must survive feature
+        deletion.
         """
         self.get_feature(feature_id)  # existence check
         children = self.cards_for_feature(feature_id)
@@ -175,14 +180,18 @@ class FeaturesMixin:
         return grouped
 
     def set_card_feature(self, card_id: str, feature_id: str = None) -> dict:
-        """Scope a card to a feature (or unscope it with ``None``).
+        """Scope a card to a feature.
 
-        ``feature_id`` must name an existing feature (or be None to
-        clear the scoping). Returns the updated card record.
+        ``feature_id`` is required and must name an existing feature;
+        passing None raises ``ValueError`` (cards cannot be unscoped —
+        the only sanctioned NULL-clearing is the done-card cleanup in
+        :meth:`delete_feature`). Returns the updated card record.
         """
         self.get_card(card_id)  # existence check
-        if feature_id is not None:
-            self.get_feature(feature_id)  # existence check
+        if feature_id is None:
+            raise ValueError("A goal must have a feature parent; "
+                             "pass feature_id.")
+        self.get_feature(feature_id)  # existence check
         with self._board() as conn:
             conn.execute(
                 "UPDATE cards SET feature_id = ?, updated = ? WHERE id = ?",

@@ -121,8 +121,7 @@ TOOL_SPEC_CREATE = {
             "the scheduler immediately; backlog goals wait. Pass "
             "feature_id to make the goal a child of an existing "
             "feature — this is how you decompose a feature into goals. "
-            "Goals without a feature_id are plain board cards and are "
-            "always eligible for scheduling."
+            "feature_id is required: every goal belongs to a feature."
         ),
         "parameters": {
             "type": "object",
@@ -164,12 +163,12 @@ TOOL_SPEC_CREATE = {
                     "type": "string",
                     "description": (
                         "Make the new goal a child of this feature (the "
-                        "feature must exist). Use it to decompose a "
-                        "feature into goals in the same call."
+                        "feature must exist). Required: every goal "
+                        "belongs to a feature."
                     ),
                 },
             },
-            "required": ["title"],
+            "required": ["title", "feature_id"],
             "additionalProperties": False,
         },
     },

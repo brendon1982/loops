@@ -128,16 +128,21 @@ class CardsMixin:
         When ``position`` is None the card is appended to the end of the
         target column; otherwise it is inserted at the given position
         (midpoint between neighbours). The card's goal database is
-        created eagerly and its path recorded in ``goal_db``. When
-        ``feature_id`` is given the card is scoped to that feature (the
-        feature must exist).
+        created eagerly and its path recorded in ``goal_db``.
+
+        Every card is scoped to a feature: ``feature_id`` is required
+        and must name an existing feature. A missing or blank
+        ``feature_id`` raises ``ValueError``; an unknown id raises
+        ``FeatureNotFoundError``.
         """
         column = self._validate_column(column)
         title = (title or "").strip()
         if not title:
             raise ValueError("Card title must not be empty.")
-        if feature_id is not None:
-            self.get_feature(feature_id)  # existence check
+        if feature_id is None or not str(feature_id).strip():
+            raise ValueError("A goal must have a feature parent; "
+                             "pass feature_id.")
+        self.get_feature(feature_id)  # existence check
         card_id = uuid.uuid4().hex
         now = time.time()
         if position is None:
@@ -335,8 +340,9 @@ class CardsMixin:
 
         * ``cards`` — the todo cards (full card fields) each carrying
           ``feature_position``, ``feature_status``, and
-          ``feature_needs_attention`` (None for plain cards; None for
-          a feature-scoped card whose feature row is gone).
+          ``feature_needs_attention`` (None when the card's feature row
+          is gone — only possible for done cards kept after a feature
+          deletion, which are never in ``todo``).
         * ``blocked_ids`` — todo cards whose ``depends_on`` links are
           not all in ``done`` (same rule as :meth:`blocked_cards`).
         * ``queue_blocked`` — True when any feature is in

@@ -41,6 +41,12 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from log_exporter import LogExporter, format_run_id  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def read_jsonl(path: str) -> list[dict]:
     """Read a JSONL file into a list of dicts."""
     with open(path, encoding="utf-8") as handle:
@@ -55,7 +61,7 @@ class ExporterTestBase(BoardTemplateMixin, unittest.TestCase):
 
     def make_card(self, title: str = "goal", started_at: float = None) -> dict:
         """Create a card and optionally stamp its ``started_at``."""
-        card = self.store.create_card(title, column="todo")
+        card = self.store.create_card(title, column="todo", feature_id=_fid(self.store))
         if started_at is not None:
             with self.store._board() as conn:
                 conn.execute(

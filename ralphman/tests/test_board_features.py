@@ -154,24 +154,38 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
         with self.assertRaises(FeatureNotFoundError):
             self.store.create_card("Card", feature_id="nope")
 
-    def test_cards_default_to_unscoped(self):
-        card = self.store.create_card("Card")
-        self.assertIsNone(card["feature_id"])
+    def test_create_card_without_feature_id_raises(self):
+        with self.assertRaises(ValueError):
+            self.store.create_card("Card")
+        with self.assertRaises(ValueError):
+            self.store.create_card("Card", feature_id="")
+        with self.assertRaises(ValueError):
+            self.store.create_card("Card", feature_id="   ")
 
-    def test_set_card_feature_scopes_and_unscopes(self):
+    def test_set_card_feature_scopes(self):
         feature = self.store.create_feature("Flow")
-        card = self.store.create_card("Card")
+        card = self.store.create_card("Card",
+                                      feature_id=feature["id"])
         scoped = self.store.set_card_feature(card["id"], feature["id"])
         self.assertEqual(scoped["feature_id"], feature["id"])
-        unscoped = self.store.set_card_feature(card["id"], None)
-        self.assertIsNone(unscoped["feature_id"])
+
+    def test_set_card_feature_none_raises(self):
+        """Unscoping is gone: a card cannot lose its feature parent."""
+        feature = self.store.create_feature("Flow")
+        card = self.store.create_card("Card", feature_id=feature["id"])
+        with self.assertRaises(ValueError):
+            self.store.set_card_feature(card["id"], None)
+        # The card keeps its scoping after the refused call.
+        self.assertEqual(self.store.get_card(card["id"])["feature_id"],
+                         feature["id"])
 
     def test_set_card_feature_unknown_ids_raise(self):
-        card = self.store.create_card("Card")
+        feature = self.store.create_feature("Flow")
+        card = self.store.create_card("Card", feature_id=feature["id"])
         with self.assertRaises(FeatureNotFoundError):
             self.store.set_card_feature(card["id"], "nope")
         with self.assertRaises(CardNotFoundError):
-            self.store.set_card_feature("nope", None)
+            self.store.set_card_feature("nope", feature["id"])
 
     def test_cards_for_feature_is_in_board_order(self):
         feature = self.store.create_feature("Flow")
@@ -179,7 +193,9 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
                                    feature_id=feature["id"])
         b = self.store.create_card("B", column="backlog", position=1.0,
                                    feature_id=feature["id"])
-        other = self.store.create_card("Other")
+        other_feature = self.store.create_feature("Other")
+        other = self.store.create_card("Other",
+                                       feature_id=other_feature["id"])
         cards = self.store.cards_for_feature(feature["id"])
         self.assertEqual([c["id"] for c in cards], [b["id"], a["id"]])
         self.assertNotIn(other["id"], [c["id"] for c in cards])
@@ -195,7 +211,8 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
         self.store.create_card("B", column="todo", feature_id=feature["id"])
         done = self.store.create_card("C", column="done",
                                       feature_id=feature["id"])
-        self.store.create_card("D")  # unscoped: not counted
+        other_feature = self.store.create_feature("Other")
+        self.store.create_card("D", feature_id=other_feature["id"])
         rollup = self.store.feature_rollup(feature["id"])
         self.assertEqual(rollup["backlog"], 0)
         self.assertEqual(rollup["todo"], 2)

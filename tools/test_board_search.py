@@ -28,6 +28,12 @@ from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class SearchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
@@ -62,27 +68,27 @@ class SearchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.T
 
 class BoardSearchMatchTests(SearchToolTestCase):
     def test_matches_card_title(self):
-        card = self.store.create_card("Alpha scheduler")
+        card = self.store.create_card("Alpha scheduler", feature_id=_fid(self.store))
         result = board_search(self.store, "scheduler")
         self.assertIn("1 goal(s)", result)
         self.assertIn(card["id"], result)
         self.assertIn("source=card", result)
 
     def test_matches_card_description(self):
-        card = self.store.create_card("Alpha", description="wibbly wobble")
+        card = self.store.create_card("Alpha", description="wibbly wobble", feature_id=_fid(self.store))
         result = board_search(self.store, "wibbly")
         self.assertIn("1 goal(s)", result)
         self.assertIn(card["id"], result)
 
     def test_matches_goal_text(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.write_goal(card, "Alpha goal", "the deployment pipeline")
         result = board_search(self.store, "deployment")
         self.assertIn("1 goal(s)", result)
         self.assertIn("source=goal", result)
 
     def test_card_and_goal_match_lists_both_sources(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.write_goal(card, "Alpha", "alpha again")
         result = board_search(self.store, "alpha")
         self.assertIn("1 goal(s)", result)
@@ -90,27 +96,27 @@ class BoardSearchMatchTests(SearchToolTestCase):
 
     def test_snippet_shows_match_context(self):
         self.store.create_card(
-            "Alpha", description="the quick brown fox jumps")
+            "Alpha", description="the quick brown fox jumps", feature_id=_fid(self.store))
         result = board_search(self.store, "fox")
         self.assertIn("[fox]", result)
 
     def test_phrase_query(self):
-        self.store.create_card("Alpha", description="the quick brown fox")
-        self.store.create_card("Beta", description="the quick brown dog")
+        self.store.create_card("Alpha", description="the quick brown fox", feature_id=_fid(self.store))
+        self.store.create_card("Beta", description="the quick brown dog", feature_id=_fid(self.store))
         result = board_search(self.store, '"quick brown fox"')
         self.assertIn("1 goal(s)", result)
         self.assertIn("Alpha", result)
 
     def test_prefix_query(self):
-        self.store.create_card("Alpha", description="scheduler internals")
+        self.store.create_card("Alpha", description="scheduler internals", feature_id=_fid(self.store))
         result = board_search(self.store, "sched*")
         self.assertIn("1 goal(s)", result)
 
     def test_ranking_orders_best_match_first(self):
         # Beta mentions the term once; Alpha mentions it three times.
-        self.store.create_card("Beta", description="zebra")
+        self.store.create_card("Beta", description="zebra", feature_id=_fid(self.store))
         self.store.create_card(
-            "Alpha", description="zebra zebra zebra")
+            "Alpha", description="zebra zebra zebra", feature_id=_fid(self.store))
         result = board_search(self.store, "zebra")
         lines = [l for l in result.splitlines() if l.startswith("  - id=")]
         self.assertEqual(len(lines), 2)
@@ -119,8 +125,8 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("Beta", lines[1])
 
     def test_column_filter(self):
-        a = self.store.create_card("Alpha", column="backlog")
-        b = self.store.create_card("Beta", column="todo")
+        a = self.store.create_card("Alpha", column="backlog", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", column="todo", feature_id=_fid(self.store))
         result = board_search(self.store, "Alpha OR Beta")
         self.assertIn("2 goal(s)", result)
         result = board_search(self.store, "Alpha OR Beta", column="todo")
@@ -129,7 +135,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertNotIn(a["id"], result)
 
     def test_empty_result(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = board_search(self.store, "nonexistentterm")
         self.assertIn("0 goal(s)", result)
         self.assertIn("(no matches)", result)
@@ -137,7 +143,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
     # -- comment and pipeline sources ----------------------------------------
 
     def test_matches_comment_text(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "the review failed")
         result = board_search(self.store, "review")
         self.assertIn("1 goal(s)", result)
@@ -146,7 +152,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("column=", result)  # comments belong to cards
 
     def test_comment_match_lists_source_alongside_card(self):
-        card = self.store.create_card("Alpha", description="alpha card")
+        card = self.store.create_card("Alpha", description="alpha card", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "alpha note")
         result = board_search(self.store, "alpha")
         self.assertIn("1 goal(s)", result)
@@ -196,7 +202,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("invalid column", result)
 
     def test_invalid_match_syntax_is_error_string(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         # A dangling AND is invalid FTS5 syntax.
         result = board_search(self.store, "alpha AND")
         self.assertTrue(result.startswith("error:"))
@@ -212,7 +218,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
 class BoardSearchLimitTests(SearchToolTestCase):
     def _seed_cards(self, count):
         for i in range(count):
-            self.store.create_card("Card %03d widget" % i)
+            self.store.create_card("Card %03d widget" % i, feature_id=_fid(self.store))
 
     def test_default_limit_constant_is_pinned(self):
         # Change-detector: the shipped default constant is what
@@ -240,14 +246,14 @@ class BoardSearchLimitTests(SearchToolTestCase):
 
 class BoardSearchDispatchTests(SearchToolTestCase):
     def test_dispatchable_through_chat_registry(self):
-        self.store.create_card("Alpha scheduler")
+        self.store.create_card("Alpha scheduler", feature_id=_fid(self.store))
         outcome = self.dispatch("board_search", {"query": "scheduler"})
         self.assertFalse(outcome.result.startswith("error:"))
         self.assertIn("Alpha", outcome.result)
         self.assertEqual(outcome.metadata["tool"], "board_search")
 
     def test_dispatch_with_column_filter(self):
-        self.store.create_card("Alpha", column="todo")
+        self.store.create_card("Alpha", column="todo", feature_id=_fid(self.store))
         outcome = self.dispatch("board_search",
                                 {"query": "alpha", "column": "todo"})
         self.assertFalse(outcome.result.startswith("error:"))
@@ -280,7 +286,7 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
 
     def _seed_cards(self, count):
         for i in range(count):
-            self.store.create_card("Card %03d widget" % i)
+            self.store.create_card("Card %03d widget" % i, feature_id=_fid(self.store))
 
     def test_injected_search_limit_truncates(self):
         self._seed_cards(5)

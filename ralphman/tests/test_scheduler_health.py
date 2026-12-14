@@ -47,6 +47,12 @@ from ralphman.health.report import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class _RecordingBus:
     """A bus stand-in that records publishes without dispatching."""
 
@@ -86,7 +92,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
                          health_bus=bus)
 
     def test_heartbeat_on_a_loop_pass_carries_the_expected_keys(self):
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         bus = _RecordingBus()
         scheduler = self._scheduler(None, bus=bus)
         # The runner stops the scheduler after the first card ran.
@@ -113,7 +119,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         # card itself stays in ``wip`` (the thread-death crash guard
         # does not fire on a raising pass — see the stamp test below).
         # This test pins that contract.
-        card = self.store.create_card("one", column="todo")
+        card = self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         card_id = card["id"]
         bus = _RecordingBus()
         scheduler = self._scheduler(None, bus=bus)
@@ -154,7 +160,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         # The counterpart guard: a ``BaseException`` escaping the loop
         # kills the thread, and the crash guard stamps the in-flight
         # card with the real error before re-raising.
-        card = self.store.create_card("one", column="todo")
+        card = self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         card_id = card["id"]
         bus = _RecordingBus()
         scheduler = self._scheduler(None, bus=bus)
@@ -187,7 +193,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         # the lifecycle apply clears the marker, so the heartbeat
         # publishes ``current_card_id: None`` — the in-flight card is
         # only observable on a degraded (raising) pass.
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         bus = _RecordingBus()
         scheduler = self._scheduler(None, bus=bus)
         scheduler.loop_runner = _StopAfterFirstCard(scheduler)
@@ -197,7 +203,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         self.assertIsNone(bus.reports[0].data["current_card_id"])
 
     def test_degraded_publish_carries_the_error_detail(self):
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         bus = _RecordingBus()
         scheduler = self._scheduler(None, bus=bus)
 
@@ -239,7 +245,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         self.assertIn("loop exploded", report.data["error"])
 
     def test_no_bus_means_no_publishing(self):
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         scheduler = self._scheduler(None)
 
         def runner(card, cancel_event):
@@ -254,7 +260,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
             def publish(self, report):
                 raise RuntimeError("bus down")
 
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         scheduler = self._scheduler(None, bus=_BrokenBus())
         runner = _StopAfterFirstCard(scheduler)
         scheduler.loop_runner = runner
@@ -262,7 +268,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         self.assertEqual(len(runner.calls), 1)
 
     def test_health_data_reads_are_side_effect_free(self):
-        self.store.create_card("one", column="todo")
+        self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         scheduler = self._scheduler(None)
         data = scheduler_health_data(scheduler)
         self.assertEqual(data, {

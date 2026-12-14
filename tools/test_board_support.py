@@ -15,6 +15,12 @@ from tools.board_support import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class ResolveBoardPathTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -61,7 +67,7 @@ class GetBoardStoreTests(unittest.TestCase):
         self.assertNotIsInstance(store, str)
         self.assertEqual(store.board_path, os.path.normpath(board_path))
         # The store is functional: create a card and read it back.
-        card = store.create_card("Test card", "desc")
+        card = store.create_card("Test card", "desc", feature_id=_fid(store))
         self.assertEqual(card["title"], "Test card")
         self.assertEqual(store.get_card(card["id"])["title"], "Test card")
 

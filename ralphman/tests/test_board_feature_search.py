@@ -34,6 +34,12 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from board import BoardStore  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     """Feature FTS rows and pipeline (errors/proposals) indexing."""
 
@@ -101,11 +107,13 @@ class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.store.refresh_feature_search("nope")  # must not raise
 
     def test_rebuild_search_index_includes_features(self):
+        # Three feature rows: "Alpha", the card's parent feature (every
+        # card is feature-scoped), and the card itself.
         feature = self.store.create_feature("Alpha", description="a")
-        self.store.create_card("Beta")
+        self.store.create_card("Beta", feature_id=_fid(self.store))
         count = self.store.rebuild_search_index()
-        self.assertEqual(count, 2)
-        self.assertEqual(len(self._index_rows()), 2)
+        self.assertEqual(count, 3)
+        self.assertEqual(len(self._index_rows()), 3)
         self.assertIn((feature["id"], "feature"), self._match("alpha"))
 
     def test_bootstrap_rebuilds_empty_index_with_existing_features(self):

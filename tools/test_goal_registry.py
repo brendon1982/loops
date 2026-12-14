@@ -27,6 +27,12 @@ from tools.goal_tools_helpers import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class SpecTextTests(unittest.TestCase):
     """The renamed specs use goal vocabulary and never mention databases."""
 
@@ -72,12 +78,16 @@ class RegistryDispatchTests(GoalToolTestCase):
     """The tools are dispatchable through execute_tool()."""
 
     def test_all_six_dispatch_through_chat_registry(self):
-        outcome = self.dispatch("goal_create", {"title": "Dispatched"})
+        # goal_create requires a feature parent; dispatch with one.
+        feature = self.store.create_feature("Dispatch")
+        outcome = self.dispatch("goal_create",
+                                {"title": "Dispatched",
+                                 "feature_id": feature["id"]})
         self.assertIn("created goal:", outcome.result)
         goal_id = self.store.list_cards()[0]["id"]
         # goal_stop is dispatched with a wip card that is the fake
         # scheduler's current card, so the happy path is exercised.
-        wip_goal = self.store.create_card("Running")
+        wip_goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(wip_goal["id"], "todo", reason="scheduler")
         self.store.move_card(wip_goal["id"], "wip", reason="scheduler")
         # The dispatch table calls goal_stop without a scheduler, so the

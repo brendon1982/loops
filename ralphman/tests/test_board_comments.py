@@ -34,13 +34,19 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from board import CardNotFoundError  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
     # The shared harness (db_template.BoardTemplateMixin) builds one
     # pre-migrated template per class and copies it per test; setUp
     # provides self.tmpdir / self.board_path / self.store.
 
     def test_add_comment_records_the_annotation(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         comment = self.store.add_comment(card["id"], "user", "decided X")
         self.assertEqual(comment["card_id"], card["id"])
         self.assertEqual(comment["author"], "user")
@@ -49,12 +55,12 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
         self.assertGreater(comment["id"], 0)
 
     def test_add_comment_empty_author_defaults_to_assistant(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         comment = self.store.add_comment(card["id"], "", "note")
         self.assertEqual(comment["author"], "assistant")
 
     def test_add_comment_empty_text_raises(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         with self.assertRaises(ValueError):
             self.store.add_comment(card["id"], "user", "   ")
 
@@ -63,7 +69,7 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
             self.store.add_comment("nope", "user", "note")
 
     def test_comments_for_card_is_oldest_first(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "first")
         self.store.add_comment(card["id"], "assistant", "second")
         self.store.add_comment(card["id"], "user", "third")
@@ -74,12 +80,12 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
                          sorted(c["id"] for c in comments))
 
     def test_comments_for_card_is_empty_for_uncommented_card(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.assertEqual(self.store.comments_for_card(card["id"]), [])
 
     def test_comments_are_scoped_to_their_card(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_comment(a["id"], "user", "on alpha")
         self.store.add_comment(b["id"], "user", "on beta")
         self.assertEqual(
@@ -87,14 +93,14 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
             ["on alpha"])
 
     def test_send_to_loop_defaults_on(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         comment = self.store.add_comment(card["id"], "user", "note")
         self.assertEqual(comment["send_to_loop"], 1)
         listed = self.store.comments_for_card(card["id"])
         self.assertEqual(listed[0]["send_to_loop"], 1)
 
     def test_set_comment_send_to_loop_flips_the_flag(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         comment = self.store.add_comment(card["id"], "user", "note")
         updated = self.store.set_comment_send_to_loop(comment["id"], False)
         self.assertEqual(updated["send_to_loop"], 0)
@@ -111,7 +117,7 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
             self.store.set_comment_send_to_loop(999999, False)
 
     def test_delete_card_removes_its_comment_rows(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "note")
         self.store.delete_card(card["id"])
         conn = inspect_connect(self.board_path)

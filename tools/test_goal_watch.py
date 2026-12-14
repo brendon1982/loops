@@ -34,6 +34,12 @@ from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
@@ -79,7 +85,7 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
 
 class GoalWatchRegistrationTests(WatchToolTestCase):
     def test_registration_returns_immediately_with_subscription_id(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_watch(self.store, goal_id=goal["id"],
                             chat_id="chat-1")
         self.assertFalse(result.startswith("error:"))
@@ -87,7 +93,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         self.assertIn("you will be notified", result)
 
     def test_pending_row_has_right_chat_target_condition(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], until="done",
                    chat_id="chat-7")
         rows = self.subscriptions()
@@ -103,7 +109,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         self.assertIsNone(row["fired_at"])
 
     def test_default_condition_is_any(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         rows = self.subscriptions()
         self.assertEqual(rows[0]["condition"], "any")
@@ -127,7 +133,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
     def test_multiple_registrations_allowed(self):
         # Dedup happens at fire time, not registration:
         # duplicate registrations are allowed.
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         rows = self.subscriptions()
@@ -138,7 +144,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         # Durability replaces the old blocking wait: the subscription
         # is a row in board.db, readable by a fresh store.
         from tools.board_support import get_board_store
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         fresh = get_board_store(self.board_path, self.workspace)
         rows = self.subscriptions()
@@ -154,7 +160,7 @@ class GoalWatchErrorTests(WatchToolTestCase):
         self.assertEqual(self.subscriptions(), [])
 
     def test_missing_chat_id_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_watch(self.store, goal_id=goal["id"])
         self.assertTrue(result.startswith("error:"))
         self.assertIn("chat_id", result)
@@ -166,7 +172,7 @@ class GoalWatchErrorTests(WatchToolTestCase):
         self.assertEqual(self.subscriptions(), [])
 
     def test_invalid_until_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_watch(self.store, goal_id=goal["id"], until="wip",
                             chat_id="chat-1")
         self.assertTrue(result.startswith("error:"))
@@ -178,7 +184,7 @@ class GoalWatchExpiryTests(WatchToolTestCase):
     def test_deleting_the_goal_expires_pending_subscriptions(self):
         # Lazy evaluation: deletion needs no hook —
         # the fire-time helper marks the pending subscription expired.
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         self.store.delete_card(goal["id"])
         expired = expire_pending_for(self.store, "goal", goal["id"])
@@ -188,7 +194,7 @@ class GoalWatchExpiryTests(WatchToolTestCase):
         self.assertIsNone(rows[0]["fired_at"])
 
     def test_expiry_is_idempotent_and_never_fires(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         self.store.delete_card(goal["id"])
         self.assertEqual(expire_pending_for(self.store, "goal",
@@ -198,7 +204,7 @@ class GoalWatchExpiryTests(WatchToolTestCase):
                                             goal["id"]), 0)
 
     def test_existing_goal_is_not_expired(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         self.assertEqual(expire_pending_for(self.store, "goal",
                                             goal["id"]), 0)
@@ -238,7 +244,7 @@ class SharedContractTests(WatchToolTestCase):
         self.assertIn("invalid condition", error)
 
     def test_goal_condition_vocabulary_rejects_feature_conditions(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         _, error = register_subscription(
             self.store, "chat-1", "goal", goal["id"], "complete")
         self.assertIsNotNone(error)
@@ -262,7 +268,7 @@ class SharedContractTests(WatchToolTestCase):
 
 class GoalWatchDispatchTests(WatchToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_watch", {"goal_id": goal["id"]})
         self.assertFalse(outcome.result.startswith("error:"))
         self.assertIn("subscription #1 created", outcome.result)
@@ -273,14 +279,14 @@ class GoalWatchDispatchTests(WatchToolTestCase):
         self.assertEqual(rows[0]["target_id"], goal["id"])
 
     def test_dispatch_forwards_until(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_watch", {
             "goal_id": goal["id"], "until": "failed"})
         self.assertIn("subscription #1 created", outcome.result)
         self.assertEqual(self.subscriptions()[0]["condition"], "failed")
 
     def test_dispatch_without_chat_id_is_error(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         kwargs = dict(workspace=self.workspace, shell=self.shell,
                       shell_kind=self.kind, timeout=30, max_output=8000,
                       board_path=self.board_path)

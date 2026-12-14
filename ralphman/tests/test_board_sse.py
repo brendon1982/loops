@@ -167,7 +167,10 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         return False
 
     def _create_card(self, title="Card"):
-        return board_api.create_board_card(title)
+        # Cards must be scoped to a feature; create a fresh one each
+        # time so the card is always eligible for the board APIs.
+        feature = board_api.create_feature("Feature %s" % title)
+        return board_api.create_board_card(title, feature_id=feature["id"])
 
     def _write_goal_event(self, card, kind="step", payload=None):
         conn = inspect_connect(card["goal_db"])

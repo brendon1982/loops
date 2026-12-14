@@ -33,6 +33,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 from tools.test_db import journal_mode_of as _journal_mode  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class _BoardTemplateConsumer(BoardTemplateMixin, unittest.TestCase):
     """Plain consumer: the mixin's default setUp/tearDown behaviour."""
 
@@ -98,7 +104,7 @@ class BoardTemplateMixinTest(unittest.TestCase):
         first = self._consumer()
         first.setUp()
         try:
-            first.store.create_card("This test's card")
+            first.store.create_card("This test's card", feature_id=_fid(first.store))
             other = self._consumer()
             other.setUp()
             try:
@@ -123,7 +129,7 @@ class BoardTemplateMixinTest(unittest.TestCase):
         consumer = self._consumer()
         consumer.setUp()
         try:
-            consumer.store.create_card("Write on the copy only")
+            consumer.store.create_card("Write on the copy only", feature_id=_fid(consumer.store))
             # The template file itself must be untouched (no cards
             # written through the copy).
             from board import BoardStore
@@ -290,7 +296,7 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
                                       data_dir=os.path.join(self.tmpdir, "data"),
                                       journal_mode="OFF",
                                       template_path=self.template_path)
-        card = paths.board_store.create_card("Via the API")
+        card = paths.board_store.create_card("Via the API", feature_id=_fid(paths.board_store))
         self.assertEqual(paths.board_store.get_card(card["id"])["title"],
                          "Via the API")
 

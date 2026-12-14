@@ -34,14 +34,20 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from board import CardNotFoundError  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
     # The shared harness (db_template.BoardTemplateMixin) builds one
     # pre-migrated template per class and copies it per test; setUp
     # provides self.tmpdir / self.board_path / self.store.
 
     def test_add_link_records_the_relation(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         links = self.store.add_link(a["id"], b["id"], "depends_on")
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0]["from_id"], a["id"])
@@ -50,8 +56,8 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(links[0]["direction"], "out")
 
     def test_links_for_card_shows_both_directions(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "blocks")
         self.store.add_link(b["id"], a["id"], "related_to")
         a_links = self.store.links_for_card(a["id"])
@@ -63,78 +69,78 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(directions, {"blocks": "in", "related_to": "out"})
 
     def test_links_for_card_is_empty_for_unlinked_card(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.assertEqual(self.store.links_for_card(card["id"]), [])
 
     def test_add_link_duplicate_is_idempotent(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         links = self.store.add_link(a["id"], b["id"], "depends_on")
         self.assertEqual(len(links), 1)
 
     def test_add_link_same_pair_different_kind_is_allowed(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         links = self.store.add_link(a["id"], b["id"], "blocks")
         self.assertEqual(len(links), 2)
 
     def test_add_link_invalid_kind_raises(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         with self.assertRaises(ValueError):
             self.store.add_link(a["id"], b["id"], "nope")
 
     def test_add_link_unknown_card_raises(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         with self.assertRaises(CardNotFoundError):
             self.store.add_link(a["id"], "nope", "depends_on")
         with self.assertRaises(CardNotFoundError):
             self.store.add_link("nope", a["id"], "depends_on")
 
     def test_add_self_link_raises_for_every_kind(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         for kind in ("depends_on", "related_to", "blocks"):
             with self.assertRaises(ValueError):
                 self.store.add_link(a["id"], a["id"], kind)
 
     def test_add_depends_on_link_creating_two_card_cycle_raises(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         with self.assertRaises(ValueError) as ctx:
             self.store.add_link(b["id"], a["id"], "depends_on")
         self.assertIn("cycle", str(ctx.exception))
 
     def test_add_blocks_link_creating_two_card_cycle_raises(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "blocks")
         with self.assertRaises(ValueError):
             self.store.add_link(b["id"], a["id"], "blocks")
 
     def test_add_link_creating_three_card_cycle_raises(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
-        c = self.store.create_card("Gamma")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], c["id"], "depends_on")
         with self.assertRaises(ValueError):
             self.store.add_link(c["id"], a["id"], "depends_on")
 
     def test_cycle_detection_spans_depends_on_and_blocks(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
-        c = self.store.create_card("Gamma")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], c["id"], "blocks")
         with self.assertRaises(ValueError):
             self.store.add_link(c["id"], a["id"], "blocks")
 
     def test_related_to_links_are_exempt_from_cycle_detection(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "related_to")
         # Symmetric related_to in both directions is fine.
         links = self.store.add_link(b["id"], a["id"], "related_to")
@@ -144,9 +150,9 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         # related_to edges are never traversed: a -> b (depends_on),
         # b <-> c (related_to); c -> a (depends_on) is NOT a cycle.
         # (The result list is a's links: the new edge shows on c.)
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
-        c = self.store.create_card("Gamma")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], c["id"], "related_to")
         self.store.add_link(c["id"], a["id"], "depends_on")
@@ -154,25 +160,25 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(len(self.store.links_for_card(a["id"])), 2)
 
     def test_remove_link_by_pair(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(a["id"], b["id"], "blocks")
         links = self.store.remove_link(a["id"], b["id"], kind="depends_on")
         self.assertEqual([l["kind"] for l in links], ["blocks"])
 
     def test_remove_link_without_kind_removes_all_kinds_either_direction(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], a["id"], "related_to")
         links = self.store.remove_link(a["id"], b["id"])
         self.assertEqual(links, [])
 
     def test_remove_link_without_target_removes_all_of_kind_either_direction(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
-        c = self.store.create_card("Gamma")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(c["id"], a["id"], "depends_on")
         self.store.add_link(a["id"], b["id"], "blocks")
@@ -188,22 +194,22 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(b_links[0]["direction"], "in")
 
     def test_remove_link_without_kind_or_target_removes_everything(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], a["id"], "related_to")
         links = self.store.remove_link(a["id"])
         self.assertEqual(links, [])
 
     def test_remove_link_unknown_link_is_a_noop(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         links = self.store.remove_link(a["id"], b["id"], kind="depends_on")
         self.assertEqual(links, [])
 
     def test_remove_link_invalid_kind_raises(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         with self.assertRaises(ValueError):
             self.store.remove_link(a["id"], b["id"], kind="nope")
 
@@ -212,8 +218,8 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
             self.store.remove_link("nope", kind="depends_on")
 
     def test_delete_card_removes_its_link_rows(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], a["id"], "related_to")
         self.store.delete_card(a["id"])
@@ -229,8 +235,8 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         # Link rows outlive cards: deleting the target leaves the row
         # (the tool resolves it to "(deleted)"), but deleting the source
         # card removes the row.
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.delete_card(b["id"])
         # Deleting the target removes the link row with it (the store

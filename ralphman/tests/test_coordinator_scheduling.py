@@ -44,7 +44,10 @@ class EligibilityTest(CoordinatorTestBase):
         other = self.make_feature(title="other")
         other_card = self.make_card(other["id"])
         self.assertFalse(self.coordinator.card_eligible(other_card))
-        self.assertTrue(self.coordinator.card_eligible(
+        # Every card is feature-scoped (the store requires a feature
+        # parent), so the whole-queue block covers every card — there
+        # is no unscoped card that stays eligible.
+        self.assertFalse(self.coordinator.card_eligible(
             self.make_card(title="plain")))
 
     def test_reviewing_feature_blocks_the_whole_queue(self):
@@ -64,8 +67,10 @@ class EligibilityTest(CoordinatorTestBase):
         other = self.make_feature(title="other")
         self.assertFalse(self.coordinator.card_eligible(
             self.make_card(other["id"])))
-        # Plain cards keep today's behaviour: always eligible.
-        self.assertTrue(self.coordinator.card_eligible(
+        # Every card is feature-scoped (the store requires a feature
+        # parent), so the flag blocks every card — there is no
+        # unscoped card that stays eligible.
+        self.assertFalse(self.coordinator.card_eligible(
             self.make_card(title="plain")))
 
     def test_halt_lifts_when_flag_clears(self):
@@ -95,9 +100,14 @@ class EligibilityTest(CoordinatorTestBase):
         plain = self.make_card(title="plain")
         self.assertLess(self.coordinator.feature_order_key(old_card),
                         self.coordinator.feature_order_key(new_card))
-        # Plain cards sort among themselves by their own position.
+        # Every card is feature-scoped (the store requires a feature
+        # parent), so the key is always (feature_position, card
+        # position, card id) — the plain card sorts by its own
+        # feature's position, not a 0.0 sentinel.
+        plain_feature = self.store.get_feature(plain["feature_id"])
         self.assertEqual(self.coordinator.feature_order_key(plain),
-                         (0.0, plain["position"], plain["id"]))
+                         (plain_feature["position"], plain["position"],
+                          plain["id"]))
 
     def test_scheduler_picks_older_feature_first(self):
         old = self.make_feature(title="old", position=1.0)

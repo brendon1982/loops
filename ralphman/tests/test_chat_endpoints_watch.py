@@ -32,6 +32,12 @@ from board import BoardStore  # noqa: E402
 from tools import watch_support  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def _watch_call(call_id, name="goal_watch", arguments=None):
     """One parked watch tool call (the engine's parking shape)."""
     return {
@@ -79,7 +85,7 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
 
     def _subscribe(self, chat_id, target_id=None, condition="done"):
         # The subscription requires the watched target to exist.
-        card = self.board.create_card("Watched goal")
+        card = self.board.create_card("Watched goal", feature_id=_fid(self.board))
         target_id = target_id or card["id"]
         sub_id, error = watch_support.register_subscription(
             self.board, chat_id, "goal", target_id, condition)

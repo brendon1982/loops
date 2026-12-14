@@ -23,6 +23,12 @@ from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class TagToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
 
@@ -45,13 +51,13 @@ class TagToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Test
 
 class GoalTagListTests(TagToolTestCase):
     def test_listing_untagged_goal(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_tag(self.store, goal_id=goal["id"])
         self.assertIn("no tags", result)
         self.assertIn(goal["id"], result)
 
     def test_listing_shows_current_tags(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(goal["id"], ["urgent", "bug"])
         result = goal_tag(self.store, goal_id=goal["id"])
         self.assertIn("bug, urgent", result)
@@ -59,13 +65,13 @@ class GoalTagListTests(TagToolTestCase):
 
 class GoalTagAddTests(TagToolTestCase):
     def test_add_single_tag(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_tag(self.store, goal_id=goal["id"], add="urgent")
         self.assertIn("urgent", result)
         self.assertEqual(self.store.tags_for_card(goal["id"]), ["urgent"])
 
     def test_add_comma_separated_tags(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_tag(self.store, goal_id=goal["id"],
                           add="urgent, bug , nice-to-have")
         self.assertIn("bug", result)
@@ -74,13 +80,13 @@ class GoalTagAddTests(TagToolTestCase):
                          ["bug", "nice-to-have", "urgent"])
 
     def test_add_normalises_names(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_tag(self.store, goal_id=goal["id"], add="  URGENT ")
         self.assertIn("urgent", result)
         self.assertNotIn("URGENT", result)
 
     def test_add_is_idempotent(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_tag(self.store, goal_id=goal["id"], add="urgent")
         result = goal_tag(self.store, goal_id=goal["id"], add="urgent")
         self.assertEqual(result, "goal %s tags: urgent" % goal["id"])
@@ -88,14 +94,14 @@ class GoalTagAddTests(TagToolTestCase):
 
 class GoalTagRemoveTests(TagToolTestCase):
     def test_remove_tag(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(goal["id"], ["urgent", "bug"])
         result = goal_tag(self.store, goal_id=goal["id"], remove="urgent")
         self.assertIn("bug", result)
         self.assertNotIn("urgent", result)
 
     def test_remove_comma_separated_tags(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(goal["id"], ["urgent", "bug", "nice"])
         result = goal_tag(self.store, goal_id=goal["id"],
                           remove="urgent, bug")
@@ -103,13 +109,13 @@ class GoalTagRemoveTests(TagToolTestCase):
         self.assertNotIn("urgent", result)
 
     def test_remove_leaves_no_tags(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(goal["id"], ["urgent"])
         result = goal_tag(self.store, goal_id=goal["id"], remove="urgent")
         self.assertIn("no tags", result)
 
     def test_remove_unknown_tag_is_a_noop(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(goal["id"], ["urgent"])
         result = goal_tag(self.store, goal_id=goal["id"], remove="nope")
         self.assertIn("urgent", result)
@@ -125,7 +131,7 @@ class GoalTagErrorTests(TagToolTestCase):
         self.assertTrue(result.startswith("error:"))
 
     def test_add_and_remove_apply_in_order(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_tag(self.store, goal_id=goal["id"],
                           add="urgent, bug", remove="bug")
         self.assertIn("urgent", result)
@@ -134,7 +140,7 @@ class GoalTagErrorTests(TagToolTestCase):
 
 class GoalTagDispatchTests(TagToolTestCase):
     def test_dispatch_through_chat_registry(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_tag",
                                 {"goal_id": goal["id"], "add": "urgent"})
         self.assertFalse(outcome.result.startswith("error:"))
@@ -142,7 +148,7 @@ class GoalTagDispatchTests(TagToolTestCase):
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
 
     def test_dispatch_listing(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         outcome = self.dispatch("goal_tag", {"goal_id": goal["id"]})
         self.assertIn("no tags", outcome.result)
 
@@ -167,29 +173,29 @@ class GoalTagDispatchTests(TagToolTestCase):
 
 class GoalListTagFilterTests(TagToolTestCase):
     def test_tag_filter_limits_the_listing(self):
-        a = self.store.create_card("Alpha")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_tags(a["id"], ["urgent"])
         result = goal_list(self.store, tag="urgent")
         self.assertIn(a["id"], result)
         self.assertNotIn(b["id"], result)
 
     def test_tag_filter_normalises_the_name(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(a["id"], ["urgent"])
         result = goal_list(self.store, tag=" URGENT ")
         self.assertIn(a["id"], result)
 
     def test_tag_filter_with_unknown_tag_is_empty(self):
-        self.store.create_card("Alpha")
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_list(self.store, tag="nope")
         self.assertNotIn("Alpha", result)
         for column in ("backlog", "todo", "wip", "done", "failed"):
             self.assertIn("%s (0):" % column, result)
 
     def test_tag_filter_combines_with_column(self):
-        a = self.store.create_card("Alpha", column="todo")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", column="todo", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_tags(a["id"], ["urgent"])
         self.store.add_tags(b["id"], ["urgent"])
         result = goal_list(self.store, column="todo", tag="urgent")
@@ -197,7 +203,7 @@ class GoalListTagFilterTests(TagToolTestCase):
         self.assertNotIn(b["id"], result)
 
     def test_tag_filter_dispatches_through_registry(self):
-        a = self.store.create_card("Alpha")
+        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_tags(a["id"], ["urgent"])
         outcome = self.dispatch("goal_list", {"tag": "urgent"})
         self.assertIn(a["id"], outcome.result)

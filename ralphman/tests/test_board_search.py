@@ -35,6 +35,12 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from board import BoardStore  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     # The shared harness (db_template.BoardTemplateMixin) builds one
     # pre-migrated template per class and copies it per test; setUp
@@ -71,7 +77,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
             conn.close()
 
     def test_create_card_indexes_card_row(self):
-        card = self.store.create_card("Alpha", description="about alpha")
+        card = self.store.create_card("Alpha", description="about alpha", feature_id=_fid(self.store))
         rows = self._index_rows(card["id"])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][1], "card")
@@ -79,12 +85,12 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("about alpha", rows[0][2])
 
     def test_create_card_without_description_indexes_title_only(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         rows = self._index_rows(card["id"])
         self.assertEqual([(r[1], r[2]) for r in rows], [("card", "Alpha")])
 
     def test_update_card_refreshes_index(self):
-        card = self.store.create_card("Alpha", description="old text")
+        card = self.store.create_card("Alpha", description="old text", feature_id=_fid(self.store))
         self.store.update_card(card["id"], title="Beta",
                                description="new text")
         rows = self._index_rows(card["id"])
@@ -95,12 +101,12 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertNotIn("old text", rows[0][2])
 
     def test_delete_card_unindexes(self):
-        card = self.store.create_card("Alpha", description="gone soon")
+        card = self.store.create_card("Alpha", description="gone soon", feature_id=_fid(self.store))
         self.store.delete_card(card["id"])
         self.assertEqual(self._index_rows(card["id"]), [])
 
     def test_goal_row_is_indexed_after_refresh(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self._write_goal_row(card, "Alpha goal", "the goal body")
         self.store.refresh_card_search(card["id"])
         rows = self._index_rows(card["id"])
@@ -110,7 +116,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("the goal body", goal_row[2])
 
     def test_refresh_replaces_stale_goal_row(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self._write_goal_row(card, "old title", "old body")
         self.store.refresh_card_search(card["id"])
         self._write_goal_row(card, "new title", "new body")
@@ -127,7 +133,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     # -- comment indexing ----------------------------------------------------
 
     def test_add_comment_indexes_comment_row(self):
-        card = self.store.create_card("Alpha", description="about alpha")
+        card = self.store.create_card("Alpha", description="about alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "the review failed")
         rows = self._index_rows(card["id"])
         self.assertEqual([r[1] for r in rows], ["card", "comment"])
@@ -135,7 +141,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("the review failed", comment_row[2])
 
     def test_comments_are_found_by_fts_match(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "wibbly context")
         conn = inspect_connect(self.board_path, row_factory=False)
         try:
@@ -147,7 +153,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(hits, [(card["id"], "comment")])
 
     def test_add_comment_joins_all_comment_texts(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "first note")
         self.store.add_comment(card["id"], "user", "second note")
         rows = [r for r in self._index_rows(card["id"]) if r[1] == "comment"]
@@ -156,7 +162,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("second note", rows[0][2])
 
     def test_refresh_card_search_picks_up_new_comment(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.refresh_card_search(card["id"])  # no comment yet
         self.assertEqual(
             [r[1] for r in self._index_rows(card["id"])], ["card"])
@@ -167,37 +173,40 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("late note", rows[1][2])
 
     def test_delete_card_unindexes_comments(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "doomed note")
         self.store.delete_card(card["id"])
         self.assertEqual(self._index_rows(card["id"]), [])
 
     def test_rebuild_search_index_includes_comments(self):
-        card = self.store.create_card("Alpha")
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "rebuilt note")
         count = self.store.rebuild_search_index()
-        self.assertEqual(count, 2)  # card row + comment row
+        # card row + comment row + the feature's own index row.
+        self.assertEqual(count, 3)
         rows = self._index_rows(card["id"])
         self.assertEqual([r[1] for r in rows], ["card", "comment"])
 
     def test_rebuild_search_index_counts_rows(self):
-        a = self.store.create_card("Alpha", description="a")
-        b = self.store.create_card("Beta")
+        a = self.store.create_card("Alpha", description="a", feature_id=_fid(self.store))
+        b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self._write_goal_row(a, "Alpha goal", "body")
         count = self.store.rebuild_search_index()
-        # a: card + goal rows; b: card row.
-        self.assertEqual(count, 3)
-        self.assertEqual(len(self._index_rows()), 3)
+        # a: card + goal rows; b: card row; plus one feature row per
+        # feature (each card carries its own).
+        self.assertEqual(count, 5)
+        self.assertEqual(len(self._index_rows()), 5)
 
     def test_rebuild_is_idempotent(self):
-        self.store.create_card("Alpha", description="a")
+        self.store.create_card("Alpha", description="a", feature_id=_fid(self.store))
         first = self.store.rebuild_search_index()
         second = self.store.rebuild_search_index()
         self.assertEqual(first, second)
 
     def test_bootstrap_rebuilds_empty_index_with_existing_cards(self):
         """A store built over a pre-existing (unindexed) board rebuilds."""
-        self.store.create_card("Alpha", description="bootstrapped")
+        self.store.create_card("Alpha", description="bootstrapped",
+                               feature_id=_fid(self.store))
         # Wipe the index to simulate a database created before the
         # FTS5 migration, then construct a fresh store over the same
         # directory: the bootstrap must rebuild the index.
@@ -214,7 +223,8 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
                 "SELECT COUNT(*) FROM card_search").fetchone()[0]
         finally:
             conn.close()
-        self.assertEqual(count, 1)
+        # The card row plus the feature's own index row.
+        self.assertEqual(count, 2)
 
     def test_bootstrap_does_not_rebuild_empty_board(self):
         """No cards -> no rebuild, and construction stays cheap/safe."""

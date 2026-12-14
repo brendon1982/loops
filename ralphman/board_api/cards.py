@@ -151,9 +151,10 @@ def create_board_card(title: str, description: str = "",
 
     ``goal_text`` is the goal body alone: it is stored
     verbatim in the goal table's ``body`` column, while the goal row's
-    ``title`` follows the card's title. When ``feature_id`` is given
-    the card is scoped to that feature (the store raises
-    FeatureNotFoundError -> 404).
+    ``title`` follows the card's title. ``feature_id`` is required:
+    the card is always scoped to that feature (the store raises
+    FeatureNotFoundError -> 404 for an unknown id, ValueError -> 400
+    for a missing one).
     """
     title = (title or "").strip()
     if not title:

@@ -48,6 +48,12 @@ from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 GOAL = "Goal: do the thing."
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class EngineLogsTokenConsistencyTest(BoardTemplateMixin, unittest.TestCase):
     """``iterations.tokens`` (engine) == ``iteration_tokens`` (Logs screen)."""
 
@@ -74,7 +80,7 @@ class EngineLogsTokenConsistencyTest(BoardTemplateMixin, unittest.TestCase):
         (workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
         (workspace / "PROGRESS.md").write_text(
             "(PROGRESS.md is missing or empty)\n", encoding="utf-8")
-        card = self.store.create_card("goal", column="todo")
+        card = self.store.create_card("goal", column="todo", feature_id=_fid(self.store))
         sink = SqliteEventSink(card["goal_db"])
         settings = Settings(max_iterations=max_iterations, max_steps=6,
                             progress_steps=2, interval=0.0)

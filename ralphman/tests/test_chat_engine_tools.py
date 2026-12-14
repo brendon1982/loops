@@ -29,6 +29,12 @@ from chat_engine_helpers import (  # noqa: E402
 )
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 class ChatEngineToolDispatchTest(ChatEngineTestCase):
 
     def test_tool_call_is_executed_and_appended(self):
@@ -109,7 +115,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
                                   "board.db")
         board = BoardStore(board_path=board_path)
         for i in range(5):
-            board.create_card("Card %d" % i)
+            board.create_card("Card %d" % i, feature_id=_fid(board))
         responses = [
             {"content": "", "tool_calls": [{
                 "id": "call1",
@@ -142,7 +148,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         board = BoardStore(board_path=board_path)
         for i in range(5):
             board.create_card("Widget %d" % i,
-                              description="needle %d" % i)
+                              description="needle %d" % i, feature_id=_fid(board))
         responses = [
             {"content": "", "tool_calls": [{
                 "id": "call1",

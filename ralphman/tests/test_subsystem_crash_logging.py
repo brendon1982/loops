@@ -57,6 +57,12 @@ from scheduler import Scheduler  # noqa: E402
 from threaded_service import ThreadedService  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def _wait_until(predicate, timeout=5.0, interval=0.01):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -97,7 +103,7 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     def make_todo(self, title: str) -> dict:
-        return self.store.create_card(title, column="todo")
+        return self.store.create_card(title, column="todo", feature_id=_fid(self.store))
 
     def test_run_card_crash_kills_thread_and_logs_card_id(self):
         # Log-and-reraise policy: an exception escaping _run_card kills

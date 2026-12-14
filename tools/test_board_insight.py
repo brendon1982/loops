@@ -29,6 +29,12 @@ from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
 from tools.test_db import inspect_connect  # noqa: E402
 
 
+def _fid(store):
+    """Create a feature and return its id (every card needs a parent)."""
+    return store.create_feature("Feature")["id"]
+
+
+
 def insert_event(goal_db, iteration, kind, step, payload, created):
     """Seed one row into a goal database's events table."""
     conn = inspect_connect(goal_db)
@@ -83,7 +89,7 @@ class InsightToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
 
 class BoardHistoryTests(InsightToolTestCase):
     def test_per_goal_history_oldest_first(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
         result = board_history(self.store, goal_id=goal["id"])
@@ -103,8 +109,8 @@ class BoardHistoryTests(InsightToolTestCase):
         self.assertIn("(no history)", result)
 
     def test_board_wide_history_newest_first(self):
-        first = self.store.create_card("First")
-        second = self.store.create_card("Second")
+        first = self.store.create_card("First", feature_id=_fid(self.store))
+        second = self.store.create_card("Second", feature_id=_fid(self.store))
         self.store.move_card(first["id"], "todo", reason="user")
         result = board_history(self.store)
         self.assertIn("newest first", result)
@@ -114,17 +120,21 @@ class BoardHistoryTests(InsightToolTestCase):
         self.assertIn("First", result)
 
     def test_board_wide_paging(self):
-        goal = self.store.create_card("Alpha")
+        # 4 rows total: the goal's feature ``create`` row (features
+        # reuse the card_history table) plus the goal's create and two
+        # moves.
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         self.store.move_card(goal["id"], "wip", reason="user")
         page1 = board_history(self.store, limit=2, offset=0)
         page2 = board_history(self.store, limit=2, offset=2)
-        self.assertIn("3 row(s)", page1)
-        self.assertIn("1 more row(s) not shown", page1)
-        self.assertIn("(new) -> backlog", page2)  # the oldest row.
+        self.assertIn("4 row(s)", page1)
+        self.assertIn("2 more row(s) not shown", page1)
+        self.assertIn("(new) -> backlog", page2)  # the goal's create row.
+        self.assertIn("(goal deleted)", page2)  # the feature's create row.
 
     def test_deleted_goal_history_still_readable(self):
-        goal = self.store.create_card("Doomed")
+        goal = self.store.create_card("Doomed", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         self.store.delete_card(goal["id"])
         result = board_history(self.store, goal_id=goal["id"])
@@ -140,7 +150,7 @@ class BoardHistoryTests(InsightToolTestCase):
         self.assertTrue(board_history(self.store, offset="x").startswith("error:"))
 
     def test_limit_is_bounded(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         for _ in range(5):
             self.store.move_card(goal["id"], "todo", reason="user")
         result = board_history(self.store, goal_id=goal["id"], limit=9999)
@@ -151,7 +161,7 @@ class BoardHistoryTests(InsightToolTestCase):
 class GoalEventsTests(InsightToolTestCase):
     def setUp(self):
         super().setUp()
-        self.goal = self.store.create_card("Alpha")
+        self.goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         now = time.time()
         insert_event(self.goal["goal_db"], 1, "iteration_start", None,
                      json.dumps({"n": 1}), now)
@@ -240,15 +250,15 @@ class BoardStatsTests(InsightToolTestCase):
     def test_seeded_fixture_board(self):
         now = time.time()
         # backlog: one old goal.
-        old = self.store.create_card("Old backlog")
+        old = self.store.create_card("Old backlog", feature_id=_fid(self.store))
         conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET created = ? WHERE id = ?",
                      (now - 10 * 86400.0, old["id"]))
         conn.commit()
         conn.close()
         # done: two goals with 2 and 4 iterations.
-        done1 = self.store.create_card("Done one", column="done")
-        done2 = self.store.create_card("Done two", column="done")
+        done1 = self.store.create_card("Done one", column="done", feature_id=_fid(self.store))
+        done2 = self.store.create_card("Done two", column="done", feature_id=_fid(self.store))
         insert_iteration(done1["goal_db"], 1)
         insert_iteration(done1["goal_db"], 2)
         insert_iteration(done2["goal_db"], 1)
@@ -256,9 +266,9 @@ class BoardStatsTests(InsightToolTestCase):
         insert_iteration(done2["goal_db"], 3)
         insert_iteration(done2["goal_db"], 4)
         # failed: one goal.
-        failed = self.store.create_card("Failed one", column="failed")
+        failed = self.store.create_card("Failed one", column="failed", feature_id=_fid(self.store))
         # wip: one started goal.
-        wip = self.store.create_card("Wip one", column="wip")
+        wip = self.store.create_card("Wip one", column="wip", feature_id=_fid(self.store))
         conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",
                      (now - 3600.0, wip["id"]))
@@ -287,8 +297,8 @@ class BoardStatsTests(InsightToolTestCase):
 
     def test_since_days_window(self):
         now = time.time()
-        wip = self.store.create_card("Wip one", column="wip")
-        failed = self.store.create_card("Failed one", column="failed")
+        wip = self.store.create_card("Wip one", column="wip", feature_id=_fid(self.store))
+        failed = self.store.create_card("Failed one", column="failed", feature_id=_fid(self.store))
         conn = inspect_connect(self.board_path)
         conn.execute("UPDATE cards SET started_at = ? WHERE id = ?",
                      (now - 3600.0, wip["id"]))  # 1 hour ago: in window.
@@ -312,7 +322,7 @@ class ReadOnlyEnforcementTests(InsightToolTestCase):
     """The insight tools must never mutate any database."""
 
     def test_no_writes_to_board_or_goal_databases(self):
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="user")
         insert_event(goal["goal_db"], 1, "iteration_start", None, "{}",
                      time.time())
@@ -332,7 +342,7 @@ class ReadOnlyEnforcementTests(InsightToolTestCase):
 
     def test_wal_sidecars_untouched(self):
         """No -wal/-shm churn either: the connections are read-only."""
-        goal = self.store.create_card("Alpha")
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         board_history(self.store, goal_id=goal["id"])
         goal_events(self.store, goal_id=goal["id"])
         board_stats(self.store)
@@ -346,7 +356,7 @@ class RegistryDispatchTests(InsightToolTestCase):
     """The three tools are dispatchable through execute_tool()."""
 
     def test_all_three_dispatch_through_chat_registry(self):
-        goal = self.store.create_card("Dispatched")
+        goal = self.store.create_card("Dispatched", feature_id=_fid(self.store))
         for name, arguments in (
             ("board_history", {}),
             ("board_history", {"goal_id": goal["id"]}),
