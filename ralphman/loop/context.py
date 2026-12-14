@@ -54,6 +54,19 @@ def build_guidance_section(
     return "\n\n".join(parts)
 
 
+#: The compact-tool note for the loop's system prompt (mirrors the
+#: chat engine's ``COMPACT_TOOL_NOTE``): appended after the base prompt
+#: so the model always knows the loop's compact tool exists, even when
+#: the instruction text is user-configured.
+COMPACT_TOOL_NOTE = (
+    "A compact tool is available for managing context: when a "
+    "context-pressure nudge arrives, or older tool results no longer "
+    "matter, call it with a short summary. It replaces older tool "
+    "results in this iteration's message list with your summary while "
+    "keeping the most recent ones verbatim."
+)
+
+
 def _format_ts(ts: float) -> str:
     """Format a timestamp as ``YYYY-MM-DD HH:MM:SS`` (local, no timezone)."""
     import time
@@ -124,6 +137,10 @@ def build_system_prompt(
     parts = [base.strip()]
     if nudge:
         parts.append(nudge)
+    # The compact-tool note rides on every system prompt too (same
+    # append pattern as the chat engine's note), so the model always
+    # knows the loop's compact tool exists.
+    parts.append(COMPACT_TOOL_NOTE)
     if guidance is not None:
         parts.append(guidance)
     run_context = [

@@ -7,7 +7,10 @@ tool list per turn via ``tools_for``). The v1 loop
 this module exists so the v2 loop can offer tools (``progress_update``,
 goal C) that v1 must never see.
 
-The base v2 tool set is the core tools plus ``progress_update``. One
+The base v2 tool set is the core tools plus ``progress_update`` and the
+loop's in-memory ``compact`` tool (the loop-flavoured spec from
+``tools/compact.py``: it collapses the iteration's message list, not
+the chat's store). One
 tool is gated on provider capabilities: ``read_image`` appears in
 ``tools_for(capabilities)`` only when the provider accepts images in
 tool results (``shared/provider_capabilities.py``). The module-level
@@ -24,6 +27,7 @@ from shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
 )
+from tools.compact import LOOP_COMPACT_TOOL_SPEC
 from tools.core import (
     CODE_TOOL_SPECS,
     CORE_TOOL_SPECS,
@@ -37,7 +41,7 @@ from tools.core import (
 def _base_specs() -> list:
     """The v2 tool specs that do not depend on provider capabilities."""
     return list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
-        PROGRESS_UPDATE_TOOL_SPEC]
+        PROGRESS_UPDATE_TOOL_SPEC, LOOP_COMPACT_TOOL_SPEC]
 
 
 def tools_for(capabilities: ProviderCapabilities) -> list:

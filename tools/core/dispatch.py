@@ -12,7 +12,7 @@ from pathlib import Path
 
 from tools.board_support import get_board_store, resolve_board_path
 from tools.chat_rename import chat_rename
-from tools.compact import compact
+from tools.compact import compact, loop_compact
 from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.code_dispatch import _code_dispatch
 from tools.core.board_dispatch import _FEATURE_DISPATCH
@@ -97,6 +97,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         chat_id: str | None = None,
         chat_rename_fn=None,
         compact_fn=None,
+        loop_compact_fn=None,
         tool_call_id: str | None = None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
@@ -162,6 +163,13 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         every eligible tool-result id (all not yet compacted) and
         records the compaction through goal F1's API. When ``None`` the
         tool reports an error instead of compacting.
+
+        ``loop_compact_fn`` (optional) is the v2 loop's variant of the
+        ``compact`` wiring: a callable ``compact(summary) -> dict``
+        built per iteration over the iteration's in-memory message list
+        (keep-recent collapse). When it is set it takes precedence over
+        the chat's ``chat_id``/``compact_fn`` path; the loop engine only
+        ever sees the in-memory variant, the chat only the store one.
         """
         if name not in routable:
             return ToolOutcome(
@@ -367,7 +375,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
 
         if name == "compact":
             try:
-                result = compact(chat_id, compact_fn, arguments)
+                if loop_compact_fn is not None:
+                    result = loop_compact(loop_compact_fn, arguments)
+                else:
+                    result = compact(chat_id, compact_fn, arguments)
             except Exception as exc:  # noqa: BLE001 - never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
             return ToolOutcome(

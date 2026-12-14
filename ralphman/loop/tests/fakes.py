@@ -32,12 +32,21 @@ class FakeChat:
         #: at call time (``calls`` records the live list, which later
         #: appends would otherwise mutate).
         self.user_snapshots: list[list[str]] = []
+        #: Deep-ish snapshot of every message at call time: each
+        #: message is copied and its ``content`` captured, so a test
+        #: can assert on the conversation as each call saw it even
+        #: when later in-place mutations (the compact tool swaps
+        #: message contents via ``messages[:] = collapsed``) change
+        #: the live list afterwards.
+        self.conversation_snapshots: list[list[dict]] = []
         self.index = 0
 
     def __call__(self, messages: list[dict]) -> dict:
         self.calls.append(messages)
         self.user_snapshots.append(
             [m["content"] for m in messages if m["role"] == "user"])
+        self.conversation_snapshots.append(
+            [dict(m, content=m.get("content")) for m in messages])
         if self.index < len(self.script):
             reply = self.script[self.index]
             self.index += 1

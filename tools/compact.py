@@ -16,6 +16,18 @@ need to select (they are API pairing metadata not surfaced back into
 the model's context), so id selection is undrivable. Position-based
 and content-based selection were considered and rejected as fragile.
 
+The loop variant
+------------------
+
+The v2 loop (``ralphman/loop``) offers a loop-flavoured spec
+(:data:`LOOP_COMPACT_TOOL_SPEC`): same ``summary`` parameter, a
+description adapted to the loop context, and a wiring whose callable
+operates on the iteration's in-memory message list (keep-recent
+collapse via ``shared.context_pressure.collapse_tool_results``) instead
+of the chat's store. The chat registry keeps :data:`TOOL_SPEC` and the
+all-or-nothing semantics unchanged. The v1 loop registry
+(``tools/loop_registry.py``) never sees either variant.
+
 Validation (the tool must never half-apply):
 
 * the summary is required, non-empty, and capped
@@ -43,6 +55,11 @@ see it.
 from __future__ import annotations
 
 TOOL_NAME = "compact"
+
+#: The v2 loop's compact tool name (the in-memory variant). The chat's
+#: store-backed tool keeps the plain ``compact`` name; the loop's
+#: registration is v2-only.
+LOOP_TOOL_NAME = "compact"
 
 #: Character cap on the summary. A few KB: the summary replaces the
 #: stripped results, so it must stay small.
@@ -76,6 +93,51 @@ TOOL_SPEC = {
     },
 }
 
+#: The v2 loop's compact tool spec, derived from :data:`TOOL_SPEC` with
+#: the description adapted to the loop context: the loop has no chat
+#: store, so the tool collapses the iteration's in-memory tool results
+#: (keep-recent) instead of hiding stored messages.
+LOOP_COMPACT_TOOL_SPEC = {
+    "type": "function",
+    "function": {
+        "name": LOOP_TOOL_NAME,
+        "description": (
+            "Compact this iteration's context: replace older tool "
+            "results in the current message list with your summary "
+            "while keeping the most recent ones verbatim. Later model "
+            "calls in this iteration see the summary instead of the "
+            "dropped results."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": (
+                        "A short summary (a few KB max) of what the "
+                        "dropped tool results contained; it replaces "
+                        "them in later context."
+                    ),
+                },
+            },
+            "required": ["summary"],
+        },
+    },
+}
+
+#: The shared summary validation: returns an ``error:`` string when the
+#: summary is missing, not a string, empty, or over the cap, else
+#: ``None``. Both the chat and the loop compact branches use it so the
+#: cap and wording stay in one place.
+def _validate_summary(arguments: dict) -> str | None:
+    summary = arguments.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        return "error: compact requires a non-empty 'summary' string"
+    if len(summary) > MAX_SUMMARY_CHARS:
+        return (f"error: summary is {len(summary)} characters; the cap is "
+                f"{MAX_SUMMARY_CHARS}. Write a shorter summary.")
+    return None
+
 
 def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     """Compact all prior tool results in the current chat.
@@ -90,12 +152,10 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     if chat_id is None or compact_fn is None:
         return ("error: compact is not available in this context "
                 "(no chat wired)")
-    summary = arguments.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
-        return "error: compact requires a non-empty 'summary' string"
-    if len(summary) > MAX_SUMMARY_CHARS:
-        return (f"error: summary is {len(summary)} characters; the cap is "
-                f"{MAX_SUMMARY_CHARS}. Write a shorter summary.")
+    invalid = _validate_summary(arguments)
+    if invalid is not None:
+        return invalid
+    summary = arguments["summary"]
     try:
         record = compact_fn(summary)
     except Exception as exc:  # noqa: BLE001 - never escape a tool
@@ -108,3 +168,33 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     saved_note = (f" (~{saved} characters saved)" if saved > 0
                   else " (no net character savings)")
     return f"compacted {len(ids)} tool result(s){saved_note}"
+
+def loop_compact(loop_compact_fn, arguments: dict) -> str:
+    """The v2 loop's compact branch: collapse in-memory tool results.
+
+    ``loop_compact_fn`` is the wired callable ``compact(summary) ->
+    dict`` built per iteration by the loop engine over the iteration's
+    in-memory message list (keep-recent collapse via
+    ``shared.context_pressure.collapse_tool_results``). The record it
+    returns carries ``{"collapsed", "stripped_chars"}``. Returns a
+    small confirmation result, or an ``error:`` string. The chat's
+    store-backed path (:func:`compact`) is untouched by this branch.
+    """
+    if loop_compact_fn is None:
+        return ("error: compact is not available in this context "
+                "(no message list wired)")
+    invalid = _validate_summary(arguments)
+    if invalid is not None:
+        return invalid
+    summary = arguments["summary"]
+    try:
+        record = loop_compact_fn(summary)
+    except Exception as exc:  # noqa: BLE001 - never escape a tool
+        return f"error: {type(exc).__name__}: {exc}"
+    record = record or {}
+    collapsed = int(record.get("collapsed") or 0)
+    stripped_chars = int(record.get("stripped_chars") or 0)
+    saved = stripped_chars - len(summary)
+    saved_note = (f" (~{saved} characters saved)" if saved > 0
+                  else " (no net character savings)")
+    return f"compacted {collapsed} tool result(s){saved_note}"

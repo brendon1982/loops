@@ -13,6 +13,12 @@ import logging
 import re
 
 from shared.constants import BLOCKED_RE, COMPLETE_RE
+from shared.context_pressure import (
+    DEFAULT_KEEP_RECENT,
+    NudgeDecision,
+    collapse_tool_results,
+    nudge_text,
+)
 from shared.duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
@@ -27,6 +33,7 @@ from shared.provider_capabilities import capabilities_for
 from shared.prompts import progress_message, reflection_message
 from shared.token_usage import accumulate
 from tools.loop_registry_v2 import execute_tool, tool_metadata
+from tools.compact import LOOP_TOOL_NAME
 
 from .state import _RunState
 
@@ -87,6 +94,12 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     progress_phase = False
     truncated_retries = 0
 
+    # Context-pressure nudge state for this iteration (mirrors the
+    # chat's turn loop): one NudgeDecision per iteration — "at most
+    # once" is per iteration — fed each model call's usage and asked
+    # before the next call whether the threshold was crossed.
+    nudge = NudgeDecision()
+
     for step in range(1, settings.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
@@ -103,11 +116,30 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                 "progress_steps": settings.progress_steps,
             })
 
+        # Context-pressure nudge (advisory only, at most once per
+        # iteration, mirrored from the chat's turn loop): when the last
+        # known context pressure crossed the ``compactAtPercent``
+        # threshold and the message list has collapsible tool results,
+        # inject one user-style nudge message before the next call.
+        # The event keeps the message log diagnosable; the model
+        # decides what (if anything) to do about it.
+        if nudge.should_nudge(messages, {"compactAtPercent":
+                                         settings.compact_at_percent}):
+            text = nudge_text(nudge.last_percent)
+            messages.append({"role": "user", "content": text})
+            state.emit(iteration, "context_nudge", step, {
+                "percent": nudge.last_percent,
+                "content": text,
+            })
+
         message = chat(messages)
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
 
         usage = message.get("usage")
+        # Track the percent for the nudge state machine (skip-don't-zero:
+        # unusable usage leaves the last known percent unchanged).
+        nudge.observe(usage, settings.context_window)
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,
@@ -154,7 +186,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                 "tool_calls": calls,
             })
             outcome = execute_calls(state, iteration, step, messages, calls,
-                                    duplicate_states, thresholds)
+                                    duplicate_states, thresholds, nudge)
             if outcome is not None:
                 return outcome
             continue
@@ -183,17 +215,69 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     return {"status": "step_limit", "final": ""}
 
 
+def _make_loop_compact_fn(state: _RunState, iteration: int, step: int,
+                          messages: list[dict], nudge: NudgeDecision):
+    """Build the compact callable for one assistant turn.
+
+    The callable ``compact(summary) -> dict`` the ``compact`` tool runs
+    against this iteration's in-memory message list: it collapses older
+    tool results (keep-recent) via
+    :func:`shared.context_pressure.collapse_tool_results` and records
+    the compaction as an iteration event (the message log is the
+    diagnosability surface). ``nudge`` is reset afterwards: the
+    compaction is the pressure relief, so a later crossing may nudge
+    again. The input list is never mutated in place — the new list is
+    swapped into the caller's list so every later reference (including
+    the live ``messages`` in ``execute_calls``) sees the collapse.
+    """
+    def loop_compact_fn(summary: str) -> dict:
+        before = list(messages)
+        total = sum(1 for m in before
+                    if isinstance(m, dict) and m.get("role") == "tool")
+        if total <= DEFAULT_KEEP_RECENT:
+            return {"collapsed": 0, "stripped_chars": 0}
+        collapsed = collapse_tool_results(
+            before, summary, keep_recent=DEFAULT_KEEP_RECENT)
+        stripped_chars = sum(
+            len(m.get("content") or "") for m in before
+            if isinstance(m, dict) and m.get("role") == "tool"
+        ) - sum(
+            len(m.get("content") or "") for m in collapsed
+            if isinstance(m, dict) and m.get("role") == "tool"
+        )
+        count = total - DEFAULT_KEEP_RECENT
+        messages[:] = collapsed
+        nudge.nudged = False
+        nudge.last_percent = None
+        state.emit(iteration, "compact", step, {
+            "collapsed": count,
+            "stripped_chars": stripped_chars,
+            "summary_chars": len(summary or ""),
+            "keep_recent": DEFAULT_KEEP_RECENT,
+        })
+        return {"collapsed": count, "stripped_chars": stripped_chars}
+
+    return loop_compact_fn
+
+
 def execute_calls(state: _RunState, iteration: int, step: int,
                   messages: list[dict], calls: list[dict],
                   duplicate_states: dict[str, DuplicateState],
-                  thresholds: DuplicateThresholds) -> dict | None:
+                  thresholds: DuplicateThresholds,
+                  nudge: NudgeDecision | None = None) -> dict | None:
     """Execute one assistant turn's tool calls.
 
     Returns an iteration-ending result dict (stuck) or None to continue
-    the step loop.
+    the step loop. ``nudge`` (optional) is the iteration's context-
+    pressure nudge state machine: it is reset when the ``compact`` tool
+    runs (the compaction relieves the pressure), so a later threshold
+    crossing may nudge again.
     """
     blocked_commands: list[str] = []
     stuck: dict | None = None
+    loop_compact_fn = (
+        _make_loop_compact_fn(state, iteration, step, messages, nudge)
+        if nudge is not None else None)
     # Whether this provider's dialect accepts images in tool results
     # (the same capability that gates the ``read_image`` slot). When
     # off, any image payload a tool produced is dropped from the
@@ -325,6 +409,10 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                             if state.progress_store is not None else None
                         ),
                         progress_max_read=state.settings.max_output,
+                        loop_compact_fn=(
+                            loop_compact_fn
+                            if name == LOOP_TOOL_NAME else None
+                        ),
                     )
                     result = outcome.result
                     exit_code = outcome.exit_code

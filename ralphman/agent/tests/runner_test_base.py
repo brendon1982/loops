@@ -43,10 +43,11 @@ class RunnerTestBase(unittest.TestCase):
         base.update(overrides)
         return Settings(**base)
 
-    def run_agent(self, chat, sink=None, **kwargs):
+    def run_agent(self, chat, sink=None, settings=None, **kwargs):
         return run_agent(
             GOAL, INSTRUCTIONS, sink if sink is not None else MemorySink(),
-            self.settings(), workspace=self.workspace, chat=chat,
+            settings if settings is not None else self.settings(),
+            workspace=self.workspace, chat=chat,
             shell=["sh", "-c"], shell_kind="posix", shell_label="sh -c",
             **kwargs,
         )

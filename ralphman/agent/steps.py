@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from shared.context_pressure import NudgeDecision, nudge_text
 from shared.normalization import normalize_tool_calls
 from shared.prompts import progress_message
 from shared.token_usage import accumulate
@@ -89,6 +90,13 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
         work_steps = max(1, state.max_steps - progress_steps)
         progress_phase = False
 
+    # Context-pressure nudge state for this iteration (same contract as
+    # the loop engine's ``run_iteration``): one NudgeDecision per
+    # iteration, fed each model call's usage, asked before the next
+    # call. Advisory only — the agent has no compact tool, the nudge
+    # text simply tells the model older tool results will be dropped.
+    nudge = NudgeDecision()
+
     for step in range(1, state.max_steps + 1):
         if state.cancelled():
             return {"status": "stopped"}
@@ -105,11 +113,27 @@ def _run_iteration(state: _AgentState, iteration: int, system_prompt: str,
                 "progress_steps": progress_steps,
             })
 
+        # Context-pressure nudge (advisory only, at most once per
+        # iteration, skipped when nothing is compactable): inject the
+        # nudge message and emit the event before the next call once
+        # the last known percent crosses the threshold.
+        if nudge.should_nudge(messages, {"compactAtPercent":
+                                         state.settings.compact_at_percent}):
+            text = nudge_text(nudge.last_percent)
+            messages.append({"role": "user", "content": text})
+            state.emit(iteration, "context_nudge", step, {
+                "percent": nudge.last_percent,
+                "content": text,
+            })
+
         message = chat(messages, **chat_kwargs)
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
 
         usage = message.get("usage")
+        # Track the percent for the nudge state machine (skip-don't-zero:
+        # unusable usage leaves the last known percent unchanged).
+        nudge.observe(usage, state.settings.context_window)
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,

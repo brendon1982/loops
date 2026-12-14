@@ -47,7 +47,8 @@ REGISTRIES = {
 #: Registries whose every spec must carry a ``short_description``: the
 #: core/code/readonly-code spec sets. Registry extras that never render
 #: in the nudge (the chat registry's board/feature/compact/chat_rename
-#: tools, the consolidation registry's ``propose_goal``) are exempt.
+#: tools, the v2 loop registry's compact tool, the consolidation
+#: registry's ``propose_goal``) are exempt.
 NUDGE_REGISTRIES = {
     "v1": V1_TOOLS,
     "v2": V2_TOOLS,
@@ -162,14 +163,36 @@ def _ok_response(payload: dict):
     return _FakeResponse(json.dumps(payload).encode("utf-8"))
 
 
+#: Per-registry exemption for specs that never render in the nudge and
+#: therefore never carry a ``short_description``. The v2 loop registry
+#: offers the in-memory ``compact`` tool alongside its nudge-rendering
+#: specs; the tool itself is exempt like the chat registry's extras.
+SHORT_DESCRIPTION_EXEMPT = {
+    ("v2", "compact"),
+}
+
+
 class ShortDescriptionGuardTest(unittest.TestCase):
     def test_every_registry_spec_has_a_short_description(self):
         for label, specs in NUDGE_REGISTRIES.items():
             for spec in specs:
                 name = spec["function"]["name"]
+                if (label, name) in SHORT_DESCRIPTION_EXEMPT:
+                    continue
                 with self.subTest(registry=label, tool=name):
                     self.assertIn("short_description", spec)
                     self.assertTrue(spec["short_description"].strip())
+
+    def test_exempt_specs_do_not_render_in_the_nudge(self):
+        # The exemption is only valid while the spec stays out of the
+        # rendered nudge: adding a short_description (or any nudge
+        # rendering) would make the exemption stale.
+        rendered = {label: tool_precedence_nudge(
+            specs, supported_languages_text())
+            for label, specs in NUDGE_REGISTRIES.items()}
+        for label, name in SHORT_DESCRIPTION_EXEMPT:
+            with self.subTest(registry=label, tool=name):
+                self.assertNotIn(name, rendered[label])
 
     def test_core_and_readonly_code_spec_sets_are_covered(self):
         for label, specs in [("core", CORE_TOOL_SPECS),

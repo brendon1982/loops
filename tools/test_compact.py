@@ -304,9 +304,11 @@ class RegistryIsolationTests(unittest.TestCase):
         names = {spec["function"]["name"] for spec in V1_TOOLS}
         self.assertNotIn(TOOL_NAME, names)
 
-    def test_v2_loop_registry_does_not_offer_compact(self):
+    def test_v2_loop_registry_offers_compact(self):
+        # The v2 loop offers its in-memory compact variant (wired via
+        # ``loop_compact_fn``); the chat keeps the store-backed tool.
         names = {spec["function"]["name"] for spec in V2_TOOLS}
-        self.assertNotIn(TOOL_NAME, names)
+        self.assertIn(TOOL_NAME, names)
 
     def test_v1_dispatch_rejects_compact(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -317,14 +319,22 @@ class RegistryIsolationTests(unittest.TestCase):
             )
         self.assertIn("unknown tool", outcome.result)
 
-    def test_v2_dispatch_rejects_compact(self):
+    def test_v2_dispatch_compact_requires_wiring(self):
+        # The v2 dispatch routes the call; without the loop's
+        # ``loop_compact_fn`` wiring it reports the not-available error
+        # (never the chat's store path).
         with tempfile.TemporaryDirectory() as tmpdir:
             outcome = v2_execute_tool(
                 TOOL_NAME, {"summary": "s"},
                 workspace=Path(tmpdir), shell=["/bin/sh"],
                 shell_kind="posix", timeout=5, max_output=1000,
             )
-        self.assertIn("unknown tool", outcome.result)
+        self.assertIn("not available", outcome.result)
+
+    def test_v2_spec_is_the_loop_variant(self):
+        spec = next(spec for spec in V2_TOOLS
+                    if spec["function"]["name"] == TOOL_NAME)
+        self.assertIn("iteration", spec["function"]["description"])
 
 
 if __name__ == "__main__":
