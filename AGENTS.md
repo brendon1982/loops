@@ -142,7 +142,8 @@ When a goal says "pure refactor", all of the following must hold:
 ## Documentation
 
 - Design and architecture documentation lives in the **`docs/`** folder
-  at the repository root (e.g. `docs/board-flow.md`). Create the folder
+  at the repository root (e.g. `docs/board-flow.md`,
+  `docs/writing-goals.md`). Create the folder
   if it does not exist yet.
 - A doc should describe *how the system works and why*, distilled from
   the code and its docstrings — not restate them verbatim. Keep diagrams
