@@ -177,7 +177,9 @@ function createHealthViewModule(deps) {
     const subheading = subParts.length > 0
       ? h("div", { class: "meta health-row-sub" }, ...subParts)
       : null;
-    const row = h("li", { class: "health-row" }, heading);
+    // A stale row carries an extra accent class so the CSS can mark it
+    // with a warning-colored edge even when its last status was healthy.
+    const row = h("li", { class: "health-row" + (stale ? " health-row-stale" : "") }, heading);
     if (subheading) row.appendChild(subheading);
     row.appendChild(buildDataList(info.data));
     return row;

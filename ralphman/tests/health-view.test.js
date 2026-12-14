@@ -457,6 +457,49 @@ describe("Health screen", () => {
     expect(body[1]).toContain("display: block");
   });
 
+  it("a stale row carries the stale accent class", async () => {
+    setup(healthFixture({
+      subsystems: { "wedged-one": { status: "healthy", published_at: 100,
+                                    stale: true, stale_threshold: 120,
+                                    effective_status: "healthy" } },
+    }));
+    await mod.refresh();
+    const row = rows()[0];
+    // The accent class marks the row for the warning-colored edge even
+    // though its last reported status was healthy.
+    expect(row.hasClass("health-row-stale")).toBeTruthy();
+    expect(row.hasClass("health-row")).toBeTruthy();
+  });
+
+  it("a fresh row carries no stale accent class", async () => {
+    setup();
+    await mod.refresh();
+    expect(rows()[0].hasClass("health-row-stale")).toBeFalsy();
+  });
+
+  it("the row carries rounded-rectangle card chrome", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("border-radius");
+    expect(body[1]).toContain("border: 1px solid var(--border)");
+    expect(body[1]).toContain("background: var(--panel)");
+  });
+
+  it("the stale accent is a warning-colored left edge", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.item-list li\.health-row\.health-row-stale\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("border-left: 3px solid var(--warn)");
+  });
+
+  it("the data pair stacks the key above the value", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-data-pair\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("flex-direction: column");
+  });
+
   it("the data grid wraps responsively across the full row width", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-row-data\s*\{([^}]*)\}/.exec(css);

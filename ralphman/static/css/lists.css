@@ -117,6 +117,19 @@
 .item-list li.health-row {
   display: block;
   cursor: default;
+  /* Card chrome: the row reads as a rounded panel, matching the
+     board cards, instead of a bare list line. */
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+/* Stale/wedged accent: a warning-colored left edge marks the row as
+   needing attention, the same border-left idiom the events and runs
+   screens use for warning/error rows. */
+.item-list li.health-row.health-row-stale {
+  border-left: 3px solid var(--warn);
 }
 
 /* The heading row: name pinned left, badge + relative time right.
@@ -174,10 +187,12 @@
   font-size: 0.75rem;
 }
 
+/* One key/value pair as a stacked cell: the muted key sits above the
+   value so long values get the cell's full width. */
 .health-data-pair {
   display: flex;
-  align-items: baseline;
-  gap: 0.4rem;
+  flex-direction: column;
+  gap: 0.1rem;
   min-width: 0;
 }
 
