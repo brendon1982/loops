@@ -13,6 +13,7 @@ internal-only spec keys from the payload.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import socket
 import sys
@@ -30,6 +31,8 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 from tools.core.api_spec import api_spec  # noqa: E402
+
+logger = logging.getLogger("shared.api_client")
 
 
 class ModelResolutionError(RuntimeError):
@@ -77,6 +80,33 @@ def api_request(
         time.sleep(2**attempt)
 
     raise RuntimeError(f"request to {base_url.rstrip('/')}{path} failed: {last_error}")
+
+
+def _strip_tool_message_images(messages: list[dict]) -> list[dict]:
+    """Defensively strip images from ``tool``-role messages.
+
+    The OpenAI-compatible tool-result shape has no supported image
+    channel, so a tool-role message carrying ``attachments`` would be
+    sent in an unsupported form. The engines gate tool-result images by
+    provider capability so this should never fire; the strip is the
+    last-resort guarantee that the payload never carries it. A stripped
+    message keeps its text content. Stripping is logged at debug —
+    reaching here means an upstream gate was bypassed.
+    """
+    stripped: list[dict] = []
+    for message in messages:
+        if (message.get("role") == "tool"
+                and message.get("attachments")):
+            count = len(message["attachments"])
+            logger.debug(
+                "stripping %d tool-result image(s) from the "
+                "tool message (id=%r): the OpenAI-compatible "
+                "tool-result shape does not support images",
+                count, message.get("tool_call_id"))
+            message = {k: v for k, v in message.items()
+                       if k != "attachments"}
+        stripped.append(message)
+    return stripped
 
 
 def resolve_model(base_url: str, api_key: str, requested: str) -> str:
@@ -154,7 +184,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         api_key,
         {
             "model": model,
-            "messages": messages,
+            # Defensive: tool-result images are never supported on this
+            # path (the engines gate them by capability); strip any
+            # that leaked through rather than send an unsupported shape.
+            "messages": _strip_tool_message_images(messages),
             "tools": [api_spec(tool) for tool in tools],
             "tool_choice": tool_choice,
             "temperature": temperature,

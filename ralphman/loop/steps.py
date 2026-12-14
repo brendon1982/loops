@@ -9,6 +9,7 @@ detection helpers.
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from shared.constants import BLOCKED_RE, COMPLETE_RE
@@ -22,11 +23,14 @@ from shared.duplicates import (
     evaluate_call,
 )
 from shared.normalization import normalize_tool_calls, normalize_tool_result
+from shared.provider_capabilities import capabilities_for
 from shared.prompts import progress_message, reflection_message
 from shared.token_usage import accumulate
 from tools.loop_registry_v2 import execute_tool, tool_metadata
 
 from .state import _RunState
+
+logger = logging.getLogger("ralphman.loop.steps")
 
 #: A model turn that opens an XML-style tool call but never closes it is
 #: almost always a response truncated by the token cap (the model fell
@@ -190,6 +194,12 @@ def execute_calls(state: _RunState, iteration: int, step: int,
     """
     blocked_commands: list[str] = []
     stuck: dict | None = None
+    # Whether this provider's dialect accepts images in tool results
+    # (the same capability that gates the ``read_image`` slot). When
+    # off, any image payload a tool produced is dropped from the
+    # in-memory tool message — the drop is deliberate, never silent.
+    tool_result_images = (
+        capabilities_for(state.settings.provider).tool_result_images)
 
     for call in calls:
         if state.cancelled():
@@ -207,6 +217,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
             elapsed = 0.0
             timed_out = False
             command = ""
+            images = None
         else:
             try:
                 arguments = json.loads(raw_arguments or "{}")
@@ -220,6 +231,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                 timed_out = False
                 command = ""
                 key = None
+                images = None
             else:
                 key = command_key(name, arguments,
                                   shell_kind=state.shell_kind)
@@ -236,6 +248,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     exit_code = None
                     elapsed = 0.0
                     timed_out = False
+                    images = None
                     state.emit(iteration, "duplicate_blocked", step, {
                         "command": command,
                         "intent": key,
@@ -317,6 +330,23 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     exit_code = outcome.exit_code
                     elapsed = outcome.duration_s
                     timed_out = outcome.timed_out
+                    # The tool's image payloads (currently only
+                    # ``read_image`` produces them) ride on the
+                    # in-memory tool message for this turn only — the
+                    # loop never persists them. When the provider does
+                    # not accept tool-result images the payloads are
+                    # dropped from the message (debug-logged: the drop
+                    # is deliberate, never silent). Duplicate detection
+                    # and event emission keep working on the text
+                    # ``result`` alone.
+                    images = outcome.images
+                    if images and not tool_result_images:
+                        logger.debug(
+                            "provider %r does not accept tool-result "
+                            "images; dropping %d image(s) from the "
+                            "result of %s",
+                            state.settings.provider, len(images), name)
+                        images = None
                     normalized = normalize_tool_result(result)
                     if decision_state is None or normalized != decision_state.last_result:
                         decision_state = DuplicateState(last_result=normalized)
@@ -342,11 +372,14 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         "result": result,
                     })
 
-        messages.append({
+        tool_message = {
             "role": "tool",
             "tool_call_id": call_id,
             "content": result,
-        })
+        }
+        if images:
+            tool_message["attachments"] = images
+        messages.append(tool_message)
 
     if stuck is not None:
         return stuck

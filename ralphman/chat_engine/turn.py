@@ -14,6 +14,7 @@ compaction helpers live in :mod:`ralphman.chat_engine.tools_fn`.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -49,6 +50,8 @@ from .tools_fn import (
 )
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
+
+logger = logging.getLogger("ralphman.chat_engine.turn")
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
@@ -104,6 +107,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         command_key,
         evaluate_call,
     )
+    from shared.provider_capabilities import capabilities_for
     from shared.normalization import normalize_tool_result
     from shared.prompts import chat_reflection_message
 
@@ -120,6 +124,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         stop_at=int(duplicate_stop_at),
     )
     # Per-turn scope: never persist duplicate state across turns.
+    # Whether this provider's dialect accepts images in tool results.
+    # When off, any image payload a tool produced is dropped from both
+    # the API view and the persisted message (with a debug log — the
+    # drop is deliberate, not silent).
+    tool_result_images = (
+        capabilities_for(settings.get("provider")).tool_result_images)
+
     duplicate_states: dict = {}
     if api_key is None:
         api_key = api_key_from_env()
@@ -254,6 +265,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     raise TurnCancelled("Turn cancelled.")
                 call_id = call.get("id")
                 name = call.get("function", {}).get("name", "")
+                # The image payloads for this call's outcome (reset per
+                # call: the append/persist below consumes them).
+                images = None
                 if is_watch_tool(name):
                     parked = True
                 raw_arguments = call.get("function", {}).get("arguments") or "{}"
@@ -364,6 +378,21 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             **tool_kwargs,
                         )
                         result = outcome.result
+                        # The tool's image payloads (currently only
+                        # ``read_image`` produces them) ride alongside
+                        # the text result — when this provider's dialect
+                        # accepts tool-result images. Otherwise the
+                        # images are dropped from the API view and the
+                        # persisted message (debug-logged: the drop is
+                        # deliberate, never silent).
+                        images = outcome.images
+                        if images and not tool_result_images:
+                            logger.debug(
+                                "provider %r does not accept tool-result "
+                                "images; dropping %d image(s) from the "
+                                "result of %s",
+                                settings.get("provider"), len(images), name)
+                            images = None
                         normalized = normalize_tool_result(result)
                         if state is None or normalized != state.last_result:
                             state = DuplicateState(last_result=normalized)
@@ -400,11 +429,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                     # this same call_id when the watch fires.
                     pass
                 else:
-                    messages.append({
+                    tool_message = {
                         "role": "tool",
                         "tool_call_id": call_id,
                         "content": result,
-                    })
+                    }
+                    if images:
+                        tool_message["attachments"] = images
+                    messages.append(tool_message)
                 # The compact result is a normal tool result and is
                 # persisted like any other; the API view rebuild above
                 # reads the store before the result lands, so the
@@ -412,7 +444,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 # build (the compact call's own result is never
                 # stripped).
                 if not is_watch_tool(name):
-                    _add("tool", result, tool_call_id=call_id)
+                    if images:
+                        _add("tool", result, tool_call_id=call_id,
+                             attachments=images)
+                    else:
+                        _add("tool", result, tool_call_id=call_id)
                 # Goal F4: refresh the turn's history after every tool
                 # result is persisted so the next iteration's nudge check
                 # sees the freshly stored tool result (the turn-start

@@ -228,6 +228,61 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(captured["body"]["temperature"], 0)
         self.assertEqual(captured["body"]["max_tokens"], 16384)
 
+    def test_tool_message_attachments_are_stripped(self):
+        # A tool-role message carrying ``attachments`` (the engines'
+        # image channel) must never reach the wire in an unsupported
+        # shape: the strip removes the key and keeps the text.
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        messages = [
+            {"role": "user", "content": "look"},
+            {"role": "assistant", "content": None,
+             "tool_calls": [{"id": "c1", "type": "function",
+                             "function": {"name": "read_image",
+                                          "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1",
+             "content": "image attached",
+             "attachments": [{"name": "pic.png",
+                              "mime": "image/png",
+                              "data": "QUJD"}]},
+        ]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            with self.assertLogs("shared.api_client", level="DEBUG") as logs:
+                api_client.chat("http://fake/v1", "key", "model-x",
+                                messages, [])
+        sent = captured["body"]["messages"]
+        self.assertEqual(len(sent), 3)
+        self.assertNotIn("attachments", sent[2])
+        self.assertEqual(sent[2]["content"], "image attached")
+        # The caller's own message list is never mutated.
+        self.assertIn("attachments", messages[2])
+        self.assertTrue(any("tool-result image" in r.getMessage()
+                            for r in logs.records))
+
+    def test_plain_messages_pass_through_unchanged(self):
+        # The strip is a no-op on ordinary messages: no extra keys,
+        # no reordering, no logging.
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        messages = [{"role": "user", "content": "hello"},
+                    {"role": "assistant", "content": "hi"}]
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            messages, [])
+        self.assertEqual(captured["body"]["messages"], messages)
+
     def test_tools_argument_is_required(self):
         with self.assertRaises(TypeError):
             api_client.chat("http://fake/v1", "key", "model-x", [])

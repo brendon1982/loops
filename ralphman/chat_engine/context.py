@@ -84,6 +84,11 @@ def _api_content(message: dict):
     ``{"type": "image_url", "image_url": {"url": "data:<mime>;base64,<data>"}}``
     part per attachment. Messages without attachments keep their plain
     string content, unchanged.
+
+    The builder is role-agnostic: user attachments (the multimodal user
+    path) and tool attachments (a tool result's images, e.g. from
+    ``read_image``) share this translation — the attachment dict shape
+    (``{"name", "mime", "data"}``) is the same on both paths.
     """
     content = message.get("content") or ""
     attachments = message.get("attachments") or []

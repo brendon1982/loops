@@ -166,6 +166,40 @@ def _content_to_blocks(content) -> list[dict]:
     return blocks
 
 
+def _tool_result_content(message: dict):
+    """The ``tool_result`` content for one ``tool``-role message.
+
+    A plain string result stays a string. When the message carries
+    tool-result images (the ``attachments`` list the engines attach —
+    ``{"name", "mime", "data"}`` dicts with ``data`` base64), the
+    content becomes the block-array form the Messages API supports for
+    image-bearing results: a ``text`` block for the result text
+    (omitted when empty) plus one base64 ``image`` block per image.
+    Unsupported entries (missing data or mime) are skipped.
+    """
+    content = message.get("content") or ""
+    attachments = message.get("attachments") or []
+    if not attachments:
+        return content
+    blocks: list[dict] = []
+    if content:
+        blocks.append({"type": "text", "text": content})
+    for attachment in attachments:
+        data = attachment.get("data") or ""
+        media_type = attachment.get("mime") or "image/png"
+        if not data:
+            continue
+        blocks.append({"type": "image",
+                       "source": {"type": "base64",
+                                  "media_type": media_type,
+                                  "data": data}})
+    if len(blocks) == 1 and blocks[0]["type"] == "text":
+        # Every image was skipped: the text block alone keeps the
+        # simple string form.
+        return blocks[0]["text"]
+    return blocks
+
+
 def _translate_messages(messages: list[dict]) -> tuple[list[dict], list]:
     """Translate OpenAI-shaped messages into Messages API turns.
 
@@ -212,7 +246,7 @@ def _translate_messages(messages: list[dict]) -> tuple[list[dict], list]:
             result_block = {
                 "type": "tool_result",
                 "tool_use_id": message.get("tool_call_id") or "",
-                "content": message.get("content") or "",
+                "content": _tool_result_content(message),
             }
             # Consecutive tool results merge into one user turn (the
             # Messages API expects tool_result blocks in a user message).
