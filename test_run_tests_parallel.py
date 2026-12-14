@@ -51,11 +51,13 @@ class DiscoverTasksTest(unittest.TestCase):
         self.assertEqual(labels, sorted(labels))
 
     def test_ralphman_modules_run_from_repo_root(self):
-        # test_migrations/test_board_migrations import ``from ralphman
-        # import ...`` and need the repo root as cwd.
+        # The migrations modules import ``from ralphman import ...`` and
+        # need the repo root as cwd. (The original test_migrations /
+        # test_board_migrations modules were split into per-area modules;
+        # one from each family stands in for the pair.)
         tasks = dict((t[0], t) for t in rtp.discover_tasks())
-        for label in ("ralphman/tests/test_migrations",
-                      "ralphman/tests/test_board_migrations"):
+        for label in ("ralphman/tests/test_migrations_registry",
+                      "ralphman/tests/test_board_migrations_backfill"):
             self.assertIn(label, tasks)
             self.assertEqual(tasks[label][1], ROOT)
 
