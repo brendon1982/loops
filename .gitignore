@@ -2,3 +2,4 @@ __pycache__/
 .ralph/
 ralphman/data/
 .dup-lint/
+.failed-test-runs/

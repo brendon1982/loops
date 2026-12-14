@@ -21,6 +21,7 @@ additive.
 """
 
 import argparse
+import datetime
 import multiprocessing
 import os
 import re
@@ -30,6 +31,14 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+#: Failed runs are persisted here so an agent can read the actual
+#: failure output instead of re-running the suite to see it again.
+#: Git-ignored; created on demand; only the newest runs are kept.
+FAILURE_LOG_DIR = os.path.join(ROOT, ".failed-test-runs")
+
+#: Number of failure-log run folders to keep before pruning older ones.
+FAILURE_LOG_KEEP = 10
 
 #: (module_label, cwd, argv) for one test module. ``module_label`` is
 #: relative to ``cwd`` and is what the summary table shows.
@@ -161,6 +170,65 @@ def run_parallel(tasks, n):
     return results
 
 
+def _safe_name(label):
+    """Return ``label`` with path separators replaced, for file names."""
+    return label.replace(os.sep, "_").replace("/", "_")
+
+
+def write_failure_logs(results, failed, js_output, js_ok, js_summary,
+                       wall, py_total, log_dir=FAILURE_LOG_DIR,
+                       keep=FAILURE_LOG_KEEP):
+    """Persist the failed run's output under ``log_dir/<timestamp>/``.
+
+    Writes one ``<label>.log`` per failed Python module (the captured
+    output the runner already has), the JS suite output when it ran,
+    and a ``summary.txt`` with the summary table and verdict block.
+    Older run folders beyond ``keep`` are pruned. Returns the run
+    folder path, or None when nothing was written (no failures).
+    """
+    if not failed and js_ok:
+        return None
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+        "%Y%m%dT%H%M%SZ")
+    run_dir = os.path.join(log_dir, stamp)
+    os.makedirs(run_dir, exist_ok=True)
+
+    for label, ok, _elapsed, output, _count in results:
+        if not ok:
+            path = os.path.join(run_dir, _safe_name(label) + ".log")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(output)
+
+    if js_output is not None:
+        with open(os.path.join(run_dir, "js.log"), "w",
+                  encoding="utf-8") as fh:
+            fh.write(js_output)
+
+    summary_lines = [
+        "VERDICT: %s" % ("PASS" if not failed and js_ok else "FAIL"),
+        "python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
+        % (len(results), py_total, len(failed), wall),
+        "js:     %s" % js_summary,
+        "failed: %s" % (", ".join(failed) if failed else "none"),
+        "",
+    ]
+    lines, _failed = format_summary(results)
+    summary_lines.extend(lines)
+    with open(os.path.join(run_dir, "summary.txt"), "w",
+              encoding="utf-8") as fh:
+        fh.write("\n".join(summary_lines) + "\n")
+
+    # Prune: keep only the newest ``keep`` run folders.
+    try:
+        runs = sorted(d for d in os.listdir(log_dir)
+                      if os.path.isdir(os.path.join(log_dir, d)))
+        for old in runs[:-keep] if keep > 0 else []:
+            shutil.rmtree(os.path.join(log_dir, old), ignore_errors=True)
+    except OSError:
+        pass
+    return run_dir
+
+
 def format_summary(results):
     """Return (lines, failed_labels) for the summary table.
 
@@ -247,6 +315,7 @@ def main():
     js_summary = "skipped"
     js_files = 0
     js_failed = 0
+    js_output = None
     if args.js:
         if shutil.which("node") is None:
             print("[js] skipped: node is not on PATH")
@@ -259,6 +328,7 @@ def main():
             print(proc.stdout, end="", flush=True)
             if proc.stderr:
                 print(proc.stderr, end="", flush=True)
+            js_output = (proc.stdout or "") + (proc.stderr or "")
             js_ok = proc.returncode == 0
             js_summary = "PASS" if js_ok else "FAIL"
             # Parse the machine-readable totals line run-all.js prints.
@@ -270,6 +340,16 @@ def main():
                             js_files = int(value)
                         elif key == "failed":
                             js_failed = int(value)
+
+    # Persist the failure output so the next run does not have to
+    # re-run the suite to see what failed. Best-effort: a failure to
+    # write logs must never change the verdict or exit code.
+    log_dir = None
+    try:
+        log_dir = write_failure_logs(results, failed, js_output, js_ok,
+                                     js_summary, wall, py_total)
+    except OSError as exc:
+        print("could not write failure logs: %s" % exc, flush=True)
 
     # One unambiguous verdict block for humans and agents alike: the
     # per-module output is captured (not echoed on success), so this is
@@ -288,6 +368,12 @@ def main():
         print("        (per-module output above, under '=== FAIL: ...')")
     else:
         print("failed: none")
+    if log_dir:
+        rel = os.path.relpath(log_dir, ROOT)
+        print("logs:   %s/" % rel.replace(os.sep, "/"))
+        if failed:
+            print("        re-run just the failed module(s) with:")
+            print("          python run_tests_parallel.py -k %s" % failed[0])
     print("=" * 60)
     return 0 if not failed and js_ok else 1
 

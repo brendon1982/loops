@@ -283,6 +283,29 @@ RESULT: PASS (js: PASS)
   so `Ran N tests` / `OK` lines do not appear — that is expected, not a
   missing summary. The counts are in the summary table instead.
 
+**Failure logs (agents: read this before re-running anything).** Every
+failing run — full or scoped (`-k`/filter) — writes its captured output to
+`.failed-test-runs/<UTC-timestamp>/` at the repo root (git-ignored, created
+on demand, newest 10 runs kept):
+
+```text
+.failed-test-runs/20260612T143000Z/
+  tests_test_board_api_cards.log   <- one file per failed module
+  js.log                           <- JS suite output, when it ran
+  summary.txt                      <- verdict block + summary table
+```
+
+The verdict block also prints the log folder path and a ready-made
+re-run command. **Do not re-run the whole suite to see what failed** —
+read the log file, then re-run just the failed module(s):
+
+```bash
+python run_tests_parallel.py -k <failed-module-label>
+```
+
+This also makes flaky tests diagnosable: compare the log from the failing
+run with a later run to see whether the failure reproduces.
+
 What to run, by intent:
 
 ```bash

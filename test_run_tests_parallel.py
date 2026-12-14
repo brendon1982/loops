@@ -164,6 +164,68 @@ class RunOneTest(unittest.TestCase):
         self.assertIsNone(count)
 
 
+class WriteFailureLogsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix="rtp-logs-")
+
+    def tearDown(self):
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _results(self):
+        return [("tests/test_a", True, 1.0, "ok output", 3),
+                ("tests/test_b", False, 2.0, "boom output", None)]
+
+    def test_no_logs_written_on_green_run(self):
+        log_dir = os.path.join(self._tmp, "runs")
+        out = rtp.write_failure_logs(self._results(), [], None, True,
+                                     "skipped", 3.0, 3, log_dir=log_dir)
+        self.assertIsNone(out)
+        self.assertFalse(os.path.exists(log_dir))
+
+    def test_failure_writes_per_module_logs_and_summary(self):
+        log_dir = os.path.join(self._tmp, "runs")
+        results = self._results()
+        run_dir = rtp.write_failure_logs(results, ["tests/test_b"], None,
+                                         True, "skipped", 3.0, 3,
+                                         log_dir=log_dir)
+        self.assertIsNotNone(run_dir)
+        # Only the failed module gets a log; passing modules do not.
+        self.assertTrue(os.path.isfile(
+            os.path.join(run_dir, "tests_test_b.log")))
+        self.assertFalse(os.path.isfile(
+            os.path.join(run_dir, "tests_test_a.log")))
+        with open(os.path.join(run_dir, "tests_test_b.log")) as fh:
+            self.assertIn("boom output", fh.read())
+        with open(os.path.join(run_dir, "summary.txt")) as fh:
+            summary = fh.read()
+        self.assertIn("VERDICT: FAIL", summary)
+        self.assertIn("tests/test_b", summary)
+
+    def test_js_failure_writes_js_log(self):
+        log_dir = os.path.join(self._tmp, "runs")
+        run_dir = rtp.write_failure_logs([], [], "js boom", False, "FAIL",
+                                         1.0, 0, log_dir=log_dir)
+        self.assertIsNotNone(run_dir)
+        with open(os.path.join(run_dir, "js.log")) as fh:
+            self.assertIn("js boom", fh.read())
+
+    def test_prunes_older_runs_beyond_keep(self):
+        log_dir = os.path.join(self._tmp, "runs")
+        os.makedirs(log_dir)
+        for i in range(5):
+            os.makedirs(os.path.join(log_dir, "2020010%dT000000Z" % i))
+        results = self._results()
+        run_dir = rtp.write_failure_logs(results, ["tests/test_b"], None,
+                                         True, "skipped", 3.0, 3,
+                                         log_dir=log_dir, keep=3)
+        remaining = sorted(os.listdir(log_dir))
+        self.assertEqual(len(remaining), 3)
+        self.assertIn(os.path.basename(run_dir), remaining)
+        # The oldest folders were pruned; the newest survive.
+        self.assertNotIn("20200100T000000Z", remaining)
+        self.assertIn("20200104T000000Z", remaining)
+
+
 class MainExitCodeTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp(prefix="rtp-test-")
@@ -199,7 +261,12 @@ class MainExitCodeTest(unittest.TestCase):
             sys.argv = old_argv
         self.assertEqual(rc, 1)
         self.assertIn("FAIL", buf.getvalue())
-        self.assertIn("RESULT: FAIL", buf.getvalue())
+        self.assertIn("VERDICT: FAIL", buf.getvalue())
+        # A failing run persists its output under .failed-test-runs/.
+        self.assertIn("logs:", buf.getvalue())
+        runs_dir = os.path.join(ROOT, ".failed-test-runs")
+        self.assertTrue(os.path.isdir(runs_dir))
+        self.assertTrue(os.listdir(runs_dir), "no run folder written")
 
     def test_main_list_exits_zero(self):
         buf = io.StringIO()
