@@ -157,6 +157,35 @@ describe("Health screen", () => {
       .toContain("health exploded");
   });
 
+  it("a failed fetch renders an unknown verdict badge, not healthy", async () => {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    fetchCalls = installFetch([
+      { method: "GET", url: "/api/health", status: 500,
+        body: { error: "health exploded" } },
+    ]);
+    mod = ctx.createHealthViewModule({ api: ctx.api });
+    mod.wire();
+    await mod.refresh();
+    const verdict = dom.getElementById("health-verdict");
+    const badge = verdict.children[0];
+    // The error path must not masquerade as a healthy system: the badge
+    // is the neutral "unknown" status, not "healthy".
+    expect(badge.hasClass("status")).toBeTruthy();
+    expect(badge.hasClass("unknown")).toBeTruthy();
+    expect(badge.hasClass("healthy")).toBeFalsy();
+    expect(badge.textContent).toBe("unknown");
+  });
+
+  it("a snapshot without a status renders an unknown verdict badge", async () => {
+    setup({ generated_at: 5000, subsystems: {} });
+    await mod.refresh();
+    const badge = dom.getElementById("health-verdict").children[0];
+    expect(badge.hasClass("unknown")).toBeTruthy();
+    expect(badge.hasClass("healthy")).toBeFalsy();
+  });
+
   // -- aggregate verdict ------------------------------------------------------
 
   it("renders the aggregate verdict at the top", async () => {

@@ -100,9 +100,12 @@ function createHealthViewModule(deps) {
   }
 
   // The aggregate verdict at the top of the screen: the status badge
-  // plus the snapshot's generation time.
+  // plus the snapshot's generation time. A failed fetch (data === null)
+  // or a snapshot without a status renders a neutral "unknown" badge —
+  // never a default "healthy" one, which would masquerade a broken
+  // endpoint as a healthy system.
   function renderVerdict(data) {
-    const status = (data && data.status) || "healthy";
+    const status = (data && data.status) || "unknown";
     el.verdict.textContent = "";
     el.verdict.appendChild(h("span", {
       class: "status health-verdict-badge " + healthStatusClass(status),
