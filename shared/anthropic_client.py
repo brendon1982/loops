@@ -1,0 +1,306 @@
+"""Anthropic Messages API access: request translation, chat, response
+normalisation.
+
+This module speaks the Anthropic Messages API (``POST /v1/messages``)
+and implements the same :func:`chat` contract as :mod:`shared.api_client`
+so call sites are protocol-blind: they pass OpenAI-shaped messages
+(``system``/``user``/``assistant``/``tool`` roles, string or array
+content, ``tool_calls``) and receive the same normalised dict shape
+(``{"content": str, "tool_calls": [...] or None, "usage": {...}}``).
+
+Translation in (OpenAI shape -> Messages API):
+
+- ``system`` messages are extracted into the top-level ``system`` field
+  (the Messages API has no ``system`` message role).
+- ``assistant`` ``tool_calls`` become ``tool_use`` content blocks.
+- ``tool``-role messages become ``user`` messages containing
+  ``tool_result`` blocks keyed by ``tool_use_id``.
+- ``image_url`` content parts (``data:<mime>;base64,<data>`` URLs)
+  become Anthropic base64 ``image`` blocks.
+
+Translation out (Messages API response -> OpenAI shape):
+
+- ``text`` content blocks concatenate into ``content``.
+- ``tool_use`` blocks become OpenAI-shaped ``tool_calls`` entries
+  (``{"id", "type": "function", "function": {"name", "arguments"}}``
+  with ``arguments`` as a JSON string, matching what the engines'
+  ``normalize_tool_calls`` consumes).
+- ``usage`` is mapped to the OpenAI token-count keys
+  (``prompt_tokens``/``completion_tokens``/``total_tokens``).
+
+The file is deliberately self-contained: it reuses the retry/backoff
+posture of :mod:`shared.api_client` (429/5xx and network-error retries
+with exponential backoff) but shares no HTTP helper code.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import time
+import urllib.error
+import urllib.request
+
+#: Current stable Anthropic API version header value.
+ANTHROPIC_VERSION = "2023-06-01"
+
+#: Response token cap, matching ``shared.api_client.DEFAULT_MAX_TOKENS``.
+#: ``max_tokens`` is required by the Messages API, so it always has a
+#: default here.
+DEFAULT_MAX_TOKENS = 16384
+
+#: HTTP status codes retried with exponential backoff, matching
+#: ``shared.api_client``'s posture.
+_RETRYABLE_CODES = (429, 500, 502, 503, 504)
+
+#: Maximum number of attempts per request (1 initial + 3 retries).
+_MAX_ATTEMPTS = 4
+
+
+def _messages_request(base_url: str, api_key: str, payload: dict,
+                      timeout: float = 600) -> dict:
+    """POST ``payload`` to ``{base_url}/v1/messages`` with retries.
+
+    Retries 429/5xx responses and network errors with exponential
+    backoff (1s, 2s, 4s), mirroring ``shared.api_client.api_request``.
+    Raises ``RuntimeError`` when the attempts are exhausted or the
+    failure is not retryable.
+    """
+    body = json.dumps(payload).encode("utf-8")
+    url = base_url.rstrip("/") + "/v1/messages"
+    last_error: Exception | None = None
+
+    for attempt in range(_MAX_ATTEMPTS):
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-api-key": api_key or "",
+                "anthropic-version": ANTHROPIC_VERSION,
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:2000]
+            last_error = RuntimeError(
+                f"HTTP {exc.code} from /v1/messages: {detail}")
+            if exc.code not in _RETRYABLE_CODES or attempt == _MAX_ATTEMPTS - 1:
+                break
+        except (urllib.error.URLError, TimeoutError, socket.timeout,
+                ConnectionError) as exc:
+            last_error = exc
+            if attempt == _MAX_ATTEMPTS - 1:
+                break
+        time.sleep(2 ** attempt)
+
+    raise RuntimeError(f"request to {url} failed: {last_error}")
+
+
+def _image_block_from_url(url: str) -> dict | None:
+    """Translate an OpenAI ``image_url`` part into an Anthropic image
+    block. Only ``data:<mime>;base64,<data>`` URLs are supported (the
+    shape the chat engine produces); anything else returns ``None`` so
+    the caller can skip it.
+    """
+    if not isinstance(url, str) or not url.startswith("data:"):
+        return None
+    header, _, data = url[len("data:"):].partition(";base64,")
+    if not data:
+        return None
+    media_type = header or "image/png"
+    return {"type": "image",
+            "source": {"type": "base64",
+                       "media_type": media_type,
+                       "data": data}}
+
+
+def _content_to_blocks(content) -> list[dict]:
+    """Normalise OpenAI message content into Anthropic content blocks.
+
+    String content becomes a single ``text`` block. Array content
+    passes ``text`` parts through and translates ``image_url`` parts
+    into base64 ``image`` blocks (unsupported parts are skipped).
+    """
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}] if content else []
+    blocks: list[dict] = []
+    for part in content or []:
+        if not isinstance(part, dict):
+            continue
+        part_type = part.get("type")
+        if part_type == "text":
+            text = part.get("text") or ""
+            if text:
+                blocks.append({"type": "text", "text": text})
+        elif part_type == "image_url":
+            image_url = part.get("image_url") or {}
+            block = _image_block_from_url(image_url.get("url", ""))
+            if block is not None:
+                blocks.append(block)
+    return blocks
+
+
+def _translate_messages(messages: list[dict]) -> tuple[list[dict], list]:
+    """Translate OpenAI-shaped messages into Messages API turns.
+
+    Returns ``(turns, system)`` where ``system`` is the list of system
+    texts (empty when no system message is present). System messages
+    are extracted; assistant ``tool_calls`` become ``tool_use`` blocks;
+    ``tool``-role messages become ``user`` turns with ``tool_result``
+    blocks keyed by ``tool_use_id``.
+    """
+    system: list = []
+    turns: list[dict] = []
+    for message in messages:
+        role = message.get("role")
+        if role == "system":
+            text = message.get("content")
+            if isinstance(text, str) and text:
+                system.append(text)
+            elif isinstance(text, list):
+                for block in _content_to_blocks(text):
+                    if block["type"] == "text":
+                        system.append(block["text"])
+            continue
+        if role == "assistant":
+            blocks = _content_to_blocks(message.get("content"))
+            for call in message.get("tool_calls") or []:
+                function = call.get("function") or {}
+                arguments = function.get("arguments", "{}")
+                if not isinstance(arguments, str):
+                    arguments = json.dumps(arguments)
+                try:
+                    input_obj = json.loads(arguments) if arguments else {}
+                except (ValueError, TypeError):
+                    input_obj = {}
+                blocks.append({
+                    "type": "tool_use",
+                    "id": call.get("id") or "",
+                    "name": function.get("name", ""),
+                    "input": input_obj,
+                })
+            if blocks:
+                turns.append({"role": "assistant", "content": blocks})
+            continue
+        if role == "tool":
+            result_block = {
+                "type": "tool_result",
+                "tool_use_id": message.get("tool_call_id") or "",
+                "content": message.get("content") or "",
+            }
+            # Consecutive tool results merge into one user turn (the
+            # Messages API expects tool_result blocks in a user message).
+            if turns and turns[-1]["role"] == "user" and all(
+                    isinstance(b, dict) and b.get("type") == "tool_result"
+                    for b in turns[-1]["content"]):
+                turns[-1]["content"].append(result_block)
+            else:
+                turns.append({"role": "user",
+                              "content": [result_block]})
+            continue
+        # user (and anything else): a plain user turn.
+        blocks = _content_to_blocks(message.get("content"))
+        if blocks:
+            turns.append({"role": "user", "content": blocks})
+
+    return turns, system
+
+
+def _translate_tools(tools: list[dict] | None) -> list[dict]:
+    """Translate OpenAI function tool specs into Anthropic tool defs.
+
+    Anthropic tools are flat: ``{"name", "description", "input_schema"}``
+    (the OpenAI ``parameters`` schema becomes ``input_schema``).
+    """
+    translated = []
+    for tool in tools or []:
+        function = tool.get("function") or tool
+        entry = {"name": function.get("name", "")}
+        if function.get("description"):
+            entry["description"] = function["description"]
+        entry["input_schema"] = function.get("parameters") or {
+            "type": "object", "properties": {}}
+        translated.append(entry)
+    return translated
+
+
+def _normalize_response(response: dict) -> dict:
+    """Normalise a Messages API response into the OpenAI message shape.
+
+    ``text`` blocks concatenate into ``content``; ``tool_use`` blocks
+    become OpenAI-shaped ``tool_calls`` (arguments as a JSON string);
+    ``usage`` is mapped to the OpenAI token-count keys. The result has
+    the same shape ``shared.api_client.chat`` returns, so call sites
+    are protocol-blind.
+    """
+    content_parts: list[str] = []
+    tool_calls: list[dict] = []
+    for block in response.get("content") or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            content_parts.append(block.get("text") or "")
+        elif block.get("type") == "tool_use":
+            tool_calls.append({
+                "id": block.get("id") or "",
+                "type": "function",
+                "function": {
+                    "name": block.get("name", ""),
+                    "arguments": json.dumps(block.get("input") or {}),
+                },
+            })
+
+    usage = response.get("usage") or None
+    if usage is not None:
+        usage = {
+            "prompt_tokens": usage.get("input_tokens"),
+            "completion_tokens": usage.get("output_tokens"),
+            "total_tokens": (usage.get("input_tokens") or 0)
+            + (usage.get("output_tokens") or 0),
+        }
+
+    return {
+        "role": "assistant",
+        "content": "".join(content_parts),
+        "tool_calls": tool_calls or None,
+        "usage": usage,
+        "stop_reason": response.get("stop_reason"),
+    }
+
+
+def chat(base_url: str, api_key: str, model: str, messages: list[dict],
+         tools: list[dict] | None = None,
+         max_tokens: int = DEFAULT_MAX_TOKENS,
+         temperature: float = 0,
+         tool_choice: str = "auto") -> dict:
+    """One non-streaming Messages API turn, OpenAI-shaped in and out.
+
+    ``messages`` uses the OpenAI chat shape (system/user/assistant/tool
+    roles); the translation happens here so callers are protocol-blind.
+    ``tools`` are OpenAI function specs. ``max_tokens`` is required by
+    the Messages API and defaults to :data:`DEFAULT_MAX_TOKENS`.
+    Returns ``{"content": str, "tool_calls": [...] or None,
+    "usage": {...}}`` — the same shape as ``shared.api_client.chat``.
+    """
+    turns, system = _translate_messages(messages)
+    payload: dict = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "messages": turns,
+    }
+    if system:
+        payload["system"] = "\n\n".join(system)
+    translated_tools = _translate_tools(tools)
+    if translated_tools:
+        payload["tools"] = translated_tools
+        if tool_choice:
+            payload["tool_choice"] = {"type": tool_choice}
+    if temperature:
+        payload["temperature"] = temperature
+
+    response = _messages_request(base_url, api_key, payload)
+    return _normalize_response(response)
