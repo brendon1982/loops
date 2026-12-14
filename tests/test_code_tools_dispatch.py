@@ -3,8 +3,7 @@ tools.
 
 Covers:
 - the six tools are registered in both loop registries and absent from
-  the chat registry (the registry-invariant coverage GOAL.md refers to
-  as "test_tools_registries.py");
+  the chat registry (historically named "test_tools_registries.py");
 - each tool is callable through the dispatch layer built from a loop
   registry and returns a well-formed result for a trivial input built
   from the committed fixtures under ``tests/fixtures/code_tools/``;
