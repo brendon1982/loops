@@ -411,6 +411,37 @@ def _add_comment_send_to_loop(conn):
                           "INTEGER NOT NULL DEFAULT 1")
 
 
+@migrations.migration(18, "reject parentless card inserts")
+def _reject_parentless_card_inserts(conn):
+    # DB-level backstop: every goal card must have a feature parent.
+    # ``BoardStore.create_card`` already requires ``feature_id`` and
+    # validates it against the ``features`` table; this trigger catches
+    # raw SQL inserts that bypass the store.
+    #
+    # Why a trigger instead of NOT NULL: the schema deliberately has no
+    # foreign keys on catalogue ids and enforces relations in code (see
+    # the module design notes); a NOT NULL column would require a full
+    # table rebuild and would also forbid the sanctioned exception
+    # below. A trigger enforces the invariant at insert time without
+    # touching the table definition.
+    #
+    # INSERT only, deliberately: ``delete_feature`` clears
+    # ``feature_id`` to NULL on kept done-cards when its feature row is
+    # deleted (the sanctioned done-card exception — the feature is gone,
+    # the card survives). That is an UPDATE, which this trigger does
+    # not cover; covering UPDATEs would break that path.
+    conn.execute(
+        """CREATE TRIGGER cards_require_feature_parent
+           BEFORE INSERT ON cards
+           WHEN NEW.feature_id IS NULL
+           BEGIN
+               SELECT RAISE(ABORT,
+                   'cards.feature_id is required: every goal must have '
+                   || 'a feature parent');
+           END"""
+    )
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _board_core._create_cards_table,
@@ -430,6 +461,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _add_cancelled_status,
     _add_watch_delivery_columns,
     _add_comment_send_to_loop,
+    _reject_parentless_card_inserts,
 ])
 
 migrations.register(BOARD_SCHEMA)

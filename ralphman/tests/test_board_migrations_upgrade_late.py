@@ -50,7 +50,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(schema.current_version(conn), 18)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -129,7 +129,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(schema.current_version(conn), 18)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -183,7 +183,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(schema.current_version(conn), 18)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -247,7 +247,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(schema.current_version(conn), 18)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
@@ -301,7 +301,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the flag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(schema.current_version(conn), 18)
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
                 "send_to_loop"])
@@ -318,6 +318,91 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "SELECT text, send_to_loop FROM card_comments "
                 "WHERE card_id = 'c1'").fetchone()
             self.assertEqual(tuple(row), ("note", 0))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_17_adds_parentless_insert_trigger(self):
+        """A database at v17 (pre-trigger) steps up: the
+        ``cards_require_feature_parent`` trigger is created, existing
+        cards (including parentless ones) migrate cleanly and stay
+        untouched, and a raw insert with NULL ``feature_id`` is
+        rejected — while clearing ``feature_id`` via UPDATE (the
+        sanctioned done-card exception in ``delete_feature``) still
+        works."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-17.
+            partial = migrations.Schema("board", schema.migrations[:17])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 17)
+            # Pre-existing cards, including a parentless one (the
+            # column was nullable before the trigger existed).
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, created, updated) "
+                "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, feature_id, created, updated) "
+                "VALUES ('c2', 'Scoped card', '', 'todo', 2.0, 'f1', "
+                "1.0, 1.0)")
+
+            # Step up with the full schema: the trigger migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 18)
+            triggers = [r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'")]
+            self.assertIn("cards_require_feature_parent", triggers)
+            # The trigger does not touch existing rows: both cards
+            # survive the migration untouched.
+            rows = conn.execute(
+                "SELECT id, title, feature_id FROM cards ORDER BY id"
+            ).fetchall()
+            self.assertEqual([tuple(r) for r in rows], [
+                ("c1", "Old card", None),
+                ("c2", "Scoped card", "f1")])
+            # A raw insert with NULL feature_id is rejected.
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO cards (id, title, description, column, "
+                    "position, created, updated) "
+                    "VALUES ('c3', 'Parentless', '', 'todo', 3.0, "
+                    "1.0, 1.0)")
+            # An insert WITH a feature parent still works.
+            conn.execute(
+                "INSERT INTO cards (id, title, description, column, "
+                "position, feature_id, created, updated) "
+                "VALUES ('c4', 'Scoped', '', 'todo', 4.0, 'f1', "
+                "1.0, 1.0)")
+            # The sanctioned done-card exception is an UPDATE: clearing
+            # feature_id (delete_feature's NULL-clearing) is not
+            # covered by the trigger and still works.
+            conn.execute(
+                "UPDATE cards SET feature_id = NULL WHERE id = 'c4'")
+            row = conn.execute(
+                "SELECT feature_id FROM cards WHERE id = 'c4'").fetchone()
+            self.assertIsNone(row[0])
+        finally:
+            conn.close()
+
+    def test_fresh_database_has_parentless_insert_trigger(self):
+        """A fresh database runs the trigger migration: the trigger
+        exists and rejects a parentless raw insert from the start."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 18)
+            triggers = [r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'")]
+            self.assertIn("cards_require_feature_parent", triggers)
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO cards (id, title, description, column, "
+                    "position, created, updated) "
+                    "VALUES ('c1', 'Parentless', '', 'todo', 1.0, "
+                    "1.0, 1.0)")
         finally:
             conn.close()
 
