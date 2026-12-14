@@ -88,7 +88,10 @@ Design notes
   exception is the done-card path: ``delete_feature`` clears
   ``feature_id`` to NULL on kept done-cards when its feature row is
   deleted (the feature is gone, the card survives) — an UPDATE the
-  trigger deliberately does not cover. ``feature_id`` is deliberately
+  trigger deliberately does not cover. Pre-invariant legacy rows are
+  repaired by the migration-19 backfill: non-done parentless cards are
+  re-parented into a single "Unfiled goals" feature; done parentless
+  cards (the sanctioned exception) stay NULL. ``feature_id`` is deliberately
   NOT a SQLite foreign key (the store enforces referential integrity
   in code, matching the schema's no-FK-on-catalogue-ids convention).
 * The durable event queue lives in two tables: ``events_log``

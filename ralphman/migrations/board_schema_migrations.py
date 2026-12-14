@@ -89,7 +89,10 @@ Design notes
   exception is the done-card path: ``delete_feature`` clears
   ``feature_id`` to NULL on kept done-cards when its feature row is
   deleted (the feature is gone, the card survives) — an UPDATE the
-  trigger deliberately does not cover. ``feature_id`` is deliberately
+  trigger deliberately does not cover. Pre-invariant legacy rows are
+  repaired by the migration-19 backfill: non-done parentless cards are
+  re-parented into a single "Unfiled goals" feature; done parentless
+  cards (the sanctioned exception) stay NULL. ``feature_id`` is deliberately
   NOT a SQLite foreign key (the store enforces referential integrity
   in code, matching the schema's no-FK-on-catalogue-ids convention).
 * The durable event queue lives in two tables: ``events_log``
@@ -129,6 +132,9 @@ Design notes
 """
 
 from __future__ import annotations
+
+import time
+import uuid
 
 try:
     from . import core as migrations
@@ -454,6 +460,61 @@ def _reject_parentless_card_inserts(conn):
     )
 
 
+#: The title of the feature the parentless-card backfill (migration 19)
+#: creates. Kept as a module constant so the migration and its tests
+#: agree on the name without a magic string.
+UNFILED_FEATURE_TITLE = "Unfiled goals"
+
+
+@migrations.migration(19, "backfill parentless cards into an Unfiled goals feature")
+def _backfill_parentless_cards(conn):
+    # One-time store-level repair, shipped as a migration so every
+    # existing database converges on the feature-parent invariant
+    # (every goal card has a feature parent) without operator action.
+    #
+    # Scope: non-done parentless cards (backlog/todo/wip/failed) —
+    # these violate the invariant and are re-parented into a single
+    # clearly-named feature so no work is lost. Done parentless cards
+    # are the sanctioned ``delete_feature`` NULL-clearing exception
+    # (the feature is gone, the card survives) and stay NULL; the
+    # migration-18 trigger covers INSERT only, so they are unaffected.
+    #
+    # Idempotent: the feature is created only when parentless non-done
+    # cards exist, and the re-parenting UPDATE only matches rows with
+    # ``feature_id IS NULL``, so re-running is a no-op.
+    rows = conn.execute(
+        "SELECT COUNT(*) FROM cards WHERE feature_id IS NULL "
+        "AND column != 'done'").fetchone()
+    if not rows[0]:
+        return
+    feature_id = uuid.uuid4().hex
+    now = time.time()
+    position = conn.execute(
+        "SELECT COALESCE(MAX(position), 0.0) + 1.0 FROM features").fetchone()[0]
+    conn.execute(
+        "INSERT INTO features (id, title, description, status, position, "
+        "needs_attention, created, updated) "
+        "VALUES (?, ?, ?, 'draft', ?, 0, ?, ?)",
+        (feature_id, UNFILED_FEATURE_TITLE,
+         "Backfill feature: cards that predate the feature-parent "
+         "invariant were re-parented here.", position, now, now))
+    # Mirror the store's feature-create bookkeeping: one history row
+    # (reason ``create``) and one search-index row.
+    conn.execute(
+        "INSERT INTO card_history (card_id, from_column, to_column, "
+        "reason, exit_status, error, created) "
+        "VALUES (?, NULL, 'draft', 'create', NULL, NULL, ?)",
+        (feature_id, now))
+    conn.execute(
+        "INSERT INTO card_search (card_id, source, text) "
+        "VALUES (?, 'feature', ?)",
+        (feature_id, UNFILED_FEATURE_TITLE))
+    conn.execute(
+        "UPDATE cards SET feature_id = ? "
+        "WHERE feature_id IS NULL AND column != 'done'",
+        (feature_id,))
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _board_core._create_cards_table,
@@ -474,6 +535,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _add_watch_delivery_columns,
     _add_comment_send_to_loop,
     _reject_parentless_card_inserts,
+    _backfill_parentless_cards,
 ])
 
 migrations.register(BOARD_SCHEMA)

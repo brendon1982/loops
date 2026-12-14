@@ -26,6 +26,10 @@ from board_migrations_helpers import (  # noqa: F401
     _indexes,
 )
 
+from ralphman.migrations.board_schema_migrations import (  # noqa: E402
+    UNFILED_FEATURE_TITLE,
+)
+
 
 class BoardSchemaLateTests(BoardMigrationsTestCase):
     def test_step_up_from_version_10(self):
@@ -50,7 +54,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -129,7 +133,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -183,7 +187,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -247,7 +251,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
@@ -301,7 +305,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the flag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
                 "send_to_loop"])
@@ -350,18 +354,25 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the trigger migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)
-            # The trigger does not touch existing rows: both cards
-            # survive the migration untouched.
+            # The trigger does not touch existing rows. The scoped card
+            # keeps its parent; the parentless non-done card is
+            # re-parented by the backfill migration into the
+            # "Unfiled goals" feature.
             rows = conn.execute(
                 "SELECT id, title, feature_id FROM cards ORDER BY id"
             ).fetchall()
-            self.assertEqual([tuple(r) for r in rows], [
-                ("c1", "Old card", None),
-                ("c2", "Scoped card", "f1")])
+            self.assertEqual(rows[1], ("c2", "Scoped card", "f1"))
+            self.assertEqual(rows[0][0], "c1")
+            self.assertEqual(rows[0][1], "Old card")
+            self.assertIsNotNone(rows[0][2])
+            title = conn.execute(
+                "SELECT title FROM features WHERE id = ?", (rows[0][2],)
+            ).fetchone()[0]
+            self.assertEqual(title, UNFILED_FEATURE_TITLE)
             # A raw insert with NULL feature_id is rejected.
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute(
@@ -393,7 +404,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 18)
+            self.assertEqual(schema.current_version(conn), 19)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)
