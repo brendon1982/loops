@@ -133,9 +133,9 @@ class RunOneTest(unittest.TestCase):
     def test_passing_module(self):
         # Pick a fast, dependency-free module.
         tasks = dict((t[0], t) for t in rtp.discover_tasks())
-        task = tasks["tests/test_normalize"]
+        task = tasks["tests/test_nudge"]
         got_label, ok, elapsed, output, count = rtp._run_one(task)
-        self.assertEqual(got_label, "tests/test_normalize")
+        self.assertEqual(got_label, "tests/test_nudge")
         self.assertTrue(ok, output)
         self.assertGreaterEqual(elapsed, 0.0)
         self.assertIsNotNone(count)
