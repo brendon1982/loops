@@ -144,20 +144,21 @@ def _make_default_chat(settings: Settings, model: str | None = None,
 
     The returned callable takes only the message list (the ``chat``
     contract used by the runner and by injected test fakes) and makes
-    one OpenAI-compatible chat call through the shared client. It binds
-    the registry's tool specs (``tool_specs``, injected by
-    :func:`run_agent` from the run's registry; defaults to the review
-    registry's core tools) and the model override (a pipeline step may
-    pin its own model).
+    one chat call through the provider-aware resolver
+    (:mod:`shared.api_router`). It binds the registry's tool specs
+    (``tool_specs``, injected by :func:`run_agent` from the run's
+    registry; defaults to the review registry's core tools) and the
+    model override (a pipeline step may pin its own model).
     """
-    from shared.api_client import chat
+    from shared import api_router
 
     specs = tool_specs if tool_specs is not None else review_registry.TOOLS
 
     def default_chat(messages: list[dict]) -> dict:
-        return chat(settings.base_url, settings.api_key,
-                    model or settings.model, messages, tools=specs,
-                    max_tokens=settings.max_tokens)
+        return api_router.chat(settings.base_url, settings.api_key,
+                               model or settings.model, messages,
+                               tools=specs, max_tokens=settings.max_tokens,
+                               provider=settings.provider)
 
     return default_chat
 

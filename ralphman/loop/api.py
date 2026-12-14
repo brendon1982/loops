@@ -11,23 +11,24 @@ from __future__ import annotations
 
 from functools import partial
 
+from shared import api_router
 from shared.api_client import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_TEMPERATURE,
     DEFAULT_TOOL_CHOICE,
     ModelResolutionError,
     api_request,
-    chat as _shared_chat,
     clear_model_cache,
     resolve_model,
 )
 from tools.loop_registry_v2 import TOOLS
 
-#: The v2 chat binding: the shared :func:`shared.api_client.chat` with
-#: ``tools`` pre-bound to the v2 loop registry (core tools +
-#: ``progress_update``, no board tools). Call sites keep the old
-#: ``chat(base_url, api_key, model, messages, ...)`` signature.
-chat = partial(_shared_chat, tools=TOOLS)
+#: The v2 chat binding: the provider-aware resolver
+#: :func:`shared.api_router.chat` with ``tools`` pre-bound to the v2
+#: loop registry (core tools + ``progress_update``, no board tools).
+#: Call sites keep the old ``chat(base_url, api_key, model, messages,
+#: ...)`` signature and pass ``provider=`` through to the resolver.
+chat = partial(api_router.chat, tools=TOOLS)
 
 __all__ = [
     "api_request",

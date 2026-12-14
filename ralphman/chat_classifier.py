@@ -143,10 +143,14 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
     """
     try:
         import chat_engine
-        from shared.api_client import chat as default_chat_fn
+        from functools import partial
+
+        from shared import api_router
 
         if chat_fn is None:
-            chat_fn = _test_chat_fn or default_chat_fn
+            # Provider-aware dispatch; the test seam keeps precedence.
+            chat_fn = _test_chat_fn or partial(
+                api_router.chat, provider=settings.get("provider"))
         if api_key is None:
             api_key = chat_engine.api_key_from_env()
         base_url = str(settings.get("baseUrl", "")).rstrip("/")

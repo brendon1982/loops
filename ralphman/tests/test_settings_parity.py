@@ -152,6 +152,10 @@ class ChannelParityTest(unittest.TestCase):
         # ``codeToolsWorkspaceLanguages`` is a v2-only knob:
         # per-workspace language plugin scoping, no v1 CLI counterpart.
         "code_workspace_languages",
+        # ``provider`` selects the API dialect for the v2 surfaces
+        # (openai-compatible/anthropic); the frozen v1 CLI has no
+        # counterpart and keeps its vendored client.
+        "provider",
     }
 
     def test_expected_map_covers_all_settings_fields(self):

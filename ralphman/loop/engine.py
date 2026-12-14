@@ -64,14 +64,15 @@ def _make_default_chat(settings: Settings):
 
     The returned callable takes only the message list (the ``chat``
     contract used by the loop and by injected test fakes) and makes one
-    OpenAI-compatible chat call with the settings' base URL, key, model,
-    and token cap.
+    chat call with the settings' base URL, key, model, and token cap,
+    dispatched by the settings' ``provider`` value.
     """
     from .api import chat
 
     def default_chat(messages: list[dict]) -> dict:
         return chat(settings.base_url, settings.api_key, settings.model,
-                    messages, max_tokens=settings.max_tokens)
+                    messages, max_tokens=settings.max_tokens,
+                    provider=settings.provider)
 
     return default_chat
 

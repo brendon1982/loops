@@ -89,7 +89,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     default 8). Duplicate state is per-turn only: the same command in a
     later turn is never blocked.
     """
-    from shared.api_client import chat as default_chat_fn
+    from functools import partial
+
+    from shared import api_router
     workspace = Path(workspace)
     from tools.chat_registry import TOOLS, execute_tool, tool_metadata
     from shared.duplicates import (
@@ -105,7 +107,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from shared.prompts import chat_reflection_message
 
     if chat_fn is None:
-        chat_fn = default_chat_fn
+        # Provider-aware dispatch: the ``provider`` setting selects the
+        # client (openai-compatible or anthropic); missing/unknown values
+        # fall back to the openai-compatible client.
+        chat_fn = partial(api_router.chat,
+                          provider=settings.get("provider"))
 
     thresholds = DuplicateThresholds(
         warn_at=CHAT_DUPLICATE_WARN_AT,

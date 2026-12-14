@@ -73,6 +73,7 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         api_key=(os.environ.get("RALPH_API_KEY")
                  or os.environ.get("OPENAI_API_KEY", "")),
         model=data["model"],
+        provider=data.get("provider", "openai-compatible"),
         max_iterations=data["maxIterations"],
         max_steps=data["maxSteps"],
         progress_steps=data["progressSteps"],

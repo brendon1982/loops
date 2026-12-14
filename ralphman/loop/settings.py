@@ -55,6 +55,10 @@ class Settings:
     base_url: str = DEFAULT_BASE_URL
     api_key: str = ""
     model: str = ""
+    #: API dialect selector (``provider`` setting): ``"openai-compatible"``
+    #: routes to ``shared.api_client``, ``"anthropic"`` to
+    #: ``shared.anthropic_client`` via ``shared.api_router``.
+    provider: str = "openai-compatible"
     max_iterations: int = 10
     max_steps: int = 25
     progress_steps: int = DEFAULT_PROGRESS_STEPS

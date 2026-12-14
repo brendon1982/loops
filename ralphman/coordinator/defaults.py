@@ -96,6 +96,7 @@ def _build_loop_settings(settings: dict):
         api_key=(os.environ.get("RALPH_API_KEY")
                  or os.environ.get("OPENAI_API_KEY", "")),
         model=settings.get("model", ""),
+        provider=settings.get("provider", "openai-compatible"),
         max_iterations=int(settings.get("maxIterations", 10)),
         max_steps=int(settings.get("maxSteps", 25)),
         command_timeout=float(settings.get("commandTimeout", 120.0)),
