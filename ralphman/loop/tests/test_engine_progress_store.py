@@ -44,9 +44,10 @@ class TestProgressStorePath(EngineTestBase):
         self.assertNotIn("(PROGRESS.md is missing or empty)",
                          prompt_event["payload"]["content"])
 
-    def test_configured_progress_limit_truncates_with_recovery_marker(self):
+    def test_configured_progress_limit_triggers_condensation_notice(self):
         # A record over the configured ``progress_limit`` reaches the
-        # model as head+tail with the actionable recovery marker.
+        # model as the reactive condensation instruction (no record
+        # content in the prompt).
         self.progress_store.replace("x" * 5000)
         sink = MemorySink()
         chat = FakeChat([
@@ -57,9 +58,9 @@ class TestProgressStorePath(EngineTestBase):
                  chat=chat, progress_store=self.progress_store)
         prompt_event = sink.find("system_prompt", 1)
         content = prompt_event["payload"]["content"]
-        self.assertIn("characters omitted", content)
+        self.assertIn("exceeds the prompt limit", content)
         self.assertIn('progress_update mode "read"', content)
-        # The full record is not in the prompt (it was truncated).
+        # The record is not in the prompt (the notice replaces it).
         self.assertNotIn("x" * 5000, content)
         # The raw record in the store is untouched.
         self.assertEqual(len(self.progress_store.read()), 5000)

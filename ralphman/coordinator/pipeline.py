@@ -53,7 +53,7 @@ _CONSOLIDATION_PROMPT = (
     "The review steps have finished; their findings are recorded in "
     "the progress record (see the ## Progress record section of your "
     "instructions — use progress_update mode 'read' to fetch the full "
-    "record when it was truncated). Decide which concrete follow-up "
+    "record when it exceeds the prompt limit). Decide which concrete follow-up "
     "goals the feature needs and record each one with the propose_goal "
     "tool (title, body, rationale). Call propose_goal zero times when "
     "the round is clean. Do not restate the findings; propose goals."
@@ -305,7 +305,7 @@ class PipelineMixin:
         # progress record and calling ``propose_goal`` — it never
         # edits code — so the review steps' Tree-sitter/search
         # guidance does not apply. The prompt already points at
-        # ``progress_update mode 'read'`` for the truncated record.
+        # ``progress_update mode 'read'`` for the over-limit record.
         step_id = self.store.create_pipeline_step(
             run_id, "consolidation", _CONSOLIDATION_PROMPT)
         sink = PipelineEventSink(
@@ -375,7 +375,7 @@ class PipelineMixin:
                 progress_store.delete_round(old_round)
         except Exception:  # noqa: BLE001 - condensation must never
             # fail the pipeline: the run proceeds with the uncondensed
-            # record (the store's prompt truncation still bounds what
+            # record (the store's condensation notice still bounds what
             # the agents see).
             pass
 
@@ -410,8 +410,8 @@ class PipelineMixin:
         (decided): each round appends a ``## Round N`` section; the
         stored record is bounded by coordinator-enforced condensation
         (:func:`PipelineMixin._condense_progress`) and
-        ``read_for_prompt``'s head+tail truncation (with ``## ``
-        section snapping) bounds what the agents see per prompt. A
+        ``read_for_prompt``'s condensation notice bounds what the
+        agents see per prompt. A
         store that cannot be opened degrades to ``None`` (the run
         proceeds without a progress record) rather than failing the
         pipeline.
@@ -487,7 +487,7 @@ class PipelineMixin:
             "Read the review steps' findings from the progress record "
             "(the ## Progress record section of your instructions; use "
             "progress_update mode 'read' to fetch the full record when "
-            "it was truncated) and decide which concrete follow-up "
+            "it exceeds the prompt limit) and decide which concrete follow-up "
             "goals the feature needs. Call propose_goal once per "
             "follow-up goal; call it zero times when the round is "
             "clean.",

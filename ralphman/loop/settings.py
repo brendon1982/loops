@@ -125,7 +125,7 @@ class Settings:
     code_workspace_languages: list | None = None
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
-    #: head+tail-cuts the record to this limit.
+    #: replaces an over-limit record with a condensation instruction.
     progress_limit: int = 20000
     #: Workspace-relative prompt files injected into the prompt as
     #: guidance sections (``promptFiles``; ``shared/prompt_files.py``).

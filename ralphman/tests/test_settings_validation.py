@@ -161,13 +161,13 @@ class ValidateSettingsTest(unittest.TestCase):
     def test_loop_prompt_default_carries_the_progress_discipline(self):
         # The default prompt must tell the loop to keep the
         # progress record small and to run the recovery procedure when
-        # the truncation marker appears.
+        # the condensation notice appears.
         result = loop_settings.validate_settings({})
         prompt = result["loopPrompt"]
         self.assertIn("Keep the progress record under the prompt limit",
                       prompt)
         self.assertIn("condense older", prompt)
-        self.assertIn("truncation marker", prompt)
+        self.assertIn("condensation notice", prompt)
         self.assertIn("progress_update", prompt)
 
     def test_legacy_loop_prompt_is_the_verbatim_old_default(self):

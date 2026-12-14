@@ -20,11 +20,12 @@ Design
   the log exporter) never see a half-written record and two writers
   serialise on the write lock.
 * :func:`read_for_prompt` caps the text at a configurable limit
-  (default :data:`PROMPT_LIMIT`, 20 000 characters) with a head+tail
-  cut: the first ~40% and the last ~60% of the limit survive, joined
-  by an actionable marker that tells the model how to recover the
-  omitted middle (``progress_update`` mode ``read`` + ``replace`` with
-  a condensed version). An empty record yields a placeholder.
+  (default :data:`PROMPT_LIMIT`, 20 000 characters) with reactive
+  condensation: an over-limit record is replaced in the prompt by an
+  instruction telling the model to condense it itself (``progress_update``
+  mode ``read`` + ``replace`` with a condensed version under the limit)
+  before continuing work. The stored record is never truncated — only
+  the prompt copy changes behaviour. An empty record yields a placeholder.
 * The record is round-scoped: the ``progress`` table carries
   a ``round`` column (migration 7) and each round's text lives in its
   own row. Every API method takes an optional ``round``; ``round=None``
@@ -60,28 +61,22 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 #: the configured ``progressPromptLimit`` setting.
 PROMPT_LIMIT = 20000
 
-#: Fraction of the limit kept from the head of the record (the rest,
-#: minus the marker, is kept from the tail).
-HEAD_FRACTION = 0.4
+def condensation_notice(length: int, limit: int) -> str:
+    """The reactive condensation instruction for an over-limit record.
 
-#: How far back from a cut point the head cut may snap to a ``## ``
-#: heading so a section is never sliced in half (characters).
-SECTION_SNAP_WINDOW = 2000
-
-
-def truncation_marker(omitted: int) -> str:
-    """The actionable middle marker for a head+tail cut.
-
-    Names the omitted character count and tells the model how to
-    recover: read the full record with ``progress_update`` mode
-    ``read``, then condense it with mode ``replace``.
+    Replaces the record in the prompt copy: the stored record is never
+    truncated, so the model is told the record exceeds the prompt limit
+    and how to recover — read the full record with ``progress_update``
+    mode ``read``, assess it, then mode ``replace`` with a condensed
+    version under the limit before continuing work.
     """
     return (
-        "\n\n... [%d characters omitted — the progress record exceeds "
-        "the prompt limit. Recovery: use progress_update mode \"read\" "
+        "[The progress record exceeds the prompt limit (%d characters "
+        "stored, limit %d). The stored record is intact — it is not "
+        "shown here in full. Recovery: use progress_update mode \"read\" "
         "to fetch the full record, assess it, then mode \"replace\" "
-        "with a condensed version before continuing work.] ...\n\n"
-        % omitted
+        "with a condensed version under the limit before continuing "
+        "work.]" % (length, limit)
     )
 
 #: The placeholder shown when the record is empty.
@@ -131,8 +126,9 @@ class ProgressStore:
     """The loop's progress record in a goal database.
 
     ``read()`` returns the current text (``""`` when unset);
-    ``read_for_prompt()`` returns the prompt-ready text (capped, with a
-    placeholder when empty); ``append(section)`` appends a blank-line-
+    ``read_for_prompt()`` returns the prompt-ready text (a condensation
+    notice when over the limit, a placeholder when empty);
+    ``append(section)`` appends a blank-line-
     joined section (mirroring
     ``ralph/progress_notes.append_progress_section``); ``replace(text)``
     rewrites the record wholesale; ``append_note(section)`` is the
@@ -181,17 +177,16 @@ class ProgressStore:
 
     def read_for_prompt(self, limit: int | None = None,
                         round: int | None = None) -> str:
-        """The prompt-ready text: capped head+tail, placeholder when empty.
+        """The prompt-ready text: condensation notice when over the limit.
 
         ``limit`` (optional) is the character cap; ``None`` keeps
         :data:`PROMPT_LIMIT`; ``round`` scopes the read like
-        :func:`read`. Text over the limit is cut to roughly the
-        first :data:`HEAD_FRACTION` and the last ``1 - HEAD_FRACTION``
-        of the limit (minus the marker), preferring a ``## `` section
-        boundary for the head cut so headings are not sliced; the two
-        halves are joined by :func:`truncation_marker`, which names the
-        omitted character count and the recovery path. An empty record
-        yields :data:`EMPTY_PLACEHOLDER`.
+        :func:`read`. Text over the limit is replaced by
+        :func:`condensation_notice` — the prompt instructs the model to
+        condense the record itself (``progress_update`` mode ``read`` +
+        ``replace``) rather than showing a lossy head+tail cut. The
+        stored record is never truncated. An empty record yields
+        :data:`EMPTY_PLACEHOLDER`.
         """
         if limit is None:
             limit = PROMPT_LIMIT
@@ -200,12 +195,7 @@ class ProgressStore:
             return EMPTY_PLACEHOLDER
         if len(text) <= limit:
             return text
-        marker = truncation_marker(len(text) - _kept_length(text, limit))
-        head_budget = int(limit * HEAD_FRACTION)
-        tail_budget = limit - len(marker) - head_budget
-        head_end = _head_cut(text, head_budget)
-        tail_start = max(head_end, len(text) - tail_budget)
-        return text[:head_end] + marker + text[tail_start:]
+        return condensation_notice(len(text), limit)
 
     # -- writes ----------------------------------------------------------------
 
@@ -361,47 +351,6 @@ class ProgressStore:
                         conn.close()
                     except Exception:  # noqa: BLE001 - close is best-effort
                         pass
-
-
-def _kept_length(text: str, limit: int) -> int:
-    """The character count the head+tail cut keeps (marker excluded).
-
-    Mirrors :func:`ProgressStore.read_for_prompt`'s budget split so the
-    marker can name the exact omitted count. The marker's own length is
-    computed from the omitted count itself (a fixed-point iteration,
-    which converges in one or two passes because the marker length
-    changes only in its digits).
-    """
-    head_budget = int(limit * HEAD_FRACTION)
-    omitted = len(text) - head_budget
-    for _ in range(4):
-        marker = truncation_marker(omitted)
-        tail_budget = limit - len(marker) - head_budget
-        head_end = _head_cut(text, head_budget)
-        tail_start = max(head_end, len(text) - tail_budget)
-        new_omitted = len(text) - head_end - (len(text) - tail_start)
-        if new_omitted == omitted:
-            break
-        omitted = new_omitted
-    return head_end + (len(text) - tail_start)
-
-
-def _head_cut(text: str, budget: int) -> int:
-    """The head cut point for ``budget`` characters, snapped to a heading.
-
-    When the cut falls mid-section, back up to the nearest preceding
-    ``## `` heading (within :data:`SECTION_SNAP_WINDOW` characters) so a
-    heading is never sliced in half; when none is nearby, cut at the
-    budget point.
-    """
-    if budget <= 0:
-        return 0
-    cut = min(budget, len(text))
-    window_start = max(0, cut - SECTION_SNAP_WINDOW)
-    heading = text.rfind("\n## ", window_start, cut)
-    if heading != -1:
-        return heading + 1
-    return cut
 
 
 def _concat_rounds(rows) -> str:

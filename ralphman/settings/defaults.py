@@ -129,8 +129,8 @@ DEFAULTS = {
     # ``None`` (default) means every registered plugin is available.
     "codeToolsWorkspaceLanguages": None,
     # Character cap for the progress record in the loop's system prompt
-    # (v2 loop engine only: ``ProgressStore.read_for_prompt`` head+tail
-    # cuts the record to this limit; the v1 loop reads PROGRESS.md and
+    # (v2 loop engine only: ``ProgressStore.read_for_prompt`` replaces an
+    # over-limit record with a condensation instruction; the v1 loop reads PROGRESS.md and
     # has no counterpart — see ChannelParityTest in
     # ralphman/tests/test_settings_parity.py).
     "progressPromptLimit": 20000,
@@ -267,11 +267,11 @@ DEFAULTS = {
         "- The progress record lives in the goal database: update it only "
         "through `progress_update`, never through file tools.\n"
         "- Keep the progress record under the prompt limit: condense older\n"
-        "  sections instead of appending indefinitely. If the record shows\n"
-        "  the truncation marker (\"characters omitted — the progress record\n"
-        "  exceeds the prompt limit\"), run the recovery procedure before\n"
-        "  continuing work: read the full record with `progress_update` mode\n"
-        "  \"read\", assess it, then replace it with a condensed version via\n"
+        "  sections instead of appending indefinitely. If the prompt shows\n"
+        "  the condensation notice (\"The progress record exceeds the prompt\n"
+        "  limit\"), run the recovery procedure before continuing work: read\n"
+        "  the full record with `progress_update` mode \"read\", assess it,\n"
+        "  then replace it with a condensed version under the limit via\n"
         "  mode \"replace\".\n"
     ),
 }

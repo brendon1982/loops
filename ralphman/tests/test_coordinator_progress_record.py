@@ -28,9 +28,9 @@ class ProgressRecordLifecycleTest(CoordinatorTestBase):
 
     The coordinator opens ``<data_dir>/review-progress/<feature_id>.db``
     per round and appends a ``## Round N`` header section; the record
-    is deliberately durable across rounds (append + the store's
-    head+tail prompt truncation manage growth), so round 2's record
-    still contains round 1's text.
+    is deliberately durable across rounds (append + the coordinator's
+    condensation manage growth), so round 2's record still contains
+    round 1's text.
     """
 
     def setUp(self):

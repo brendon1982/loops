@@ -22,7 +22,7 @@ from ralphman.loop.progress_store import (  # noqa: E402
     EMPTY_PLACEHOLDER,
     PROMPT_LIMIT,
     ProgressStore,
-    truncation_marker,
+    condensation_notice,
 )
 from db_template import GoalTemplateMixin  # noqa: E402
 
@@ -67,76 +67,50 @@ class TestRead(ProgressStoreTestBase):
         store.replace("   \n  ")
         self.assertEqual(store.read_for_prompt(), EMPTY_PLACEHOLDER)
 
-    @staticmethod
-    def _marker_in(text: str) -> str:
-        """The actionable marker embedded in a truncated prompt text."""
-        start = text.index("... [")
-        end = text.index("] ...", start) + len("] ...")
-        return text[start - 2:end]
-
-    def test_read_for_prompt_head_tail_cut_at_default_limit(self):
+    def test_read_for_prompt_over_limit_yields_condensation_notice(self):
         store = self.store()
         total = PROMPT_LIMIT + 500
         store.replace("x" * total)
         text = store.read_for_prompt()
-        marker = self._marker_in(text)
-        # The result honours the limit: head + marker + tail <= limit.
-        self.assertLessEqual(len(text), PROMPT_LIMIT + len(marker))
-        # Both ends of the record survive (head+tail, not tail-cut).
-        self.assertTrue(text.startswith("x"))
-        self.assertTrue(text.endswith("x"))
-        # The raw read is not capped.
+        # The prompt copy is the instruction-only notice: no record
+        # content survives, and the notice names the stored length and
+        # the limit.
+        self.assertEqual(text, condensation_notice(total, PROMPT_LIMIT))
+        self.assertNotIn("xxxx", text)  # no record content survives
+        # The raw read is not capped: the stored record is untouched.
         self.assertEqual(len(store.read()), total)
 
-    def test_read_for_prompt_custom_limit(self):
+    def test_read_for_prompt_custom_limit_notice_names_limit(self):
         store = self.store()
         store.replace("x" * 5000)
         text = store.read_for_prompt(limit=2000)
-        marker = self._marker_in(text)
-        self.assertLessEqual(len(text), 2000 + len(marker))
-        # The omitted count is exact: total minus the kept record
-        # characters. The marker is embedded in the output, so the
-        # halves are recovered by stripping the marker's own
-        # surrounding blank lines (the marker text itself is not part
-        # of the record).
-        omitted = int(marker.split(" characters omitted")[0].split("[")[1])
-        head = text.split(marker)[0]
-        tail = text.split(marker)[1]
-        self.assertEqual(omitted, 5000 - len(head.strip("\n"))
-                         - len(tail.strip("\n")))
-        # The kept halves are the head budget and the tail remainder.
-        self.assertEqual(len(head), int(2000 * 0.4))
-        self.assertEqual(len(tail), 5000 - omitted - len(head) + 2)
+        self.assertEqual(text, condensation_notice(5000, 2000))
+        self.assertIn("5000", text)
+        self.assertIn("2000", text)
 
-    def test_read_for_prompt_marker_names_omitted_count_and_recovery(self):
+    def test_read_for_prompt_notice_names_recovery_path(self):
         store = self.store()
         store.replace("x" * (PROMPT_LIMIT + 1234))
         text = store.read_for_prompt()
-        marker = self._marker_in(text)
-        self.assertIn("characters omitted", marker)
-        self.assertIn('progress_update mode "read"', marker)
-        self.assertIn('mode "replace"', marker)
-        self.assertIn("condensed version", marker)
+        self.assertIn("exceeds the prompt limit", text)
+        self.assertIn('progress_update mode "read"', text)
+        self.assertIn('mode "replace"', text)
+        self.assertIn("condensed version", text)
 
-    def test_read_for_prompt_snaps_head_cut_to_section_boundary(self):
+    def test_read_for_prompt_over_limit_sections_not_sliced(self):
         store = self.store()
-        # A record whose head budget lands mid-section: the head cut
-        # must back up to the nearest preceding ``## `` heading.
+        # A multi-section record over the limit: the notice replaces
+        # the whole record — no section is sliced in half, and the
+        # stored record still holds every section.
         sections = []
         for index in range(20):
             sections.append("## Section %d\n\n%s\n"
                             % (index, "y" * 900))
         store.replace("".join(sections))
-        limit = 4000
-        text = store.read_for_prompt(limit=limit)
-        marker = self._marker_in(text)
-        head = text.split(marker)[0]
-        # The head ends at a section boundary: it starts with a heading
-        # and does not slice one in half.
-        self.assertTrue(head.startswith("## Section 0"))
-        self.assertNotIn("## Sectio\n", head)
-        # The tail survives: the last section is present.
-        self.assertIn("## Section 19", text)
+        text = store.read_for_prompt(limit=4000)
+        self.assertEqual(text, condensation_notice(len(store.read()), 4000))
+        self.assertNotIn("## Section", text)
+        self.assertIn("## Section 19", store.read())
 
     def test_read_for_prompt_under_limit_is_untouched(self):
         store = self.store()
@@ -254,22 +228,19 @@ class TestRounds(ProgressStoreTestBase):
         self.assertEqual(store.read(round=1), "one\n")
         self.assertEqual(store.read(round=2), "two\n")
 
-    def test_read_for_prompt_truncation_keeps_head_tail_contract(self):
-        """A multi-round record over the limit keeps the head+tail cut
-        on the concatenated view; the head cut snaps to a round
-        boundary (``## Round N`` headers are ``## `` sections)."""
+    def test_read_for_prompt_over_limit_multi_round_yields_notice(self):
+        """A multi-round record over the limit yields the condensation
+        notice on the concatenated view; the stored rounds are intact."""
         store = self.store()
         store.append("## Round 1\n\n" + "A" * 3000)
         store.append("## Round 2\n\n" + "B" * 3000, round=2)
         text = store.read_for_prompt(limit=1000)
-        self.assertIn("A", text)
-        self.assertIn("B", text)
-        self.assertIn("characters omitted", text)  # marker present
-        self.assertLessEqual(len(text), 1000)
-        # The head cut snapped to a ``## `` boundary: the head part
-        # starts with a round header, not a sliced heading.
-        head = text.split(truncation_marker(0))[0]
-        self.assertTrue(head.startswith("## Round 1"))
+        self.assertEqual(text, condensation_notice(len(store.read()), 1000))
+        self.assertNotIn("A", text)
+        self.assertNotIn("B", text)
+        # Both rounds survive in the stored record.
+        self.assertIn("A", store.read(round=1))
+        self.assertIn("B", store.read(round=2))
 
     def test_delete_round_removes_only_that_round(self):
         """The record is a ledger, not an audit log — the
