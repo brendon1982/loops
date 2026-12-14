@@ -175,29 +175,34 @@
 .health-row-threshold { font-size: 0.75rem; }
 .health-row-stale { color: var(--warn); font-weight: 600; }
 
-/* The data payload flows across the full row width as a grid of
-   key/value pairs. Each pair is one grid cell (auto-fit columns), so
-   pairs wrap into multiple columns on wide screens and stack on
-   narrow ones instead of overflowing. */
+/* The data payload is a single stacked column of key/value rows: one
+   pair per line, so every value starts at the same x position and the
+   pairs stay comparable down the card regardless of screen width. */
 .health-row-data {
   margin: 0.35rem 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: 0.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
   font-size: 0.75rem;
 }
 
-/* One key/value pair as a stacked cell: the muted key sits above the
-   value so long values get the cell's full width. */
+/* One key/value pair as a horizontal row: the muted key in a fixed
+   width column, the value filling the rest so all values align in one
+   consistent column. */
 .health-data-pair {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
+  align-items: baseline;
+  gap: 0.5rem;
   min-width: 0;
 }
 
+.health-data-key {
+  flex: 0 0 9rem;
+  text-align: right;
+}
+
 .health-data-key { color: var(--muted); overflow-wrap: anywhere; }
-.health-data-value { margin: 0; overflow-wrap: anywhere; }
+.health-data-value { margin: 0; overflow-wrap: anywhere; flex: 1; min-width: 0; }
 
 .run-detail-body {
   display: grid;

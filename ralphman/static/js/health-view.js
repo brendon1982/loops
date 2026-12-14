@@ -131,11 +131,7 @@ function createHealthViewModule(deps) {
     }
   }
 
-  // One subsystem row: a left-aligned summary line (name, status badge,
-  // the prominent last-publish time with the staleness flag surfaced)
-  // stacked above the arbitrary data payload, which fills the row's
-  // full width as a responsive grid of key/value pairs.
-    // One subsystem row, stacked in three regions:
+  // One subsystem row, stacked in three regions:
   //   1. a heading row — the subsystem name on the left, the status
   //      badge and the last-publish time on the right;
   //   2. a muted subheading — the absolute clock time, the staleness
@@ -177,9 +173,11 @@ function createHealthViewModule(deps) {
     const subheading = subParts.length > 0
       ? h("div", { class: "meta health-row-sub" }, ...subParts)
       : null;
-    // A stale row carries an extra accent class so the CSS can mark it
-    // with a warning-colored edge even when its last status was healthy.
-    const row = h("li", { class: "health-row" + (stale ? " health-row-stale" : "") }, heading);
+    // A stale row, or one whose effective status is wedged, carries an
+    // extra accent class so the CSS can mark it with a warning-colored
+    // edge — even when its last reported status was healthy.
+    const accent = (stale || status === "wedged") ? " health-row-stale" : "";
+    const row = h("li", { class: "health-row" + accent }, heading);
     if (subheading) row.appendChild(subheading);
     row.appendChild(buildDataList(info.data));
     return row;

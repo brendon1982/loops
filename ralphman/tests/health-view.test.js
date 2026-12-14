@@ -477,6 +477,18 @@ describe("Health screen", () => {
     expect(rows()[0].hasClass("health-row-stale")).toBeFalsy();
   });
 
+  it("a wedged-but-not-stale row carries the accent class", async () => {
+    setup(healthFixture({
+      subsystems: { "wedged-live": { status: "wedged", published_at: 4999,
+                                     stale: false, stale_threshold: 120,
+                                     effective_status: "wedged", data: {} } },
+    }));
+    await mod.refresh();
+    // The effective status is wedged even though the heartbeat is
+    // fresh: the accent edge still marks it for attention.
+    expect(rows()[0].hasClass("health-row-stale")).toBeTruthy();
+  });
+
   it("the row carries rounded-rectangle card chrome", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
@@ -493,22 +505,28 @@ describe("Health screen", () => {
     expect(body[1]).toContain("border-left: 3px solid var(--warn)");
   });
 
-  it("the data pair stacks the key above the value", () => {
+  it("the data pair is a horizontal row: fixed-width key, value fills the rest", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-data-pair\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
-    expect(body[1]).toContain("flex-direction: column");
+    // Horizontal baseline row, not a stacked column.
+    expect(body[1]).toContain("align-items: baseline");
+    expect(body[1]).not.toContain("flex-direction: column");
+    // The key sits in a fixed-width column so every value starts at
+    // the same x position.
+    const key = /\.health-data-key\s*\{([^}]*)\}/.exec(css);
+    expect(key).toBeTruthy();
+    expect(key[1]).toContain("flex: 0 0 9rem");
   });
 
-  it("the data grid wraps responsively across the full row width", () => {
+  it("the data payload is a single stacked column of pairs", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-row-data\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
-    expect(body[1]).toContain("display: grid");
-    // auto-fit + minmax: pairs fill the available width and wrap into
-    // more columns on wide screens instead of one narrow column.
-    expect(body[1]).toContain("repeat(auto-fit");
-    expect(body[1]).toContain("minmax(");
+    // One pair per line: a vertical flex stack, not a wrapping grid.
+    expect(body[1]).toContain("display: flex");
+    expect(body[1]).toContain("flex-direction: column");
+    expect(body[1]).not.toContain("grid");
   });
 
   it("the module source sets up no EventSource, interval or timeout", () => {
