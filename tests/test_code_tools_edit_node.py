@@ -177,6 +177,83 @@ class InvalidReplacementTests(EditNodeTestCase):
         self.assertIn("over the cap of 1", result)
 
 
+class ReplacementMustDefineTargetTests(EditNodeTestCase):
+    """The replacement must define the target node, not just parse.
+
+    A spliced file can still parse cleanly while the target node has
+    silently vanished: orphaned code merges into a neighbouring
+    definition as unreachable-but-valid statements. The tool must
+    reject that instead of reporting success and leaving the node gone.
+    """
+
+    def test_replacement_without_def_leaves_file_untouched(self):
+        before = self.source()
+        # Replace 'standalone' with text that does NOT define it.
+        result = self.edit("function", "standalone", "    return x * 2\n")
+        self.assertIn("error:", result)
+        self.assertIn("does not define", result)
+        self.assertIn("standalone", result)
+        self.assertIn("The file was NOT modified.", result)
+        # Nothing was written.
+        self.assertEqual(self.source(), before)
+
+    def test_vanished_node_is_not_reported_as_success(self):
+        # The buggy behaviour: the edit 'succeeds' and standalone is
+        # gone. After the fix this must be an error, never success.
+        result = self.edit("function", "standalone", "    return x * 2\n")
+        self.assertNotIn("Replaced 'standalone'", result)
+        # The node must still resolve after the (rejected) edit.
+        text = self.source()
+        self.assertIn("def standalone(x):", text)
+
+    def test_method_replacement_without_def_rejected(self):
+        before = self.source()
+        result = self.edit(
+            "method", "Widget::spin", "        return 99\n"
+        )
+        self.assertIn("error:", result)
+        self.assertIn("does not define", result)
+        self.assertIn("Widget::spin", result)
+        self.assertEqual(self.source(), before)
+
+    def test_class_replacement_without_def_rejected(self):
+        before = self.source()
+        result = self.edit("class", "Widget", "    pass\n")
+        self.assertIn("error:", result)
+        self.assertIn("does not define", result)
+        self.assertIn("Widget", result)
+        self.assertEqual(self.source(), before)
+
+    def test_renaming_a_function_is_rejected(self):
+        # Replacing 'standalone' with a definition of a DIFFERENT name
+        # does not define 'standalone' -> rejected, file untouched.
+        before = self.source()
+        result = self.edit(
+            "function", "standalone", "def renamed(x):\n    return x\n"
+        )
+        self.assertIn("error:", result)
+        self.assertIn("does not define", result)
+        self.assertIn("standalone", result)
+        self.assertEqual(self.source(), before)
+
+    def test_dry_run_also_rejects_missing_def(self):
+        before = self.source()
+        result = self.edit(
+            "function", "standalone", "    return x * 2\n", dry_run=True
+        )
+        self.assertIn("error:", result)
+        self.assertIn("does not define", result)
+        self.assertEqual(self.source(), before)
+
+    def test_valid_replacement_still_succeeds(self):
+        # Guard against over-rejection: a proper replacement works.
+        result = self.edit(
+            "function", "standalone", "def standalone(x):\n    return 0\n"
+        )
+        self.assertIn("Replaced 'standalone'", result)
+        self.assertIn("return 0", self.source())
+
+
 class DryRunTests(EditNodeTestCase):
     def test_dry_run_does_not_write(self):
         before = self.source()

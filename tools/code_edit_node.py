@@ -364,6 +364,20 @@ def code_edit_node(
             f"new_text and retry."
         )
 
+    # A spliced file can still parse cleanly while the target node has
+    # silently vanished: orphaned code merges into a neighbouring
+    # definition as unreachable-but-valid statements, so the parse check
+    # above does not catch it. Re-resolve the handle in the replacement
+    # and require it to still define exactly one node.
+    try:
+        _resolve(new_source, spec, node_type, qualified_name)
+    except HandleResolutionError as exc:
+        return (
+            f"error: new_text does not define '{node_type} "
+            f"{qualified_name}'. {exc} The file was NOT modified. "
+            f"new_text must replace the ENTIRE node, including its "
+            f"def/class line.")
+
     new_total_lines = len(new_source.decode("utf-8").splitlines())
     summary = (
         f"Replaced '{qualified_name}' (was lines {start}-{end}, "
