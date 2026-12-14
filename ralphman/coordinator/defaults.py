@@ -102,6 +102,8 @@ def _build_loop_settings(settings: dict):
         command_timeout=float(settings.get("commandTimeout", 120.0)),
         max_output=int(settings.get("maxOutput", 8000)),
         max_tokens=int(settings.get("maxTokens", 16384)),
+        context_window=int(settings.get("contextWindow", 128000)),
+        compact_at_percent=int(settings.get("compactAtPercent", 80)),
         poll_interval=float(settings.get("pollInterval", 0.25)),
         kill_grace_timeout=float(settings.get("killGraceTimeout", 5.0)),
         taskkill_timeout=float(settings.get("taskkillTimeout", 10.0)),

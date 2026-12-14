@@ -71,6 +71,12 @@ class Settings:
     #: is a user setting; the chat uses it to compute context pressure
     #: (the ``context_usage`` event).
     context_window: int = 128000
+    #: Context-pressure threshold (``compactAtPercent``): when a run's
+    #: last known context usage reaches this percent of
+    #: ``context_window``, the engine nudges the model to compact.
+    #: The chat engine uses the same key; loops and agents follow it
+    #: via ``shared/context_pressure.py``.
+    compact_at_percent: int = 80
     #: How many times a truncated XML tool call may be retried within
     #: one iteration before the iteration ends with ``no_action``.
     max_truncated_tool_call_retries: int = 2

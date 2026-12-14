@@ -80,6 +80,8 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         command_timeout=float(data["commandTimeout"]),
         max_output=int(data["maxOutput"]),
         max_tokens=int(data["maxTokens"]),
+        context_window=int(data["contextWindow"]),
+        compact_at_percent=int(data["compactAtPercent"]),
         poll_interval=float(data["pollInterval"]),
         kill_grace_timeout=float(data["killGraceTimeout"]),
         taskkill_timeout=float(data["taskkillTimeout"]),

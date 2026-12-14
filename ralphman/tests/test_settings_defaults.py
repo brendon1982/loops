@@ -129,19 +129,19 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["contextWindow"], 128000)
 
     def test_compact_at_percent_default(self):
-        """Goal F4: the nudge threshold defaults to 80 percent."""
+        """The context-pressure nudge threshold defaults to 80 percent."""
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["compactAtPercent"], 80)
 
     def test_compact_at_percent_must_be_int(self):
-        """Goal F4: compactAtPercent rejects non-int values."""
+        """compactAtPercent rejects non-int values."""
         for bad in ("80", True, 1.5):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings(
                     {"compactAtPercent": bad})
 
     def test_compact_at_percent_range(self):
-        """Goal F4: compactAtPercent must be between 1 and 100."""
+        """compactAtPercent must be between 1 and 100."""
         for bad in (0, 101, -5):
             with self.assertRaises(ValueError) as ctx:
                 loop_settings.validate_settings(

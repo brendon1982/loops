@@ -62,6 +62,13 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(saved["contextWindow"], 64000)
         self.assertEqual(store.load()["contextWindow"], 64000)
 
+    def test_compact_at_percent_roundtrip(self):
+        """compactAtPercent survives a save/load round-trip."""
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"compactAtPercent": 65})
+        self.assertEqual(saved["compactAtPercent"], 65)
+        self.assertEqual(store.load()["compactAtPercent"], 65)
+
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
         store.save({"maxSteps": 7})

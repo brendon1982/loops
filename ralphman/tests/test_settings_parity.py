@@ -40,6 +40,8 @@ class ChannelParityTest(unittest.TestCase):
     """
 
     # Settings field -> (ralphman DEFAULTS key, CLI flag, env var).
+    # A ``None`` flag/env var means the key has no CLI counterpart in
+    # the frozen v1 surface (see the EXEMPT-style comments per field).
     EXPECTED = {
         "max_iterations": ("maxIterations", "--max-iterations",
                            "RALPH_MAX_ITERATIONS"),
@@ -52,6 +54,8 @@ class ChannelParityTest(unittest.TestCase):
         "max_tokens": ("maxTokens", "--max-tokens", "RALPH_MAX_TOKENS"),
         "context_window": ("contextWindow", "--context-window",
                            "RALPH_CONTEXT_WINDOW"),
+        "compact_at_percent": ("compactAtPercent", None,
+                               None),
         "poll_interval": ("pollInterval", "--poll-interval",
                           "RALPH_POLL_INTERVAL"),
         "kill_grace_timeout": ("killGraceTimeout", "--kill-grace-timeout",
@@ -109,10 +113,12 @@ class ChannelParityTest(unittest.TestCase):
                               "Settings is missing the field")
                 self.assertIn(defaults_key, defaults,
                               "ralphman DEFAULTS is missing the key")
-                self.assertIn('"%s"' % flag, cli_source,
-                              "ralph/cli.py is missing the flag")
-                self.assertIn('"%s"' % env_var, cli_source,
-                              "ralph/cli.py is missing the env var")
+                if flag is not None:
+                    self.assertIn('"%s"' % flag, cli_source,
+                                  "ralph/cli.py is missing the flag")
+                if env_var is not None:
+                    self.assertIn('"%s"' % env_var, cli_source,
+                                  "ralph/cli.py is missing the env var")
 
     # Fields that intentionally have no ralphman/CLI counterpart:
     # ``model``/``base_url``/``api_key`` are fed through other channels

@@ -93,10 +93,11 @@ DEFAULTS = {
     # is a user setting; the chat uses it to compute context pressure
     # (the ``context_usage`` event).
     "contextWindow": 128000,
-    # Context-pressure nudge threshold (goal F4): when the chat's last
-    # known context usage reaches this percent of ``contextWindow``, the
-    # chat engine injects one advisory nudge per turn telling the model
-    # to call the compact tool. Chat-only, like ``boardQueryLimit``.
+    # Context-pressure nudge threshold: when a run's last known context
+    # usage reaches this percent of ``contextWindow``, the surface nudges
+    # the model to compact. The chat engine injects one advisory nudge per
+    # turn pointing at the compact tool; loops and agents share the key
+    # via ``shared/context_pressure.py``.
     "compactAtPercent": 80,
     "pollInterval": 0.25,
     "killGraceTimeout": 5.0,
