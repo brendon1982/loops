@@ -309,7 +309,45 @@ class ResponseNormalizationTests(_CapturingChatMixin, unittest.TestCase):
                 [{"role": "user", "content": "hello"}])
         self.assertEqual(result["usage"],
                          {"prompt_tokens": 100, "completion_tokens": 7,
-                          "total_tokens": 107})
+                          "total_tokens": 107,
+                          "prompt_tokens_details": {"cached_tokens": 0}})
+
+    def test_usage_sums_cache_read_into_prompt_tokens(self):
+        with self.capture(lambda req: _text_response(
+                "hi", usage={"input_tokens": 25,
+                             "cache_read_input_tokens": 55,
+                             "cache_creation_input_tokens": None,
+                             "output_tokens": 7})):
+            result = anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}])
+        self.assertEqual(result["usage"],
+                         {"prompt_tokens": 80, "completion_tokens": 7,
+                          "total_tokens": 87,
+                          "prompt_tokens_details": {"cached_tokens": 55}})
+
+    def test_usage_sums_cache_creation_into_prompt_tokens(self):
+        with self.capture(lambda req: _text_response(
+                "hi", usage={"input_tokens": 10,
+                             "cache_read_input_tokens": 0,
+                             "cache_creation_input_tokens": 40,
+                             "output_tokens": 5})):
+            result = anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}])
+        self.assertEqual(result["usage"],
+                         {"prompt_tokens": 50, "completion_tokens": 5,
+                          "total_tokens": 55,
+                          "prompt_tokens_details": {"cached_tokens": 0}})
+
+    def test_usage_none_yields_none(self):
+        payload = {"content": [{"type": "text", "text": "hi"}],
+                   "stop_reason": "end_turn", "usage": None}
+        with self.capture(lambda req: _ok_response(payload)):
+            result = anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}])
+        self.assertIsNone(result["usage"])
 
     def test_usage_absent_yields_none(self):
         with self.capture(lambda req: _text_response("hi")):

@@ -30,7 +30,11 @@ Translation out (Messages API response -> OpenAI shape):
   with ``arguments`` as a JSON string, matching what the engines'
   ``normalize_tool_calls`` consumes).
 - ``usage`` is mapped to the OpenAI token-count keys
-  (``prompt_tokens``/``completion_tokens``/``total_tokens``).
+  (``prompt_tokens``/``completion_tokens``/``total_tokens``);
+  ``prompt_tokens`` sums ``input_tokens`` plus the cache fields
+  (``cache_read_input_tokens``/``cache_creation_input_tokens``), and
+  the cached-read count is also exposed as
+  ``prompt_tokens_details.cached_tokens``.
 
 The file is deliberately self-contained: it reuses the retry/backoff
 posture of :mod:`shared.api_client` (429/5xx and network-error retries
@@ -327,11 +331,16 @@ def _normalize_response(response: dict) -> dict:
 
     usage = response.get("usage") or None
     if usage is not None:
+        input_tokens = usage.get("input_tokens") or 0
+        cache_read = usage.get("cache_read_input_tokens") or 0
+        cache_creation = usage.get("cache_creation_input_tokens") or 0
+        prompt_tokens = input_tokens + cache_read + cache_creation
         usage = {
-            "prompt_tokens": usage.get("input_tokens"),
+            "prompt_tokens": prompt_tokens,
             "completion_tokens": usage.get("output_tokens"),
-            "total_tokens": (usage.get("input_tokens") or 0)
+            "total_tokens": prompt_tokens
             + (usage.get("output_tokens") or 0),
+            "prompt_tokens_details": {"cached_tokens": cache_read},
         }
 
     return {
