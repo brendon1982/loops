@@ -46,8 +46,9 @@ from .tools_fn import (
     _load_compactions,
     _make_chat_rename_fn,
     _make_compact_fn,
-    _resolve_compact_at_percent,
 )
+
+from shared.context_pressure import NudgeDecision
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
@@ -179,11 +180,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         compactions=compactions, strip_compacted=True,
         workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
 
-    # Goal F4: context-pressure nudge state. ``last_usage_percent`` is
-    # the percent from the most recent model call that carried usage;
-    # ``nudge_injected`` keeps the nudge to at most once per turn.
-    last_usage_percent = None
-    nudge_injected = False
+    # Goal F4: context-pressure nudge state, driven by the shared
+    # nudge-decision helper: it tracks the last known percent (from the
+    # most recent model call that carried usable usage), enforces the
+    # ``compactAtPercent`` threshold, and keeps the nudge to at most
+    # once per turn.
+    nudge_decision = NudgeDecision()
 
     reply = ""
     # The chat does not limit how many tool-call rounds a turn may take:
@@ -202,14 +204,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # is injected as a user-style message into the API list and the
         # transcript (so the user sees why); the model decides whether
         # to compact. The engine never force-compacts.
-        if (not nudge_injected
-                and last_usage_percent is not None
-                and last_usage_percent >= _resolve_compact_at_percent(settings)):
-            if _compactable_tool_call_ids(history, compactions):
-                nudge_text = _compact_nudge_text(last_usage_percent)
-                messages.append({"role": "user", "content": nudge_text})
-                _add("user", nudge_text)
-                nudge_injected = True
+        if (_compactable_tool_call_ids(history, compactions)
+                and nudge_decision.should_nudge(history, settings)):
+            # The chat supplies its own compactability rule and its own
+            # wording (the shared helper's generic text points at
+            # dropping tool results, which is not the chat's contract);
+            # the shared helper owns the guard, threshold, and tracking.
+            nudge_text = _compact_nudge_text(nudge_decision.last_percent)
+            messages.append({"role": "user", "content": nudge_text})
+            _add("user", nudge_text)
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
@@ -229,15 +232,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # The percent is computed from this call's fresh usage, so after
         # a mid-turn compaction the next call's usage (and the meter)
         # reflects the stripped conversation - the meter recovers.
-        if usage:
-            try:
-                _nudge_prompt_tokens = int(usage.get("prompt_tokens"))
-            except (TypeError, ValueError):
-                _nudge_prompt_tokens = None
-            _nudge_window = int(settings.get("contextWindow") or 0)
-            if (_nudge_prompt_tokens is not None and _nudge_window >= 1):
-                last_usage_percent = round(
-                    _nudge_prompt_tokens * 100 / _nudge_window)
+        nudge_decision.observe(usage, settings.get("contextWindow"))
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
             messages.append({

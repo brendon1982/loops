@@ -19,6 +19,7 @@ import chats
 from chats import ChatNotFoundError
 import events as event_bus_module
 import paths
+from shared.token_usage import call_usage
 import turns as turn_manager_module
 
 # Re-exported so tests (and the handler) can catch a busy chat.
@@ -156,7 +157,8 @@ def _latest_context_usage(messages: list[dict]) -> dict | None:
 
     Scans the messages newest-first for the last assistant message with
     a usable ``usage`` dict and pairs its prompt token count
-    with the configured ``contextWindow`` setting. Returns None when no
+    with the configured ``contextWindow`` setting (usage parsed by the
+    shared :func:`shared.token_usage.call_usage`). Returns None when no
     message carries usage or the window is not configured, so the UI
     never sees zeros.
     """
@@ -166,10 +168,8 @@ def _latest_context_usage(messages: list[dict]) -> dict | None:
         usage = message.get("usage")
         if not usage:
             continue
-        try:
-            prompt_tokens = int(usage.get("prompt_tokens"))
-            completion_tokens = int(usage.get("completion_tokens") or 0)
-        except (TypeError, ValueError):
+        call = call_usage(usage)
+        if call is None:
             continue
         try:
             context_window = int(get_settings().get("contextWindow") or 0)
@@ -179,12 +179,13 @@ def _latest_context_usage(messages: list[dict]) -> dict | None:
         if context_window < 1:
             return None
         return {
-            "promptTokens": prompt_tokens,
-            "completionTokens": completion_tokens,
+            "promptTokens": call["prompt"],
+            "completionTokens": call["completion"],
             "contextWindow": context_window,
-            "percent": round(prompt_tokens * 100 / context_window),
+            "percent": round(call["prompt"] * 100 / context_window),
         }
     return None
+
 
 
 def rename_chat(chat_id: str, title: str) -> dict:

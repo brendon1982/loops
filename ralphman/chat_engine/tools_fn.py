@@ -11,6 +11,11 @@ rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
 
 from __future__ import annotations
 
+from shared.context_pressure import (
+    resolve_compact_at_percent as shared_resolve_compact_at_percent,
+)
+from shared.token_usage import call_usage
+
 from .context import (
     COMPACT_AT_PERCENT_DEFAULT,
     COMPACT_NUDGE_TEXT,
@@ -170,17 +175,14 @@ def _compact_nudge_text(percent: int) -> str:
 def _resolve_compact_at_percent(settings: dict) -> int:
     """Return the validated ``compactAtPercent`` threshold.
 
-    Falls back to :data:`COMPACT_AT_PERCENT_DEFAULT` when the setting is
-    missing or malformed (the engine must never break a turn over a
-    settings value; ``ralphman/settings.py`` validates it on save).
+    Delegates to :func:`shared.context_pressure.resolve_compact_at_percent`
+    so the fallback semantics (missing, malformed, or below 1 falls back
+    to :data:`COMPACT_AT_PERCENT_DEFAULT`; the engine must never break a
+    turn over a settings value) live in one place. Re-exported here so
+    existing imports keep working.
     """
-    try:
-        value = int((settings or {}).get("compactAtPercent"))
-    except (TypeError, ValueError):
-        return COMPACT_AT_PERCENT_DEFAULT
-    if value < 1:
-        return COMPACT_AT_PERCENT_DEFAULT
-    return value
+    return shared_resolve_compact_at_percent(settings)
+
 
 
 def _load_compactions(store, chat_id: str) -> list:
@@ -201,18 +203,20 @@ def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:
     ``usage`` is the raw OpenAI-style usage dict from the model response
     (or None). The event carries the prompt/completion token counts, the
     configured ``contextWindow`` and the rounded ``percent`` of the
-    window the prompt fills. When usage is missing or carries no prompt
-    token count, nothing is emitted: the UI must never see zeros or
-    garbage.
+    window the prompt fills (parsed by the shared
+    :func:`shared.token_usage.call_usage`). When usage is missing or
+    carries no prompt token count, nothing is emitted: the UI must never
+    see zeros or garbage.
     """
-    if not usage:
+    call = call_usage(usage)
+    if call is None:
         return
+    prompt_tokens = call["prompt"]
+    completion_tokens = call["completion"]
     try:
-        prompt_tokens = int(usage.get("prompt_tokens"))
-        completion_tokens = int(usage.get("completion_tokens") or 0)
+        context_window = int(settings.get("contextWindow") or 0)
     except (TypeError, ValueError):
         return
-    context_window = int(settings.get("contextWindow") or 0)
     if context_window < 1:
         return
     percent = round(prompt_tokens * 100 / context_window)
@@ -223,3 +227,4 @@ def _emit_context_usage(emit, chat_id: str, usage, settings: dict) -> None:
         "contextWindow": context_window,
         "percent": percent,
     })
+
