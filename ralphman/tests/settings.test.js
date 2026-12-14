@@ -9,6 +9,7 @@ const INDEX_HTML = assembleIndexHtml();
 
 const SETTINGS = {
   model: "gpt-test",
+  provider: "openai-compatible",
   baseUrl: "http://127.0.0.1:8080/v1",
   maxIterations: 100,
   maxSteps: 250,

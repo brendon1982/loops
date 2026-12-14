@@ -48,6 +48,21 @@ class ValidateSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({"baseUrl": bad})
 
+    def test_provider_must_be_a_known_choice(self):
+        for bad in ("", "anthropicic", "OPENAI-COMPATIBLE", 5, True, None):
+            with self.assertRaises(ValueError) as ctx:
+                loop_settings.validate_settings({"provider": bad})
+            self.assertIn("Provider", str(ctx.exception))
+
+    def test_provider_accepts_both_choices(self):
+        for good in ("openai-compatible", "anthropic"):
+            result = loop_settings.validate_settings({"provider": good})
+            self.assertEqual(result["provider"], good)
+
+    def test_provider_falls_back_to_default_when_missing(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["provider"], "openai-compatible")
+
     def test_int_fields_must_be_integers(self):
         for field in ("maxIterations", "maxSteps", "progressSteps", "maxOutput"):
             with self.assertRaises(ValueError):

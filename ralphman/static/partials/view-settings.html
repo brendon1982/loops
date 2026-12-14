@@ -18,6 +18,12 @@
               <input id="setting-model" type="text"
                      placeholder="(empty = first model from /v1/models)">
               <small class="hint">Model name sent to the API; empty picks the first from /v1/models.</small>
+              <label for="setting-provider">API provider</label>
+              <select id="setting-provider">
+                <option value="openai-compatible">OpenAI-compatible</option>
+                <option value="anthropic">Anthropic</option>
+              </select>
+              <small class="hint">API dialect used by every surface (chat, loops, pipeline, classifier).</small>
               <label for="setting-base-url">Base URL</label>
               <input id="setting-base-url" type="text"
                      placeholder="http://127.0.0.1:8080/v1">

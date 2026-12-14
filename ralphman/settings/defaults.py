@@ -77,6 +77,11 @@ def settings_path(instance=None) -> str:
 DEFAULTS = {
     "model": "",
     "baseUrl": "http://127.0.0.1:8080/v1",
+    # Which API dialect the loop/chat/pipeline/classifier surfaces talk.
+    # ``"openai-compatible"`` uses the ``baseUrl`` endpoint as-is;
+    # ``"anthropic"`` switches every surface to the Anthropic Messages
+    # API. Global setting: it selects the endpoint for all surfaces.
+    "provider": "openai-compatible",
     "maxIterations": 100,
     "maxSteps": 250,
     "progressSteps": 5,

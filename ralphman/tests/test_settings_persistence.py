@@ -48,6 +48,13 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(loaded, saved)
         self.assertEqual(loaded["chatSystemPrompt"], "You are terse.")
 
+    def test_provider_roundtrip(self):
+        """provider survives a save/load round-trip."""
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"provider": "anthropic"})
+        self.assertEqual(saved["provider"], "anthropic")
+        self.assertEqual(store.load()["provider"], "anthropic")
+
     def test_context_window_roundtrip(self):
         """contextWindow survives a save/load round-trip."""
         store = loop_settings.SettingsStore(path=self.path)

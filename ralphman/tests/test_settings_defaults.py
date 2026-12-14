@@ -104,6 +104,11 @@ class DefaultSettingsTest(unittest.TestCase):
                     marker, text,
                     "%s still carries the old guidance: %r" % (name, marker))
 
+    def test_provider_default(self):
+        """The API provider defaults to the openai-compatible dialect."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["provider"], "openai-compatible")
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)

@@ -17,6 +17,7 @@ function createSettingsModule(deps) {
   const el = {
     settingsForm: byId("settings-form"),
     settingModel: byId("setting-model"),
+    settingProvider: byId("setting-provider"),
     settingBaseUrl: byId("setting-base-url"),
     settingMaxIterations: byId("setting-max-iterations"),
     settingMaxSteps: byId("setting-max-steps"),
@@ -83,6 +84,7 @@ function createSettingsModule(deps) {
   // (numeric compare) or "bool" (checkbox).
   const MODIFIED_FIELD_SPECS = [
     ["settingModel", "model", "text"],
+    ["settingProvider", "provider", "text"],
     ["settingBaseUrl", "baseUrl", "text"],
     ["settingMaxIterations", "maxIterations", "number"],
     ["settingMaxSteps", "maxSteps", "number"],
@@ -132,6 +134,7 @@ function createSettingsModule(deps) {
   function render(settings) {
     state.settings = settings;
     el.settingModel.value = settings.model || "";
+    el.settingProvider.value = settings.provider || "openai-compatible";
     el.settingBaseUrl.value = settings.baseUrl || "";
     el.settingMaxIterations.value = String(settings.maxIterations);
     el.settingMaxSteps.value = String(settings.maxSteps);
@@ -416,6 +419,7 @@ function createSettingsModule(deps) {
   function collect() {
     return {
       model: el.settingModel.value.trim(),
+      provider: el.settingProvider.value,
       baseUrl: el.settingBaseUrl.value.trim(),
       maxIterations: Number(el.settingMaxIterations.value),
       maxSteps: Number(el.settingMaxSteps.value),
@@ -479,6 +483,9 @@ function createSettingsModule(deps) {
 
   // Client-side validation mirroring the server rules.
   function validate(data) {
+    if (data.provider !== "openai-compatible" && data.provider !== "anthropic") {
+      return "API provider must be openai-compatible or anthropic.";
+    }
     if (!data.baseUrl) return "Base URL must not be empty.";
     if (!/^https?:\/\/.+/.test(data.baseUrl)) {
       return "Base URL must be an http(s) URL.";

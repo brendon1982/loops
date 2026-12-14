@@ -18,6 +18,10 @@ try:  # package-qualified import (tests, server)
 except ImportError:  # running with ralphman/ itself on sys.path
     from constants import DEFAULT_PROGRESS_STEPS
 
+#: Allowed values for the ``provider`` setting (the API dialect every
+#: surface talks to).
+PROVIDER_CHOICES = ("openai-compatible", "anthropic")
+
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
@@ -156,6 +160,12 @@ def validate_settings(data) -> dict:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("Base URL must be an http(s) URL.")
     result["baseUrl"] = base_url
+
+    provider = data.get("provider", result["provider"])
+    if not isinstance(provider, str) or provider.strip() not in PROVIDER_CHOICES:
+        raise ValueError("Provider must be one of: %s."
+                         % ", ".join(PROVIDER_CHOICES))
+    result["provider"] = provider.strip()
 
     for field in _INT_FIELDS:
         value = data.get(field, result[field])
