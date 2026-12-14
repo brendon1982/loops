@@ -120,7 +120,7 @@ class MessageOperations:
 
     def add_message(self, chat_id: str, role: str, content: str = "",
                     tool_calls=None, tool_call_id: str = None,
-                    usage: dict = None) -> dict:
+                    usage: dict = None, attachments: list = None) -> dict:
         """Append one message to a chat. Returns the stored message.
 
         Raises :class:`ChatStoreClosedError` if the store was already
@@ -148,16 +148,17 @@ class MessageOperations:
                 try:
                     with conn:  # commits on exit: the per-message durability
                         cursor = conn.execute(
-                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, usage, created) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, usage, attachments, created) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
                             (role, content or "",
                              json.dumps(tool_calls) if tool_calls else None,
                              tool_call_id,
                              json.dumps(usage) if usage else None,
+                             json.dumps(attachments) if attachments else None,
                              now),
                         )
                         row = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
+                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, attachments, created "
                             "FROM messages WHERE seq = ?",
                             (cursor.lastrowid,),
                         ).fetchone()
@@ -268,7 +269,7 @@ class MessageOperations:
                 try:
                     with conn:
                         rows = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, created "
+                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, attachments, created "
                             "FROM messages ORDER BY seq ASC"
                         ).fetchall()
                 finally:

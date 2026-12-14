@@ -132,4 +132,17 @@ def _message_from_row(row: sqlite3.Row) -> dict:
             message["usage"] = json.loads(usage)
         except ValueError:
             message["usage"] = None
+    # The attachment list (name/mime/base64 data dicts) when the column
+    # carries one; the key is absent otherwise (null column, or a row
+    # from a database that predates the migration — same defensive
+    # posture as the usage lookup above).
+    try:
+        attachments = row["attachments"]
+    except (IndexError, KeyError):
+        attachments = None
+    if attachments:
+        try:
+            message["attachments"] = json.loads(attachments)
+        except ValueError:
+            message["attachments"] = None
     return message

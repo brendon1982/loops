@@ -22,6 +22,7 @@ from chats_helpers import (  # noqa: E402
     ChatStore,
     ChatTemplateMixin,
     chat_db_path,
+    inspect_connect,
 )
 
 
@@ -99,6 +100,57 @@ class ChatMessagesTest(ChatTemplateMixin, unittest.TestCase):
         self.store.add_message(chat["id"], "assistant", "hi")
         messages = self.store.list_messages(chat["id"])
         self.assertNotIn("usage", messages[0])
+
+    def test_attachments_round_trip_through_add_and_list(self):
+        """An attachment list written via add_message comes back intact."""
+        chat = self.store.create_chat()
+        attachments = [{"name": "diagram.png", "mime": "image/png",
+                        "data": "aGVsbG8gd29ybGQ="}]
+        self.store.add_message(chat["id"], "user", "look at this",
+                               attachments=attachments)
+        messages = self.store.list_messages(chat["id"])
+        self.assertEqual(messages[0]["attachments"], attachments)
+        # The stored message returned by add_message carries it too.
+        stored = self.store.add_message(chat["id"], "user", "again",
+                                        attachments=attachments)
+        self.assertEqual(stored["attachments"], attachments)
+
+    def test_message_without_attachments_has_no_attachments_key(self):
+        """No attachments written means no attachments key (not an empty list)."""
+        chat = self.store.create_chat()
+        self.store.add_message(chat["id"], "user", "hi")
+        messages = self.store.list_messages(chat["id"])
+        self.assertNotIn("attachments", messages[0])
+        # The column itself stays NULL in the database.
+        path = chat_db_path(chat["id"], self.store.directory)
+        conn = inspect_connect(path)
+        try:
+            raw = conn.execute(
+                "SELECT attachments FROM messages").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertIsNone(raw)
+
+    def test_clear_messages_removes_attachments_too(self):
+        """clear_messages empties the table even with attachment rows."""
+        chat = self.store.create_chat()
+        self.store.add_message(
+            chat["id"], "user", "see this",
+            attachments=[{"name": "a.png", "mime": "image/png",
+                          "data": "AAA="}])
+        self.store.clear_messages(chat["id"])
+        self.assertEqual(self.store.list_messages(chat["id"]), [])
+
+    def test_delete_chat_removes_database_with_attachments(self):
+        """delete_chat removes the chat database even with attachment rows."""
+        chat = self.store.create_chat("Doomed")
+        self.store.add_message(
+            chat["id"], "user", "see this",
+            attachments=[{"name": "a.png", "mime": "image/png",
+                          "data": "AAA="}])
+        path = chat_db_path(chat["id"], self.store.directory)
+        self.store.delete_chat(chat["id"])
+        self.assertFalse(os.path.isfile(path))
 
     def test_invalid_role_raises(self):
         chat = self.store.create_chat()

@@ -131,6 +131,15 @@ def _create_chat_stop_flags_table(conn):
     )
 
 
+@migrations.migration(5, "add attachments column to messages table")
+def _add_attachments_column(conn):
+    # Persist image attachments (name, mime, base64 data) on the message
+    # that carried them, so the stored transcript is the durable home for
+    # the bytes. Nullable JSON text: messages without attachments keep
+    # NULL, and existing rows are not backfilled.
+    migrations.add_column(conn, "messages", "attachments", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -140,7 +149,7 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
     "chat-messages", [_create_messages_table, _add_usage_column,
-                      _create_compactions_table])
+                      _create_compactions_table, _add_attachments_column])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

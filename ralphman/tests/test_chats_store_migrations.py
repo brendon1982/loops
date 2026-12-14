@@ -243,6 +243,71 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             conn.close()
         self.assertEqual(rows, [])
 
+    def test_existing_messages_database_gains_attachments_column(self):
+        """A database at the pre-attachments version is upgraded in place.
+
+        The messages table gains the nullable ``attachments`` column with
+        no backfill: existing rows keep NULL and stay readable, and the
+        database keeps accepting writes.
+        """
+        self.store.close()
+        chat_id = "legacy03"
+        with self.store._catalogue() as conn:
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES (?, 'Legacy', 1.0, 2.0)", (chat_id,))
+        path = chat_db_path(chat_id, self.store.directory)
+        remove_db_files(path)
+        conn = inspect_connect(path)
+        try:
+            # Build the database as the pre-attachments migrations left
+            # it: usage column present, no attachments column.
+            conn.execute("""CREATE TABLE messages (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                tool_calls TEXT,
+                tool_call_id TEXT,
+                created REAL NOT NULL,
+                usage TEXT
+            )""")
+            conn.execute(
+                "INSERT INTO messages (role, content, created) "
+                "VALUES ('user', 'old message', 1.0)")
+            conn.execute("PRAGMA user_version = 2")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            messages = store.list_messages(chat_id)
+            schema = get_schema("chat-messages")
+            conn = inspect_connect(path)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
+                # ALTER TABLE ADD COLUMN appends, so attachments sits last.
+                self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
+                                        "tool_call_id", "created", "usage",
+                                        "attachments"])
+                raw = conn.execute(
+                    "SELECT attachments FROM messages").fetchone()[0]
+                self.assertIsNone(raw)  # no backfill
+            finally:
+                conn.close()
+            # Old message readable unchanged; no attachments key.
+            self.assertEqual(len(messages), 1)
+            self.assertEqual(messages[0]["content"], "old message")
+            self.assertNotIn("attachments", messages[0])
+            # The upgraded database still accepts attachment writes.
+            stored = store.add_message(
+                chat_id, "user", "new",
+                attachments=[{"name": "a.png", "mime": "image/png",
+                              "data": "AAA="}])
+            self.assertEqual(stored["attachments"][0]["name"], "a.png")
+        finally:
+            store.close()
+
     def test_old_code_chat_database_is_migrated_without_change(self):
         """A per-chat database from the old bootstrap is stamped on connect.
 
@@ -277,12 +342,13 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                # Migration 0002 added the nullable ``usage`` column
-                # for usage); the rest of the schema is unchanged.
+                # Migration 0002 added the nullable ``usage`` column;
+                # the attachments migration appends ``attachments`` last.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
-                # ALTER TABLE ADD COLUMN appends, so usage sits last.
+                # ALTER TABLE ADD COLUMN appends, so attachments sits last.
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
-                                        "tool_call_id", "created", "usage"])
+                                        "tool_call_id", "created", "usage",
+                                        "attachments"])
                 # Goal F1: migration 0003 added the compactions table;
                 # the messages table itself is untouched by it.
                 self.assertIsNotNone(_table_ddl(conn, "compactions"))
