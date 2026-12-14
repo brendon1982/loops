@@ -165,11 +165,11 @@ function createHealthViewModule(deps) {
     const heading = h("div", { class: "health-row-heading" },
       h("span", { class: "health-row-name", text: name }),
       h("span", { class: "health-row-right" },
+        published,
         h("span", {
           class: "status health-status-badge " + healthStatusClass(status),
           text: status,
-        }),
-        published));
+        })));
     const subheading = subParts.length > 0
       ? h("div", { class: "meta health-row-sub" }, ...subParts)
       : null;

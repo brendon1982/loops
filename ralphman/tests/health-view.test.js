@@ -261,11 +261,12 @@ describe("Health screen", () => {
     expect([...heading.children].map((c) => c.className))
       .toEqual(["health-row-name", "health-row-right"]);
     expect(heading.children[0].textContent).toBe("watch-dispatcher");
-    // The right cluster holds the status badge and the relative time.
+    // The right cluster holds the relative time first, then the status
+    // badge (time closest to the name, badge at the far right).
     const right = heading.children[1];
     expect(right.hasClass("health-row-right")).toBeTruthy();
-    expect(right.querySelectorAll(".health-status-badge")).toHaveLength(1);
-    expect(right.querySelectorAll(".health-row-ago")).toHaveLength(1);
+    expect([...right.children].map((c) => c.className))
+      .toEqual(["health-row-published", "status health-status-badge healthy"]);
   });
 
   it("the subheading is muted and carries the secondary time context", async () => {
