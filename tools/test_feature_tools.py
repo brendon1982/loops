@@ -218,7 +218,7 @@ class FeatureDeleteTests(FeatureToolTestCase):
 
 
 class GoalCreateFeatureTests(FeatureToolTestCase):
-    """goal_create gained an optional feature_id parameter."""
+    """goal_create requires a feature_id: every goal has a feature parent."""
 
     def test_goal_scoped_to_feature(self):
         feature = self._create("Alpha")

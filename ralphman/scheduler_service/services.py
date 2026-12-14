@@ -186,7 +186,8 @@ def _wire_coordinator_hooks(scheduler) -> None:
 
     The scheduler stays feature-agnostic: it only calls the injected
     hooks. When no coordinator exists yet the hooks stay None (the
-    scheduler behaves exactly as before — plain cards keep working).
+    scheduler still schedules cards; it just has no feature-level
+    eligibility or ordering input).
     """
     coordinator = paths.coordinator
     if coordinator is None:

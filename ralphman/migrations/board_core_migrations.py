@@ -75,14 +75,22 @@ Design notes
   per-card / per-feature index hooks), not by DDL here.
 * ``features`` holds the feature-level work entities. Its
   ``status`` is one of ``draft|running|reviewing|complete|attention``;
-  ``needs_attention`` is the human-in-the-loop flag (decision 6: the
-  feature stays ``wip``/``running`` while flagged). ``worktree_path``
-  is nullable and reserved for the future worktree-per-feature era
-  (decision 5); nothing writes it yet. ``cards.feature_id`` is the
-  hard feature↔goal relation (decision 2): nullable, so existing cards
-  are unaffected; it is deliberately NOT a SQLite foreign key (the
-  store enforces referential integrity in code, matching the schema's
-  no-FK-on-catalogue-ids convention).
+  ``needs_attention`` is the human-in-the-loop flag (the feature stays
+  ``wip``/``running`` while flagged). ``worktree_path`` is nullable and
+  reserved for the future worktree-per-feature era; nothing writes it
+  yet. ``cards.feature_id`` is the hard feature↔goal relation and the
+  invariant is: every goal card has a feature parent. The column is
+  nullable only for back-compat with rows created before the column
+  existed; the invariant is enforced by ``BoardStore.create_card``
+  (which requires and validates ``feature_id``) and backed up at the
+  database level by the ``cards_require_feature_parent`` trigger
+  (migration 18), which rejects parentless INSERTs. The one sanctioned
+  exception is the done-card path: ``delete_feature`` clears
+  ``feature_id`` to NULL on kept done-cards when its feature row is
+  deleted (the feature is gone, the card survives) — an UPDATE the
+  trigger deliberately does not cover. ``feature_id`` is deliberately
+  NOT a SQLite foreign key (the store enforces referential integrity
+  in code, matching the schema's no-FK-on-catalogue-ids convention).
 * The durable event queue lives in two tables: ``events_log``
   (the append-only producer-consumer log: autoincrement ``seq`` primary
   key, ``channel`` topic name, ``payload`` JSON text, ``created`` REAL)

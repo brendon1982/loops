@@ -74,6 +74,25 @@ class BoardApiCardsTest(BoardApiTestCase):
                                  {field: 42})
             self.assertEqual(status, 400, field)
 
+    def test_create_card_missing_feature_id_is_400(self):
+        # feature_id is required: every goal card has a feature parent.
+        status, body = _request(self.base + "/api/board/cards", "POST",
+                                {"title": "Orphan"})
+        self.assertEqual(status, 400)
+        self.assertIn("feature", body["error"].lower())
+
+    def test_create_card_blank_feature_id_is_400(self):
+        status, body = _request(self.base + "/api/board/cards", "POST",
+                                {"title": "Orphan", "feature_id": "  "})
+        self.assertEqual(status, 400)
+        self.assertIn("feature", body["error"].lower())
+
+    def test_create_card_unknown_feature_id_is_404(self):
+        status, body = _request(self.base + "/api/board/cards", "POST",
+                                {"title": "Orphan", "feature_id": UNKNOWN_ID})
+        self.assertEqual(status, 404)
+        self.assertIn("feature", body["error"].lower())
+
     # -- GET /api/board/cards/<id> -----------------------------------------
 
     def test_get_card_returns_metadata_and_goal_text(self):
