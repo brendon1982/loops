@@ -40,7 +40,6 @@ class DiscoverTasksTest(unittest.TestCase):
             for f in os.listdir(d):
                 if f.startswith("test_") and f.endswith(".py"):
                     expected.add(rel_dir.replace(os.sep, "/") + "/" + f[:-3])
-        expected.add("test_ralph_feeder")
         self.assertEqual(set(labels), expected)
 
     def test_discovery_is_sorted_and_deterministic(self):
@@ -264,7 +263,7 @@ class MainExitCodeTest(unittest.TestCase):
         finally:
             sys.argv = old_argv
         self.assertEqual(rc, 0)
-        self.assertIn("test_ralph_feeder", buf.getvalue())
+        self.assertIn("ralphman/loop/tests/", buf.getvalue())
 
 
 if __name__ == "__main__":

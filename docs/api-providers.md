@@ -201,6 +201,3 @@ engines attach the images to the ``tool``-role message under the
    Keep the resolver thin — no HTTP or translation there.
 4. No call-site changes are needed: they already pass the provider
    value through.
-
-The v1 CLI (`ralph/api.py`) is frozen and intentionally not
-provider-aware; it always uses the OpenAI-compatible client.

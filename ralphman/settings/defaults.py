@@ -2,8 +2,8 @@
 """Default settings values and prompt-text constants for RalphMan.
 
 Settings live in ``ralphman/data/settings.json`` and are the single source of
-truth for the loop configuration. The defaults match the values ``ralph.cmd``
-used to hard-code, so behaviour is unchanged when no settings file exists.
+truth for the loop configuration. The defaults match the loop engine's
+hard-coded values, so behaviour is unchanged when no settings file exists.
 
 Changes made while a loop is running apply to the *next* loop: the loop
 re-reads this file when it starts.
@@ -14,13 +14,10 @@ Channel ownership (one source of truth per value):
 * ``ralphman/loop/settings.py`` (``Settings``) owns the **engine path**
   (RalphMan board/scheduler); ``ralphman/server.py::_build_loop_settings``
   maps this module's keys onto the dataclass.
-* ``ralph/cli.py`` owns the **standalone path** (flags + ``RALPH_*`` env
-  vars).
 
-Every key here must have a matching field in ``ralphman/loop/settings.py`` and a
-matching CLI flag/env var in ``ralph/cli.py``;
+Every key here must have a matching field in ``ralphman/loop/settings.py``;
 ``ralphman/tests/test_settings_parity.py::ChannelParityTest`` fails loudly when a
-key is missing from any channel.
+key is missing from either channel.
 
 This module holds the ``DEFAULTS`` dict, the prompt-text constants
 (:data:`LOOP_PROMPT_MAX`, :data:`LEGACY_LOOP_PROMPT`), and
@@ -69,7 +66,7 @@ def settings_path(instance=None) -> str:
     return os.path.join(DATA_DIR, "settings%s.json" % instance_suffix(instance))
 
 
-# Defaults: the values ralph.cmd used to hard-code.
+# Defaults: the loop engine's hard-coded values.
 DEFAULTS = {
     "model": "",
     "baseUrl": "http://127.0.0.1:8080/v1",
@@ -132,10 +129,9 @@ DEFAULTS = {
     # ``None`` (default) means every registered plugin is available.
     "codeToolsWorkspaceLanguages": None,
     # Character cap for the progress record in the loop's system prompt
-    # (v2 loop engine only: ``ProgressStore.read_for_prompt`` replaces an
-    # over-limit record with a condensation instruction; the v1 loop reads PROGRESS.md and
-    # has no counterpart — see ChannelParityTest in
-    # ralphman/tests/test_settings_parity.py).
+    # (loop engine only: ``ProgressStore.read_for_prompt`` replaces an
+    # over-limit record with a condensation instruction; see
+    # ChannelParityTest in ralphman/tests/test_settings_parity.py).
     "progressPromptLimit": 20000,
     # Prompt-file injection: workspace-relative files whose
     # contents are injected into the loop/chat prompts as guidance

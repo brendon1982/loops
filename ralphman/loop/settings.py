@@ -1,19 +1,14 @@
 """Loop settings for the v2 loop engine.
 
-A plain dataclass with the same knobs the ``ralph/`` CLI exposes, so the
+A plain dataclass holding the loop configuration knobs, so the
 scheduler can construct one per card without argparse.
 
-Configuration channels (one source of truth per value):
-
-* **Engine path** (RalphMan board/scheduler): this module. The values are
-  read from ``ralphman/data/settings*.json`` (via the ``ralphman.settings``
-  package) and passed straight into :class:`Settings`.
-* **Standalone path** (``python -m ralph``): the CLI flags and ``RALPH_*``
-  environment variables in ``ralph/cli.py``.
+The values are read from ``ralphman/data/settings*.json`` (via the
+``ralphman.settings`` package) and passed straight into :class:`Settings`.
 
 Every knob here must have a matching key in the ``ralphman.settings``
 package (DEFAULTS + validation); ``ChannelParityTest`` fails loudly when a
-key is missing from any channel.
+key is missing.
 """
 
 from __future__ import annotations

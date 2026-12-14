@@ -1,8 +1,7 @@
 """Run-context assembly for the v2 loop: the system prompt builder.
 
-Loop-only module, NOT a vendored copy: the system-prompt builder is a
-v2 concern. Unlike v1, the v2 builder does NOT read ``PROMPT.md``: the
-instruction text arrives as the ``instructions`` argument (resolved by
+Loop-only module: the system-prompt builder does NOT read a prompt
+file; the instruction text arrives as the ``instructions`` argument (resolved by
 the scheduler from the workspace DB / global settings / default),
 falling back to :data:`shared.prompts.DEFAULT_PROMPT` when empty.
 """
