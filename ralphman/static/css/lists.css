@@ -122,12 +122,23 @@
   padding: 0.5rem;
 }
 
-/* The card list is capped so the cards stay proportionate rectangles
-   on wide screens instead of stretching to the full panel width with
-   a mostly-empty body. */
+/* The cards wrap horizontally: as many cards per row as fit the
+   container width, wrapping to new rows when there is not enough
+   horizontal space. Each card takes a fixed share of the row so the
+   grid stays even; the list is capped so cards do not stretch to
+   absurd widths on very wide screens. */
 .health-container .item-list {
-  max-width: 56rem;
+  max-width: 72rem;
   margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.health-container .item-list li.health-row {
+  flex: 1 1 18rem;
+  max-width: 24rem;
 }
 
 /* The selector must out-specify .item-list li (0,1,1) or that rule's

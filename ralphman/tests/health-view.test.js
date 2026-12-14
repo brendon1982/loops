@@ -449,12 +449,28 @@ describe("Health screen", () => {
     // The shared .item-list li rule lays rows out as a horizontal flex
     // row; without the override the summary and the data payload sit
     // side by side and the payload collapses into a narrow column.
+    // The card chrome (background, border, radius) lives in the same
+    // out-specifying rule.
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     // The override must out-specify .item-list li (0,1,1): a bare
     // .health-row (0,1,0) loses the cascade and the flex layout wins.
-    const body = /\.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
+    // Anchor on the start of the line: the container-scoped sizing
+    // rule (.health-container .item-list li.health-row) shares the
+    // selector tail and must not be matched instead.
+    const body = /^\.item-list li\.health-row\s*\{([^}]*)\}/m.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("display: block");
+  });
+
+  it("the card chrome rule out-specifies the shared flex row", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    // The chrome (background, border, radius) lives in the same
+    // out-specifying rule as the display override.
+    const body = /^\.item-list li\.health-row\s*\{([^}]*)\}/m.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("border-radius");
+    expect(body[1]).toContain("border: 1px solid var(--border)");
+    expect(body[1]).toContain("background: var(--panel)");
   });
 
   it("a stale row carries the stale accent class", async () => {
@@ -487,15 +503,6 @@ describe("Health screen", () => {
     // The effective status is wedged even though the heartbeat is
     // fresh: the accent edge still marks it for attention.
     expect(rows()[0].hasClass("health-row-stale")).toBeTruthy();
-  });
-
-  it("the row carries rounded-rectangle card chrome", () => {
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
-    expect(body).toBeTruthy();
-    expect(body[1]).toContain("border-radius");
-    expect(body[1]).toContain("border: 1px solid var(--border)");
-    expect(body[1]).toContain("background: var(--panel)");
   });
 
   it("the stale accent is a warning-colored left edge", () => {
@@ -538,11 +545,20 @@ describe("Health screen", () => {
     expect(body[1]).toContain("border-radius");
   });
 
-  it("the card list is width-capped so cards stay proportionate", () => {
+  it("the cards wrap horizontally and stack vertically when narrow", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-container \.item-list\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
+    // A wrapping flex row: cards sit side by side and wrap to new
+    // rows when there is not enough horizontal space.
+    expect(body[1]).toContain("display: flex");
+    expect(body[1]).toContain("flex-wrap: wrap");
     expect(body[1]).toContain("max-width");
+    const card = /\.health-container \.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
+    expect(card).toBeTruthy();
+    // Each card takes a share of the row within a min/max width band.
+    expect(card[1]).toContain("flex: 1 1 18rem");
+    expect(card[1]).toContain("max-width");
   });
 
   it("the module source sets up no EventSource, interval or timeout", () => {
