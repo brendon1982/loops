@@ -136,6 +136,7 @@ function createChatModule(deps) {
   let windowModule;
   const messages = createChatMessagesModule({
     el, state, window: { attach: () => windowModule.attach() },
+    openLightbox: (attachment) => attachments.openLightbox(attachment),
   });
   windowModule = createChatWindowModule({
     el, state, buildMessageNode: messages.buildMessageNode,
@@ -179,6 +180,9 @@ function createChatModule(deps) {
     // Watch parking: no chat selected means no watch state; clear the flag so
     // the waiting indicator and the composer reset with the thread.
     setWatchPending(false);
+    // Attachments never leak across chats: the pending tray is cleared
+    // with the thread.
+    attachments.clearAttachments();
     // No chat selected: attach the single EventSource to the global
     // "chats" channel so chat_reordered events from other
     // tabs still reach the list. attach(null) would leave the stream
@@ -223,6 +227,15 @@ function createChatModule(deps) {
   // point as refresh and open.
   const list = createChatListModule({
     el, state, api, refresh, setMessage, renderList, open, remove,
+  });
+
+  // Image attachments (composer side): the pending tray, the attach
+  // paths (paperclip, drag-and-drop, paste) and the lightbox live in
+  // chat-attachments.js. Constructed with the shared state object and
+  // the error/info line writer; send() reads the pending payload from
+  // it and clears it on success / chat switch.
+  const attachments = createChatAttachmentsModule({
+    el, state, callbacks: { setMessage },
   });
 
   // Event-stream wiring + reconcile safety net (goal CS3): the module
@@ -295,6 +308,9 @@ function createChatModule(deps) {
         setWatchPending(chat.watchPending);
         // The durable chat-level stop flag (Stop button state).
         setStopFlagged(chat.stopFlagged);
+        // Attachments never leak across chats: opening a chat starts
+        // with an empty pending tray.
+        attachments.clearAttachments();
         setMessage("");
         // Attach the shared event stream to the newly opened chat and reset
         // the turn UI: the server is the source of truth for whether a turn
@@ -338,14 +354,24 @@ function createChatModule(deps) {
   async function send() {
     if (!state.selected || state.turnRunning || state.watchPending) return;
     const text = el.chatInput.value.trim();
-    if (!text) return;
+    // A send carries text OR at least one attachment (or both); an
+    // empty composer with no attachments is a no-op.
+    const hasAttachments = attachments.hasAttachments();
+    if (!text && !hasAttachments) return;
     setMessage("");
     try {
-      await api.sendChatMessage(state.selected, text);
+      await api.sendChatMessage(state.selected, text,
+        attachments.getAttachments());
       el.chatInput.value = "";
+      // The tray clears together with the textarea: the bytes rode
+      // this POST, so they are no longer pending.
+      attachments.clearAttachments();
       setTurnRunning(true);
       setMessage("Thinking...");
     } catch (err) {
+      // The server's error message (e.g. an oversized image) is shown
+      // verbatim; the composer keeps its text and attachments so the
+      // user can fix and retry.
       setMessage(err.message, "error");
     }
   }
@@ -412,6 +438,8 @@ function createChatModule(deps) {
     // Drag-and-drop wiring: the list is the drop target; the
     // per-item handlers live on the <li>s built by chat-list.js.
     list.wireList();
+    // Attachment wiring: paperclip, drag-and-drop, paste, lightbox.
+    attachments.wire();
     streamModule.wireStream();
   }
 

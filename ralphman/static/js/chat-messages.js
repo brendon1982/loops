@@ -35,7 +35,7 @@
 // before this file).
 
 function createChatMessagesModule(deps) {
-  const { el, state, window: windowModule } = deps;
+  const { el, state, window: windowModule, openLightbox } = deps;
 
   // -- tool-call / tool-result bubbles ------------------------------------
   // Tool activity stays visible but collapsed by default: each bubble is
@@ -153,6 +153,13 @@ function createChatMessagesModule(deps) {
       div = h("div", { class: "chat-message chat-message-" + message.role },
         buildRoleLine(message, message.role),
         buildMessageBody(message));
+      // A user message carrying image attachments renders its
+      // thumbnails below the body; clicking one opens the shared
+      // lightbox (chat-attachments.js). No download button in v1.
+      if (message.role === "user" && Array.isArray(message.attachments)
+          && message.attachments.length > 0) {
+        div.appendChild(buildAttachmentThumbs(message.attachments));
+      }
       // A user message whose image parts were stripped from the API
       // view (the server's authoritative ``compacted`` flag) gets the
       // same compacted treatment as a stripped tool result.
@@ -161,6 +168,24 @@ function createChatMessagesModule(deps) {
       }
     }
     return div;
+  }
+
+  // Build the thumbnail strip for one user message's attachments: one
+  // clickable <img> per attachment (data URL from mime + base64 data),
+  // each opening the shared lightbox. The strip is omitted when the
+  // message carries no attachments.
+  function buildAttachmentThumbs(attachments) {
+    const strip = h("div", { class: "chat-message-attachments" });
+    for (const attachment of attachments) {
+      strip.appendChild(h("img", {
+        class: "chat-message-attachment-thumb",
+        src: "data:" + (attachment.mime || "") + ";base64," + (attachment.data || ""),
+        alt: attachment.name || "attachment",
+        title: attachment.name || "attachment",
+        on: { click: () => openLightbox(attachment) },
+      }));
+    }
+    return strip;
   }
 
   // Append one message to the thread, skipping seqs already rendered.

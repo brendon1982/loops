@@ -32,8 +32,13 @@ const api = {
   createChat(title) { return api.request("POST", "/api/chats", { title }); },
   getChat(id) { return api.request("GET", "/api/chats/" + encodeURIComponent(id)); },
   deleteChat(id) { return api.request("DELETE", "/api/chats/" + encodeURIComponent(id)); },
-  sendChatMessage(id, text) {
-    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/messages", { text });
+  // The attachments list (optional): [{name, mime, data}] with base64
+  // data. Omitted from the payload when empty so plain text sends keep
+  // their original body shape.
+  sendChatMessage(id, text, attachments) {
+    const body = { text };
+    if (attachments && attachments.length) body.attachments = attachments;
+    return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/messages", body);
   },
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});

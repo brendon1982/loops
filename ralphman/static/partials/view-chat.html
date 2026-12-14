@@ -28,11 +28,22 @@
                 Cancel watch
               </button>
             </p>
+            <div id="chat-attachment-tray" class="chat-attachment-tray" hidden></div>
             <div class="chat-composer">
+              <button id="btn-attach-file" class="chat-attach-button"
+                      title="Attach an image" aria-label="Attach an image">&#128206;</button>
+              <input id="chat-file-input" type="file" accept="image/*"
+                     multiple hidden>
               <textarea id="chat-input" rows="3"
                         placeholder="Type a message..."></textarea>
               <button id="btn-send-chat">Send</button>
               <button id="btn-stop-chat" class="danger" hidden>Stop</button>
+            </div>
+            <div id="chat-drop-overlay" class="chat-drop-overlay" hidden>
+              <span>Drop images to attach</span>
+            </div>
+            <div id="chat-lightbox" class="chat-lightbox" hidden>
+              <img id="chat-lightbox-img" class="chat-lightbox-img" alt="attachment">
             </div>
             <div id="chat-message" class="chat-message-line" hidden>
               <span id="chat-message-text"></span>

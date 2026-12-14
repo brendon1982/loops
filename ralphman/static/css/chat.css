@@ -53,6 +53,9 @@
   display: flex;
   flex-direction: column;
   padding: 0.75rem;
+  /* Anchor for the drop overlay and the lightbox, which cover the
+     whole chat pane while active. */
+  position: relative;
 }
 
 .chat-messages {
@@ -276,6 +279,120 @@
   gap: 8px;
   margin-top: 10px;
   align-items: flex-end;
+}
+
+/* -- image attachments (composer tray, chips, drop overlay, lightbox) -- */
+
+/* The pending tray: a horizontal strip of ~64px chips directly above
+   the composer. Hidden while empty (the hidden attribute rule keeps it
+   out of the layout). */
+.chat-attachment-tray {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+/* One chip: thumbnail, filename and a remove (×) button in a row. */
+.chat-attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 180px;
+  padding: 4px 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.chat-attachment-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 6px;
+  cursor: pointer;
+  display: block;
+}
+
+.chat-attachment-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chat-attachment-remove {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+/* The paperclip button beside the send button: quiet until hovered. */
+.chat-attach-button {
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
+/* The drop overlay: a subtle translucent cover over the chat pane
+   while a file drag is in flight. */
+.chat-drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  color: var(--accent);
+  font-size: 0.9rem;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* The lightbox: a full-pane overlay showing one attachment at its
+   original size; clicking anywhere closes it. */
+.chat-lightbox {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+  z-index: 10;
+  cursor: pointer;
+}
+
+.chat-lightbox-img {
+  max-width: 95%;
+  max-height: 95%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+/* In-thread attachment thumbnails (user bubbles): a wrapping strip of
+   small clickable thumbs below the message body. */
+.chat-message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-message-attachment-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  display: block;
 }
 
 .chat-composer textarea {
