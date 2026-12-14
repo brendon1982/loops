@@ -77,7 +77,7 @@ class ToolSpecTranslationTests(_CapturingChatMixin, unittest.TestCase):
     def _chat_with_tools(self, tools):
         with self.capture(lambda req: _text_response()):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x",
+                "http://fake/v1", "key", "claude-x",
                 [{"role": "user", "content": "hello"}], tools=tools,
             )
         return self.captured[0]["body"]
@@ -130,22 +130,22 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
              "has_more": False})
         with self.capture(responder):
             anthropic_client.chat(
-                "http://fake", "key", "",
+                "http://fake/v1", "key", "",
                 [{"role": "user", "content": "hello"}],
             )
         # First call: the models-list GET; second: the messages POST.
         self.assertEqual(self.captured[0]["method"], "GET")
-        self.assertTrue(self.captured[0]["url"].endswith("/v1/models"))
+        self.assertTrue(self.captured[0]["url"].endswith("/models"))
         self.assertEqual(self.captured[1]["body"]["model"], "claude-first")
 
     def test_configured_model_never_calls_models_endpoint(self):
         with self.capture(lambda req: _text_response()):
             anthropic_client.chat(
-                "http://fake", "key", "claude-configured",
+                "http://fake/v1", "key", "claude-configured",
                 [{"role": "user", "content": "hello"}],
             )
         self.assertEqual(len(self.captured), 1)
-        self.assertTrue(self.captured[0]["url"].endswith("/v1/messages"))
+        self.assertTrue(self.captured[0]["url"].endswith("/messages"))
         self.assertEqual(self.captured[0]["body"]["model"],
                          "claude-configured")
 
@@ -161,7 +161,7 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         with self.capture(responder):
             for _ in range(3):
                 anthropic_client.chat(
-                    "http://fake", "key", "",
+                    "http://fake/v1", "key", "",
                     [{"role": "user", "content": "hello"}],
                 )
         gets = [r for r in calls if r.get_method() == "GET"]
@@ -196,11 +196,11 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
 
         with self.capture(responder):
             anthropic_client.chat(
-                "http://fake", "key", "",
+                "http://fake/v1", "key", "",
                 [{"role": "user", "content": "hi"}])
             anthropic_client.clear_model_cache()
             anthropic_client.chat(
-                "http://fake", "key", "",
+                "http://fake/v1", "key", "",
                 [{"role": "user", "content": "hi"}])
         gets = [r for r in self.captured if r["method"] == "GET"]
         self.assertEqual(len(gets), 2)
@@ -209,13 +209,13 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         with self.capture(lambda req: _ok_response({"data": []})):
             with self.assertRaises(anthropic_client.ModelResolutionError):
                 anthropic_client.chat(
-                    "http://fake", "key", "",
+                    "http://fake/v1", "key", "",
                     [{"role": "user", "content": "hello"}],
                 )
 
     def test_resolve_model_returns_requested_without_call(self):
         self.assertEqual(
-            anthropic_client.resolve_model("http://fake", "key", "m1"),
+            anthropic_client.resolve_model("http://fake/v1", "key", "m1"),
             "m1")
 
 

@@ -113,7 +113,7 @@ class RequestShapeTests(_CapturingChatMixin, unittest.TestCase):
     def test_url_method_and_headers(self):
         with self.capture(lambda req: _text_response("hi")):
             anthropic_client.chat(
-                "http://fake/", "sk-key", "claude-x",
+                "http://fake/v1", "sk-key", "claude-x",
                 [{"role": "user", "content": "hello"}],
             )
         self.assertEqual(self.captured["url"], "http://fake/v1/messages")

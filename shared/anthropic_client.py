@@ -328,7 +328,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     if temperature:
         payload["temperature"] = temperature
 
-    response = _request(base_url, "/v1/messages", api_key, payload)
+    response = _request(base_url, "/messages", api_key, payload)
     return _normalize_response(response)
 
 
@@ -345,7 +345,7 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
     """
     if requested:
         return requested
-    response = _request(base_url, "/v1/models", api_key)
+    response = _request(base_url, "/models", api_key)
     models = response.get("data") or []
     if not models:
         raise ModelResolutionError(
@@ -356,7 +356,7 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
 
 #: Cache of resolved default models, keyed by normalised ``base_url``.
 #: Mirrors ``shared.api_client``'s cache: without it every call would
-#: pay an extra ``/v1/models`` round-trip. Call :func:`clear_model_cache`
+#: pay an extra ``/models`` round-trip. Call :func:`clear_model_cache`
 #: after a settings change if the new value must be picked up without a
 #: restart.
 _model_cache: dict[str, str] = {}
