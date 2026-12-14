@@ -106,11 +106,30 @@
    (subsystem name on the left, status badge and last-publish time on
    the right), a muted subheading (absolute clock time, staleness
    threshold, stale flag), and the subsystem's arbitrary data payload
-   as a responsive grid of key/value pairs. The row overrides the
+   as a stacked column of key/value pairs. The row overrides the
    shared .item-list li flex row with a vertical stack so each region
-   uses the full panel width instead of collapsing into one narrow
+   uses the full card width instead of collapsing into one narrow
    column. The relative publish time is prominent (it is the primary
    freshness signal) and sits with the badge on the heading row. */
+/* The cards sit inside a darker container well (the board-column /
+   chat-list idiom): the container carries the darker background and
+   the cards the lighter panel background, so the card chrome reads
+   as a distinct layer instead of fading into the page. */
+.health-container {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+}
+
+/* The card list is capped so the cards stay proportionate rectangles
+   on wide screens instead of stretching to the full panel width with
+   a mostly-empty body. */
+.health-container .item-list {
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
 /* The selector must out-specify .item-list li (0,1,1) or that rule's
    display: flex wins the cascade and the row collapses back into a
    horizontal flex layout. */
@@ -175,14 +194,16 @@
 .health-row-threshold { font-size: 0.75rem; }
 .health-row-stale { color: var(--warn); font-weight: 600; }
 
-/* The data payload is a single stacked column of key/value rows: one
-   pair per line, so every value starts at the same x position and the
-   pairs stay comparable down the card regardless of screen width. */
+/* The data payload is a grid of key/value pairs that flows into as
+   many columns as fit the card width (one pair per cell, key and
+   value on a single line). On a wide card the pairs use the width
+   instead of leaving it empty; on a narrow card they stack one per
+   line. */
 .health-row-data {
   margin: 0.35rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.15rem 1.25rem;
   font-size: 0.75rem;
 }
 
@@ -198,10 +219,10 @@
 
 .health-data-key {
   flex: 0 0 9rem;
-  text-align: right;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.health-data-key { color: var(--muted); overflow-wrap: anywhere; }
 .health-data-value { margin: 0; overflow-wrap: anywhere; flex: 1; min-width: 0; }
 
 .run-detail-body {

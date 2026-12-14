@@ -519,14 +519,31 @@ describe("Health screen", () => {
     expect(key[1]).toContain("flex: 0 0 9rem");
   });
 
-  it("the data payload is a single stacked column of pairs", () => {
+  it("the data payload flows into as many pair columns as fit", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-row-data\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
-    // One pair per line: a vertical flex stack, not a wrapping grid.
-    expect(body[1]).toContain("display: flex");
-    expect(body[1]).toContain("flex-direction: column");
-    expect(body[1]).not.toContain("grid");
+    // A wrapping grid of pairs: wide cards use the width, narrow
+    // cards stack one pair per line.
+    expect(body[1]).toContain("display: grid");
+    expect(body[1]).toContain("repeat(auto-fit, minmax(16rem, 1fr))");
+  });
+
+  it("the cards sit inside a darker container well", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-container\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    // The container carries the darker page background so the lighter
+    // card chrome reads as a distinct layer (the board-column idiom).
+    expect(body[1]).toContain("background: var(--bg)");
+    expect(body[1]).toContain("border-radius");
+  });
+
+  it("the card list is width-capped so cards stay proportionate", () => {
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /\.health-container \.item-list\s*\{([^}]*)\}/.exec(css);
+    expect(body).toBeTruthy();
+    expect(body[1]).toContain("max-width");
   });
 
   it("the module source sets up no EventSource, interval or timeout", () => {
