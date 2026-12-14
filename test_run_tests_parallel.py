@@ -211,22 +211,6 @@ class WriteFailureLogsTest(unittest.TestCase):
         with open(os.path.join(run_dir, "js.log")) as fh:
             self.assertIn("js boom", fh.read())
 
-    def test_prunes_older_runs_beyond_keep(self):
-        log_dir = os.path.join(self._tmp, "runs")
-        os.makedirs(log_dir)
-        for i in range(5):
-            os.makedirs(os.path.join(log_dir, "2020010%dT000000Z" % i))
-        results = self._results()
-        run_dir = rtp.write_failure_logs(results, ["tests/test_b"], None,
-                                         True, "skipped", 3.0, 3,
-                                         log_dir=log_dir, keep=3)
-        remaining = sorted(os.listdir(log_dir))
-        self.assertEqual(len(remaining), 3)
-        self.assertIn(os.path.basename(run_dir), remaining)
-        # The oldest folders were pruned; the newest survive.
-        self.assertNotIn("20200100T000000Z", remaining)
-        self.assertIn("20200104T000000Z", remaining)
-
 
 class MainExitCodeTest(unittest.TestCase):
     def setUp(self):

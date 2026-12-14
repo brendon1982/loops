@@ -37,8 +37,13 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 #: Git-ignored; created on demand; only the newest runs are kept.
 FAILURE_LOG_DIR = os.path.join(ROOT, ".failed-test-runs")
 
-#: Number of failure-log run folders to keep before pruning older ones.
-FAILURE_LOG_KEEP = 10
+#: Failure-log run folders older than this are deleted at the start of
+#: every run. The window is deliberately short: logs exist so an agent
+#: can read a failure immediately after it happens, not days later.
+FAILURE_LOG_MAX_AGE_HOURS = 24
+
+#: Matches a run folder name, e.g. ``20261214T164606Z``.
+_RUN_DIR_RE = re.compile(r"^(\d{8}T\d{6}Z)$")
 
 #: (module_label, cwd, argv) for one test module. ``module_label`` is
 #: relative to ``cwd`` and is what the summary table shows.
@@ -175,16 +180,46 @@ def _safe_name(label):
     return label.replace(os.sep, "_").replace("/", "_")
 
 
+def prune_old_failure_logs(log_dir=FAILURE_LOG_DIR,
+                           max_age_hours=FAILURE_LOG_MAX_AGE_HOURS):
+    """Delete failure-log run folders older than ``max_age_hours``.
+
+    Age comes from the folder name (the UTC timestamp), so no file
+    stats are needed. Folders whose names do not match the timestamp
+    pattern are left alone. Best-effort: errors are reported on the
+    console and never block the test run.
+    """
+    try:
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+            hours=max_age_hours)
+        for name in os.listdir(log_dir):
+            match = _RUN_DIR_RE.match(name)
+            if not match:
+                continue
+            path = os.path.join(log_dir, name)
+            if not os.path.isdir(path):
+                continue
+            try:
+                when = datetime.datetime.strptime(
+                    name, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                continue
+            if when < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+    except OSError as exc:
+        print("failure-log cleanup skipped: %s" % exc, flush=True)
+
+
 def write_failure_logs(results, failed, js_output, js_ok, js_summary,
-                       wall, py_total, log_dir=FAILURE_LOG_DIR,
-                       keep=FAILURE_LOG_KEEP):
+                       wall, py_total, log_dir=FAILURE_LOG_DIR):
     """Persist the failed run's output under ``log_dir/<timestamp>/``.
 
     Writes one ``<label>.log`` per failed Python module (the captured
     output the runner already has), the JS suite output when it ran,
     and a ``summary.txt`` with the summary table and verdict block.
-    Older run folders beyond ``keep`` are pruned. Returns the run
-    folder path, or None when nothing was written (no failures).
+    Returns the run folder path, or None when nothing was written
+    (no failures). Old folders are pruned separately by
+    ``prune_old_failure_logs`` at the start of each run.
     """
     if not failed and js_ok:
         return None
@@ -218,14 +253,6 @@ def write_failure_logs(results, failed, js_output, js_ok, js_summary,
               encoding="utf-8") as fh:
         fh.write("\n".join(summary_lines) + "\n")
 
-    # Prune: keep only the newest ``keep`` run folders.
-    try:
-        runs = sorted(d for d in os.listdir(log_dir)
-                      if os.path.isdir(os.path.join(log_dir, d)))
-        for old in runs[:-keep] if keep > 0 else []:
-            shutil.rmtree(os.path.join(log_dir, old), ignore_errors=True)
-    except OSError:
-        pass
     return run_dir
 
 
@@ -287,6 +314,10 @@ def main():
     if not tasks:
         print("no modules match; available filters see --list")
         return 2
+
+    # Housekeeping: delete failure-log folders older than a day, so
+    # they cannot pile up. Best-effort; never blocks the run.
+    prune_old_failure_logs()
 
     n = args.jobs if args.jobs else (os.cpu_count() or 1)
     print("running %d modules on %d workers" % (len(tasks), n), flush=True)

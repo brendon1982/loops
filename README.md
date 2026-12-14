@@ -286,7 +286,8 @@ RESULT: PASS (js: PASS)
 **Failure logs (agents: read this before re-running anything).** Every
 failing run — full or scoped (`-k`/filter) — writes its captured output to
 `.failed-test-runs/<UTC-timestamp>/` at the repo root (git-ignored, created
-on demand, newest 10 runs kept):
+on demand). Run folders older than 24 hours are deleted automatically at
+the start of each run — read the log right after the failure, not later:
 
 ```text
 .failed-test-runs/20260612T143000Z/
