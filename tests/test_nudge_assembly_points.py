@@ -1,9 +1,8 @@
-"""The tool-precedence nudge reaches all four prompt assembly points.
+"""The tool-precedence nudge reaches all three prompt assembly points.
 
 One check per assembly point, asserting the nudge block is present in
 the prompt each point actually builds:
 
-- v1 loop: ``ralph/context.py::build_system_prompt``
 - v2 loop: ``ralphman/loop/context.py::build_system_prompt``
 - review/consolidation agent: ``ralphman/agent/runner.py``
   (``_build_system_prompt`` via ``run_agent``), including the
@@ -27,8 +26,6 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
 
-from ralph.context import build_system_prompt as build_v1_prompt  # noqa: E402
-from ralph.iteration import tool_precedence_nudge as v1_nudge  # noqa: E402
 from ralphman.agent.runner import run_agent  # noqa: E402
 from ralphman.chat_engine.context import build_chat_messages  # noqa: E402
 from ralphman.loop.context import build_system_prompt as build_v2_prompt  # noqa: E402
@@ -36,7 +33,6 @@ from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 from tools import consolidation_registry, review_registry  # noqa: E402
 from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
-from tools.loop_registry import TOOLS as V1_TOOL_SPECS  # noqa: E402
 from tools.loop_registry_v2 import TOOLS as V2_TOOL_SPECS  # noqa: E402
 
 GOAL = "Goal: do the thing."
@@ -89,21 +85,6 @@ class NudgeAssemblyPointTest(unittest.TestCase):
         self.assertIn("1. Code tools", prompt)
         self.assertIn("2. File tools", prompt)
         self.assertIn("3. run_command", prompt)
-
-    def test_v1_loop_prompt_carries_the_nudge(self):
-        prompt = build_v1_prompt(
-            workspace=self.workspace,
-            prompt_path=self.workspace / "PROMPT.md",
-            goal_path=self.workspace / "GOAL.md",
-            progress_path=self.workspace / "PROGRESS.md",
-            goal_override=None,
-            shell_label="test-shell",
-            nudge=v1_nudge(),
-        )
-        self._assert_nudge_present(prompt)
-        # The block is generated from the v1 loop registry's specs.
-        for name in _nudge_tool_names(V1_TOOL_SPECS):
-            self.assertIn(name, prompt)
 
     def test_v2_loop_prompt_carries_the_nudge(self):
         prompt = build_v2_prompt(

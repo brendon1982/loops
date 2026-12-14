@@ -26,8 +26,7 @@ addresses (anything other than ``127.0.0.0/8``, ``::1``, or
 to break the in-process test servers.
 
 ``tests/network_guard.py`` re-exports ``setUpModule``/``tearDownModule``
-from here and keeps the ``ralph``-dependent self-test
-(``NetworkGuardTests``) in the ``tests/`` suite.
+from here; ``tests/test_network_guard.py`` self-tests the guard.
 """
 
 import socket

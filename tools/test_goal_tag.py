@@ -20,7 +20,7 @@ from tools.db_template import (  # noqa: E402
 from tools.goal_tag import goal_tag  # noqa: E402
 from tools.goal_tools import goal_list  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 
 def _fid(store):

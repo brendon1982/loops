@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 """Code-tools settings tests.
 
-Verifies the eight ``code*`` settings exist in all three channels with
-the correct types and defaults, that the ``Settings`` dataclass has
-matching fields, and that the CLI flags/env vars parse correctly.
+Verifies the eight ``code*`` settings exist in the settings defaults
+with the correct types and values, that the ``Settings`` dataclass has
+matching fields, and that the settings validation rules accept/reject
+the right values.
 
 Run with:  python -m unittest ralphman.tests.test_code_tools_settings -v
 """
 
-import contextlib
-import io
 import os
 import sys
 import unittest
 from dataclasses import fields
-from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.dirname(
@@ -118,97 +116,6 @@ class CodeToolsValidationTest(unittest.TestCase):
         self.assertFalse(result["codeToolsEnabled"])
         self.assertTrue(result["codeToolsDryRunDefault"])
 
-
-class CodeToolsCliTest(unittest.TestCase):
-    """The CLI flags and env vars parse correctly."""
-
-    def _parse(self, argv, env=None):
-        from ralph import cli
-        saved = {k: os.environ.get(k)
-                 for k in (spec[2] for spec in CODE_SETTINGS.values())}
-        try:
-            for key, value in (env or {}).items():
-                os.environ[key] = value
-            with mock.patch.object(sys, "argv", ["ralph.py"] + argv):
-                return cli.parse_args()
-        finally:
-            for key, value in saved.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
-
-    def test_defaults(self):
-        args = self._parse([])
-        self.assertTrue(args.code_tools_enabled)
-        self.assertEqual(args.code_tools_max_file_size, 1_000_000)
-        self.assertEqual(args.code_outline_max_entries, 50)
-        self.assertEqual(args.code_search_def_max_results, 20)
-        self.assertEqual(args.code_search_def_max_bytes, 102_400)
-        self.assertEqual(args.code_search_node_max_results, 20)
-        self.assertFalse(args.code_tools_dry_run_default)
-        self.assertEqual(args.code_edit_node_max_replacements, 50)
-
-    def test_flags_override_defaults(self):
-        args = self._parse([
-            "--code-tools-enabled", "false",
-            "--code-tools-max-file-size", "4096",
-            "--code-outline-max-entries", "10",
-            "--code-search-def-max-results", "5",
-            "--code-search-def-max-bytes", "2048",
-            "--code-search-node-max-results", "7",
-            "--code-tools-dry-run-default", "true",
-            "--code-edit-node-max-replacements", "3",
-        ])
-        self.assertFalse(args.code_tools_enabled)
-        self.assertEqual(args.code_tools_max_file_size, 4096)
-        self.assertEqual(args.code_outline_max_entries, 10)
-        self.assertEqual(args.code_search_def_max_results, 5)
-        self.assertEqual(args.code_search_def_max_bytes, 2048)
-        self.assertEqual(args.code_search_node_max_results, 7)
-        self.assertTrue(args.code_tools_dry_run_default)
-        self.assertEqual(args.code_edit_node_max_replacements, 3)
-
-    def test_env_vars_override_defaults(self):
-        args = self._parse([], env={
-            "RALPH_CODE_TOOLS_ENABLED": "false",
-            "RALPH_CODE_TOOLS_MAX_FILE_SIZE": "8192",
-            "RALPH_CODE_OUTLINE_MAX_ENTRIES": "12",
-            "RALPH_CODE_SEARCH_DEF_MAX_RESULTS": "4",
-            "RALPH_CODE_SEARCH_DEF_MAX_BYTES": "4096",
-            "RALPH_CODE_SEARCH_NODE_MAX_RESULTS": "6",
-            "RALPH_CODE_TOOLS_DRY_RUN_DEFAULT": "true",
-            "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS": "9",
-        })
-        self.assertFalse(args.code_tools_enabled)
-        self.assertEqual(args.code_tools_max_file_size, 8192)
-        self.assertEqual(args.code_outline_max_entries, 12)
-        self.assertEqual(args.code_search_def_max_results, 4)
-        self.assertEqual(args.code_search_def_max_bytes, 4096)
-        self.assertEqual(args.code_search_node_max_results, 6)
-        self.assertTrue(args.code_tools_dry_run_default)
-        self.assertEqual(args.code_edit_node_max_replacements, 9)
-
-    def test_out_of_range_values_are_rejected(self):
-        cases = [
-            (["--code-tools-max-file-size", "0"],
-             "--code-tools-max-file-size"),
-            (["--code-outline-max-entries", "0"],
-             "--code-outline-max-entries"),
-            (["--code-search-def-max-results", "0"],
-             "--code-search-def-max-results"),
-            (["--code-search-def-max-bytes", "499"],
-             "--code-search-def-max-bytes"),
-            (["--code-search-node-max-results", "0"],
-             "--code-search-node-max-results"),
-            (["--code-edit-node-max-replacements", "0"],
-             "--code-edit-node-max-replacements"),
-        ]
-        for argv, flag in cases:
-            with self.subTest(flag=flag):
-                with self.assertRaises(SystemExit):
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        self._parse(argv)
 
 
 if __name__ == "__main__":

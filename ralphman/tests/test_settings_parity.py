@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Channel-parity tests: every loop knob must exist in all three
 configuration channels (engine ``Settings``, ralphman ``DEFAULTS``,
-and the frozen v1 ``ralph/cli.py`` flags + ``RALPH_*`` env vars).
+and the ``ralphman/settings.py`` validation channel).
 
 Split out of the former ``ralphman/tests/test_settings.py``.
 
@@ -14,9 +14,9 @@ import unittest
 from dataclasses import fields
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-# The workspace root hosts the ``ralph`` package and the ``ralphman``
-# package the parity test reads (the server runs from the workspace
-# root, so this mirrors production).
+# The workspace root hosts the ``ralphman`` package the parity test
+# reads (the server runs from the workspace root, so this mirrors
+# production).
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.join(
@@ -29,19 +29,19 @@ from ralphman.loop.settings import Settings  # noqa: E402
 
 
 class ChannelParityTest(unittest.TestCase):
-    """Every loop knob must exist in all three configuration channels.
+    """Every loop knob must exist in the configuration channels.
 
     A key present in one channel but missing from another must fail here,
     not silently at runtime. The channels are:
 
     * ``ralphman/loop/settings.py`` ``Settings`` (engine path),
-    * ``ralphman/settings.py`` ``DEFAULTS`` (feeder path / settings.json),
-    * ``ralph/cli.py`` flags + ``RALPH_*`` env vars (standalone path).
+    * ``ralphman/settings.py`` ``DEFAULTS`` (feeder path / settings.json).
     """
 
     # Settings field -> (ralphman DEFAULTS key, CLI flag, env var).
-    # A ``None`` flag/env var means the key has no CLI counterpart in
-    # the frozen v1 surface (see the EXEMPT-style comments per field).
+    # The CLI flag/env var are kept in the map for reference; the v1
+    # standalone CLI (their original consumer) is gone, so the parity
+    # check only asserts the Settings field and DEFAULTS key.
     EXPECTED = {
         "max_iterations": ("maxIterations", "--max-iterations",
                            "RALPH_MAX_ITERATIONS"),
@@ -106,19 +106,13 @@ class ChannelParityTest(unittest.TestCase):
     def test_every_expected_field_exists_in_all_channels(self):
         settings_fields = {f.name for f in fields(Settings)}
         defaults = loop_settings.default_settings()
-        cli_source = self._cli_source()
-        for field_name, (defaults_key, flag, env_var) in self.EXPECTED.items():
+        for field_name, (defaults_key, _flag, _env_var) in self.EXPECTED.items():
             with self.subTest(field=field_name):
                 self.assertIn(field_name, settings_fields,
                               "Settings is missing the field")
                 self.assertIn(defaults_key, defaults,
                               "ralphman DEFAULTS is missing the key")
-                if flag is not None:
-                    self.assertIn('"%s"' % flag, cli_source,
-                                  "ralph/cli.py is missing the flag")
-                if env_var is not None:
-                    self.assertIn('"%s"' % env_var, cli_source,
-                                  "ralph/cli.py is missing the env var")
+
 
     # Fields that intentionally have no ralphman/CLI counterpart:
     # ``model``/``base_url``/``api_key`` are fed through other channels
@@ -179,18 +173,6 @@ class ChannelParityTest(unittest.TestCase):
         self.assertEqual(settings_fields - self.EXEMPT, set(self.EXPECTED),
                          "ChannelParityTest.EXPECTED is out of date with "
                          "ralphman/loop/settings.py")
-
-    @staticmethod
-    def _cli_source():
-        # Read the frozen v1 CLI source by path: this parity check must
-        # inspect ``ralph/cli.py`` without importing the v1 package (the
-        # ralphman/ codebase must not depend on the v1 package).
-        cli_path = os.path.join(
-            os.path.dirname(os.path.dirname(
-                os.path.dirname(os.path.abspath(__file__)))),
-            "ralph", "cli.py")
-        with open(cli_path, encoding="utf-8") as fh:
-            return fh.read()
 
 
 if __name__ == "__main__":

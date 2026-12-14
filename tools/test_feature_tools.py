@@ -31,7 +31,7 @@ from tools.feature_pipeline_tools import (  # noqa: E402
     feature_pipeline,
     pipeline_events,
 )
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 FEATURE_TOOL_NAMES = ("feature_create", "feature_list", "feature_read",
                       "feature_update", "feature_delete", "feature_stop",

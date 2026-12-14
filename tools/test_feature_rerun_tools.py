@@ -31,7 +31,7 @@ from tools.chat_registry import execute_tool  # noqa: E402
 from tools.feature_rerun_tools import (  # noqa: E402
     feature_rerun_pipeline,
 )
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 try:
     from ralphman import events_log

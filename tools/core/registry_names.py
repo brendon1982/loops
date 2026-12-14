@@ -1,8 +1,7 @@
 """Tool-name sets and spec aliases shared by the core factories.
 
-The registries (``tools/chat_registry.py``, ``tools/loop_registry.py``,
-``tools/loop_registry_v2.py``, ``tools/review_registry.py``,
-``tools/consolidation_registry.py``) build their ``TOOLS`` lists from the
+The registries (``tools/chat_registry.py``, ``tools/loop_registry_v2.py``,
+``tools/review_registry.py``, ``tools/consolidation_registry.py``) build their ``TOOLS`` lists from the
 spec aliases here; ``tools/core/dispatch.py`` and
 ``tools/core/metadata.py`` route the board/feature tool names through the
 frozensets here. The names are listed so the intent signatures in
@@ -33,12 +32,10 @@ CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
 
 #: The Tree-sitter code tools. The full set (including the write tools
 #: ``code_edit_node`` / ``code_wrap_node``) is registered in the loop
-#: registries (``tools/loop_registry.py``, ``tools/loop_registry_v2.py``)
-#: and the chat registry — the agent building code needs them. The
-#: review and consolidation registries must never see the write tools;
-#: they get only the read-only subset (:data:`READONLY_CODE_TOOL_SPECS`).
-#: ``ralph/`` (v1) imports ``tools/loop_registry.py``, so the v1 loop
-#: sees them too.
+#: registry (``tools/loop_registry_v2.py``) and the chat registry — the
+#: agent building code needs them. The review and consolidation
+#: registries must never see the write tools; they get only the
+#: read-only subset (:data:`READONLY_CODE_TOOL_SPECS`).
 CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                    CODE_SEARCH_DEF_SPEC, CODE_SEARCH_NODE_SPEC,
                    CODE_EDIT_NODE_SPEC, CODE_WRAP_NODE_SPEC]
@@ -63,8 +60,8 @@ READ_IMAGE_TOOL_SPEC = READ_IMAGE_SPEC
 
 #: The v2 loop's extra tool: the progress record lives in the goal
 #: database and is updated through this tool (goal C). Registered in
-#: ``tools/loop_registry_v2.py`` only — the v1 loop registry
-#: (``tools/loop_registry.py``) must never see it.
+#: ``tools/loop_registry_v2.py`` only — the chat and review
+#: registries must never see it.
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
 #: The chat's extra tool: renames the chat the current turn is running

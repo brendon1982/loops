@@ -25,7 +25,7 @@ from tools.db_template import (  # noqa: E402
 )
 from tools.test_db import inspect_connect  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 
 def _fid(store):

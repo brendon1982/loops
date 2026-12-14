@@ -31,13 +31,11 @@ from tools.consolidation_registry import TOOLS as CONSOLIDATION_TOOLS
 from tools.core import CORE_TOOL_SPECS, READONLY_CODE_TOOL_SPECS
 from tools.core.api_spec import INTERNAL_SPEC_KEYS
 from tools.chat_registry import TOOLS as CHAT_TOOLS
-from tools.loop_registry import TOOLS as V1_TOOLS
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.nudge import tool_precedence_nudge
 from tools.review_registry import TOOLS as REVIEW_TOOLS
 
 REGISTRIES = {
-    "v1": V1_TOOLS,
     "v2": V2_TOOLS,
     "review": REVIEW_TOOLS,
     "consolidation": CONSOLIDATION_TOOLS,
@@ -50,7 +48,6 @@ REGISTRIES = {
 #: tools, the v2 loop and review registries' compact tool, the
 #: consolidation registry's ``propose_goal``) are exempt.
 NUDGE_REGISTRIES = {
-    "v1": V1_TOOLS,
     "v2": V2_TOOLS,
     "review": REVIEW_TOOLS,
 }
@@ -59,25 +56,6 @@ NUDGE_REGISTRIES = {
 #: from the hardcoded ``TOOL_DESCRIPTIONS`` table. The spec-driven
 #: generator must reproduce these strings exactly.
 EXPECTED_NUDGES = {
-    "v1": """\
-## Tool precedence
-
-Use the most efficient tool for the job:
-1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
-- code_outline: structural map of a file (classes, functions, methods with line ranges)
-- code_symbol_at: which definition contains a given line
-- code_search_def: find where a symbol is defined by exact name (workspace-wide)
-- code_search_node: find code by shape (long functions, bare excepts, TODOs)
-- code_edit_node: replace a whole function/class by its handle
-- code_wrap_node: wrap a function body in the language's error-handling idiom or add a decorator
-2. File tools — the most efficient way to work with files:
-- read_file: read a file, optionally by line range, with a byte cap
-- write_file: create or append to a file in one call
-- edit_file: apply exact-match find/replace hunks to a file
-- search_file: find a pattern in a file or directory, with context lines
-Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
     "v2": """\
 ## Tool precedence
 
@@ -225,18 +203,6 @@ class ApiPayloadLeakTest(unittest.TestCase):
             api_client.chat("http://fake/v1", "key", "model",
                             [{"role": "user", "content": "hi"}],
                             tools=CHAT_TOOLS)
-        body = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
-        self._assert_no_internal_keys(body["tools"])
-
-    def test_v1_api_payload_is_derived(self):
-        import ralph.api as v1_api
-        with mock.patch.object(
-            v1_api.urllib.request, "urlopen",
-            return_value=_ok_response(
-                {"choices": [{"message": {"content": "ok"}}]}),
-        ) as urlopen:
-            v1_api.chat("http://fake/v1", "key", "model",
-                        [{"role": "user", "content": "hi"}])
         body = json.loads(urlopen.call_args[0][0].data.decode("utf-8"))
         self._assert_no_internal_keys(body["tools"])
 

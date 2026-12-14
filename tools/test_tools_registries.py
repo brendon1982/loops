@@ -8,8 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.chat_registry import TOOLS, execute_tool
-from tools.loop_registry import TOOLS as LOOP_TOOLS
-from tools.loop_registry import execute_tool as loop_execute_tool
+from tools.loop_registry_v2 import TOOLS as LOOP_TOOLS
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool
 from tools.review_registry import TOOLS as REVIEW_TOOLS
 from tools.review_registry import execute_tool as review_execute_tool
 from tools.tools_helpers import detect_test_shell
@@ -61,15 +61,16 @@ class RegistrySplitTests(unittest.TestCase):
         )
 
     def test_loop_registry_exposes_core_tools(self):
-        """The loop registry is the core tools + the six code_* tools:
-        the agent building code needs them."""
+        """The v2 loop registry is the core tools, the six code_*
+        tools, and the loop-only progress_update/compact tools."""
         names = [spec["function"]["name"] for spec in LOOP_TOOLS]
         self.assertEqual(
             names,
             ["run_command", "read_file", "write_file", "edit_file",
              "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "code_edit_node", "code_wrap_node"]
+             "code_search_node", "code_edit_node", "code_wrap_node",
+             "progress_update", "compact"]
         )
 
     def test_review_registry_exposes_readonly_tools_only(self):

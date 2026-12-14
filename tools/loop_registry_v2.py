@@ -2,10 +2,9 @@
 
 ``ralphman/loop/engine.py`` and ``ralphman/loop/api.py`` import
 ``execute_tool`` and ``tool_metadata`` from here (the engine builds its
-tool list per turn via ``tools_for``). The v1 loop
-(``ralph/``) keeps importing the unchanged ``tools/loop_registry.py``:
-this module exists so the v2 loop can offer tools (``progress_update``,
-goal C) that v1 must never see.
+tool list per turn via ``tools_for``). This module exists so the v2
+loop can offer tools (``progress_update``, goal C) that other
+consumers must never see.
 
 The base v2 tool set is the core tools plus ``progress_update`` and the
 loop's in-memory ``compact`` tool (the loop-flavoured spec from

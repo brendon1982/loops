@@ -48,7 +48,7 @@ def registered_names(tools):
 
 class RegistryMembershipTests(unittest.TestCase):
     def test_loop_registry_has_all_code_tools(self):
-        from tools.loop_registry import TOOLS
+        from tools.loop_registry_v2 import TOOLS
 
         names = registered_names(TOOLS)
         for tool in CODE_TOOL_NAMES:
@@ -83,7 +83,7 @@ class DispatchSmokeTests(unittest.TestCase):
     fixtures so the committed files are never touched."""
 
     def setUp(self):
-        from tools.loop_registry import TOOLS
+        from tools.loop_registry_v2 import TOOLS
 
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp.name)
@@ -183,7 +183,7 @@ class DispatchDefaultsTests(unittest.TestCase):
     the settings kwargs are None (the None-default forwarding fix)."""
 
     def setUp(self):
-        from tools.loop_registry import TOOLS
+        from tools.loop_registry_v2 import TOOLS
 
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp.name)

@@ -31,7 +31,7 @@ from tools.watch_support import (  # noqa: E402
     register_subscription,
 )
 from tools.chat_registry import execute_tool  # noqa: E402
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 
 def _fid(store):

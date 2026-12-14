@@ -24,8 +24,6 @@ from tools.chat_rename import TOOL_NAME, TOOL_SPEC, chat_rename
 from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
-from tools.loop_registry import TOOLS as V1_TOOLS
-from tools.loop_registry import execute_tool as v1_execute_tool
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 
@@ -157,22 +155,9 @@ class RegistryIsolationTests(unittest.TestCase):
         names = {spec["function"]["name"] for spec in CHAT_TOOLS}
         self.assertIn(TOOL_NAME, names)
 
-    def test_v1_loop_registry_does_not_offer_chat_rename(self):
-        names = {spec["function"]["name"] for spec in V1_TOOLS}
-        self.assertNotIn(TOOL_NAME, names)
-
     def test_v2_loop_registry_does_not_offer_chat_rename(self):
         names = {spec["function"]["name"] for spec in V2_TOOLS}
         self.assertNotIn(TOOL_NAME, names)
-
-    def test_v1_dispatch_rejects_chat_rename(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            outcome = v1_execute_tool(
-                TOOL_NAME, {"title": "x"},
-                workspace=Path(tmpdir), shell=["/bin/sh"],
-                shell_kind="posix", timeout=5, max_output=1000,
-            )
-        self.assertIn("unknown tool", outcome.result)
 
     def test_v2_dispatch_rejects_chat_rename(self):
         with tempfile.TemporaryDirectory() as tmpdir:

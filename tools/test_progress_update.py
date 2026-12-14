@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.loop_registry import TOOLS as V1_TOOLS
-from tools.loop_registry import execute_tool as v1_execute_tool
+import tempfile
+
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 from tools.loop_registry_v2 import tool_metadata as v2_tool_metadata
@@ -257,28 +257,13 @@ class ValidationTests(unittest.TestCase):
 
 
 class RegistryIsolationTests(unittest.TestCase):
-    def test_v1_registry_does_not_offer_progress_update(self):
-        names = {spec["function"]["name"] for spec in V1_TOOLS}
-        self.assertNotIn(TOOL_NAME, names)
-
     def test_v2_registry_offers_progress_update(self):
         names = {spec["function"]["name"] for spec in V2_TOOLS}
         self.assertIn(TOOL_NAME, names)
         for core in ("run_command", "read_file", "write_file", "edit_file"):
             self.assertIn(core, names)
 
-    def test_v1_dispatch_rejects_progress_update(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmpdir:
-            outcome = v1_execute_tool(
-                TOOL_NAME, {"content": "x"},
-                workspace=Path(tmpdir), shell=["/bin/sh"],
-                shell_kind="posix", timeout=5, max_output=1000,
-            )
-        self.assertIn("unknown tool", outcome.result)
-
     def test_v2_dispatch_without_store_reports_error(self):
-        import tempfile
         with tempfile.TemporaryDirectory() as tmpdir:
             outcome = v2_execute_tool(
                 TOOL_NAME, {"content": "x"},

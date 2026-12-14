@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.goal_tools import goal_create  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
-from tools.loop_registry import execute_tool as loop_execute_tool  # noqa: E402
+from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 from tools.goal_tools_helpers import (  # noqa: E402
     FakeScheduler,
     GoalToolTestCase,

@@ -125,7 +125,7 @@ class FeatureStopRegistryTests(GoalToolTestCase):
         self.assertEqual(fake.stop_calls, 1)
 
     def test_feature_stop_not_dispatchable_in_loop_registry(self):
-        from tools.loop_registry import execute_tool as loop_execute_tool
+        from tools.loop_registry_v2 import execute_tool as loop_execute_tool
         outcome = self.dispatch("feature_stop", {}, execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
 

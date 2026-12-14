@@ -28,8 +28,6 @@ from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.compact import MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC, compact
-from tools.loop_registry import TOOLS as V1_TOOLS
-from tools.loop_registry import execute_tool as v1_execute_tool
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 
@@ -300,24 +298,11 @@ class RegistryIsolationTests(unittest.TestCase):
         names = {spec["function"]["name"] for spec in CHAT_TOOLS}
         self.assertIn(TOOL_NAME, names)
 
-    def test_v1_loop_registry_does_not_offer_compact(self):
-        names = {spec["function"]["name"] for spec in V1_TOOLS}
-        self.assertNotIn(TOOL_NAME, names)
-
     def test_v2_loop_registry_offers_compact(self):
         # The v2 loop offers its in-memory compact variant (wired via
         # ``loop_compact_fn``); the chat keeps the store-backed tool.
         names = {spec["function"]["name"] for spec in V2_TOOLS}
         self.assertIn(TOOL_NAME, names)
-
-    def test_v1_dispatch_rejects_compact(self):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            outcome = v1_execute_tool(
-                TOOL_NAME, {"summary": "s"},
-                workspace=Path(tmpdir), shell=["/bin/sh"],
-                shell_kind="posix", timeout=5, max_output=1000,
-            )
-        self.assertIn("unknown tool", outcome.result)
 
     def test_v2_dispatch_compact_requires_wiring(self):
         # The v2 dispatch routes the call; without the loop's
