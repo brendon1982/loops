@@ -15,21 +15,52 @@ sees.
 
 from __future__ import annotations
 
+from shared.provider_capabilities import (
+    CONSERVATIVE_CAPABILITIES,
+    ProviderCapabilities,
+)
 from tools.core import (
     CODE_TOOL_SPECS,
     CORE_TOOL_SPECS,
     PROGRESS_UPDATE_TOOL_SPEC,
+    READ_IMAGE_TOOL_SPEC,
     ToolOutcome,
     make_execute_tool,
     make_tool_metadata,
 )
 
-#: The tools the v2 loop offers to the model: the core tools, the
-#: Tree-sitter code tools, and ``progress_update``.
-TOOLS = list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
-    PROGRESS_UPDATE_TOOL_SPEC]
+def _base_specs() -> list:
+    """The v2 tool specs that do not depend on provider capabilities."""
+    return list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
+        PROGRESS_UPDATE_TOOL_SPEC]
 
-execute_tool = make_execute_tool(TOOLS)
-tool_metadata = make_tool_metadata(TOOLS)
 
-__all__ = ["TOOLS", "ToolOutcome", "execute_tool", "tool_metadata"]
+def tools_for(capabilities: ProviderCapabilities) -> list:
+    """The v2 loop tool list for a provider's capabilities.
+
+    The ``read_image`` slot is included only when the provider accepts
+    images in tool results (``tool_result_images``); otherwise the
+    conservative list (no ``read_image``) is returned.
+    """
+    specs = _base_specs()
+    if capabilities.tool_result_images:
+        specs = specs + [READ_IMAGE_TOOL_SPEC]
+    return specs
+
+
+#: The conservative default (no capability-gated tools) so existing
+#: imports and tests keep working; the v2 loop engine should call
+#: :func:`tools_for` with the configured provider's capabilities.
+TOOLS = tools_for(CONSERVATIVE_CAPABILITIES)
+
+#: Dispatch and labelling are built on the full superset: a spec not in
+#: a call's tool list is already reported as unknown by the factories,
+#: so routing through the superset never leaks a gated tool into a
+#: capability-gated session's visible list.
+_ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
+
+execute_tool = make_execute_tool(_ALL_SPECS)
+tool_metadata = make_tool_metadata(_ALL_SPECS)
+
+__all__ = ["TOOLS", "tools_for", "ToolOutcome", "execute_tool",
+           "tool_metadata"]

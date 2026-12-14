@@ -1,8 +1,11 @@
 """Tests for the ``ralphman.loop.api`` thin binding onto ``shared.api_client``.
 
-The binding must (a) contain no HTTP/retry logic of its own and (b) send
+The binding must (a) contain no HTTP/retry logic of its own, (b) send
 the v2 loop's tool registry (``tools.loop_registry_v2.TOOLS``: the four
-core tools plus ``progress_update``, no board tools) on every chat call.
+core tools plus ``progress_update``, no board tools) on every chat
+call when the caller does not pass its own list, and (c) forward an
+explicit ``tools=`` list unchanged (the engine passes the
+provider-gated list per turn).
 """
 
 import json
@@ -54,6 +57,44 @@ class ChatBindingTests(unittest.TestCase):
         self.assertEqual(message, {"content": "ok", "usage": None})
         request = urlopen.call_args[0][0]
         sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent["tools"], [api_spec(spec) for spec in TOOLS])
+
+    def test_chat_forwards_an_explicit_tool_list(self):
+        """The engine passes the provider-gated list per turn; the
+        binding must forward it unchanged instead of falling back to
+        the module-level default."""
+        payload = {"choices": [{"message": {"content": "ok"}}]}
+        with mock.patch.object(
+                shared.api_client.urllib.request, "urlopen",
+                return_value=_FakeResponse(payload)) as urlopen:
+            loop_api.chat(
+                "http://fake/v1", "key", "model", [{"role": "user",
+                                                    "content": "hi"}],
+                tools=[{"type": "function",
+                        "function": {"name": "read_image",
+                                     "parameters": {"type": "object"}}}])
+        request = urlopen.call_args[0][0]
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(
+            sent["tools"],
+            [{"type": "function",
+              "function": {"name": "read_image",
+                           "parameters": {"type": "object"}}}])
+
+    def test_chat_defaults_to_the_conservative_tool_list(self):
+        """Without an explicit ``tools=`` the binding sends the module
+        level (conservative) v2 registry — no ``read_image`` slot."""
+        payload = {"choices": [{"message": {"content": "ok"}}]}
+        with mock.patch.object(
+                shared.api_client.urllib.request, "urlopen",
+                return_value=_FakeResponse(payload)) as urlopen:
+            loop_api.chat(
+                "http://fake/v1", "key", "model", [{"role": "user",
+                                                    "content": "hi"}])
+        request = urlopen.call_args[0][0]
+        sent = json.loads(request.data.decode("utf-8"))
+        names = [tool["function"]["name"] for tool in sent["tools"]]
+        self.assertNotIn("read_image", names)
         self.assertEqual(sent["tools"], [api_spec(spec) for spec in TOOLS])
 
     def test_v2_tool_list_is_core_plus_code_plus_progress_update(self):

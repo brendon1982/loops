@@ -65,16 +65,25 @@ def _make_default_chat(settings: Settings):
     The returned callable takes only the message list (the ``chat``
     contract used by the loop and by injected test fakes) and makes one
     chat call with the settings' base URL, key, model, and token cap,
-    dispatched by the settings' ``provider`` value.
+    dispatched by the settings' ``provider`` value. The tool list is
+    computed per turn from the provider's capabilities
+    (``shared.provider_capabilities`` + ``tools_for``), so a provider
+    that accepts images in tool results sees the ``read_image`` slot
+    and every other provider sees the conservative list.
     """
     from .api import chat
+    from shared.provider_capabilities import capabilities_for
+    from tools.loop_registry_v2 import tools_for
+
+    loop_tools = tools_for(capabilities_for(settings.provider))
 
     def default_chat(messages: list[dict]) -> dict:
         return chat(settings.base_url, settings.api_key, settings.model,
-                    messages, max_tokens=settings.max_tokens,
+                    messages, tools=loop_tools, max_tokens=settings.max_tokens,
                     provider=settings.provider)
 
     return default_chat
+
 
 
 def run_loop(

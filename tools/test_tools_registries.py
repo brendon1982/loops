@@ -218,5 +218,80 @@ class RegistrySplitTests(unittest.TestCase):
             self.assertIn("error", outcome.result)
 
 
+class ToolGatingTests(unittest.TestCase):
+    """``tools_for(capabilities)`` gates the ``read_image`` slot."""
+
+    def test_module_level_tools_are_conservative(self):
+        """The import-time ``TOOLS`` (both registries) never includes
+        the capability-gated ``read_image`` spec."""
+        from tools.chat_registry import TOOLS as CHAT_TOOLS
+        from tools.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
+
+        for tools in (CHAT_TOOLS, LOOP_V2_TOOLS, TOOLS, LOOP_TOOLS):
+            names = {spec["function"]["name"] for spec in tools}
+            self.assertNotIn("read_image", names)
+
+    def test_chat_tools_for_anthropic_includes_read_image(self):
+        from shared.provider_capabilities import capabilities_for
+        from tools.chat_registry import tools_for
+
+        names = {spec["function"]["name"]
+                 for spec in tools_for(capabilities_for("anthropic"))}
+        self.assertIn("read_image", names)
+        # The gated list is the conservative list plus the slot.
+        self.assertEqual(len(names), len({s["function"]["name"]
+                                          for s in TOOLS}) + 1)
+
+    def test_chat_tools_for_openai_compatible_excludes_read_image(self):
+        from shared.provider_capabilities import capabilities_for
+        from tools.chat_registry import tools_for
+
+        gated = tools_for(capabilities_for("openai-compatible"))
+        self.assertNotIn("read_image",
+                         {spec["function"]["name"] for spec in gated})
+
+    def test_v2_loop_tools_for_gates_read_image(self):
+        from shared.provider_capabilities import (
+            CONSERVATIVE_CAPABILITIES,
+            ProviderCapabilities,
+        )
+        from tools.loop_registry_v2 import tools_for
+
+        capable = {spec["function"]["name"]
+                   for spec in tools_for(
+                       ProviderCapabilities(tool_result_images=True))}
+        self.assertIn("read_image", capable)
+        self.assertIn("progress_update", capable)
+
+        conservative = {spec["function"]["name"]
+                        for spec in tools_for(CONSERVATIVE_CAPABILITIES)}
+        self.assertNotIn("read_image", conservative)
+
+    def test_gated_lists_do_not_mutate_the_module_level_list(self):
+        """``tools_for`` returns a fresh list; ``TOOLS`` stays intact."""
+        from shared.provider_capabilities import capabilities_for
+        from tools.chat_registry import TOOLS as CHAT_TOOLS
+        from tools.chat_registry import tools_for
+        from tools.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
+        from tools.loop_registry_v2 import tools_for as v2_tools_for
+
+        gated_chat = tools_for(capabilities_for("anthropic"))
+        gated_loop = v2_tools_for(capabilities_for("anthropic"))
+        self.assertIsNot(gated_chat, CHAT_TOOLS)
+        self.assertIsNot(gated_loop, LOOP_V2_TOOLS)
+        self.assertNotIn("read_image",
+                         {spec["function"]["name"] for spec in CHAT_TOOLS})
+        self.assertNotIn("read_image",
+                         {spec["function"]["name"] for spec in LOOP_V2_TOOLS})
+
+    def test_v2_tools_for_returns_a_new_list_each_call(self):
+        from shared.provider_capabilities import capabilities_for
+        from tools.loop_registry_v2 import tools_for
+
+        first = tools_for(capabilities_for("anthropic"))
+        second = tools_for(capabilities_for("anthropic"))
+        self.assertIsNot(first, second)
+
+
 if __name__ == "__main__":
     unittest.main()

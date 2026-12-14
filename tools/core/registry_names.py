@@ -21,6 +21,7 @@ from tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
+from tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
 from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
 from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
 from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
@@ -53,6 +54,12 @@ READONLY_CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
 #: The code tool names, for dispatch/metadata routing and so the intent
 #: signatures in ``tools/intent.py`` stay in sync.
 CODE_TOOLS = frozenset(spec["function"]["name"] for spec in CODE_TOOL_SPECS)
+
+#: The ``read_image`` slot: offered to the chat and v2-loop registries
+#: only when the provider accepts images in tool results (see
+#: ``shared.provider_capabilities``). Spec only for now — the
+#: implementation lands with the image-loading work.
+READ_IMAGE_TOOL_SPEC = READ_IMAGE_SPEC
 
 #: The v2 loop's extra tool: the progress record lives in the goal
 #: database and is updated through this tool (goal C). Registered in

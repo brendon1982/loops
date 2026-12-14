@@ -28,25 +28,60 @@ from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
 from tools.core import CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
+from shared.provider_capabilities import (
+    CONSERVATIVE_CAPABILITIES,
+    ProviderCapabilities,
+)
+from tools.core import READ_IMAGE_TOOL_SPEC
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
 from tools.feature_rerun_tools import FEATURE_RERUN_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
-#: The tools the chat offers to the model. Append new chat-only tool
-#: specs here (board tools included) when they land.
-TOOLS = (list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS)
-         + list(GOAL_CORE_TOOL_SPECS)
-         + list(BOARD_INSIGHT_TOOL_SPECS) + list(BOARD_QUERY_TOOL_SPECS)
-         + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
-         + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
-         + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
-         + list(FEATURE_PIPELINE_TOOL_SPECS)
-         + list(FEATURE_RERUN_TOOL_SPECS)
-         + list(FEATURE_WATCH_TOOL_SPECS)
-         + [CHAT_RENAME_SPEC, COMPACT_SPEC])
+def _base_specs() -> list:
+    """The chat tool specs that do not depend on provider capabilities.
 
-execute_tool = make_execute_tool(TOOLS, board_tools=True)
-tool_metadata = make_tool_metadata(TOOLS, board_tools=True)
+    Append new chat-only tool specs here (board tools included) when
+    they land.
+    """
+    return (list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS)
+            + list(GOAL_CORE_TOOL_SPECS)
+            + list(BOARD_INSIGHT_TOOL_SPECS) + list(BOARD_QUERY_TOOL_SPECS)
+            + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
+            + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
+            + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
+            + list(FEATURE_PIPELINE_TOOL_SPECS)
+            + list(FEATURE_RERUN_TOOL_SPECS)
+            + list(FEATURE_WATCH_TOOL_SPECS)
+            + [CHAT_RENAME_SPEC, COMPACT_SPEC])
 
-__all__ = ["TOOLS", "ToolOutcome", "execute_tool", "tool_metadata"]
+
+def tools_for(capabilities: ProviderCapabilities) -> list:
+    """The chat tool list for a provider's capabilities.
+
+    The ``read_image`` slot is included only when the provider accepts
+    images in tool results (``tool_result_images``); otherwise the
+    conservative list (no ``read_image``) is returned.
+    """
+    specs = _base_specs()
+    if capabilities.tool_result_images:
+        specs = specs + [READ_IMAGE_TOOL_SPEC]
+    return specs
+
+
+#: The conservative default (no capability-gated tools) so existing
+#: imports and tests keep working; engines that know the provider
+#: should call :func:`tools_for` instead.
+TOOLS = tools_for(CONSERVATIVE_CAPABILITIES)
+
+#: Dispatch and labelling are built on the full superset: a spec not in
+#: a call's tool list is already reported as unknown by the factories,
+#: so routing through the superset never leaks a gated tool into a
+#: capability-gated session's visible list.
+_ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
+
+execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True)
+tool_metadata = make_tool_metadata(_ALL_SPECS, board_tools=True)
+
+__all__ = ["TOOLS", "tools_for", "ToolOutcome", "execute_tool",
+           "tool_metadata"]
