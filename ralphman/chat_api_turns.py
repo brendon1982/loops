@@ -91,12 +91,12 @@ def send_chat_message(chat_id: str, text: str,
     running for the chat.
     """
     text = (text or "").strip()
-    if not text:
-        raise ValueError("Message must not be empty.")
     # Attachments are validated by the route handler; an empty list is
     # normalised to None so the stored message carries no attachments
     # column payload.
     attachments = attachments or None
+    if not text and not attachments:
+        raise ValueError("Message must not be empty.")
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     store.get_chat(chat_id)

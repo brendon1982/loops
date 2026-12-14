@@ -65,6 +65,32 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         self.assertEqual(captured.get("query_limit"), 100)
         self.assertEqual(captured.get("search_limit"), 20)
 
+    def test_send_with_attachments_and_no_text_is_accepted(self):
+        # The composer allows a send carrying attachments but no text:
+        # the route must not reject the empty text field, and the stored
+        # user message carries the attachments with empty content.
+        def fake_turn(*, store, chat_id, user_text, user_attachments=None,
+                      **kwargs):
+            store.add_message(chat_id, "user", user_text,
+                              attachments=user_attachments)
+            store.add_message(chat_id, "assistant", "pong")
+            return {"reply": "pong"}
+        chat_api.chat_engine.run_chat_turn = fake_turn
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        attachment = {"name": "a.png", "mime": "image/png",
+                      "data": base64.b64encode(b"aaaa").decode("ascii")}
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "",
+                                      "attachments": [attachment]})
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        user = [m for m in body["messages"] if m["role"] == "user"][0]
+        self.assertEqual(user["content"], "")
+        self.assertEqual(user["attachments"], [attachment])
+
     def test_send_with_multiple_images_is_accepted_and_persisted(self):
         # Happy path: two valid image attachments pass validation and
         # are persisted on the stored user message.
