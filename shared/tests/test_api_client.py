@@ -2,7 +2,8 @@
 
 The transport (``urllib.request.urlopen``) is faked by patching
 ``shared.api_client.urllib.request.urlopen``; ``time.sleep`` is patched so
-the backoff does not actually wait.
+the backoff does not actually wait. Usage-mapping tests live in the
+cohesive sibling module ``test_api_client_usage.py``.
 """
 
 import io
@@ -409,51 +410,6 @@ class ChatTests(unittest.TestCase):
 
         self.assertEqual(captured["url"], "http://fake/v1/chat/completions")
         self.assertEqual(captured["body"]["model"], "model-x")
-
-    def test_usage_captured_when_response_includes_it(self):
-        """The raw ``usage`` dict is attached to the returned message."""
-        usage = {"prompt_tokens": 1200, "completion_tokens": 34,
-                 "total_tokens": 1234}
-        message = {"role": "assistant", "content": "hi"}
-
-        def fake_urlopen(request, timeout=None):
-            return _ok_response({"choices": [{"message": message}],
-                                 "usage": usage})
-
-        with mock.patch.object(api_client.urllib.request, "urlopen",
-                               side_effect=fake_urlopen):
-            result = api_client.chat("http://fake/v1", "key", "model-x",
-                                     [{"role": "user", "content": "hello"}],
-                                     [])
-
-        # The raw dict is attached verbatim: every key survives.
-        self.assertEqual(result["usage"], usage)
-        self.assertEqual(set(result["usage"]), set(usage))
-        # The message fields are untouched.
-        self.assertEqual(result["content"], "hi")
-        self.assertEqual(result["role"], "assistant")
-
-    def test_usage_absent_yields_none_and_message_unchanged(self):
-        """A response without ``usage`` yields ``usage=None``; the message
-        itself is unchanged."""
-        message = {"role": "assistant", "content": "hi",
-                   "tool_calls": [{"id": "c1", "type": "function",
-                                   "function": {"name": "read_file",
-                                                "arguments": "{}"}}]}
-
-        def fake_urlopen(request, timeout=None):
-            return _ok_response({"choices": [{"message": message}]})
-
-        with mock.patch.object(api_client.urllib.request, "urlopen",
-                               side_effect=fake_urlopen):
-            result = api_client.chat("http://fake/v1", "key", "model-x",
-                                     [{"role": "user", "content": "hello"}],
-                                     [])
-
-        self.assertIsNone(result["usage"])
-        self.assertEqual(result["role"], "assistant")
-        self.assertEqual(result["content"], "hi")
-        self.assertEqual(result["tool_calls"], message["tool_calls"])
 
     def test_no_choices_raises(self):
         with mock.patch.object(

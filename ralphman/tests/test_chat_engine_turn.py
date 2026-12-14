@@ -111,6 +111,50 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertEqual(usage_events[0]["contextWindow"], 2000)
         self.assertEqual(usage_events[0]["percent"], 50)
 
+    def test_context_usage_percent_reflects_cached_usage_sum(self):
+        """The percent reflects the full (cache-summed) prompt, not 25.
+
+        The anthropic gateway splits the prompt across
+        ``input_tokens`` (25) and ``cache_read_input_tokens`` (55);
+        the shared client normalises ``prompt_tokens`` to the sum (80).
+        With a 100-token window the emitted percent must be 80, not 25.
+        A two-call turn shows the percent growing as the cached
+        conversation is replayed. The extra
+        ``prompt_tokens_details.cached_tokens`` key rides along and is
+        ignored by the emitter.
+        """
+        responses = [
+            {"content": "",
+             "tool_calls": [
+                 {"id": "c1", "type": "function",
+                  "function": {"name": "run_command",
+                               "arguments": '{"command": "echo hi"}'}},
+             ],
+             "usage": {"prompt_tokens": 80, "completion_tokens": 4,
+                       "total_tokens": 84,
+                       "prompt_tokens_details": {"cached_tokens": 55}}},
+            {"content": "done",
+             "usage": {"prompt_tokens": 100, "completion_tokens": 6,
+                       "total_tokens": 106,
+                       "prompt_tokens_details": {"cached_tokens": 90}}},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        events = []
+        settings = dict(SETTINGS, contextWindow=100)
+        self._turn(chat_fn,
+                   settings=settings,
+                   emit=lambda event_type, payload: events.append(
+                       (event_type, payload)))
+        usage_events = [p for t, p in events if t == "context_usage"]
+        self.assertEqual(len(usage_events), 2)
+        self.assertEqual(usage_events[0]["promptTokens"], 80)
+        self.assertEqual(usage_events[0]["percent"], 80)
+        self.assertEqual(usage_events[1]["promptTokens"], 100)
+        self.assertEqual(usage_events[1]["percent"], 100)
+        # The percent grows across the turn as the context grows.
+        self.assertGreater(usage_events[1]["percent"],
+                           usage_events[0]["percent"])
+
     def test_no_context_usage_event_without_usage(self):
         """A fake without usage publishes nothing."""
         chat_fn, _ = fake_chat_fn([{"content": "hi there"}])
