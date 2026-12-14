@@ -299,7 +299,7 @@ describe("Health screen", () => {
     expect(row.children).toHaveLength(2);
   });
 
-  it("groups each key/value pair into one grid cell so pairs can wrap", async () => {
+  it("groups each key/value pair into one row of the vertical stack", async () => {
     setup();
     await mod.refresh();
     const row = rows()[0];
@@ -519,14 +519,13 @@ describe("Health screen", () => {
     expect(key[1]).toContain("flex: 0 0 9rem");
   });
 
-  it("the data payload flows into as many pair columns as fit", () => {
+  it("the data payload is a single vertical stack of pairs", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
     const body = /\.health-row-data\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
-    // A wrapping grid of pairs: wide cards use the width, narrow
-    // cards stack one pair per line.
-    expect(body[1]).toContain("display: grid");
-    expect(body[1]).toContain("repeat(auto-fit, minmax(16rem, 1fr))");
+    // One pair per line, stacked vertically: no wrapping columns.
+    expect(body[1]).toContain("display: flex");
+    expect(body[1]).toContain("flex-direction: column");
   });
 
   it("the cards sit inside a darker container well", () => {

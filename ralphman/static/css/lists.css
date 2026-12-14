@@ -194,16 +194,14 @@
 .health-row-threshold { font-size: 0.75rem; }
 .health-row-stale { color: var(--warn); font-weight: 600; }
 
-/* The data payload is a grid of key/value pairs that flows into as
-   many columns as fit the card width (one pair per cell, key and
-   value on a single line). On a wide card the pairs use the width
-   instead of leaving it empty; on a narrow card they stack one per
-   line. */
+/* The data payload is a single vertical stack of key/value pairs:
+   one pair per line, keys left-aligned in a fixed-width column so
+   all values start at the same x position. */
 .health-row-data {
   margin: 0.35rem 0 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 0.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
   font-size: 0.75rem;
 }
 
