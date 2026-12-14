@@ -136,7 +136,11 @@ def apply_result(scheduler, card_id: str, result) -> None:
         # see "failed but flag unset", and a user move can never
         # interleave with a pending hook write.
         card = scheduler.store.get_card(card_id)
-        feature_id = card.get("feature_id")
+        # Every card carries a feature_id (the store requires a
+        # feature parent), so the halt flag always has a feature to
+        # flag; ``move_card``'s None tolerance for
+        # ``flag_feature_attention`` is just its generic API default.
+        feature_id = card["feature_id"]
         scheduler.store.move_card(
             card_id, "failed", reason="scheduler",
             exit_status="failed", error=error,

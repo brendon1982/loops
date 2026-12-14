@@ -340,9 +340,14 @@ class CardsMixin:
 
         * ``cards`` — the todo cards (full card fields) each carrying
           ``feature_position``, ``feature_status``, and
-          ``feature_needs_attention`` (None when the card's feature row
-          is gone — only possible for done cards kept after a feature
-          deletion, which are never in ``todo``).
+          ``feature_needs_attention``. Every card carries a
+          ``feature_id`` (the store requires a feature parent), so the
+          LEFT JOIN normally always matches; the join stays LEFT and
+          the fields may read None only if a feature row vanished
+          underneath a todo card — not reachable through the sanctioned
+          paths (a deleted feature's kept cards are done cards, never
+          todo), but the snapshot read must not crash if the invariant
+          is ever violated externally.
         * ``blocked_ids`` — todo cards whose ``depends_on`` links are
           not all in ``done`` (same rule as :meth:`blocked_cards`).
         * ``queue_blocked`` — True when any feature is in

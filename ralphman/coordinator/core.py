@@ -83,10 +83,11 @@ The coordinator installs a ``Scheduler.eligibility`` hook
   whole queue the same way (a failed goal leaves the tree in an
   unknown state; the flag clears automatically once no ``failed``
   cards remain, and the halt lifts with it);
-* among eligible feature-scoped cards, the goal whose feature has the
-  **lowest position** wins (FIFO by feature position); within a
-  feature, the lowest-position goal;
-* plain cards (no ``feature_id``) are always eligible.
+* among eligible cards, the goal whose feature has the **lowest
+  position** wins (FIFO by feature position); within a feature, the
+  lowest-position goal. Every card carries a ``feature_id`` (the
+  store requires a feature parent), so eligibility is always
+  evaluated against the card's feature.
 
 Crash recovery
 --------------

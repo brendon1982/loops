@@ -28,9 +28,15 @@ from coordinator_helpers import (  # noqa: E402
 
 
 class EligibilityTest(CoordinatorTestBase):
-    def test_plain_cards_always_eligible(self):
-        plain = self.make_card(title="plain")
-        self.assertTrue(self.coordinator.card_eligible(plain))
+    def test_card_always_carries_a_feature(self):
+        # The store requires a feature parent: a card created without
+        # an explicit feature_id gets a fresh running feature, and its
+        # eligibility follows that feature (running -> eligible).
+        card = self.make_card(title="plain")
+        self.assertTrue(card["feature_id"])
+        feature = self.store.get_feature(card["feature_id"])
+        self.assertEqual(feature["status"], "running")
+        self.assertTrue(self.coordinator.card_eligible(card))
 
     def test_feature_scoped_card_eligible_only_when_feature_running(self):
         feature = self.make_feature()
