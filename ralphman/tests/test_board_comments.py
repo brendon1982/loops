@@ -86,6 +86,30 @@ class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):
             [c["text"] for c in self.store.comments_for_card(a["id"])],
             ["on alpha"])
 
+    def test_send_to_loop_defaults_on(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "user", "note")
+        self.assertEqual(comment["send_to_loop"], 1)
+        listed = self.store.comments_for_card(card["id"])
+        self.assertEqual(listed[0]["send_to_loop"], 1)
+
+    def test_set_comment_send_to_loop_flips_the_flag(self):
+        card = self.store.create_card("Alpha")
+        comment = self.store.add_comment(card["id"], "user", "note")
+        updated = self.store.set_comment_send_to_loop(comment["id"], False)
+        self.assertEqual(updated["send_to_loop"], 0)
+        self.assertEqual(updated["text"], "note")  # text untouched
+        listed = self.store.comments_for_card(card["id"])
+        self.assertEqual(listed[0]["send_to_loop"], 0)
+        # Flipping back on works too.
+        self.store.set_comment_send_to_loop(comment["id"], True)
+        listed = self.store.comments_for_card(card["id"])
+        self.assertEqual(listed[0]["send_to_loop"], 1)
+
+    def test_set_comment_send_to_loop_unknown_id_raises(self):
+        with self.assertRaises(KeyError):
+            self.store.set_comment_send_to_loop(999999, False)
+
     def test_delete_card_removes_its_comment_rows(self):
         card = self.store.create_card("Alpha")
         self.store.add_comment(card["id"], "user", "note")

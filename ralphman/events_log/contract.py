@@ -297,7 +297,8 @@ def _decode_board_event(row: dict, payload: dict, event_type: str) -> None:
     elif event_type == PIPELINE_INTERRUPTED_EVENT:
         _require_id(row, payload, "featureId")
     elif event_type in ("scheduler_status", "coordinator_status",
-                        "card_tags_updated", "card_comment_added"):
+                        "card_tags_updated", "card_comment_added",
+                        "card_comment_updated"):
         # Status/annotation events: the type stamp is the contract;
         # the payload's extra fields are the producer's business.
         pass

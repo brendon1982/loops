@@ -136,6 +136,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         goal_text = "\n\n".join(part for part in row if part)
     sink = SqliteEventSink(goal_db)
     progress_store = ProgressStore(goal_db)
+    comments_provider = _make_comments_provider(card)
     shell, shell_kind, shell_label = _detect_chat_shell()
     return run_loop(
         goal_text=goal_text,
@@ -148,7 +149,29 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         shell_label=shell_label,
         instructions=resolve_loop_instructions(paths.BOARD_DB_FILE),
         progress_store=progress_store,
+        comments_provider=comments_provider,
     )
+
+
+def _make_comments_provider(card: dict):
+    """Build the loop's comments provider for one card.
+
+    The provider reads the card's comments from the board store and
+    keeps only the ones flagged ``send_to_loop`` (the per-comment
+    "send to loop" checkbox). The engine calls it at the top of every
+    iteration, so comments added mid-run reach the next iteration's
+    prompt. The board access lives here (scheduler side) so
+    ``ralphman/loop/`` stays board-agnostic — mirroring how the
+    progress store is injected.
+    """
+    card_id = card.get("id")
+
+    def provider() -> list[dict]:
+        store = paths.get_board_store()
+        return [c for c in store.comments_for_card(card_id)
+                if c.get("send_to_loop")]
+
+    return provider
 
 
 def _detect_chat_shell():

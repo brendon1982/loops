@@ -45,6 +45,7 @@ from .tags import (
     card_comments,
     card_links,
     card_tags,
+    set_card_comment_send_to_loop,
     update_card_tags,
 )
 
@@ -309,6 +310,33 @@ def handle_board_post(handler, path: str, parsed) -> None:
         except ValueError as exc:
             message = str(exc)
             if message.startswith("Card not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 400)
+    if path.startswith("/api/board/cards/") \
+            and path.endswith("/send-to-loop") \
+            and "/comments/" in path:
+        # POST /api/board/cards/<id>/comments/<comment_id>/send-to-loop
+        middle = path[len("/api/board/cards/"):-len("/send-to-loop")]
+        card_id, _, comment_id = middle.rpartition("/comments/")
+        card_id = unquote(card_id)
+        try:
+            comment_id = int(comment_id)
+        except ValueError:
+            return handler._send_error_json("Comment not found.", 404)
+        try:
+            body = json.loads(handler._read_body() or b"{}")
+            send = body.get("send")
+            if not isinstance(send, bool):
+                raise ValueError("send must be a boolean.")
+            comment = set_card_comment_send_to_loop(card_id, comment_id,
+                                                    send)
+            return handler._send_json(comment)
+        except board_module.CardNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Card not found") \
+                    or message == "Comment not found.":
                 return handler._send_error_json(message, 404)
             return handler._send_error_json(message, 400)
     if path.startswith("/api/board/cards/") \

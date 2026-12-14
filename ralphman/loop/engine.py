@@ -24,6 +24,7 @@ stuck/blocked progress notes in :mod:`ralphman.loop.notes`.
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,8 @@ from .steps import run_iteration
 STATUS_COMPLETE = "complete"
 STATUS_FAILED = "failed"
 STATUS_STOPPED = "stopped"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -86,6 +89,7 @@ def run_loop(
     shell_label: str | None = None,
     instructions: str | None = None,
     progress_store: ProgressStore | None = None,
+    comments_provider=None,
 ) -> LoopResult:
     """Run the loop until completion, failure, or cancellation.
 
@@ -114,6 +118,13 @@ def run_loop(
     ``progress_update`` tool executes against the store. When ``None``
     (standalone CLI use, tests), the file-based ``PROGRESS.md`` fallback
     is kept.
+
+    ``comments_provider`` (optional) is a callable returning the list of
+    user comments (dicts with ``text`` and ``created``) to inject into
+    the system prompt. It is called at the top of every iteration, so
+    comments added mid-run reach the *next* iteration's prompt, never
+    the currently-running one. A failing provider is logged and treated
+    as "no comments" — it must never kill the run.
     """
     workspace = Path(workspace)
     if not workspace.is_dir():
@@ -158,6 +169,19 @@ def run_loop(
                 "shell": state.shell_label,
             })
 
+            # Fetch the user comments for this iteration (the prompt is
+            # rebuilt every iteration, so mid-run comments land in the
+            # next iteration's prompt). A failing provider is a
+            # best-effort fallback: log and continue with no comments.
+            comments: list[dict] = []
+            if comments_provider is not None:
+                try:
+                    comments = comments_provider() or []
+                except Exception:  # noqa: BLE001
+                    logger.debug(
+                        "comments_provider failed; injecting no comments",
+                        exc_info=True)
+
             system_prompt = build_system_prompt(
                 workspace, goal_path, progress_path,
                 goal_text, state.shell_label, instructions,
@@ -165,6 +189,10 @@ def run_loop(
                 prompt_files=settings.prompt_files,
                 prompt_file_limit=settings.prompt_file_limit,
                 project_guidance_hint=settings.project_guidance_hint,
+                iteration=iteration,
+                started=state.started,
+                now=state.now(),
+                comments=comments,
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,

@@ -642,6 +642,73 @@ it("adding a comment posts to the comments endpoint and refreshes the thread", a
   expect(textarea.value).toBe("");
 });
 
+it("the send-to-loop checkbox renders checked and posts the toggle", async () => {
+  let commentRows = [
+    { id: 7, card_id: "g3", author: "user", text: "Steer left.",
+      created: 100, send_to_loop: 1 },
+  ];
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: "/api/board/cards/g3/tags", body: { tags: [] } },
+    { method: "GET", url: "/api/board/cards/g3/links", body: { links: [] } },
+    { method: "GET", url: "/api/board/cards/g3/comments",
+      body: () => ({ comments: commentRows }) },
+    { method: "POST", url: "/api/board/cards/g3/comments/7/send-to-loop",
+      body: () => {
+        const post = fetchMock.calls.filter((c) => c.method === "POST"
+          && c.url === "/api/board/cards/g3/comments/7/send-to-loop");
+        const send = JSON.parse(post[post.length - 1].options.body).send;
+        commentRows = commentRows.map((c) => Object.assign({}, c,
+          { send_to_loop: send ? 1 : 0 }));
+        return commentRows[0];
+      } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  const row = dom.getElementById("goal-detail-comments").children[1];
+  const label = row.children[2];
+  expect(label.hasClass("board-goal-comment-send")).toBe(true);
+  const checkbox = label.children[0];
+  expect(checkbox.checked).toBe(true);
+  expect(checkbox.disabled).toBeFalsy();
+  // Unchecking posts send=false and refreshes the thread.
+  checkbox.checked = false;
+  checkbox.dispatchEvent({ type: "change" });
+  await flush();
+  const postCalls = calls("POST", "/api/board/cards/g3/comments/7/send-to-loop");
+  expect(postCalls).toHaveLength(1);
+  expect(JSON.parse(postCalls[0].options.body)).toEqual({ send: false });
+  // The refetch re-rendered the row with the box unchecked.
+  const rerendered = dom.getElementById("goal-detail-comments").children[1];
+  expect(rerendered.children[2].children[0].checked).toBe(false);
+});
+
+it("the send-to-loop checkbox is disabled outside wip", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: "/api/board/cards/g1/tags", body: { tags: [] } },
+    { method: "GET", url: "/api/board/cards/g1/links", body: { links: [] } },
+    { method: "GET", url: "/api/board/cards/g1/comments", body: { comments: [
+      { id: 3, card_id: "g1", author: "user", text: "Old note.",
+        created: 100, send_to_loop: 0 },
+    ] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  await flush();
+  const row = dom.getElementById("goal-detail-comments").children[1];
+  const checkbox = row.children[2].children[0];
+  expect(checkbox.disabled).toBe(true);
+  expect(checkbox.checked).toBe(false);
+});
+
 it("the Events and History tabs still work from the Goal tab", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },

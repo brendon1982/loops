@@ -50,7 +50,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 16)
+            self.assertEqual(schema.current_version(conn), 17)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -129,7 +129,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 16)
+            self.assertEqual(schema.current_version(conn), 17)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -183,7 +183,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 16)
+            self.assertEqual(schema.current_version(conn), 17)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -247,7 +247,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 16)
+            self.assertEqual(schema.current_version(conn), 17)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
@@ -279,6 +279,45 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                     "(chat_id, target_kind, target_id, condition, "
                     "status, created) VALUES ('chat-1', 'goal', 'g5', "
                     "'any', 'nope', 6.0)")
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_16_adds_send_to_loop(self):
+        """A database at v16 (pre-send-to-loop) steps up: the
+        ``card_comments`` table gains the ``send_to_loop`` flag column,
+        backfilled to 1 (default on) for pre-existing rows."""
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-16.
+            partial = migrations.Schema("board", schema.migrations[:16])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 16)
+            self.assertNotIn("send_to_loop", _columns(conn, "card_comments"))
+            # Existing comment rows survive the step-up.
+            conn.execute(
+                "INSERT INTO card_comments (card_id, author, text, "
+                "created) VALUES ('c1', 'user', 'note', 1.0)")
+
+            # Step up with the full schema: the flag migration runs.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 17)
+            self.assertEqual(_columns(conn, "card_comments"), [
+                "id", "card_id", "author", "text", "created",
+                "send_to_loop"])
+            # The pre-existing row is backfilled with the default (on).
+            row = conn.execute(
+                "SELECT text, send_to_loop FROM card_comments "
+                "WHERE card_id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("note", 1))
+            # The flag is mutable: flipping it does not touch the text.
+            conn.execute(
+                "UPDATE card_comments SET send_to_loop = 0 "
+                "WHERE card_id = 'c1'")
+            row = conn.execute(
+                "SELECT text, send_to_loop FROM card_comments "
+                "WHERE card_id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("note", 0))
         finally:
             conn.close()
 

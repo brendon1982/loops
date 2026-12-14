@@ -207,6 +207,84 @@ class TestCancellation(EngineTestBase):
         self.assertIsNotNone(sink.find("stopped"))
 
 
+class TestCommentsProvider(EngineTestBase):
+    def test_provider_called_each_iteration(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "working", "tool_calls": []},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        calls = []
+
+        def provider():
+            calls.append(1)
+            return []
+
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(max_iterations=2), chat=chat,
+                          comments_provider=provider)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(result.iterations, 2)
+        self.assertEqual(len(calls), 2)
+
+    def test_comments_reach_next_iteration_prompt_not_current(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "working", "tool_calls": []},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        # The comment appears only from the second call onward: it was
+        # "added" after iteration 1 started, so iteration 1's prompt
+        # must not contain it.
+        state = {"n": 0}
+
+        def provider():
+            state["n"] += 1
+            if state["n"] >= 2:
+                return [{"created": 1000000.0, "text": "MIDRUN-COMMENT"}]
+            return []
+
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(max_iterations=2), chat=chat,
+                          comments_provider=provider)
+        self.assertEqual(result.status, "complete")
+        prompt_1 = sink.find("system_prompt", 1)
+        prompt_2 = sink.find("system_prompt", 2)
+        self.assertNotIn("MIDRUN-COMMENT", prompt_1["payload"]["content"])
+        self.assertIn("MIDRUN-COMMENT",
+                      prompt_2["payload"]["content"])
+
+    def test_failing_provider_does_not_kill_run(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+
+        def provider():
+            raise RuntimeError("board store exploded")
+
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat, comments_provider=provider)
+        self.assertEqual(result.status, "complete")
+        prompt = sink.find("system_prompt", 1)
+        self.assertNotIn("## User comments",
+                         prompt["payload"]["content"])
+
+    def test_run_context_timestamps_in_prompt(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        prompt = sink.find("system_prompt", 1)
+        content = prompt["payload"]["content"]
+        self.assertIn("Iteration: 1", content)
+        self.assertIn("Started: ", content)
+        self.assertIn("Now: ", content)
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()

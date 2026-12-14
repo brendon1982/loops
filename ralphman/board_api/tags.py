@@ -94,3 +94,26 @@ def add_card_comment(card_id: str, text: str, author: str = None) -> dict:
     _publish_board("card_comment_added",
                    {"cardId": card_id, "comment": comment})
     return comment
+
+
+def set_card_comment_send_to_loop(card_id: str, comment_id: int,
+                                  send: bool) -> dict:
+    """Flip a comment's "send to loop" flag; return the updated row.
+
+    The flag decides whether the comment is injected into the goal's
+    future loop iterations. This is the one mutable field on an
+    otherwise append-only comment table: the comment text is never
+    updated or deleted, only the flag flips.
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    store.get_card(card_id)  # raises CardNotFoundError -> 404
+    try:
+        comment = store.set_comment_send_to_loop(comment_id, send)
+    except KeyError:
+        raise ValueError("Comment not found.") from None
+    if comment["card_id"] != card_id:
+        raise ValueError("Comment not found.")
+    _publish_board("card_comment_updated",
+                   {"cardId": card_id, "comment": comment})
+    return comment

@@ -400,6 +400,17 @@ def _add_watch_delivery_columns(conn):
                           "REAL")
 
 
+@migrations.migration(17, "add card_comments.send_to_loop")
+def _add_comment_send_to_loop(conn):
+    # The "send to loop" flag: whether a comment is injected into the
+    # goal's future loop iterations (default on). ``card_comments`` is
+    # append-only by design; this mutable flag column is a deliberate
+    # exception — the comment text itself is never updated or deleted,
+    # only the flag flips.
+    migrations.add_column(conn, "card_comments", "send_to_loop",
+                          "INTEGER NOT NULL DEFAULT 1")
+
+
 #: The board catalogue database schema (``data/board.db``).
 BOARD_SCHEMA = migrations.Schema("board", [
     _board_core._create_cards_table,
@@ -418,6 +429,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _add_event_type_and_dead_letter,
     _add_cancelled_status,
     _add_watch_delivery_columns,
+    _add_comment_send_to_loop,
 ])
 
 migrations.register(BOARD_SCHEMA)

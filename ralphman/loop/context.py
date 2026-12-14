@@ -54,6 +54,37 @@ def build_guidance_section(
     return "\n\n".join(parts)
 
 
+def _format_ts(ts: float) -> str:
+    """Format a timestamp as ``YYYY-MM-DD HH:MM:SS`` (local, no timezone)."""
+    import time
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+
+
+def build_comments_section(comments: list[dict] | None) -> str | None:
+    """Return the ``## User comments`` section, or ``None`` when empty.
+
+    Each comment renders as one row: its timestamp (``YYYY-MM-DD
+    HH:MM:SS``, local, no timezone) followed by the full text, oldest
+    first. The rows carry no author (authorship is deferred) and the
+    text is never truncated — if the user writes too much, that is
+    their responsibility.
+    """
+    if not comments:
+        return None
+    parts = ["## User comments",
+             "Comments from the user, oldest first. A comment newer "
+             "than ``Started:`` in the run context is fresh steering; "
+             "one older is background context."]
+    for comment in comments:
+        created = comment.get("created")
+        text = str(comment.get("text", ""))
+        if created is not None:
+            parts.append("- %s %s" % (_format_ts(created), text))
+        else:
+            parts.append("- %s" % text)
+    return "\n\n".join(parts)
+
+
 def build_system_prompt(
     workspace: Path,
     goal_path: Path,
@@ -65,6 +96,10 @@ def build_system_prompt(
     prompt_files: list[str] | None = None,
     prompt_file_limit: int = 8000,
     project_guidance_hint: str = "",
+    iteration: int | None = None,
+    started: float | None = None,
+    now: float | None = None,
+    comments: list[dict] | None = None,
 ) -> str:
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
@@ -91,13 +126,27 @@ def build_system_prompt(
         parts.append(nudge)
     if guidance is not None:
         parts.append(guidance)
-    parts.extend([
+    run_context = [
         "# Run context",
         f"Workspace: {workspace}",
         f"Shell: {shell_label}",
+    ]
+    # Run-context timestamps: the model compares comment timestamps
+    # against these to frame comment freshness (all local, no timezone).
+    if iteration is not None:
+        run_context.append(f"Iteration: {iteration}")
+    if started is not None:
+        run_context.append(f"Started: {_format_ts(started)}")
+    if now is not None:
+        run_context.append(f"Now: {_format_ts(now)}")
+    run_context.extend([
         "## Goal",
         (goal or "(goal is missing or empty)").strip(),
         "## Progress record",
         (progress or "(progress record is empty)").strip(),
     ])
+    parts.append("\n".join(run_context))
+    comments_section = build_comments_section(comments)
+    if comments_section is not None:
+        parts.append(comments_section)
     return "\n\n".join(parts)

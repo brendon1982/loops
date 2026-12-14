@@ -550,6 +550,20 @@
   word-break: break-word;
 }
 
+.board-goal-comment-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.board-goal-comment-send input:disabled {
+  cursor: default;
+}
+
 .board-goal-comment-box {
   display: flex;
   flex-direction: column;

@@ -99,5 +99,131 @@ class GuidanceSectionTest(unittest.TestCase):
         self.assertIn("# Run context", prompt)
 
 
+class RunContextTimestampTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-context-test-")
+        self.workspace = Path(self.tmpdir)
+        (self.workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
+        (self.workspace / "PROGRESS.md").write_text(
+            "(PROGRESS.md is missing or empty)\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def build(self, **overrides):
+        kwargs = dict(
+            workspace=self.workspace,
+            goal_path=self.workspace / "GOAL.md",
+            progress_path=self.workspace / "PROGRESS.md",
+            goal_override=GOAL,
+            shell_label="test-shell",
+            instructions="BASE INSTRUCTIONS MARKER",
+        )
+        kwargs.update(overrides)
+        return build_system_prompt(**kwargs)
+
+    def test_timestamp_lines_absent_by_default(self):
+        prompt = self.build()
+        self.assertNotIn("Iteration:", prompt)
+        self.assertNotIn("Started:", prompt)
+        self.assertNotIn("Now:", prompt)
+
+    def test_timestamp_lines_present_when_provided(self):
+        prompt = self.build(iteration=3, started=1000000.0, now=2000000.0)
+        self.assertIn("Iteration: 3", prompt)
+        self.assertIn("Started: ", prompt)
+        self.assertIn("Now: ", prompt)
+
+    def test_timestamp_lines_inside_run_context_before_goal(self):
+        prompt = self.build(iteration=1, started=1000000.0, now=2000000.0)
+        run_context_at = prompt.index("# Run context")
+        iteration_at = prompt.index("Iteration: 1")
+        goal_at = prompt.index("## Goal")
+        self.assertLess(run_context_at, iteration_at)
+        self.assertLess(iteration_at, goal_at)
+
+    def test_timestamp_format_has_no_timezone(self):
+        import time
+        ts = time.mktime(time.strptime("2026-01-02 03:04:05",
+                                       "%Y-%m-%d %H:%M:%S"))
+        prompt = self.build(started=ts)
+        self.assertIn("Started: 2026-01-02 03:04:05", prompt)
+
+
+class UserCommentsSectionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-context-test-")
+        self.workspace = Path(self.tmpdir)
+        (self.workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
+        (self.workspace / "PROGRESS.md").write_text(
+            "(PROGRESS.md is missing or empty)\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def build(self, **overrides):
+        kwargs = dict(
+            workspace=self.workspace,
+            goal_path=self.workspace / "GOAL.md",
+            progress_path=self.workspace / "PROGRESS.md",
+            goal_override=GOAL,
+            shell_label="test-shell",
+            instructions="BASE INSTRUCTIONS MARKER",
+        )
+        kwargs.update(overrides)
+        return build_system_prompt(**kwargs)
+
+    def test_comments_section_absent_when_no_comments(self):
+        prompt = self.build()
+        self.assertNotIn("## User comments", prompt)
+
+    def test_comments_section_absent_when_empty_list(self):
+        prompt = self.build(comments=[])
+        self.assertNotIn("## User comments", prompt)
+
+    def test_comments_section_present_with_rows(self):
+        import time
+        ts = time.mktime(time.strptime("2026-01-02 03:04:05",
+                                       "%Y-%m-%d %H:%M:%S"))
+        prompt = self.build(comments=[{"created": ts, "text": "steer left"}])
+        self.assertIn("## User comments", prompt)
+        self.assertIn("- 2026-01-02 03:04:05 steer left", prompt)
+
+    def test_comments_rows_oldest_first(self):
+        prompt = self.build(comments=[
+            {"created": 1000000.0, "text": "FIRST ROW"},
+            {"created": 2000000.0, "text": "SECOND ROW"},
+        ])
+        first_at = prompt.index("FIRST ROW")
+        second_at = prompt.index("SECOND ROW")
+        self.assertLess(first_at, second_at)
+
+    def test_comments_rows_carry_no_author(self):
+        prompt = self.build(comments=[
+            {"created": 1000000.0, "text": "row text",
+             "author": "AUTHOR-SENTINEL-NAME"},
+        ])
+        self.assertNotIn("AUTHOR-SENTINEL-NAME", prompt)
+
+    def test_comments_not_truncated(self):
+        long_text = "z" * 5000
+        prompt = self.build(comments=[{"created": 1000000.0,
+                                       "text": long_text}])
+        self.assertIn(long_text, prompt)
+        self.assertNotIn("[truncated", prompt)
+
+    def test_comments_section_after_progress_record(self):
+        prompt = self.build(
+            progress_text="PROGRESS SENTINEL",
+            comments=[{"created": 1000000.0, "text": "row"}])
+        progress_at = prompt.index("## Progress record")
+        comments_at = prompt.index("## User comments")
+        self.assertLess(progress_at, comments_at)
+
+    def test_comment_without_timestamp_renders_text_only(self):
+        prompt = self.build(comments=[{"created": None, "text": "no ts"}])
+        self.assertIn("- no ts", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

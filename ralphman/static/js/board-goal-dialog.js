@@ -473,6 +473,10 @@ function createGoalDialogModule(deps) {
       el.goalDetailComments.appendChild(textNode("board-goal-empty",
         "No comments yet."));
     }
+    // The "send to loop" checkbox is editable only while the goal is
+    // in wip: it steers the loop that is (or will be) running on it.
+    const editable = !!(state.goalDetailCard
+      && state.goalDetailCard.column === "wip");
     for (const comment of comments) {
       el.goalDetailComments.appendChild(h("div", { class: "board-goal-comment" },
         h("div", {
@@ -480,7 +484,16 @@ function createGoalDialogModule(deps) {
           text: metaLine(comment.author || "?",
             formatDate(comment.created)),
         }),
-        textNode("board-goal-comment-text", comment.text || "")));
+        textNode("board-goal-comment-text", comment.text || ""),
+        h("label", { class: "board-goal-comment-send" },
+          h("input", {
+            type: "checkbox",
+            checked: comment.send_to_loop !== 0,
+            disabled: !editable,
+            on: { change: (event) => toggleGoalCommentSend(
+              comment, event.target.checked) },
+          }),
+          "send to loop")));
     }
     const textarea = h("textarea", {
       rows: 2,
@@ -493,6 +506,19 @@ function createGoalDialogModule(deps) {
         on: { click: () => addGoalComment(textarea) },
       }));
     el.goalDetailComments.appendChild(box);
+  }
+
+  async function toggleGoalCommentSend(comment, send) {
+    const cardId = shared.getSelectedGoal();
+    if (!cardId) return;
+    try {
+      await api.setCardCommentSendToLoop(cardId, comment.id, send);
+      await loadGoalDetailComments(cardId);
+    } catch (err) {
+      logClientError("goal dialog toggle send-to-loop", err);
+      setMessage(err.message, "error");
+      await loadGoalDetailComments(cardId);
+    }
   }
 
   async function addGoalComment(textarea) {

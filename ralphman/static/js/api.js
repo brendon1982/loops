@@ -153,6 +153,12 @@ const api = {
     return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/comments",
       { text });
   },
+  setCardCommentSendToLoop(id, commentId, send) {
+    return api.request("POST",
+      "/api/board/cards/" + encodeURIComponent(id) + "/comments/"
+      + encodeURIComponent(commentId) + "/send-to-loop",
+      { send });
+  },
   boardHistory(limit, offset) {
     return api.request("GET", "/api/board/history?limit=" + (limit || 50)
       + "&offset=" + (offset || 0));
