@@ -106,6 +106,43 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         self.assertIn("exceeds max_write_size (100 bytes)", tool_messages[0]["content"])
         self.assertFalse(os.path.exists(os.path.join(self.tmpdir, "big.txt")))
 
+    def test_read_image_max_size_setting_reaches_execute_tool(self):
+        # ``read_image_max_size`` (bytes) must reach execute_tool as the
+        # read_image size cap, verified via an oversize rejection.
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+        with open(os.path.join(self.tmpdir, "pic.png"), "wb") as fh:
+            fh.write(png)
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "read_image",
+                             "arguments": '{"path": "pic.png"}'},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _calls = fake_chat_fn(responses)
+        result = chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=self.chat["id"],
+            user_text="hello",
+            settings=SETTINGS,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+            poll_interval=TEST_POLL_INTERVAL,
+            read_image_max_size=10,
+        )
+        self.assertEqual(result["reply"], "done")
+        messages = self.store.list_messages(self.chat["id"])
+        tool_messages = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertIn("exceeds", tool_messages[0]["content"])
+        self.assertIn("limit", tool_messages[0]["content"])
+
     def test_board_query_limit_setting_reaches_execute_tool(self):
         # ``query_limit`` must reach execute_tool as the board_query
         # default row cap: seed 5 cards, run a turn with query_limit=2,

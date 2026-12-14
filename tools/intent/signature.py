@@ -17,7 +17,7 @@ def intent_signature(name: str, arguments: dict,
     Falls back to the tool name plus a normalised command prefix when the
     command cannot be parsed, so the signature is always defined.
     """
-    if name == "read_file":
+    if name == "read_file" or name == "read_image":
         return f"read:{_norm_path(str(arguments.get('path', '')))}"
     if name == "write_file":
         return f"write:{_norm_path(str(arguments.get('path', '')))}"

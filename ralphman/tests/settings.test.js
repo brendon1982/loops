@@ -28,6 +28,7 @@ const SETTINGS = {
   taskkillTimeout: 10,
   maxWriteSize: 1000000,
   maxEditHunks: 50,
+  readImageMaxSizeMB: 10,
   boardQueryLimit: 100,
   boardSearchLimit: 20,
   searchSkipDirs: [".git", "__pycache__", "node_modules", ".ralph"],
@@ -85,6 +86,7 @@ describe("Settings view", () => {
       settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
       settingMaxWriteSize: dom.getElementById("setting-max-write-size"),
       settingMaxEditHunks: dom.getElementById("setting-max-edit-hunks"),
+      settingReadImageMaxSizeMB: dom.getElementById("setting-read-image-max-size-mb"),
       settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
       settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
       settingSearchSkipDirs: dom.getElementById("setting-search-skip-dirs"),
@@ -191,7 +193,8 @@ describe("Settings view", () => {
       "setting-verbose", "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
       "setting-max-output", "setting-max-write-size",
-      "setting-max-edit-hunks", "setting-poll-interval",
+      "setting-max-edit-hunks", "setting-read-image-max-size-mb",
+      "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
       "setting-chat-image-max-size-mb",
@@ -205,7 +208,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(35);
+    expect(fieldIds).toHaveLength(36);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -225,7 +228,8 @@ describe("Settings view", () => {
       "setting-verbose", "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
       "setting-max-output", "setting-max-write-size",
-      "setting-max-edit-hunks", "setting-poll-interval",
+      "setting-max-edit-hunks", "setting-read-image-max-size-mb",
+      "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
       "setting-chat-image-max-size-mb",
@@ -239,7 +243,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt", "setting-max-pipeline-rounds",
     ];
-    expect(fieldIds).toHaveLength(35);
+    expect(fieldIds).toHaveLength(36);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -822,6 +826,11 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.searchLineMaxChars).toBe(120);
   });
 
+  it("rejects a read image max size below 1", async () => {
+    await expectRejected("settingReadImageMaxSizeMB", "0",
+      "Max read image size must be at least 1 MB.");
+  });
+
   it("rejects a progress prompt limit below 1000", async () => {
     await expectRejected("settingProgressPromptLimit", "999", "Progress prompt limit");
   });
@@ -858,6 +867,7 @@ describe("Settings view", () => {
     el.settingTaskkillTimeout.value = "3";
     el.settingMaxWriteSize.value = "2048";
     el.settingMaxEditHunks.value = "10";
+    el.settingReadImageMaxSizeMB.value = "8";
     el.settingBoardQueryLimit.value = "25";
     el.settingBoardSearchLimit.value = "5";
     el.settingProgressPromptLimit.value = "30000";
@@ -871,6 +881,7 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.taskkillTimeout).toBe(3);
     expect(fetchMock.lastBody.maxWriteSize).toBe(2048);
     expect(fetchMock.lastBody.maxEditHunks).toBe(10);
+    expect(fetchMock.lastBody.readImageMaxSizeMB).toBe(8);
     expect(fetchMock.lastBody.boardQueryLimit).toBe(25);
     expect(fetchMock.lastBody.boardSearchLimit).toBe(5);
     expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);

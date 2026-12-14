@@ -27,6 +27,8 @@ from tools.goal_watch import goal_watch
 from tools.progress_update import progress_update
 from tools.propose_goal import propose_goal as _propose_goal
 from tools.read_file import read_file
+from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
+from tools.read_image import read_image
 from tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -71,6 +73,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
         max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
         max_hunks: int = DEFAULT_MAX_HUNKS,
+        read_image_max_size: int = DEFAULT_MAX_IMAGE_SIZE,
         search_skip_dirs: list[str] | None = None,
         search_context_lines: int = None,
         search_max_matches: int = None,
@@ -205,6 +208,20 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 timed_out=False,
                 command=f"read_file {path}",
                 metadata={"tool": name, "path": path},
+            )
+
+        if name == "read_image":
+            path = str(arguments.get("path", ""))
+            result, images = read_image(
+                path, workspace, max_image_size=read_image_max_size)
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command=f"read_image {path}",
+                metadata={"tool": name, "path": path},
+                images=images,
             )
 
         if name == "search_file":

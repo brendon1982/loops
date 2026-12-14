@@ -40,6 +40,7 @@ from tools.search_file import (
     MAX_LINE_CHARS,
     SKIP_DIRS,
 )
+from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -87,6 +88,9 @@ class Settings:
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE
     #: Maximum number of hunks in a single ``edit_file`` call.
     max_edit_hunks: int = DEFAULT_MAX_HUNKS
+    #: Maximum size (bytes) of one image returned by ``read_image``
+    #: (``readImageMaxSizeMB``).
+    read_image_max_size: int = DEFAULT_MAX_IMAGE_SIZE
     #: Directory names skipped during ``search_file`` recursion
     #: (``searchSkipDirs``).
     search_skip_dirs: list[str] | None = None

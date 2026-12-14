@@ -53,6 +53,10 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             if start is not None or end is not None:
                 label += f" lines {start if start is not None else 1}-{end if end is not None else 'end'}"
             metadata["label"] = label
+        elif name == "read_image" and name in registered:
+            path = str(arguments.get("path", ""))
+            metadata["path"] = path
+            metadata["label"] = f"read_image {path}"
         elif name == "search_file" and name in registered:
             pattern = str(arguments.get("pattern", ""))
             path = str(arguments.get("path") or "")

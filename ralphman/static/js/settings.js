@@ -36,6 +36,7 @@ function createSettingsModule(deps) {
     settingTaskkillTimeout: byId("setting-taskkill-timeout"),
     settingMaxWriteSize: byId("setting-max-write-size"),
     settingMaxEditHunks: byId("setting-max-edit-hunks"),
+    settingReadImageMaxSizeMB: byId("setting-read-image-max-size-mb"),
     settingBoardQueryLimit: byId("setting-board-query-limit"),
     settingBoardSearchLimit: byId("setting-board-search-limit"),
     settingSearchSkipDirs: byId("setting-search-skip-dirs"),
@@ -103,6 +104,7 @@ function createSettingsModule(deps) {
     ["settingTaskkillTimeout", "taskkillTimeout", "number"],
     ["settingMaxWriteSize", "maxWriteSize", "number"],
     ["settingMaxEditHunks", "maxEditHunks", "number"],
+    ["settingReadImageMaxSizeMB", "readImageMaxSizeMB", "number"],
     ["settingBoardQueryLimit", "boardQueryLimit", "number"],
     ["settingBoardSearchLimit", "boardSearchLimit", "number"],
     ["settingSearchSkipDirs", "searchSkipDirs", "list"],
@@ -155,6 +157,7 @@ function createSettingsModule(deps) {
     el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
     el.settingMaxWriteSize.value = String(settings.maxWriteSize);
     el.settingMaxEditHunks.value = String(settings.maxEditHunks);
+    el.settingReadImageMaxSizeMB.value = String(settings.readImageMaxSizeMB);
     el.settingBoardQueryLimit.value = String(settings.boardQueryLimit);
     el.settingBoardSearchLimit.value = String(settings.boardSearchLimit);
     el.settingSearchSkipDirs.value = Array.isArray(settings.searchSkipDirs)
@@ -441,6 +444,7 @@ function createSettingsModule(deps) {
       taskkillTimeout: Number(el.settingTaskkillTimeout.value),
       maxWriteSize: Number(el.settingMaxWriteSize.value),
       maxEditHunks: Number(el.settingMaxEditHunks.value),
+      readImageMaxSizeMB: Number(el.settingReadImageMaxSizeMB.value),
       boardQueryLimit: Number(el.settingBoardQueryLimit.value),
       boardSearchLimit: Number(el.settingBoardSearchLimit.value),
       searchSkipDirs: el.settingSearchSkipDirs.value
@@ -546,6 +550,10 @@ function createSettingsModule(deps) {
     }
     if (!Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1) {
       return "Max edit hunks must be at least 1.";
+    }
+    if (!Number.isInteger(data.readImageMaxSizeMB)
+        || data.readImageMaxSizeMB < 1) {
+      return "Max read image size must be at least 1 MB.";
     }
     if (!Number.isInteger(data.boardQueryLimit) || data.boardQueryLimit < 1) {
       return "Board query limit must be at least 1.";

@@ -13,7 +13,15 @@ from dataclasses import dataclass
 
 @dataclass
 class ToolOutcome:
-    """Result of executing one tool call."""
+    """Result of executing one tool call.
+
+    ``images`` carries the image payloads a tool wants the model to
+    see alongside its text ``result`` (currently only ``read_image``
+    produces them): a list of dicts shaped
+    ``{"name": ..., "mime": ..., "data": <base64 str>}``. It defaults
+    to ``None`` — every other tool leaves it unset and ``result``
+    stays the plain string channel.
+    """
 
     result: str
     exit_code: int | None
@@ -21,3 +29,6 @@ class ToolOutcome:
     timed_out: bool
     command: str
     metadata: dict
+    images: list | None = None
+
+

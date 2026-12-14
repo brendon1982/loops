@@ -30,6 +30,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["progressSteps"], 5)
         self.assertEqual(defaults["maxOutput"], 102400)
         self.assertTrue(defaults["verbose"])
+        self.assertEqual(defaults["readImageMaxSizeMB"], 10)
         self.assertEqual(defaults["baseUrl"], "http://127.0.0.1:8080/v1")
         self.assertEqual(defaults["model"], "")
         self.assertEqual(defaults["commandTimeout"], 120)

@@ -25,6 +25,7 @@ PROVIDER_CHOICES = ("openai-compatible", "anthropic")
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
+               "readImageMaxSizeMB",
                "chatDuplicateStopAt", "chatImageMaxSizeMB",
                "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
@@ -282,6 +283,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Max write size must be at least 1.")
     if result["maxEditHunks"] < 1:
         raise ValueError("Max edit hunks must be at least 1.")
+    if result["readImageMaxSizeMB"] < 1:
+        raise ValueError("Read image max size must be at least 1 MB.")
     if result["progressPromptLimit"] < 1000:
         raise ValueError("Progress prompt limit must be at least 1000.")
     if result["promptFileLimit"] < 1000:

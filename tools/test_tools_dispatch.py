@@ -79,6 +79,35 @@ class RegistryTests(unittest.TestCase):
         )
         self.assertIn("truncated: true (max_bytes=100)", outcome.result)
 
+    def test_dispatch_read_image(self):
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+        (self.workspace / "pic.png").write_bytes(png)
+        outcome = self.execute("read_image", {"path": "pic.png"})
+        self.assertIn("mime: image/png", outcome.result)
+        self.assertEqual(outcome.command, "read_image pic.png")
+        self.assertEqual(outcome.metadata["tool"], "read_image")
+        self.assertEqual(outcome.metadata["path"], "pic.png")
+        self.assertEqual(len(outcome.images), 1)
+        self.assertEqual(outcome.images[0]["name"], "pic.png")
+        self.assertEqual(outcome.images[0]["mime"], "image/png")
+
+    def test_dispatch_read_image_forwards_size_limit(self):
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+        (self.workspace / "pic.png").write_bytes(png)
+        outcome = execute_tool(
+            "read_image",
+            {"path": "pic.png"},
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            read_image_max_size=10,
+        )
+        self.assertIn("error:", outcome.result)
+        self.assertIn("exceeds", outcome.result)
+        self.assertIsNone(outcome.images)
+
     def test_dispatch_search_file(self):
         (self.workspace / "a.txt").write_text(
             "one\ntwo needle here\nfour\n", encoding="utf-8")
@@ -227,6 +256,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta["command"], "ls")
         meta = tool_metadata("read_file", {"path": "x.txt"})
         self.assertEqual(meta["path"], "x.txt")
+        meta = tool_metadata("read_image", {"path": "pic.png"})
+        self.assertEqual(meta["path"], "pic.png")
+        self.assertEqual(meta["label"], "read_image pic.png")
         meta = tool_metadata("search_file", {"pattern": "needle",
                                              "path": "tools"})
         self.assertEqual(meta["pattern"], "needle")

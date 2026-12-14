@@ -156,6 +156,14 @@ class ChannelParityTest(unittest.TestCase):
         # (openai-compatible/anthropic); the frozen v1 CLI has no
         # counterpart and keeps its vendored client.
         "provider",
+        # ``read_image_max_size`` (``readImageMaxSizeMB``) caps the image
+        # size the ``read_image`` tool may return; ``read_image`` exists
+        # only in the v2/chat registries (gated by provider capability),
+        # so the frozen v1 CLI gets no flag/env var (following the
+        # ``code_workspace_languages`` precedent). The parity check covers
+        # it in ``ralphman/settings.py`` (DEFAULTS + validation) and the
+        # engine ``Settings`` field.
+        "read_image_max_size",
     }
 
     def test_expected_map_covers_all_settings_fields(self):

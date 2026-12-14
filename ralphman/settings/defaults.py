@@ -103,6 +103,7 @@ DEFAULTS = {
     "taskkillTimeout": 10.0,
     "maxWriteSize": 1_000_000,
     "maxEditHunks": 50,
+    "readImageMaxSizeMB": 10,
     # search_file behaviour. ``searchSkipDirs`` lists directory
     # names skipped during workspace-wide recursion (the module constant
     # SKIP_DIRS in tools/search_file.py plus ``.ralph``, which caused the

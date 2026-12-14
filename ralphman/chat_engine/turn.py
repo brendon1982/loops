@@ -61,6 +61,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   taskkill_timeout: float = None,
                   max_write_size: int = None,
                   max_edit_hunks: int = None,
+                  read_image_max_size: int = None,
                   query_limit: int = None,
                   search_limit: int = None,
                   search_skip_dirs: list = None,
@@ -333,6 +334,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             tool_kwargs["max_write_size"] = max_write_size
                         if max_edit_hunks is not None:
                             tool_kwargs["max_hunks"] = max_edit_hunks
+                        if read_image_max_size is not None:
+                            tool_kwargs["read_image_max_size"] = (
+                                read_image_max_size)
                         if query_limit is not None:
                             tool_kwargs["query_limit"] = query_limit
                         if search_limit is not None:

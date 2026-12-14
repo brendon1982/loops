@@ -107,6 +107,8 @@ def _build_loop_settings(settings: dict):
         taskkill_timeout=float(settings.get("taskkillTimeout", 10.0)),
         max_write_size=int(settings.get("maxWriteSize", 1_000_000)),
         max_edit_hunks=int(settings.get("maxEditHunks", 50)),
+        read_image_max_size=int(
+            settings.get("readImageMaxSizeMB", 10)) * 1024 * 1024,
         search_skip_dirs=list(settings.get(
             "searchSkipDirs", [".git", "__pycache__", "node_modules", ".ralph"])),
         search_context_lines=int(settings.get("searchContextLines", 5)),

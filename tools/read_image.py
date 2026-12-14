@@ -1,16 +1,17 @@
-"""The ``read_image`` tool slot: spec only, gated by provider capability.
+"""The ``read_image`` tool: read an image file for model inspection.
 
-The spec exists so the registries can *gate the slot* — include it in
-the tool list only when the provider accepts images in tool-result
-content (:attr:`shared.provider_capabilities.ProviderCapabilities.
-tool_result_images`). The implementation lands with the image-loading
-work; until then the dispatch has no branch for it, and a stray call
-would be reported as an unknown tool by ``tools/core/dispatch.py``
-(the spec is never offered to a capable provider yet, so this cannot
-happen in practice).
+The slot is gated by provider capability (the tool list includes it only
+when the provider accepts images in tool-result content — see
+``shared.provider_capabilities.ProviderCapabilities.tool_result_images``).
+The implementation returns a short text summary in ``result`` plus the
+image payload (base64) in the ``images`` channel of ``ToolOutcome``.
 """
 
 from __future__ import annotations
+
+import base64
+import mimetypes
+from pathlib import Path
 
 TOOL_NAME = "read_image"
 
@@ -38,3 +39,86 @@ TOOL_SPEC = {
         },
     },
 }
+
+#: Default cap for one image (bytes); the settings screen's tool-limits
+#: section flows the configured ``readImageMaxSizeMB`` through
+#: ``tools.core.make_execute_tool`` like the other limits.
+DEFAULT_MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+#: Extensions accepted without consulting mimetypes. The mime type in
+#: the payload is the mimetypes guess, with this map as the authority
+#: for the common image formats (mimetypes can miss extensions not
+#: registered on the host).
+_IMAGE_MIMES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+
+
+def _image_mime(path: Path) -> str | None:
+    """The image mime type for `path`, or ``None`` if it is not an image."""
+    mime = _IMAGE_MIMES.get(path.suffix.lower())
+    if mime:
+        return mime
+    guessed, _ = mimetypes.guess_type(path.name)
+    if guessed and guessed.startswith("image/"):
+        return guessed
+    return None
+
+
+def read_image(path: str, workspace: Path,
+               max_image_size: int = DEFAULT_MAX_IMAGE_SIZE) -> tuple:
+    """Read the image at `path` under `workspace`; return ``(result, images)``.
+
+    ``result`` is a short model-visible summary (path, mime, size) and
+    ``images`` is the image payload list — a one-element list of
+    ``{"name", "mime", "data"}`` dicts (``data`` is base64) on success,
+    ``None`` on any error. A non-image, missing file, or an over-limit
+    file produces a clear error ``result`` and no image.
+
+    ``max_image_size`` caps the file size in bytes; the flow flows the
+    configured ``readImageMaxSizeMB`` setting through
+    ``tools.core.make_execute_tool``.
+    """
+    if not path or not path.strip():
+        return "error: path must not be empty", None
+    if max_image_size < 1:
+        return "error: max_image_size must be at least 1 byte", None
+
+    target = (workspace / path).resolve()
+    try:
+        target.relative_to(workspace.resolve())
+    except ValueError:
+        return f"error: path escapes the workspace: {path}", None
+    if not target.is_file():
+        return f"error: no such file: {path}", None
+
+    mime = _image_mime(target)
+    if mime is None:
+        return (f"error: {path} is not an image file "
+                f"({target.suffix or 'no extension'} is not a supported "
+                f"image type); use read_file for non-image files", None)
+
+    try:
+        size = target.stat().st_size
+    except OSError as exc:
+        return f"error: could not stat {path}: {exc}", None
+    if size > max_image_size:
+        limit_mb = max_image_size / (1024 * 1024)
+        return (f"error: {path} is {size} bytes, which exceeds the "
+                f"read_image limit ({limit_mb:g} MB); the file is too "
+                f"large to return as an image", None)
+
+    try:
+        raw = target.read_bytes()
+    except OSError as exc:
+        return f"error: could not read {path}: {exc}", None
+
+    data = base64.b64encode(raw).decode("ascii")
+    payload = {"name": target.name, "mime": mime, "data": data}
+    result = (f"path: {path}\nmime: {mime}\nsize: {size} bytes\n"
+              f"(image attached)")
+    return result, [payload]

@@ -85,6 +85,7 @@ def _build_loop_settings() -> "ralphman.loop.settings.Settings":
         taskkill_timeout=float(data["taskkillTimeout"]),
         max_write_size=int(data["maxWriteSize"]),
         max_edit_hunks=int(data["maxEditHunks"]),
+        read_image_max_size=int(data["readImageMaxSizeMB"]) * 1024 * 1024,
         search_skip_dirs=list(data["searchSkipDirs"]),
         search_context_lines=int(data["searchContextLines"]),
         search_max_matches=int(data["searchMaxMatches"]),
