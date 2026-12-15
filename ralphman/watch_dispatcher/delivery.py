@@ -358,6 +358,21 @@ class DeliveryMixin:
 
     # -- the notification tool result -------------------------------------------
 
+    @staticmethod
+    def _fmt_ts(value) -> str:
+        """Format a stored unix timestamp as UTC text ("" when absent).
+
+        Mirrors ``tools/feature_tools._fmt_time``: the dependency
+        direction forbids ``ralphman`` importing the chat-tools tree,
+        so the formatter is duplicated here rather than shared.
+        """
+        if value is None:
+            return ""
+        try:
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
+        except (ValueError, OSError):
+            return str(value)
+
     def _append_notification(self, sub: dict, target: dict) -> None:
         """Append the real tool result against the original watch call.
 
@@ -399,6 +414,7 @@ class DeliveryMixin:
         (the goal card / the feature) plus the last few history rows.
         """
         lines = []
+        registered = self._fmt_ts(sub.get("created"))
         if sub["target_kind"] == "goal":
             lines.append("Watch fired: goal %s reached '%s'."
                          % (sub["target_id"], target["column"]))
@@ -408,6 +424,9 @@ class DeliveryMixin:
                 lines.append("Exit status: %s" % target["exit_status"])
             if target.get("error"):
                 lines.append("Error: %s" % target["error"])
+            self._append_time_line(lines, "Started", target.get("started_at"))
+            self._append_time_line(lines, "Finished", target.get("finished_at"))
+            self._append_time_line(lines, "Updated", target.get("updated"))
             history = self._safe_history("card", sub["target_id"])
         else:
             lines.append("Watch fired: feature %s status is '%s'."
@@ -416,16 +435,37 @@ class DeliveryMixin:
             lines.append("Status: %s" % target["status"])
             if target.get("needs_attention"):
                 lines.append("Needs attention: yes")
+            self._append_time_line(lines, "Created", target.get("created"))
+            self._append_time_line(lines, "Updated", target.get("updated"))
             history = self._safe_history("feature", sub["target_id"])
+        self._append_time_line(lines, "Watch registered",
+                               sub.get("created"), utc=True)
         if history:
             lines.append("")
-            lines.append("Recent history:")
+            lines.append("Recent history (UTC):")
             for row in history:
-                lines.append("- %s -> %s (%s)"
+                at = self._fmt_ts(row.get("created"))
+                suffix = " at=%s" % at if at else ""
+                lines.append("- %s -> %s (%s)%s"
                              % (row.get("from_column") or "-",
                                 row.get("to_column") or "-",
-                                row.get("reason") or "-"))
+                                row.get("reason") or "-",
+                                suffix))
         return "\n".join(lines)
+
+    @staticmethod
+    def _append_time_line(lines: list, label: str, value,
+                          utc: bool = False) -> None:
+        """Append a ``label: time`` line when the timestamp is present.
+
+        Every timestamp in the result is UTC: ``utc=True`` labels the
+        line itself, the history section header labels its rows.
+        """
+        text = DeliveryMixin._fmt_ts(value)
+        if not text:
+            return
+        suffix = " (UTC)" if utc else ""
+        lines.append("%s: %s%s" % (label, text, suffix))
 
     def _safe_history(self, kind: str, target_id: str) -> list:
         """The last :data:`HISTORY_ROWS` history rows (best-effort)."""
