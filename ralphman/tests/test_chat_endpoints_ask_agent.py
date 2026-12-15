@@ -50,10 +50,12 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
         return paths.get_board_store().create_card(
             title, column=column, feature_id=feature["id"])
 
-    def _ask(self, card_id, card_kind, option):
-        return _request(self.base + "/api/chats/ask-agent", "POST",
-                        {"card_id": card_id, "card_kind": card_kind,
-                         "option": option})
+    def _ask(self, card_id, card_kind, option, question_text=None):
+        body = {"card_id": card_id, "card_kind": card_kind,
+                "option": option}
+        if question_text is not None:
+            body["question_text"] = question_text
+        return _request(self.base + "/api/chats/ask-agent", "POST", body)
 
     # -- happy path ----------------------------------------------------------
 
@@ -155,6 +157,38 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
         _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
         self.assertTrue(self._wait_turn(chat_id))
 
+    # -- the options map + question text -----------------------------------------
+
+    def test_options_endpoint_returns_the_declarative_maps(self):
+        status, body = _request(
+            self.base + "/api/chats/ask-agent/options", "GET")
+        self.assertEqual(status, 200, body)
+        # Single source of truth: the endpoint serves the very maps the
+        # endpoint fills from, for both card kinds.
+        self.assertEqual(body, ask_agent_templates.OPTION_MAPS)
+        self.assertEqual(sorted(body), ["feature", "goal"])
+        for kind in ("goal", "feature"):
+            for state, options in body[kind].items():
+                self.assertTrue(options, state)
+                for option in options:
+                    self.assertIn("id", option)
+                    self.assertIn("label", option)
+
+    def test_question_text_is_appended_to_the_seeded_message(self):
+        self._fake_turn()
+        goal = self._create_goal()
+        status, body = self._ask(goal["id"], "goal", "ask-question",
+                                 question_text="  Why is this slow?  ")
+        self.assertEqual(status, 202, body)
+        chat_id = body["chat_id"]
+        self.assertTrue(self._wait_turn(chat_id))
+        _, chat_body = _request(self.base + "/api/chats/" + chat_id)
+        expected = ask_agent_templates.fill_template(
+            ask_agent_templates.GOAL_OPTIONS["todo"][-1]["template"],
+            goal["title"], goal["id"]) + "\n\nWhy is this slow?"
+        self.assertEqual([m["content"] for m in chat_body["messages"]],
+                         [expected, "fake reply"])
+
     # -- error mapping ----------------------------------------------------------
 
     def test_unknown_card_is_404(self):
@@ -181,6 +215,15 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
         status, body = self._ask(goal["id"], "card", "ask-question")
         self.assertEqual(status, 400)
         self.assertIn("error", body)
+
+    def test_non_string_question_text_is_400(self):
+        goal = self._create_goal()
+        status, body = self._ask(goal["id"], "goal", "ask-question",
+                                 question_text=42)
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+        self.assertEqual(
+            paths.get_chat_store().links_for_card(goal["id"], "goal"), [])
 
     def test_missing_fields_are_400(self):
         for body in ({}, {"card_id": "", "card_kind": "goal",

@@ -105,7 +105,7 @@ function loadClientModules() {
   vm.createContext(context);
   for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "nav.js", "events.js",
-                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-goal-dialog.js",
+                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-pipeline.js", "board-feature-dialog.js",
                       "board.js",
                       "runs.js", "events-view.js", "health-view.js",
@@ -122,7 +122,7 @@ function loadClientModules() {
     "renderMarkdown, marked, DOMPurify, " +
     "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, formatUsageText, usageTooltip, " +
     "createNavModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, createChatAttachmentsModule, createChatQueueModule, " +
-    "createBoardModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
+    "createBoardModule, createBoardActionMenuModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
     "registerView, getViewRegistry });",
     context);
   return Object.assign(context, context.__exports);

@@ -1,0 +1,157 @@
+"use strict";
+
+// The ask-agent action menu: the "Ask agent…" button's popover on both
+// board dialogs. The option lists are rendered from the server's
+// declarative maps (GET /api/chats/ask-agent/options, the same map the
+// ask-agent endpoint fills from), so there is no duplicated JS copy:
+// the menu fetches the maps lazily, caches them, and filters the
+// options for the card kind + state the dialog is showing.
+//
+// Plain browser script (no modules): loaded before board.js in
+// foot.html / tests/load.js, so its top-level factory declaration is
+// visible to board.js in the shared scope.
+//
+// Closure dependencies are explicit (createBoardActionMenuModule(deps)):
+//   api    — the API client (askAgentOptions() / askAgent(...)).
+//   el     — the dialog entries from board.js's element map: the
+//            ask-agent trigger button, its .btn-cluster (the menu is
+//            appended there, so it is positioned under the button),
+//            the dialog overlay (closing it closes the menu) and the
+//            board message line (errors surface through setMessage).
+//   shared — accessors for the state the menu reads when it opens:
+//            getCardKind() -> "goal" | "feature",
+//            getCardId(), getState() — the open card's column/status.
+//   onAsk  — the navigation callback handed the chat id the ask-agent
+//            endpoint returned (board.js wires this; navigation to the
+//            chat is its own concern).
+//
+// The "ask-question" option collects free text in an inline textarea
+// and sends it as the request's optional question_text.
+
+function createBoardActionMenuModule(deps) {
+  const { api, el, shared, onAsk } = deps;
+
+  const state = {
+    // The lazily fetched option maps ({ goal: {...}, feature: {...} }),
+    // or null until the first open. The maps are declarative and
+    // server-owned; caching them keeps one fetch per page load.
+    optionMaps: null,
+    // The open menu's panel node, or null when closed.
+    panel: null,
+    // True while an ask request is in flight (buttons disabled).
+    busy: false,
+  };
+
+  // -- menu rendering -------------------------------------------------------
+
+  function buildMenu(options) {
+    const panel = h("div", { class: "board-action-menu" });
+    for (const option of options) {
+      panel.appendChild(buildOptionRow(panel, option));
+    }
+    return panel;
+  }
+
+  // One option: a label row; for "ask-question" it carries an inline
+  // textarea plus an Ask button whose text rides along as question_text.
+  function buildOptionRow(panel, option) {
+    const row = h("div", { class: "board-action-menu-option" });
+    if (option.id !== "ask-question") {
+      const button = h("button", {
+        class: "board-action-menu-item",
+        dataset: { optionId: option.id },
+        text: option.label,
+        on: { click: () => choose(panel, option.id, "") },
+      });
+      row.appendChild(button);
+      return row;
+    }
+    const text = h("textarea", {
+      class: "board-action-menu-question",
+      rows: "3",
+      placeholder: "Your question…",
+    });
+    const ask = h("button", {
+      class: "board-action-menu-item",
+      text: "Ask",
+      on: { click: () => choose(panel, option.id, text.value.trim()) },
+    });
+    row.appendChild(h("div", { class: "board-action-menu-label",
+                               text: option.label }));
+    row.appendChild(text);
+    row.appendChild(ask);
+    return row;
+  }
+
+  // -- open / close ---------------------------------------------------------
+
+  async function open() {
+    if (state.panel) { close(); return; }
+    try {
+      if (!state.optionMaps) {
+        state.optionMaps = await api.askAgentOptions();
+      }
+    } catch (err) {
+      logClientError("board action menu options", err);
+      setMessage(err.message, "error");
+      return;
+    }
+    const cardKind = shared.getCardKind();
+    const cardId = shared.getCardId();
+    const cardState = shared.getState();
+    const options = ((state.optionMaps[cardKind] || {})[cardState]) || [];
+    if (!options.length) {
+      setMessage("No agent actions available for this card.");
+      return;
+    }
+    const panel = buildMenu(options);
+    state.panel = panel;
+    // Clicks inside the panel must not bubble to the trigger button
+    // (which would immediately close the menu again).
+    panel.addEventListener("click", (event) => event.stopPropagation());
+    el.btnCluster.appendChild(panel);
+  }
+
+  function close() {
+    if (!state.panel) return;
+    const panel = state.panel;
+    state.panel = null;
+    if (panel.parentNode) panel.parentNode.removeChild(panel);
+  }
+
+  // -- choose an option ------------------------------------------------------
+
+  async function choose(panel, optionId, questionText) {
+    if (state.busy) return;
+    const cardKind = shared.getCardKind();
+    const cardId = shared.getCardId();
+    state.busy = true;
+    for (const button of panel.querySelectorAll("button")) {
+      button.disabled = true;
+    }
+    try {
+      const result = await api.askAgent(cardId, cardKind, optionId,
+        questionText);
+      close();
+      if (onAsk) onAsk(result.chat_id);
+    } catch (err) {
+      logClientError("board action menu ask", err);
+      setMessage(err.message, "error");
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function wire() {
+    el.btnAskAgent.addEventListener("click", open);
+    // Closing the dialog closes the menu with it.
+    el.dialog.addEventListener("click", (event) => {
+      if (event.target === el.dialog) close();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close();
+    });
+  }
+
+  return { open, close, wire };
+}

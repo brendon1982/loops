@@ -14,6 +14,7 @@ import binascii
 import json
 from urllib.parse import unquote
 
+import ask_agent_templates
 import chat_api
 import paths
 from board import CardNotFoundError, FeatureNotFoundError
@@ -95,6 +96,11 @@ def handle_chats_get(handler, path: str, parsed) -> None:
     """Serve GET /api/chats, /api/chats/<id> and .../queued."""
     if path == "/api/chats":
         return handler._send_json({"chats": chat_api.list_chats()})
+    if path == "/api/chats/ask-agent/options":
+        # The declarative option maps are the single source of truth:
+        # the ask-agent menu renders from them, so no JS copy drifts.
+        # Checked before the generic /api/chats/<id> branch below.
+        return handler._send_json(ask_agent_templates.OPTION_MAPS)
     if path.startswith("/api/chats/") and path.endswith("/queued"):
         chat_id = unquote(path[len("/api/chats/"):-len("/queued")])
         try:
@@ -128,7 +134,11 @@ def _handle_ask_agent(handler) -> None:
         option = body.get("option")
         if not isinstance(option, str) or not option.strip():
             raise ValueError("option must be a non-empty string.")
-        result = chat_api.ask_agent_chat(card_id, card_kind, option.strip())
+        question_text = body.get("question_text", "")
+        if not isinstance(question_text, str):
+            raise ValueError("question_text must be a string.")
+        result = chat_api.ask_agent_chat(card_id, card_kind, option.strip(),
+                                         question_text)
         return handler._send_json(result, 202)
     except ValueError as exc:
         return handler._send_error_json(str(exc), 400)

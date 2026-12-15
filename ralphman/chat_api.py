@@ -318,8 +318,15 @@ def resolve_ask_agent_card(card_id: str, card_kind: str) -> dict:
 
 
 def fill_ask_agent_template(option_id: str, state: str, card_kind: str,
-                            card: dict, card_id: str) -> str:
-    """Return the filled seed message for an option, or raise ValueError."""
+                            card: dict, card_id: str,
+                            question_text: str = "") -> str:
+    """Return the filled seed message for an option, or raise ValueError.
+
+    ``question_text`` (optional) is the free text the ask-agent menu
+    collects for the ``ask-question`` option; when present it is
+    appended to the filled template as a separate paragraph so the
+    seeded message carries the question itself.
+    """
     try:
         options = ask_agent_templates.get_options(card_kind, state)
     except ValueError:
@@ -328,15 +335,20 @@ def fill_ask_agent_template(option_id: str, state: str, card_kind: str,
                                                     state))
     for option in options:
         if option["id"] == option_id:
-            return ask_agent_templates.fill_template(
+            message = ask_agent_templates.fill_template(
                 option["template"],
                 card.get("title") or "",
                 card_id)
+            question = (question_text or "").strip()
+            if question:
+                message = message + "\n\n" + question
+            return message
     raise ValueError("Unknown option %r for %s state %r."
                      % (option_id, card_kind, state))
 
 
-def ask_agent_chat(card_id: str, card_kind: str, option_id: str) -> dict:
+def ask_agent_chat(card_id: str, card_kind: str, option_id: str,
+                   question_text: str = "") -> dict:
     """Resolve (or create) the card's chat and seed it with the option.
 
     The single server-side home of the ask-agent logic; the UI only
@@ -366,7 +378,7 @@ def ask_agent_chat(card_id: str, card_kind: str, option_id: str) -> dict:
     state = (card.get("column") if card_kind == "goal"
              else card.get("status"))
     message = fill_ask_agent_template(option_id, state, card_kind,
-                                      card, card_id)
+                                      card, card_id, question_text)
     store = paths.get_chat_store()
     chat_id = None
     # The earliest link wins, but only a chat that still exists counts:

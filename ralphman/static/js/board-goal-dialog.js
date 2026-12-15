@@ -773,6 +773,9 @@ function createGoalDialogModule(deps) {
     el.goalTabGoal.addEventListener("click", () => setGoalTab("goal"));
     el.goalTabEvents.addEventListener("click", () => setGoalTab("events"));
     el.goalTabHistory.addEventListener("click", () => setGoalTab("history"));
+    // The ask-agent action menu: board.js owns its instance and the
+    // navigation callback; the dialog only wires the trigger button.
+    if (deps.actionMenu) deps.actionMenu.wire();
   }
 
   return {

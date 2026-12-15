@@ -196,6 +196,9 @@ function createFeatureDialogModule(deps) {
         shared.stopFeature(shared.getSelectedFeature());
       }
     });
+    // The ask-agent action menu: board.js owns its instance and the
+    // navigation callback; the dialog only wires the trigger button.
+    if (deps.actionMenu) deps.actionMenu.wire();
   }
 
   return {

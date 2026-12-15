@@ -30,6 +30,17 @@ const api = {
     if (attachments && attachments.length) body.attachments = attachments;
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/messages", body);
   },
+  // Ask-agent: the declarative option maps (single source of truth on
+  // the server; the action menu renders from them), and the action
+  // itself (resolve/create the card's chat, seed it with the option).
+  // `questionText` is only sent when non-empty so plain option clicks
+  // keep their original body shape.
+  askAgentOptions() { return api.request("GET", "/api/chats/ask-agent/options"); },
+  askAgent(cardId, cardKind, optionId, questionText) {
+    const body = { card_id: cardId, card_kind: cardKind, option: optionId };
+    if (questionText) body.question_text = questionText;
+    return api.request("POST", "/api/chats/ask-agent", body);
+  },
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },

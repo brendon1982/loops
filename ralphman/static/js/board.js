@@ -56,6 +56,8 @@ function createBoardModule(deps) {
     featureTabGoals: byId("feature-tab-goals"),
     featureTabPipeline: byId("feature-tab-pipeline"),
     featureTabHistory: byId("feature-tab-history"),
+    btnFeatureAskAgent: byId("btn-feature-ask-agent"),
+    featureDialogCluster: byId("feature-dialog-cluster"),
     btnFeatureEdit: byId("btn-feature-edit"),
     btnSaveFeature: byId("btn-feature-save"),
     btnFeatureStop: byId("btn-feature-stop"),
@@ -84,6 +86,8 @@ function createBoardModule(deps) {
     goalTabGoal: byId("goal-tab-goal"),
     goalTabEvents: byId("goal-tab-events"),
     goalTabHistory: byId("goal-tab-history"),
+    btnGoalAskAgent: byId("btn-goal-ask-agent"),
+    goalDialogCluster: byId("goal-dialog-cluster"),
     btnGoalEdit: byId("btn-goal-edit"),
     btnSaveGoal: byId("btn-goal-save"),
     btnGoalStop: byId("btn-goal-stop"),
@@ -150,6 +154,53 @@ function createBoardModule(deps) {
     },
   });
 
+  // The ask-agent action menus (one per dialog): the menu module owns
+  // the popover (option rendering from the server's declarative maps,
+  // the ask-question text collector); board.js owns which card the
+  // dialog shows and the navigation callback. The menus live in their
+  // own module (board-action-menu.js) so the dialog modules stay lean.
+  function openChatForCard(chatId) {
+    // Navigation to the chat is its own concern (wired separately);
+    // until then the chat id is only reported on the message line.
+    setMessage("Agent chat opened: " + chatId);
+  }
+
+  const featureActionMenu = createBoardActionMenuModule({
+    api,
+    el: {
+      btnAskAgent: el.btnFeatureAskAgent,
+      btnCluster: el.featureDialogCluster,
+      dialog: el.featureDialog,
+    },
+    shared: {
+      getCardKind: () => "feature",
+      getCardId: () => state.selectedFeature,
+      getState: () => {
+        const feature = findFeature(state.selectedFeature);
+        return feature ? feature.status : null;
+      },
+    },
+    onAsk: openChatForCard,
+  });
+
+  const goalActionMenu = createBoardActionMenuModule({
+    api,
+    el: {
+      btnAskAgent: el.btnGoalAskAgent,
+      btnCluster: el.goalDialogCluster,
+      dialog: el.goalDialog,
+    },
+    shared: {
+      getCardKind: () => "goal",
+      getCardId: () => state.selectedGoal,
+      getState: () => {
+        const card = findGoalCard(state.selectedGoal);
+        return card ? card.column : null;
+      },
+    },
+    onAsk: openChatForCard,
+  });
+
   // The feature dialog: its own module owns the dialog's
   // rendering and mutation (title/description, edit form, goal list,
   // dialog buttons); board.js keeps the selection
@@ -157,10 +208,12 @@ function createBoardModule(deps) {
   // action, and delegates through this facade. The pipeline section
   // and the tab switcher live in board-pipeline.js and are
   // handed in as the `pipeline` facade. The shared builders it needs
-  // (setMessage) live in board-helpers.js.
+  // (setMessage) live in board-helpers.js. The ask-agent menu
+  // instance (board-action-menu.js) is handed in for its wire() only.
   const featureDialog = createFeatureDialogModule({
     api,
     el,
+    actionMenu: featureActionMenu,
     shared: {
       getSelectedFeature: () => state.selectedFeature,
       setSelectedFeature: (id) => { state.selectedFeature = id; },
@@ -179,10 +232,12 @@ function createBoardModule(deps) {
   // SSE wiring and the Stop button, and delegates through this facade.
   // The shared builders it needs (setMessage, buildEventNode,
   // buildHistoryRow) live in board-helpers.js and are read as shared
-  // globals.
+  // globals. The ask-agent menu instance (board-action-menu.js) is
+  // handed in for its wire() only.
   const goalDialog = createGoalDialogModule({
     api,
     el,
+    actionMenu: goalActionMenu,
     expandedSeqs: state.expandedSeqs,
     shared: {
       getSelectedGoal: () => state.selectedGoal,

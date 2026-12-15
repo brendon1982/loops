@@ -315,6 +315,65 @@
   font-size: 0.8rem;
 }
 
+/* The ask-agent action menu: a small popover panel appended into the
+   dialog's button cluster (.btn-cluster wraps, so the full-width panel
+   drops to its own line under the buttons). */
+.board-action-menu {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-top: 4px;
+}
+
+.board-action-menu-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-action-menu-item {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.board-action-menu-item:hover {
+  background: var(--panel);
+  border-color: var(--muted);
+}
+
+.board-action-menu-item:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.board-action-menu-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.board-action-menu-question {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
 .board-tabs {
   display: flex;
   gap: 4px;
