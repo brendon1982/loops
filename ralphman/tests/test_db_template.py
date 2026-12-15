@@ -25,12 +25,34 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from db_template import (  # noqa: E402
     BoardTemplateMixin,
     ChatTemplateMixin,
+    PathsTemplateMixin,
     configure_paths_with_template,
 )
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
-from tools.test_db import journal_mode_of as _journal_mode  # noqa: E402
+from tools.test_db import (  # noqa: E402
+    inspect_connect,
+    journal_mode_of as _journal_mode,
+)
+
+# Canonical snapshot list of every mutable ``paths`` attribute.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths_snapshot import (  # noqa: E402
+    snapshot_paths,
+    restore_paths,
+)
+
+
+def _user_version(path):
+    """The database file's ``PRAGMA user_version`` (0 when absent)."""
+    if not os.path.exists(path):
+        return None
+    conn = inspect_connect(path)
+    try:
+        return int(conn.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        conn.close()
 
 
 def _fid(store):
@@ -256,14 +278,21 @@ class _FakePaths:
         self.board_store = None
         self.BOARD_DB_FILE = None
 
-    def configure(self, root=None, data_dir=None, journal_mode=None):
+    def configure(self, root=None, data_dir=None, journal_mode=None,
+                  skip_board_store=False):
         self.data_dir = data_dir
         self.journal_mode = journal_mode
+        self.skip_board_store = skip_board_store
         self.BOARD_DB_FILE = os.path.join(data_dir, "board.db")
         os.makedirs(data_dir, exist_ok=True)
         from board import BoardStore
-        self.board_store = BoardStore(self.BOARD_DB_FILE,
-                                      journal_mode=journal_mode)
+        # Mirrors the real ``paths.configure()`` contract: the seam
+        # skips the eager (fully migrated) construction entirely.
+        if skip_board_store:
+            self.board_store = None
+        else:
+            self.board_store = BoardStore(self.BOARD_DB_FILE,
+                                          journal_mode=journal_mode)
 
 
 class ConfigurePathsWithTemplateTest(unittest.TestCase):
@@ -285,6 +314,7 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
                                       journal_mode="OFF",
                                       template_path=self.template_path)
         self.assertEqual(paths.journal_mode, "OFF")
+        self.assertTrue(paths.skip_board_store)
         self.assertIsNotNone(paths.board_store)
         self.assertEqual(paths.board_store.board_path, paths.BOARD_DB_FILE)
         self.assertEqual(paths.board_store.journal_mode, "OFF")
@@ -306,8 +336,40 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
                                       data_dir=os.path.join(self.tmpdir, "data"),
                                       journal_mode="OFF",
                                       template_path=None)
+        self.assertFalse(paths.skip_board_store)
         self.assertIsNotNone(paths.board_store)
         self.assertEqual(paths.board_store.list_cards(), [])
+
+    def test_template_path_skips_the_eager_migration_run(self):
+        # With a template path supplied, configure() runs with the
+        # skip_board_store seam: no eager (fully migrated) store is
+        # built over the fresh empty file. The configured path is then
+        # seeded with a copy of the pre-migrated template before the
+        # replacement store opens, so its migration check is a cheap
+        # no-op and the per-test migration run never happens.
+        data_dir = os.path.join(self.tmpdir, "data")
+        paths = _FakePaths()
+        configure_paths_with_template(paths, self.tmpdir,
+                                      data_dir=data_dir,
+                                      journal_mode="OFF",
+                                      template_path=self.template_path)
+        self.assertTrue(paths.skip_board_store)
+        self.assertIsNotNone(paths.board_store)
+        # The contract holds: BOARD_DB_FILE still points at the
+        # configured path and the replacement store is built over it —
+        # but the file carries the template's schema (a copy), not a
+        # migration run stamped onto an empty database.
+        board_file = paths.BOARD_DB_FILE
+        self.assertEqual(paths.board_store.board_path, board_file)
+        template_version = _user_version(self.template_path)
+        self.assertGreater(template_version, 0)
+        self.assertEqual(_user_version(board_file), template_version)
+        # The replacement store works end to end anyway (the copy is
+        # already current, so its migration check is a no-op).
+        card = paths.board_store.create_card("After the seam",
+                                             feature_id=_fid(paths.board_store))
+        self.assertEqual(paths.board_store.get_card(card["id"])["title"],
+                         "After the seam")
 
     def test_seam_never_reaches_production_defaults(self):
         # The helper's default journal_mode is the test-only seam; the
@@ -316,6 +378,40 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
         import inspect
         signature = inspect.signature(configure_paths_with_template)
         self.assertEqual(signature.parameters["journal_mode"].default, "OFF")
+
+    def test_real_paths_configure_defaults_keep_production_behaviour(self):
+        # Production byte-identity: the real paths module's configure()
+        # carries skip_board_store defaulting to False (the eager, fully
+        # migrated store), and the DB-template mixin passes True through
+        # so the per-test migration run never happens.
+        import inspect
+        import paths as real_paths
+        signature = inspect.signature(real_paths.configure)
+        self.assertIn("skip_board_store", signature.parameters)
+        self.assertFalse(signature.parameters["skip_board_store"].default)
+        source = inspect.getsource(PathsTemplateMixin.configure_paths)
+        self.assertIn("skip_board_store=True", source)
+
+    def test_real_paths_configure_skips_the_board_store(self):
+        # End-to-end on the real module: with the seam set, configure()
+        # recomputes BOARD_DB_FILE but builds no board store (production
+        # defaults untouched otherwise).
+        import inspect
+        import paths as real_paths
+        tmpdir = tempfile.mkdtemp(prefix="ralphman-db-template-realpaths-")
+        saved = snapshot_paths()
+        try:
+            real_paths.configure(root=tmpdir,
+                                 data_dir=os.path.join(tmpdir, "data"),
+                                 journal_mode="OFF",
+                                 skip_board_store=True)
+            self.assertIsNone(real_paths.board_store)
+            self.assertFalse(os.path.exists(real_paths.BOARD_DB_FILE))
+            self.assertTrue(real_paths.BOARD_DB_FILE.startswith(tmpdir))
+            self.assertEqual(_user_version(real_paths.BOARD_DB_FILE), None)
+        finally:
+            restore_paths(saved)
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 if __name__ == "__main__":

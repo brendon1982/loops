@@ -183,7 +183,7 @@ def get_settings_store() -> loop_settings.SettingsStore:
 
 
 def configure(root=None, instance=None, data_dir=None,
-              journal_mode=None):
+              journal_mode=None, skip_board_store=False):
     """Point RalphMan at a workspace root (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
@@ -200,6 +200,14 @@ def configure(root=None, instance=None, data_dir=None,
     default — keeps WAL; tests may pass e.g. ``"OFF"`` so throwaway
     databases skip the WAL close-time checkpoint. Production never passes
     it.
+
+    ``skip_board_store`` is the matching test-only seam: ``False`` —
+    the production default — builds the eagerly migrated board store
+    (production startup must always migrate). The DB-template test
+    harness passes ``True`` because it immediately replaces the eager
+    store with one opened over a pre-migrated template copy; with the
+    seam set, ``BOARD_DB_FILE`` is still recomputed but no board store
+    is constructed at all. Production never passes it.
     """
     global DATA_DIR
     global ROOT_DIR, RUNS_DIR, INSTANCE
@@ -273,5 +281,12 @@ def configure(root=None, instance=None, data_dir=None,
     health_aggregator = None
     health_bus = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
-    board_store = board_module.BoardStore(BOARD_DB_FILE,
-                                          journal_mode=journal_mode)
+    # ``skip_board_store`` is the test-only seam: the DB-template
+    # harness swaps in a template-backed store right after configure(),
+    # so the eager (fully migrated) construction is pointless work.
+    # Production never passes it — startup must always build the store.
+    if skip_board_store:
+        board_store = None
+    else:
+        board_store = board_module.BoardStore(BOARD_DB_FILE,
+                                              journal_mode=journal_mode)
