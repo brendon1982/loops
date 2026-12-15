@@ -374,6 +374,9 @@ Cross-cutting design documents live in `docs/`:
   services report liveness.
 * [docs/chat-attachments.md](docs/chat-attachments.md) — how image
   attachments flow from the chat composer to the model.
+* [docs/clock-seam.md](docs/clock-seam.md) — the injectable clock seam:
+  `Clock`/`RealClock`/`FakeClock`, which production sites use it, the
+  no-direct-`time.sleep` guardrail, and the measured runtime win.
 
 ## Files
 

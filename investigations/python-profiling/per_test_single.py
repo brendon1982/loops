@@ -18,7 +18,9 @@ import sys
 import time
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Script lives at investigations/python-profiling/ -> three levels up.
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
 TESTS = os.path.join(ROOT, "ralphman", "tests")
 # Match run_tests_parallel.py: cwd = repo root, top-level dir =
 # ralphman/tests. Modules import ``from ralphman import ...`` and
@@ -54,6 +56,10 @@ def flatten(suite):
 
 def main():
     module = sys.argv[1]
+    # Bare names (e.g. "test_turns") resolve via ralphman/tests on
+    # sys.path; dotted names ("ralphman.tests.test_turns") work too.
+    if "." not in module:
+        module = f"ralphman.tests.{module}"
     suite = unittest.TestLoader().loadTestsFromName(module)
     for test in flatten(suite):
         # getattr-based: direct cls.__name__ access proved unreliable in
