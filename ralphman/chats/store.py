@@ -31,6 +31,7 @@ from .base import (
     chat_migrations,
     sqlite_conn,
 )
+from .card_links import CardLinkOperations
 from .compactions import CompactionOperations
 from .messages import MessageOperations
 from .queued import QueuedMessageOperations
@@ -38,7 +39,8 @@ from .stop_flags import StopFlagOperations
 
 
 class ChatStore(MessageOperations, CompactionOperations,
-                StopFlagOperations, QueuedMessageOperations):
+                StopFlagOperations, QueuedMessageOperations,
+                CardLinkOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
@@ -391,6 +393,11 @@ class ChatStore(MessageOperations, CompactionOperations,
             # The stop flag is chat-scoped state; deleting the
             # chat deletes its flag too (no orphan rows).
             conn.execute("DELETE FROM chat_stop_flags WHERE chat_id = ?",
+                         (chat_id,))
+            # The card links are chat-scoped too: a link whose chat is
+            # gone simply does not exist (no orphans). Same
+            # transaction as the other chat-scoped cleanup above.
+            conn.execute("DELETE FROM chat_card_links WHERE chat_id = ?",
                          (chat_id,))
         self._flush_now()
         # Close any open connections to the chat's database *before* removing

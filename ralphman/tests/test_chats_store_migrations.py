@@ -149,9 +149,10 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             schema = get_schema("chats")
             conn = inspect_connect(self.catalogue)
             try:
-                self.assertEqual(schema.current_version(conn),
-                                 schema.latest_version)
-                self.assertEqual(schema.current_version(conn), 4)
+                # Migration 3 added position; the catalogue migrates on
+                # to the latest version (4 adds chat_stop_flags, 5 adds
+                # chat_card_links) in the same run.
+                self.assertEqual(schema.current_version(conn), 5)
                 rows = conn.execute(
                     "SELECT id, position FROM chats "
                     "ORDER BY position ASC").fetchall()
@@ -200,7 +201,10 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             schema = get_schema("chats")
             conn = inspect_connect(self.catalogue)
             try:
-                self.assertEqual(schema.current_version(conn), 4)
+                # Migration 4 added chat_stop_flags; the catalogue
+                # migrates on to the latest version (5 adds
+                # chat_card_links) in the same run.
+                self.assertEqual(schema.current_version(conn), 5)
                 self.assertIsNotNone(_table_ddl(conn, "chat_stop_flags"))
                 # The pre-existing row survived the migration untouched.
                 row = conn.execute(

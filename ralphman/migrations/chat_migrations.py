@@ -70,6 +70,28 @@ def _add_position_column(conn):
                      (float(index), row[0]))
 
 
+@migrations.migration(5, "create chat_card_links table")
+def _create_chat_card_links_table(conn):
+    # Many-to-many links between chats and board cards (goals and
+    # features), so repeated "ask agent" actions return the user to the
+    # same chat. The table lives in the catalogue database: links must
+    # be resolvable before any per-chat database exists. The link stores
+    # the card id only — no foreign key into the board database (a
+    # separate database file; SQLite cannot cross-DB constrain).
+    # Orphaned-link rule: a link whose chat is deleted is removed with
+    # it; the lookup side treats a miss as "no chat yet".
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS chat_card_links (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               chat_id TEXT NOT NULL,
+               card_id TEXT NOT NULL,
+               card_kind TEXT NOT NULL,
+               created REAL NOT NULL,
+               UNIQUE (chat_id, card_id, card_kind)
+           )"""
+    )
+
+
 @migrations.migration(1, "create messages table")
 def _create_messages_table(conn):
     conn.execute(
@@ -161,7 +183,8 @@ def _create_queued_messages_table(conn):
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
                                            _add_position_column,
-                                           _create_chat_stop_flags_table])
+                                           _create_chat_stop_flags_table,
+                                           _create_chat_card_links_table])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
