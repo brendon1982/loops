@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 import chat_api
 import paths
+from board import CardNotFoundError, FeatureNotFoundError
 from chats import ChatNotFoundError
 
 #: Body-size allowance for the chat messages route. Base64 inflates the
@@ -113,6 +114,29 @@ def handle_chats_get(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 400)
 
 
+def _handle_ask_agent(handler) -> None:
+    """Serve POST /api/chats/ask-agent: resolve the card's chat, seed it.
+
+    The ask-agent logic lives server-side (``chat_api.ask_agent_chat``);
+    the route only parses, delegates and maps errors: bad input -> 400,
+    unknown card/feature -> 404 (the board store's not-found types).
+    """
+    try:
+        body = json.loads(handler._read_body() or b"{}")
+        card_id = chat_api.ask_agent_card_id(body)
+        card_kind = chat_api.ask_agent_card_kind(body)
+        option = body.get("option")
+        if not isinstance(option, str) or not option.strip():
+            raise ValueError("option must be a non-empty string.")
+        result = chat_api.ask_agent_chat(card_id, card_kind, option.strip())
+        return handler._send_json(result, 202)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
+    except (CardNotFoundError, FeatureNotFoundError) as exc:
+        # Unknown card/feature id: the same 404 the board routes use.
+        return handler._send_error_json(str(exc), 404)
+
+
 def handle_chats_post(handler, path: str, parsed) -> None:
     """Serve POST /api/chats, .../messages, .../stop, .../cancel-watch
     and .../position."""
@@ -125,6 +149,8 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_json(chat_api.create_chat(title), 201)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
+    if path == "/api/chats/ask-agent":
+        return _handle_ask_agent(handler)
     if path.startswith("/api/chats/") and path.endswith("/messages"):
         chat_id = unquote(path[len("/api/chats/"):-len("/messages")])
         try:

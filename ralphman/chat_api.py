@@ -15,6 +15,7 @@ from urllib.parse import unquote
 import chat_classifier
 import chat_engine
 from chat_engine.context import _dangling_watch_calls, newest_attachment_seq
+import ask_agent_templates
 import chats
 from chats import ChatNotFoundError
 import events as event_bus_module
@@ -281,6 +282,112 @@ def delete_chat(chat_id: str) -> None:
         logger.warning("watch subscription cancel failed for chat %s",
                        chat_id, exc_info=True)
     paths.get_chat_store().delete_chat(chat_id)
+
+
+def ask_agent_card_id(body: dict) -> str:
+    """Validate the ``card_id`` field of an ask-agent request body."""
+    card_id = body.get("card_id")
+    if not isinstance(card_id, str) or not card_id.strip():
+        raise ValueError("card_id must be a non-empty string.")
+    return card_id.strip()
+
+
+def ask_agent_card_kind(body: dict) -> str:
+    """Validate the ``card_kind`` field of an ask-agent request body."""
+    card_kind = body.get("card_kind")
+    if card_kind not in ask_agent_templates.OPTION_MAPS:
+        raise ValueError(
+            "card_kind must be one of: %s." % ", ".join(
+                ask_agent_templates.OPTION_MAPS))
+    return card_kind
+
+
+def resolve_ask_agent_card(card_id: str, card_kind: str) -> dict:
+    """Return the card/feature record for an ask-agent request.
+
+    The goal store reads the ``cards`` table and the feature store
+    the ``features`` table (both via ``paths.get_board_store()``);
+    the not-found types are resolved from the same ``board`` module
+    object (see :func:`ask_agent_errors`). Propagates the store's
+    not-found exception (the route maps it to 404).
+    """
+    store = paths.get_board_store()
+    if card_kind == "goal":
+        return store.get_card(card_id)
+    return store.get_feature(card_id)
+
+
+def fill_ask_agent_template(option_id: str, state: str, card_kind: str,
+                            card: dict, card_id: str) -> str:
+    """Return the filled seed message for an option, or raise ValueError."""
+    try:
+        options = ask_agent_templates.get_options(card_kind, state)
+    except ValueError:
+        raise ValueError(
+            "Unknown option %r for %s state %r." % (option_id, card_kind,
+                                                    state))
+    for option in options:
+        if option["id"] == option_id:
+            return ask_agent_templates.fill_template(
+                option["template"],
+                card.get("title") or "",
+                card_id)
+    raise ValueError("Unknown option %r for %s state %r."
+                     % (option_id, card_kind, state))
+
+
+def ask_agent_chat(card_id: str, card_kind: str, option_id: str) -> dict:
+    """Resolve (or create) the card's chat and seed it with the option.
+
+    The single server-side home of the ask-agent logic; the UI only
+    navigates. Steps:
+
+    1. Resolve the card record from the board store (goal -> cards
+       table, feature -> features table) to get its real title; the
+       not-found types propagate for the route's 404.
+    2. Resolve the chat through the card links: the earliest link
+       wins, but only if its chat still exists — deleting a chat
+       removes its links, so a stale link means a fresh chat.
+    3. No live link -> create a chat titled with the card's title
+       (the auto-classifier's :func:`~chat_classifier.is_default_title`
+       never matches a real card title, so the seeded chat keeps it)
+       and link it to the card.
+    4. Fill the option's template with the card's title/id and
+       deliver it through the normal send path: an idle chat starts a
+       turn; a busy chat enqueues via the queued-messages feature.
+       The seeded message is an ordinary user message — no marker, no
+       badge.
+
+    Returns ``{"chat_id": ...}``. Raises :class:`ValueError` for an
+    unknown option/kind/state and :class:`ChatNotFoundError` when the
+    resolved chat vanishes mid-call.
+    """
+    card = resolve_ask_agent_card(card_id, card_kind)
+    state = (card.get("column") if card_kind == "goal"
+             else card.get("status"))
+    message = fill_ask_agent_template(option_id, state, card_kind,
+                                      card, card_id)
+    store = paths.get_chat_store()
+    chat_id = None
+    # The earliest link wins, but only a chat that still exists counts:
+    # chat deletion removes its links, yet a stale row could survive an
+    # out-of-band delete — verify before returning to it.
+    for link in store.links_for_card(card_id, card_kind):
+        try:
+            store.get_chat(link["chat_id"])
+        except ChatNotFoundError:
+            continue
+        chat_id = link["chat_id"]
+        break
+    if chat_id is None:
+        chat = store.create_chat(card.get("title") or "")
+        store.add_link(chat["id"], card_id, card_kind)
+        chat_id = chat["id"]
+    # Deliver through the normal send path so the seeded message is an
+    # ordinary user message (turn start on an idle chat, queue
+    # enqueue on a busy one) and no marker exists anywhere.
+    send_chat_message(chat_id, message)
+    return {"chat_id": chat_id}
 
 
 def _detect_chat_shell():

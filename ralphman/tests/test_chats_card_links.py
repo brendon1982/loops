@@ -29,9 +29,9 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
 
     def test_add_link_stores_record(self):
         chat = self.store.create_chat("A")
-        link = self.store.add_link(chat["id"], "goal-1", "goal")
+        link = self.store.add_link(chat["id"], "goal-a", "goal")
         self.assertEqual(link["chat_id"], chat["id"])
-        self.assertEqual(link["card_id"], "goal-1")
+        self.assertEqual(link["card_id"], "goal-a")
         self.assertEqual(link["card_kind"], "goal")
         self.assertIsInstance(link["created"], float)
         self.assertTrue(link["id"])
@@ -40,11 +40,11 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         # UNIQUE(chat_id, card_id, card_kind) + INSERT OR IGNORE: a
         # duplicate add returns the existing row, no second row.
         chat = self.store.create_chat("A")
-        first = self.store.add_link(chat["id"], "goal-1", "goal")
-        second = self.store.add_link(chat["id"], "goal-1", "goal")
+        first = self.store.add_link(chat["id"], "goal-a", "goal")
+        second = self.store.add_link(chat["id"], "goal-a", "goal")
         self.assertEqual(second["id"], first["id"])
         self.assertEqual(second["chat_id"], first["chat_id"])
-        self.assertEqual(self.store.links_for_card("goal-1", "goal"),
+        self.assertEqual(self.store.links_for_card("goal-a", "goal"),
                          [first])
 
     def test_unique_is_scoped_per_card_and_kind(self):
@@ -68,10 +68,10 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         first = self.store.create_chat("First")
         second = self.store.create_chat("Second")
         third = self.store.create_chat("Third")
-        self.store.add_link(third["id"], "goal-1", "goal")
-        self.store.add_link(first["id"], "goal-1", "goal")
-        self.store.add_link(second["id"], "goal-1", "goal")
-        links = self.store.links_for_card("goal-1", "goal")
+        self.store.add_link(third["id"], "goal-a", "goal")
+        self.store.add_link(first["id"], "goal-a", "goal")
+        self.store.add_link(second["id"], "goal-a", "goal")
+        links = self.store.links_for_card("goal-a", "goal")
         self.assertEqual([l["chat_id"] for l in links],
                          [third["id"], first["id"], second["id"]])
 
@@ -86,23 +86,23 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         # One card linked to several chats; one chat linked to cards.
         a = self.store.create_chat("A")
         b = self.store.create_chat("B")
-        self.store.add_link(a["id"], "goal-1", "goal")
-        self.store.add_link(b["id"], "goal-1", "goal")
-        self.store.add_link(b["id"], "goal-2", "goal")
-        self.assertEqual(len(self.store.links_for_card("goal-1", "goal")), 2)
+        self.store.add_link(a["id"], "goal-a", "goal")
+        self.store.add_link(b["id"], "goal-a", "goal")
+        self.store.add_link(b["id"], "goal-b", "goal")
+        self.assertEqual(len(self.store.links_for_card("goal-a", "goal")), 2)
         self.assertEqual(len(self.store.cards_for_chat(b["id"])), 2)
 
     # -- cards_for_chat ------------------------------------------------------
 
     def test_cards_for_chat_returns_both_kinds(self):
         chat = self.store.create_chat("A")
-        goal = self.store.add_link(chat["id"], "goal-1", "goal")
+        goal = self.store.add_link(chat["id"], "goal-a", "goal")
         feature = self.store.add_link(chat["id"], "feature-1", "feature")
         cards = self.store.cards_for_chat(chat["id"])
         self.assertEqual({c["id"] for c in cards},
                          {goal["id"], feature["id"]})
         kinds = {c["card_id"]: c["card_kind"] for c in cards}
-        self.assertEqual(kinds, {"goal-1": "goal",
+        self.assertEqual(kinds, {"goal-a": "goal",
                                  "feature-1": "feature"})
 
     def test_cards_for_chat_unknown_chat_is_empty(self):
@@ -110,7 +110,7 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
 
     def test_cards_for_chat_orders_by_created(self):
         chat = self.store.create_chat("A")
-        first = self.store.add_link(chat["id"], "goal-1", "goal")
+        first = self.store.add_link(chat["id"], "goal-a", "goal")
         second = self.store.add_link(chat["id"], "feature-1", "feature")
         cards = self.store.cards_for_chat(chat["id"])
         self.assertEqual([c["id"] for c in cards],
@@ -121,13 +121,13 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
     def test_delete_chat_removes_its_links(self):
         chat = self.store.create_chat("A")
         other = self.store.create_chat("B")
-        self.store.add_link(chat["id"], "goal-1", "goal")
+        self.store.add_link(chat["id"], "goal-a", "goal")
         self.store.add_link(chat["id"], "feature-1", "feature")
-        self.store.add_link(other["id"], "goal-1", "goal")
+        self.store.add_link(other["id"], "goal-a", "goal")
         self.store.delete_chat(chat["id"])
         # The deleted chat's links are gone; the surviving chat keeps
         # its own link to the same card.
-        links = self.store.links_for_card("goal-1", "goal")
+        links = self.store.links_for_card("goal-a", "goal")
         self.assertEqual([l["chat_id"] for l in links], [other["id"]])
         self.assertEqual(self.store.cards_for_chat(chat["id"]), [])
 
@@ -136,31 +136,31 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         # exist — the lookup for the last chat of a card misses (empty
         # list), which callers treat as "create a fresh chat".
         chat = self.store.create_chat("A")
-        self.store.add_link(chat["id"], "goal-1", "goal")
+        self.store.add_link(chat["id"], "goal-a", "goal")
         self.store.delete_chat(chat["id"])
-        self.assertEqual(self.store.links_for_card("goal-1", "goal"), [])
+        self.assertEqual(self.store.links_for_card("goal-a", "goal"), [])
 
     def test_relink_after_delete_creates_fresh_link(self):
         # After deletion, adding a new link for the same card works and
         # returns a fresh row (the old unique key is free again).
         chat = self.store.create_chat("A")
-        old = self.store.add_link(chat["id"], "goal-1", "goal")
+        old = self.store.add_link(chat["id"], "goal-a", "goal")
         self.store.delete_chat(chat["id"])
         fresh = self.store.create_chat("B")
-        new = self.store.add_link(fresh["id"], "goal-1", "goal")
+        new = self.store.add_link(fresh["id"], "goal-a", "goal")
         self.assertNotEqual(new["id"], old["id"])
-        self.assertEqual(self.store.links_for_card("goal-1", "goal"),
+        self.assertEqual(self.store.links_for_card("goal-a", "goal"),
                          [new])
 
     # -- durability ----------------------------------------------------------
 
     def test_links_survive_close_and_reopen(self):
         chat = self.store.create_chat("A")
-        link = self.store.add_link(chat["id"], "goal-1", "goal")
+        link = self.store.add_link(chat["id"], "goal-a", "goal")
         reopened = self.open_store()
         self.store.close()
         try:
-            links = reopened.links_for_card("goal-1", "goal")
+            links = reopened.links_for_card("goal-a", "goal")
             self.assertEqual([l["id"] for l in links], [link["id"]])
             self.assertEqual(
                 [c["chat_id"] for c in reopened.cards_for_chat(chat["id"])],
@@ -172,11 +172,11 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         # The catalogue is the durable home: a second store over the
         # same catalogue file resolves the links.
         chat = self.store.create_chat("A")
-        self.store.add_link(chat["id"], "goal-1", "goal")
+        self.store.add_link(chat["id"], "goal-a", "goal")
         other = self.open_store()
         self.store.close()
         try:
-            self.assertEqual(len(other.links_for_card("goal-1", "goal")), 1)
+            self.assertEqual(len(other.links_for_card("goal-a", "goal")), 1)
         finally:
             other.close()
 
