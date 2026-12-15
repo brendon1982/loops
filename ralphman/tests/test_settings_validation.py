@@ -194,7 +194,10 @@ class ValidateSettingsTest(unittest.TestCase):
         self.assertIn("Keep the progress record under the prompt limit",
                       prompt)
         self.assertIn("condense older", prompt)
-        self.assertIn("condensation notice", prompt)
+        # The copy must quote the notice the way the progress store
+        # actually renders it (verbatim prefix of the real notice).
+        self.assertIn("[The progress record exceeds the prompt limit",
+                      prompt)
         self.assertIn("progress_update", prompt)
 
     def test_legacy_loop_prompt_is_the_verbatim_old_default(self):

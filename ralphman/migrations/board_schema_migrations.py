@@ -27,8 +27,9 @@ The DDL is split across sibling modules (no file over 500 lines):
   1-8 (the cards catalogue, history, search, tags, links, comments,
   and loop_config tables);
 * :mod:`ralphman.migrations.board_late_migrations` — board migrations
-  9-19 (features, the pipeline tables, the durable event queue, watch
-  subscriptions, and the feature-parent invariant backstop/backfill).
+  9-20 (features, the pipeline tables, the durable event queue, watch
+  subscriptions, the feature-parent invariant backstop/backfill, and
+  the stale ``loop_config`` prompt refresh).
 
 This module combines both halves into the ``BOARD_SCHEMA`` list and
 re-exports the late module's public names (``UNFILED_FEATURE_TITLE``
@@ -88,7 +89,7 @@ Design notes
   per-card / per-feature index hooks), not by DDL here.
 
 The design notes for the feature/pipeline/event-queue/watch tables
-(migrations 9-19) live in
+(migrations 9-20) live in
 :mod:`ralphman.migrations.board_late_migrations`.
 """
 
@@ -106,7 +107,7 @@ try:
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     import board_core_migrations as _board_core
 
-# The later board migrations (9-19) live in the sibling module (extracted
+# The later board migrations (9-20) live in the sibling module (extracted
 # when this module grew past the repo's 500-line limit); importing it
 # here keeps the ``BOARD_SCHEMA`` list complete and re-exports its
 # public names so existing importers keep working.
@@ -124,6 +125,7 @@ try:
         _create_features_table,
         _create_pipeline_tables,
         _create_watch_subscriptions_table,
+        _refresh_stale_loop_prompt,
         _reject_parentless_card_inserts,
     )
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
@@ -140,6 +142,7 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
         _create_features_table,
         _create_pipeline_tables,
         _create_watch_subscriptions_table,
+        _refresh_stale_loop_prompt,
         _reject_parentless_card_inserts,
     )
 
@@ -165,6 +168,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _add_comment_send_to_loop,
     _reject_parentless_card_inserts,
     _backfill_parentless_cards,
+    _refresh_stale_loop_prompt,
 ])
 
 migrations.register(BOARD_SCHEMA)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Board schema migrations 9-19: features, pipeline, event queue, watch.
+"""Board schema migrations 9-20: features, pipeline, event queue, watch.
 
 Extracted from the board schema module (which had grown past the
 repo's 500-line limit) — a mechanical move, no behavior change. This
@@ -13,7 +13,8 @@ module owns the later board migrations:
 * 14: ``events_log.type`` and the ``dead_letter`` table;
 * 17: ``card_comments.send_to_loop``;
 * 18: the ``cards_require_feature_parent`` trigger;
-* 19: the parentless-card backfill into an "Unfiled goals" feature.
+* 19: the parentless-card backfill into an "Unfiled goals" feature;
+* 20: the stale ``loop_config`` prompt refresh.
 
 The early board migrations (1-8) live in
 :mod:`ralphman.migrations.board_core_migrations`; the ``BOARD_SCHEMA``
@@ -469,3 +470,23 @@ def _backfill_parentless_cards(conn):
         "UPDATE cards SET feature_id = ? "
         "WHERE feature_id IS NULL AND column != 'done'",
         (feature_id,))
+
+
+@migrations.migration(20, "refresh a stale loop_config prompt")
+def _refresh_stale_loop_prompt(conn):
+    # The loop's instruction text lives in the single-row ``loop_config``
+    # table, seeded from the ``loopPrompt`` default. A row still holding
+    # a shipped default verbatim is not user prose: it is refreshed to
+    # the current default so every database converges without operator
+    # action. Genuinely customised rows never match and are untouched.
+    # The body (stale-text lookup + refresh) lives in the extracted
+    # module below; every failure is a no-op so a board open never fails
+    # over prompt text.
+    try:
+        try:
+            from . import board_config_prompts
+        except ImportError:
+            import board_config_prompts
+        board_config_prompts.refresh_stale_loop_prompt(conn)
+    except Exception:
+        return

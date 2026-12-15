@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import settings as loop_settings  # noqa: E402
+import shared.prompts as shared_prompts  # noqa: E402
 
 
 class DefaultSettingsTest(unittest.TestCase):
@@ -104,6 +105,24 @@ class DefaultSettingsTest(unittest.TestCase):
                 self.assertNotIn(
                     marker, text,
                     "%s still carries the old guidance: %r" % (name, marker))
+
+    def test_every_prompt_copy_quotes_the_condensation_notice_verbatim(self):
+        # Every loop-prompt copy must name the condensation notice the
+        # way ``ProgressStore.read_for_prompt`` actually renders it, so
+        # the model's recovery instruction matches the marker it sees.
+        # The leading "[The progress record exceeds the prompt limit"
+        # is the verbatim prefix of the real notice; a copy that drifts
+        # from it would tell the model to look for the wrong marker.
+        marker = "[The progress record exceeds the prompt limit"
+        sources = {
+            "shared DEFAULT_PROMPT": shared_prompts.DEFAULT_PROMPT,
+            "defaults loopPrompt": loop_settings.default_settings()[
+                "loopPrompt"],
+        }
+        for name, text in sources.items():
+            self.assertIn(marker, text,
+                          "%s does not quote the condensation notice "
+                          "verbatim" % name)
 
     def test_provider_default(self):
         """The API provider defaults to the openai-compatible dialect."""

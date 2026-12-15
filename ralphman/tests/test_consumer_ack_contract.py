@@ -309,7 +309,7 @@ class MigrationStepUpTests(unittest.TestCase):
         conn = migrations.connect(self.db_path, journal_mode="OFF")
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 19)
+            self.assertEqual(schema.current_version(conn), 20)
             cols = [r[1] for r in conn.execute(
                 "PRAGMA table_info(events_log)")]
             self.assertIn("type", cols)
