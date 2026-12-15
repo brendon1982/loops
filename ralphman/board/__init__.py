@@ -103,6 +103,8 @@ from __future__ import annotations
 
 import os
 
+from shared.clock import RealClock
+
 from ._common import (  # noqa: F401  (re-exported public names)
     BOARD_DB,
     COLUMNS,
@@ -152,8 +154,13 @@ class BoardStore(CardsMixin, FeaturesMixin, TagsMixin, LinksMixin,
 
     def __init__(self, board_path: str = None, directory: str = None,
                  loop_prompt: str = None, stop_hook=None,
-                 journal_mode: str = None):
+                 journal_mode: str = None, clock=None):
         self.board_path = board_path or BOARD_DB
+        # Time seam (test-only in practice): the file-removal retry
+        # backoff in :mod:`ralphman.board.db` goes through this clock.
+        # ``None`` — the production default — keeps RealClock,
+        # byte-identical to the former direct time.sleep call.
+        self._clock = clock if clock is not None else RealClock()
         self.directory = directory or os.path.join(
             os.path.dirname(self.board_path), "goals")
         # Test-only seam (see tools/sqlite_conn.py): ``None`` — the

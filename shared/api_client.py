@@ -22,6 +22,8 @@ import time
 import urllib.error
 import urllib.request
 
+from shared.clock import RealClock
+
 # The workspace root (parent of ``shared/``) holds the ``tools`` package;
 # make it importable when the module is loaded directly. ``api_spec`` is
 # a pure derivation helper, not a registry import (this module stays
@@ -51,9 +53,14 @@ def api_request(
     api_key: str,
     payload: dict | None = None,
     timeout: float = 600,
+    clock=None,
 ) -> dict:
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     last_error: Exception | None = None
+    # Time seam: the exponential backoff sleep goes through the clock.
+    # ``None`` — the production default — keeps RealClock,
+    # byte-identical to the former direct time.sleep call.
+    sleeper = clock if clock is not None else RealClock()
 
     for attempt in range(4):
         request = urllib.request.Request(
@@ -77,7 +84,7 @@ def api_request(
             last_error = exc
             if attempt == 3:
                 break
-        time.sleep(2**attempt)
+        sleeper.sleep(2**attempt)
 
     raise RuntimeError(f"request to {base_url.rstrip('/')}{path} failed: {last_error}")
 
@@ -130,11 +137,11 @@ def _strip_tool_message_images(messages: list[dict]) -> list[dict]:
     return stripped
 
 
-
-def resolve_model(base_url: str, api_key: str, requested: str) -> str:
+def resolve_model(base_url: str, api_key: str, requested: str,
+                  clock=None) -> str:
     if requested:
         return requested
-    response = api_request(base_url, "/models", api_key)
+    response = api_request(base_url, "/models", api_key, clock=clock)
     models = response.get("data") or response.get("models") or []
     if not models:
         raise ModelResolutionError(
@@ -159,20 +166,20 @@ def clear_model_cache() -> None:
         _model_cache.clear()
 
 
-def _resolve_cached_model(base_url: str, api_key: str) -> str:
+def _resolve_cached_model(base_url: str, api_key: str,
+                          clock=None) -> str:
     """Resolve the default model for ``base_url``, caching per endpoint.
 
-    Thread-safe: the scheduler worker thread and the chat thread may
-    resolve concurrently. The lock is held across the ``/models``
-    round-trip so concurrent callers share one request instead of
-    stampeding the endpoint.
+    Thread-safe: the lock is held across the ``/models`` round-trip so
+    concurrent callers share one request instead of stampeding the
+    endpoint.
     """
     key = base_url.rstrip("/")
     with _model_cache_lock:
         cached = _model_cache.get(key)
         if cached is not None:
             return cached
-        model = resolve_model(base_url, api_key, "")
+        model = resolve_model(base_url, api_key, "", clock=clock)
         _model_cache[key] = model
         return model
 
@@ -195,11 +202,12 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict],
          max_tokens: int = DEFAULT_MAX_TOKENS,
          temperature: float = DEFAULT_TEMPERATURE,
-         tool_choice: str = DEFAULT_TOOL_CHOICE) -> dict:
+         tool_choice: str = DEFAULT_TOOL_CHOICE,
+         clock=None) -> dict:
     if not model:
         # No model configured: resolve the endpoint's first model (once
         # per base_url, cached) so every caller gets the fallback.
-        model = _resolve_cached_model(base_url, api_key)
+        model = _resolve_cached_model(base_url, api_key, clock=clock)
     response = api_request(
         base_url,
         "/chat/completions",
@@ -215,6 +223,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
             "temperature": temperature,
             "max_tokens": max_tokens,
         },
+        clock=clock,
     )
     choices = response.get("choices") or []
     if not choices:
@@ -228,3 +237,4 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     # read ``content``/``tool_calls`` are unaffected.
     message["usage"] = response.get("usage")
     return message
+

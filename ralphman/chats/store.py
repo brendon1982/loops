@@ -19,6 +19,8 @@ import threading
 import time
 import uuid
 
+from shared.clock import Clock, RealClock
+
 from .base import (
     CATALOGUE_DB,
     DATA_DIR,
@@ -44,7 +46,8 @@ class ChatStore(MessageOperations, CompactionOperations,
 
 
     def __init__(self, catalogue_path: str = None, directory: str = None,
-                 journal_mode: str = None, flush_interval: float = None):
+                 journal_mode: str = None, flush_interval: float = None,
+                 clock: Clock = None):
         self.catalogue_path = catalogue_path or CATALOGUE_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.catalogue_path), "chats")
@@ -150,6 +153,11 @@ class ChatStore(MessageOperations, CompactionOperations,
         # catalogue migration so the store is fully initialised first.
         # ``flush_interval`` is a test seam (short interval in tests);
         # production never passes it and keeps the class default.
+        # ``clock`` is a test seam for every time-based wait below
+        # (flush-timer sleep slices, _remove_file backoff). ``None`` —
+        # the production default — means the class-level RealClock
+        # fallback; byte-identical to the former direct time calls.
+        self._clock = clock if clock is not None else RealClock()
         self._flush_interval = (
             self._FLUSH_INTERVAL if flush_interval is None else flush_interval)
         self._flush_timer = threading.Thread(
@@ -390,8 +398,7 @@ class ChatStore(MessageOperations, CompactionOperations,
         path = chat_db_path(chat_id, self.directory)
         self._remove_file(path)
 
-    @staticmethod
-    def _remove_file(path: str, attempts: int = 20,
+    def _remove_file(self, path: str, attempts: int = 20,
                      delay: float = 0.05) -> None:
         """Remove a file, retrying briefly while it is still locked.
 
@@ -400,7 +407,7 @@ class ChatStore(MessageOperations, CompactionOperations,
         ``os.remove`` can fail with a spurious "used by another process"
         error even though the connection is already closed. Retrying for a
         short while makes deletion robust without changing behaviour on
-        other platforms.
+        other platforms. The backoff goes through ``self._clock``.
         """
         last_error: OSError = None
         for attempt in range(attempts):
@@ -411,8 +418,9 @@ class ChatStore(MessageOperations, CompactionOperations,
                 return
             except OSError as exc:
                 last_error = exc
-                time.sleep(delay)
+                self._clock.sleep(delay)
         raise last_error
+
 
     def _close_chat_connections(self, chat_id: str) -> None:
         """Close every cached connection to the chat's database.

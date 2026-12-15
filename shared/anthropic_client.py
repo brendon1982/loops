@@ -51,6 +51,8 @@ import time
 import urllib.error
 import urllib.request
 
+from shared.clock import Clock, RealClock
+
 #: Current stable Anthropic API version header value.
 ANTHROPIC_VERSION = "2023-06-01"
 
@@ -89,17 +91,22 @@ def api_key_from_env() -> str:
 
 
 def _request(base_url: str, path: str, api_key: str,
-             payload: dict | None = None, timeout: float = 600) -> dict:
+             payload: dict | None = None, timeout: float = 600,
+             clock: "Clock | None" = None) -> dict:
     """Request ``{base_url}{path}`` with retries.
 
     ``payload`` is JSON-POSTed; ``None`` issues a GET. Retries 429/5xx
     responses and network errors with exponential backoff (1s, 2s, 4s),
     mirroring ``shared.api_client.api_request``. Raises ``RuntimeError``
     when the attempts are exhausted or the failure is not retryable.
+    ``clock`` drives the backoff sleep (``None`` — the production
+    default — keeps ``RealClock``, byte-identical to direct
+    ``time.sleep``); tests may inject a fake.
     """
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     url = base_url.rstrip("/") + path
     last_error: Exception | None = None
+    sleeper = clock if clock is not None else RealClock()
 
     for attempt in range(_MAX_ATTEMPTS):
         request = urllib.request.Request(
@@ -125,7 +132,7 @@ def _request(base_url: str, path: str, api_key: str,
             last_error = exc
             if attempt == _MAX_ATTEMPTS - 1:
                 break
-        time.sleep(2 ** attempt)
+        sleeper.sleep(2 ** attempt)
 
     raise RuntimeError(f"request to {url} failed: {last_error}")
 
@@ -356,7 +363,8 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict] | None = None,
          max_tokens: int = DEFAULT_MAX_TOKENS,
          temperature: float = 0,
-         tool_choice: str = "auto") -> dict:
+         tool_choice: str = "auto",
+         clock: "Clock | None" = None) -> dict:
     """One non-streaming Messages API turn, OpenAI-shaped in and out.
 
     ``messages`` uses the OpenAI chat shape (system/user/assistant/tool
@@ -365,11 +373,13 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     the Messages API and defaults to :data:`DEFAULT_MAX_TOKENS`.
     Returns ``{"content": str, "tool_calls": [...] or None,
     "usage": {...}}`` — the same shape as ``shared.api_client.chat``.
+    ``clock`` drives the retry backoff sleep (``None`` — the production
+    default — keeps ``RealClock``).
     """
     if not model:
         # No model configured: resolve the endpoint's first model (once
         # per base_url, cached) so every caller gets the fallback.
-        model = _resolve_cached_model(base_url, api_key)
+        model = _resolve_cached_model(base_url, api_key, clock=clock)
     turns, system = _translate_messages(messages)
     payload: dict = {
         "model": model,
@@ -386,11 +396,13 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     if temperature:
         payload["temperature"] = temperature
 
-    response = _request(base_url, "/messages", api_key, payload)
+    response = _request(base_url, "/messages", api_key, payload,
+                        clock=clock)
     return _normalize_response(response)
 
 
-def resolve_model(base_url: str, api_key: str, requested: str) -> str:
+def resolve_model(base_url: str, api_key: str, requested: str,
+                  clock: "Clock | None" = None) -> str:
     """Resolve the model to use, querying the models-list API if needed.
 
     ``requested`` wins when non-empty. Otherwise the first model from
@@ -400,10 +412,12 @@ def resolve_model(base_url: str, api_key: str, requested: str) -> str:
     "has_more": bool, "first_id": ..., "last_id": ...}`` — a flat list
     of model objects under ``data`` (no OpenAI-style nesting).
     Raises :class:`ModelResolutionError` when no models are available.
+    ``clock`` drives the retry backoff sleep (``None`` keeps
+    ``RealClock``).
     """
     if requested:
         return requested
-    response = _request(base_url, "/models", api_key)
+    response = _request(base_url, "/models", api_key, clock=clock)
     models = response.get("data") or []
     if not models:
         raise ModelResolutionError(
@@ -427,7 +441,8 @@ def clear_model_cache() -> None:
         _model_cache.clear()
 
 
-def _resolve_cached_model(base_url: str, api_key: str) -> str:
+def _resolve_cached_model(base_url: str, api_key: str,
+                          clock: "Clock | None" = None) -> str:
     """Resolve the default model for ``base_url``, caching per endpoint.
 
     Thread-safe: the lock is held across the models-list round-trip so
@@ -439,6 +454,7 @@ def _resolve_cached_model(base_url: str, api_key: str) -> str:
         cached = _model_cache.get(key)
         if cached is not None:
             return cached
-        model = resolve_model(base_url, api_key, "")
+        model = resolve_model(base_url, api_key, "", clock=clock)
         _model_cache[key] = model
         return model
+

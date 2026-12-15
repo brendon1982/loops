@@ -12,6 +12,8 @@ import os
 import sqlite3
 import time
 
+from shared.clock import Clock, RealClock
+
 try:
     from ralphman.migrations import board_migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -175,15 +177,20 @@ class DbMixin:
             from tools import watch_support
         return watch_support.cancel_pending_for_chat(self, chat_id)
 
-    @staticmethod
-    def _remove_file(path: str, attempts: int = 20,
+    #: Default clock for the file-removal retry backoff. ``BoardStore``
+    #: may override ``self._clock`` (test seam); the class attribute
+    #: keeps the mixin usable standalone.
+    _clock: Clock = RealClock()
+
+    def _remove_file(self, path: str, attempts: int = 20,
                      delay: float = 0.05) -> None:
         """Remove a file, retrying briefly while it is still locked.
 
         On Windows the OS may take a moment to release a file handle, so
         a single ``os.remove`` can fail with a spurious "used by another
         process" error. Retrying for a short while makes deletion robust
-        without changing behaviour on other platforms.
+        without changing behaviour on other platforms. The backoff goes
+        through ``self._clock``.
         """
         last_error: OSError = None
         for attempt in range(attempts):
@@ -194,5 +201,5 @@ class DbMixin:
                 return
             except OSError as exc:
                 last_error = exc
-                time.sleep(delay)
+                self._clock.sleep(delay)
         raise last_error

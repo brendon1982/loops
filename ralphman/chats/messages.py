@@ -16,6 +16,8 @@ import sqlite3
 import threading
 import time
 
+from shared.clock import Clock, RealClock
+
 from .base import (
     ChatNotFoundError,
     ChatStoreClosedError,
@@ -29,6 +31,11 @@ logger = logging.getLogger("ralphman.chats.messages")
 
 
 class MessageOperations:
+
+    #: Fallback clock for the flush timer's sleep slices. ``ChatStore``
+    #: sets ``self._clock`` in ``__init__`` (test seam); this default
+    #: keeps the mixin usable standalone.
+    _clock: Clock = RealClock()
 
     # -- per-chat message database ------------------------------------------
 
@@ -205,7 +212,7 @@ class MessageOperations:
         store costs nothing beyond the sleep.
         """
         while not self._closed:
-            time.sleep(min(0.05, self._flush_interval))
+            self._clock.sleep(min(0.05, self._flush_interval))
             if self._closed:
                 break
             try:
