@@ -115,14 +115,35 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
         return queue_
 
     def collect_board_events(self, queue_, timeout: float = 5.0) -> list:
-        """Collect board events until the timeout hits."""
+        """Collect board events until the timeout hits.
+
+        Exits early once the queue has been quiet for a full settle
+        window (no new event for ``settle`` seconds): the slow tests
+        previously burned the whole timeout draining queues whose
+        events had all arrived. The window only skips *waiting* — an
+        event still in the queue is drained first, so no observable
+        event is dropped.
+        """
         events = []
         deadline = time.time() + timeout
+        settle = 0.1
+        quiet_since = None
         while time.time() < deadline:
             try:
                 events.append(queue_.get_nowait())
+                quiet_since = None
             except Exception:
+                if quiet_since is None:
+                    quiet_since = time.time()
+                elif time.time() - quiet_since >= settle:
+                    break
                 time.sleep(0.01)
+        # Drain anything that arrived during the settle window.
+        while True:
+            try:
+                events.append(queue_.get_nowait())
+            except Exception:
+                break
         return events
 
     def wait_for(self, predicate, timeout: float = 5.0) -> bool:

@@ -268,6 +268,10 @@ class ShutdownHandlersTest(unittest.TestCase):
         thread.start()
         try:
             server.install_shutdown_handlers()
+            # Real elapsed time is required here: this asserts a negative
+            # (serve_forever is still alive after handler installation).
+            # A virtual clock cannot compress real wall time for a
+            # liveness proof, so the short real sleep stays.
             time.sleep(0.2)
             self.assertTrue(thread.is_alive(),
                             "serve_forever() stopped after installing "

@@ -64,7 +64,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 
 try:
     from ralphman.threaded_service import ThreadedService
@@ -81,6 +80,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
         _sys.path.insert(0, _pkg_root)
     from ralphman.threaded_service import ThreadedService
 
+from shared.clock import RealClock
+
 #: How long the watchdog thread sleeps between registry passes
 #: (seconds). Matches the coordinator's housekeeping cadence.
 WATCHDOG_INTERVAL = 2.0
@@ -90,6 +91,29 @@ WATCHDOG_THREAD_NAME = "ralphman-consumer-watchdog"
 
 #: The logger the watchdog reports through.
 logger = logging.getLogger("ralphman.consumer-watchdog")
+
+#: The process-wide clock the rate-limit gate reads (the clock seam:
+#: default ``RealClock``; tests may override). Guarded by ``_clock_lock``.
+_clock = RealClock()
+_clock_lock = threading.Lock()
+
+
+def set_clock(clock) -> None:
+    """Override the module clock; pass ``None`` to reset to default.
+
+    Test seam: lets a virtual clock drive the rate-limit gate so the
+    interval expires without real sleeping. Not thread-safe to change
+    concurrently with passes — set it during setup.
+    """
+    global _clock
+    with _clock_lock:
+        _clock = clock if clock is not None else RealClock()
+
+
+def _default_clock():
+    """The current module clock (one snapshot)."""
+    with _clock_lock:
+        return _clock
 
 # The registry: thread name -> service. Guarded by ``_registry_lock``
 # so concurrent start/stop (server boot, system_start/stop, the
@@ -131,6 +155,9 @@ def reset_watchdog_state() -> None:
         _registry.clear()
     with _stats_lock:
         _restart_stats.clear()
+    # The clock seam resets with the rest of the module state so one
+    # test's virtual clock never leaks into the next class.
+    set_clock(None)
 
 
 def watchdog_status() -> dict:
@@ -168,7 +195,7 @@ def run_watchdog_pass() -> list[str]:
             continue
         if service._stop_event.is_set():  # noqa: SLF001
             continue  # deliberately stopped: never restart
-        if not _allow_restart(name):
+        if not _allow_restart(name, clock=_default_clock()):
             continue  # rate-limited: at most one restart per interval
         logger.critical(
             "%s: consumer thread is dead but the service was not "
@@ -184,13 +211,16 @@ def run_watchdog_pass() -> list[str]:
     return restarted
 
 
-def _allow_restart(name: str) -> bool:
+def _allow_restart(name: str, clock=None) -> bool:
     """Rate-limit gate: True when a restart for ``name`` is allowed.
 
     At most one restart per subsystem per :data:`WATCHDOG_INTERVAL`;
-    the per-subsystem restart counter is bumped when allowed.
+    the per-subsystem restart counter is bumped when allowed. ``clock``
+    is the clock seam (default :class:`~shared.clock.RealClock`);
+    tests inject a virtual clock to expire the interval without real
+    sleeping.
     """
-    now = time.monotonic()
+    now = (clock or _default_clock()).monotonic()
     with _stats_lock:
         count, last = _restart_stats.get(name, (0, 0.0))
         if last and now - last < WATCHDOG_INTERVAL:

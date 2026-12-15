@@ -34,6 +34,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from shared.testing import FakeClock  # noqa: E402
 
 import events_log  # noqa: E402
 # The watchdog's stuck-chat sweep publishes through the dual-import
@@ -291,7 +292,16 @@ class RateLimitTests(WatchdogTestCase):
         self.assertFalse(consumer.is_running)
         # After the interval elapses, the next pass restarts the dead
         # thread (the rate-limit gate is time-based, not death-based).
-        time.sleep(WATCHDOG_INTERVAL + 0.05)
+        # The rate-limit gate reads its time from the module clock
+        # seam; a virtual clock expires the interval instantly instead
+        # of really sleeping for WATCHDOG_INTERVAL. The virtual clock
+        # starts at the current steady time so the already-recorded
+        # restart timestamp sits behind it (FakeClock's base is shared
+        # with the real one at test setup).
+        virtual = FakeClock(time.monotonic())
+        consumer_watchdog.set_clock(virtual)
+        self.addCleanup(consumer_watchdog.set_clock, None)
+        virtual.advance(WATCHDOG_INTERVAL + 0.05)
         self.assertEqual(run_watchdog_pass(),
                          [consumer._thread_name])  # noqa: SLF001
         self.assertTrue(_wait_until(lambda: consumer.is_running))
@@ -304,11 +314,17 @@ class RateLimitTests(WatchdogTestCase):
         consumer = self._consumer()
         consumer.start()
         self.assertTrue(_wait_until(lambda: consumer.is_running))
+        # Same clock-seam trick as the rate-limit test: the interval
+        # expires virtually instead of a real WATCHDOG_INTERVAL sleep
+        # (virtual base = current steady time, same as there).
+        virtual = FakeClock(time.monotonic())
+        consumer_watchdog.set_clock(virtual)
+        self.addCleanup(consumer_watchdog.set_clock, None)
         with self.assertLogs("ralphman.consumer-watchdog",
                              level="CRITICAL") as captured:
             self._kill_thread(consumer)
             run_watchdog_pass()
-            time.sleep(WATCHDOG_INTERVAL + 0.05)
+            virtual.advance(WATCHDOG_INTERVAL + 0.05)
             self._kill_thread(consumer)
             run_watchdog_pass()
         records = [r for r in captured.records

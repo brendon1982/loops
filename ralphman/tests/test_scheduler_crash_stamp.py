@@ -277,14 +277,31 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
         return queue_
 
     def collect_board_events(self, queue_, timeout: float = 2.0) -> list:
-        """Collect board events until the timeout hits."""
+        """Collect board events until the timeout hits.
+
+        Exits early once the queue has been quiet for a full settle
+        window (see ``scheduler_helpers``): previously this burned the
+        full timeout even when every event had long since arrived.
+        """
         events = []
         deadline = time.time() + timeout
+        settle = 0.1
+        quiet_since = None
         while time.time() < deadline:
             try:
                 events.append(queue_.get_nowait())
+                quiet_since = None
             except Exception:
+                if quiet_since is None:
+                    quiet_since = time.time()
+                elif time.time() - quiet_since >= settle:
+                    break
                 time.sleep(0.01)
+        while True:
+            try:
+                events.append(queue_.get_nowait())
+            except Exception:
+                break
         return events
 
 

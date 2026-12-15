@@ -165,7 +165,9 @@ class SSEHandlerTest(unittest.TestCase):
             event_bus_module.bus.publish(self.chat["id"], "message",
                                          {"seq": 1, "text": "hi"})
             # Let several poll cycles pass so a stray board event would
-            # have surfaced by now.
+            # have surfaced by now. This is a real-threads liveness
+            # window (the SSE handler polls on its own thread), so a
+            # virtual clock cannot replace it; the short real sleep stays.
             time.sleep(0.2)
         finally:
             sse.sse_shutdown.set()
