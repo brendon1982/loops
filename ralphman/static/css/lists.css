@@ -66,6 +66,34 @@
    .event-list cards (border, radius, hover background), with a
    click-toggled <pre> payload detail capped at a scrollable height.
    The consumer cursors line sits under the queue panel header. */
+
+/* Client-side filter bar (one per panel, logs-view pattern): the
+   search input and the "N of M" count share a wrapping row. The
+   runs.css .event-filter styles are scoped to .events-header, which
+   this view does not have, so the input is re-styled here. */
+.events-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.events-filter-bar .event-filter {
+  flex: 1 1 8rem;
+  min-width: 6rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.events-filter-bar .event-filter:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 .events-cursors {
   color: var(--muted);
   font-size: 0.75rem;

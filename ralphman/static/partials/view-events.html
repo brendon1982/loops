@@ -7,12 +7,22 @@
             <h2>Events</h2>
             <button id="btn-refresh-events">Refresh</button>
           </div>
+          <div class="events-filter-bar">
+            <input id="events-queue-filter" class="event-filter" type="search"
+                   placeholder="Filter events (contains)">
+            <span id="events-queue-filter-count" class="event-filter-count"></span>
+          </div>
           <div id="events-cursors" class="events-cursors"></div>
           <ul id="events-queue-list" class="item-list"></ul>
         </div>
         <div class="panel">
           <div class="panel-header">
             <h2>Dead letter</h2>
+          </div>
+          <div class="events-filter-bar">
+            <input id="events-dead-letter-filter" class="event-filter" type="search"
+                   placeholder="Filter dead letters (contains)">
+            <span id="events-dead-letter-filter-count" class="event-filter-count"></span>
           </div>
           <ul id="events-dead-letter-list" class="item-list"></ul>
         </div>

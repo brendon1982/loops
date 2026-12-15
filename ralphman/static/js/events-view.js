@@ -16,6 +16,11 @@
 // detail toggles under the summary line); clicking again hides it.
 // Dead-letter rows additionally show consumer + error summary.
 //
+// Each panel has its own client-side filter box (the logs view's
+// event-filter pattern): a case-insensitive "contains" search over the
+// whole row record, applied to the in-memory row set — filtering
+// never refetches. The count beside each box shows "N of M events".
+//
 // Both lists use the shared lazy windowing (window-list.js, extracted
 // from the chat's chat-window.js): the full row set stays in
 // memory, only the newest EVENTS_WINDOW_SIZE rows render initially, and
@@ -40,13 +45,21 @@ function createEventsViewModule(deps) {
     deadLetterList: byId("events-dead-letter-list"),
     cursors: byId("events-cursors"),
     refresh: byId("btn-refresh-events"),
+    queueFilter: byId("events-queue-filter"),
+    queueFilterCount: byId("events-queue-filter-count"),
+    deadLetterFilter: byId("events-dead-letter-filter"),
+    deadLetterFilterCount: byId("events-dead-letter-filter-count"),
   };
 
   // One state object per list: window-list.js reads state.allItems /
-  // state.renderedFrom from it.
+  // state.renderedFrom from it. The raw (unfiltered) row set lives in
+  // state.<name>.raw so filtering re-renders from memory without a
+  // refetch.
   const state = {
-    queue: { allItems: [], renderedFrom: 0 },
-    deadLetter: { allItems: [], renderedFrom: 0 },
+    queue: { allItems: [], renderedFrom: 0, raw: [] },
+    deadLetter: { allItems: [], renderedFrom: 0, raw: [] },
+    queueFilter: "",
+    deadLetterFilter: "",
     loaded: false,
   };
 
@@ -88,6 +101,66 @@ function createEventsViewModule(deps) {
     state.loaded = true;
   }
 
+  // One filter box + count span per list (the logs view's event-filter
+  // pattern), wired with input + Escape-to-clear.
+  const FILTER_INPUTS = {
+    queue: () => ({ input: el.queueFilter, count: el.queueFilterCount }),
+    deadLetter: () => ({ input: el.deadLetterFilter, count: el.deadLetterFilterCount }),
+  };
+
+  // Applies one list's current filter: re-renders from the raw set and
+  // refreshes the count. The typed value in the box is the source of
+  // truth (setFilter re-syncs it on Escape); a refresh keeps the
+  // filter applied by calling this after rendering the fresh data.
+
+  // -- client-side filtering (logs-view pattern) ---------------------------
+
+  // Case-insensitive "contains" search over the whole row record: the
+  // visible fields plus the pretty-printed payload, so a filter can
+  // match on anything in the event.
+  function rowSearchText(row) {
+    const parts = [String(row.seq === undefined ? "" : row.seq)];
+    if (row.channel) parts.push(String(row.channel));
+    if (row.type) parts.push(String(row.type));
+    if (row.consumer) parts.push(String(row.consumer));
+    if (row.error) parts.push(String(row.error));
+    parts.push(prettyPayload(row.payload));
+    return parts.join("\n").toLowerCase();
+  }
+
+  function filterRows(rows, needle) {
+    if (!needle) return rows;
+    return rows.filter((row) => rowSearchText(row).includes(needle));
+  }
+
+  // Reads the list's filter box into state (trimmed, lowercased) and
+  // re-renders the list from the raw set with the count updated.
+  function setFilter(listName, value) {
+    state[listName + "Filter"] = (value || "").trim().toLowerCase();
+    applyFilter(listName);
+  }
+
+  // Re-renders one list from its raw set with the current needle and
+  // count — no state mutation. This is what a refresh calls so the
+  // freshly fetched data comes back filtered exactly as before.
+  function applyFilter(listName) {
+    const { input, count } = FILTER_INPUTS[listName]();
+    const raw = state[listName].raw;
+    const needle = state[listName + "Filter"];
+    // Keep the box in sync with the needle (e.g. Escape cleared state
+    // while the typed text was still in the input element).
+    if (input && !needle && input.value) input.value = "";
+    const shown = filterRows(raw, needle);
+    renderRows(shown, raw.length, listName);
+    updateFilterCount(count, needle, raw.length, shown.length);
+  }
+
+  function updateFilterCount(countEl, needle, total, shown) {
+    if (!countEl) return;
+    countEl.textContent = !needle
+      ? "" : shown + " of " + total + " events";
+  }
+
   // -- event queue (left panel) -------------------------------------------
 
   function renderQueue(data) {
@@ -96,23 +169,60 @@ function createEventsViewModule(deps) {
     const cursors = data.cursors || {};
     const parts = Object.keys(cursors).map((name) => name + " @ " + cursors[name]);
     el.cursors.textContent = parts.length ? parts.join(", ") : "No consumer cursors yet";
+    state.queue.raw = data.rows || [];
+    applyFilter("queue");
+  }
 
-    const rows = data.rows || [];
-    state.queue.allItems = rows;
-    state.queue.renderedFrom = Math.max(0, rows.length - EVENTS_WINDOW_SIZE);
-    clear(el.queueList);
+  // One shared windowed render for both lists: window rows from the
+  // newest chunk of the (already filtered) set. listName picks the
+  // state slot, row builder, window and empty message per list.
+  const LIST_TARGETS = {
+    queue: {
+      state: "queue",
+      element: () => el.queueList,
+      window: () => queueWindow,
+      filter: () => state.queueFilter,
+      count: () => el.queueFilterCount,
+      build: buildQueueRow,
+      empty: "No events in the queue.",
+    },
+    deadLetter: {
+      state: "deadLetter",
+      element: () => el.deadLetterList,
+      window: () => deadLetterWindow,
+      filter: () => state.deadLetterFilter,
+      count: () => el.deadLetterFilterCount,
+      build: buildDeadLetterRow,
+      empty: "No dead letters.",
+    },
+  };
+
+  function renderRows(rows, total, listName) {
+    const target = LIST_TARGETS[listName];
+    const listState = state[target.state];
+    const listEl = target.element();
+    const windowMod = target.window();
+    const needle = target.filter();
+    updateFilterCount(target.count(), needle, total, rows.length);
+
+    listState.allItems = rows;
+    listState.renderedFrom = Math.max(0, rows.length - EVENTS_WINDOW_SIZE);
+    clear(listEl);
     if (rows.length === 0) {
-      queueWindow.detach();
-      renderEmptyItem(el.queueList, "empty", "No events in the queue.");
+      windowMod.detach();
+      const message = needle
+        ? "No events match \"" + needle + "\"."
+        : target.empty;
+      renderEmptyItem(listEl, "empty", message);
       return;
     }
     // Plain appendChild per row (no fragment): the fake DOM in the test
     // harness only moves fragment children on insertBefore, and the
     // initial window render appends.
-    for (let i = state.queue.renderedFrom; i < rows.length; i++) {
-      el.queueList.appendChild(buildQueueRow(rows[i]));
+    for (let i = listState.renderedFrom; i < rows.length; i++) {
+      listEl.appendChild(target.build(rows[i]));
     }
-    queueWindow.attach();
+    windowMod.attach();
   }
 
   // One queue row: a compact summary line (seq, channel, type, created)
@@ -138,22 +248,26 @@ function createEventsViewModule(deps) {
   // -- dead-letter store (right panel) -------------------------------------
 
   function renderDeadLetter(data) {
-    const rows = data.rows || [];
-    state.deadLetter.allItems = rows;
-    state.deadLetter.renderedFrom = Math.max(0, rows.length - EVENTS_WINDOW_SIZE);
-    clear(el.deadLetterList);
-    if (rows.length === 0) {
+    // An unavailable store is not a filterable set: keep the dedicated
+    // placeholder instead of rendering an empty (filterable) list.
+    if (data.available === false && !(data.rows || []).length) {
+      state.deadLetter.raw = [];
       deadLetterWindow.detach();
+      clear(el.deadLetterList);
       renderEmptyItem(el.deadLetterList, "empty",
-        data.available === false
-          ? "Dead-letter store not available."
-          : "No dead letters.");
+        "Dead-letter store not available.");
+      updateFilterCount(el.deadLetterFilterCount, state.deadLetterFilter, 0, 0);
       return;
     }
-    for (let i = state.deadLetter.renderedFrom; i < rows.length; i++) {
-      el.deadLetterList.appendChild(buildDeadLetterRow(rows[i]));
-    }
-    deadLetterWindow.attach();
+    state.deadLetter.raw = data.rows || [];
+    applyFilter("deadLetter");
+  }
+
+  // The row builder per list: dead-letter rows carry consumer + error.
+  function buildRow(row) {
+    return state.deadLetter.raw.includes(row) || row.error !== undefined ||
+      row.consumer !== undefined || el.deadLetterList.contains(row)
+      ? buildDeadLetterRow(row) : buildQueueRow(row);
   }
 
   // One dead-letter row: the queue row's summary plus the consumer and
@@ -187,6 +301,16 @@ function createEventsViewModule(deps) {
 
   function wire() {
     el.refresh.addEventListener("click", refresh);
+    for (const listName of ["queue", "deadLetter"]) {
+      const { input } = FILTER_INPUTS[listName]();
+      if (!input) continue;
+      // The typed value is the source of truth: filter on every input.
+      input.addEventListener("input", () => setFilter(listName, input.value));
+      input.addEventListener("keydown", (ev) => {
+        // Escape clears the box and the filter (logs-view pattern).
+        if (ev.key === "Escape") setFilter(listName, "");
+      });
+    }
   }
 
   return { refresh, wire, state };
