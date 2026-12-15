@@ -18,6 +18,7 @@ from chat_engine.context import _dangling_watch_calls
 import chats
 import events as event_bus_module
 import paths
+import queue_dispatch
 import turns as turn_manager_module
 
 logger = logging.getLogger("ralphman.chat-api")
@@ -89,7 +90,8 @@ def send_chat_message(chat_id: str, text: str,
     When a turn is already running for the chat the message is
     enqueued instead (text-only — attachments on queued messages are
     out of scope) and returned with the chat record; the queue is
-    drained when the running turn ends. Raises :class:`ValueError` for
+    drained when the running turn ends by the queue dispatcher
+    (:mod:`queue_dispatch`). Raises :class:`ValueError` for
     an empty message and :class:`ChatNotFoundError` for an unknown
     chat. The stop flag is deliberately NOT cleared on the enqueue
     path: a queued message is not a user action on the running turn,
@@ -110,9 +112,11 @@ def send_chat_message(chat_id: str, text: str,
     # queued in v1 (the queue stores plain text until dispatch).
     # The chat-level stop flag is NOT cleared here — clearing happens
     # at dispatch time so a stopped chat does not resume from the
-    # queue on its own.
+    # queue on its own. The queue dispatcher is armed so the busy
+    # turn's completion dispatches this message (see queue_dispatch).
     if turn_manager_module.manager.is_running(chat_id):
         store.enqueue(chat_id, text)
+        queue_dispatch.arm_queue_dispatch(chat_id)
         return store.get_chat(chat_id)
     # A user message is an explicit user action — it clears
     # the chat-level stop flag (the user has spoken; the loop is theirs
@@ -127,6 +131,29 @@ def send_chat_message(chat_id: str, text: str,
     _reject_if_watch_pending(store, chat_id)
     settings = get_settings()
     shell, shell_kind, _shell_label = _detect_chat_shell()
+    _spawn_turn(chat_id, store, text, settings, shell, shell_kind,
+                attachments=attachments)
+    return store.get_chat(chat_id)
+
+
+def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
+                shell_kind: str, attachments: list = None) -> None:
+    """Start the chat turn worker for ``text`` (send + dispatch shared).
+
+    The machinery ``send_chat_message`` uses to start a turn, minus
+    the enqueue path: the queued-message dispatcher calls it after a
+    turn ends (see :mod:`queue_dispatch`) so a queued message runs
+    through the exact same engine plumbing, event emission, and
+    cancellation handling as a directly-sent message. The stop-flag
+    clear and the watch-pending guard are NOT done here — both are
+    the caller's responsibility (the send path clears the flag before
+    calling; the dispatch path guards on the watch before calling).
+
+    Raises :class:`turns.TurnBusyError` when a turn is somehow already
+    running for the chat (callers pre-check; the manager's own check
+    is the race guard — nothing is lost because the queued row is
+    removed from the queue only after this call returns).
+    """
 
     def run(turn):
         try:
@@ -176,7 +203,6 @@ def send_chat_message(chat_id: str, text: str,
                                      {"chatId": chat_id, "error": message})
 
     turn_manager_module.manager.start_turn(chat_id, run, on_error=on_error)
-    return store.get_chat(chat_id)
 
 
 def resume_chat_turn(chat_id: str) -> dict:
