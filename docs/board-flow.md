@@ -98,3 +98,42 @@ How work moves through the board, based on `ralphman/scheduler.py`,
 - **Crash safety**: startup recovery moves stranded `wip` cards to
   `failed` and stale `reviewing` features to `attention`; the durable
   queue is at-least-once with per-consumer cursors.
+
+## Board guidance in chat
+
+A chat that gets board tools also gets a short usage note in every
+system message. The chat registry is the only registry that offers the
+board tools today, so only chat turns carry the note. It summarizes
+the contract behind the flow above — which columns the scheduler owns,
+how features wrap goals and trigger the review pipeline, and how
+watches park a turn — so the model can compose and steer board work
+without seeing the engine internals.
+
+```
+ CHAT TURN (board tools offered)
+ ───────────────────────────────
+   build_chat_messages assembles the system message:
+     configured/default chatSystemPrompt
+       + COMPACT_TOOL_NOTE + tool-precedence nudge
+       + BOARD_GUIDANCE_NOTE          ◄── only when has_board_tool(specs)
+       + project-guidance section
+```
+
+The note is **appended, not folded into the default prompt** — the
+same durability rationale as `COMPACT_TOOL_NOTE` and the
+tool-precedence nudge: the default `chatSystemPrompt` is
+user-overridable, so guidance living there would vanish whenever a
+user configures one. Appending keeps the board contract in every
+system message regardless of the prompt.
+
+The gate is **registry-driven**: `build_chat_messages` checks the tool
+specs the registry actually offers against the board-tool vocabulary
+(`BOARD_TOOL_NAMES` — goal, board-wide, and feature tools, defined in
+`tools/core/registry_names.py`) via `has_board_tool`. A registry
+without board tools — and the classifier's trimmed-history path, which
+passes no specs at all — gets nothing appended.
+
+The note's goal-brief paragraph (write the goal body as a complete
+brief, because the loop agent sees nothing but the card) is the
+chat-side mirror of the goal-authoring guidance in
+[writing-goals.md](writing-goals.md).
