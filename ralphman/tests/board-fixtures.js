@@ -132,6 +132,26 @@ function createStreamStub() {
   };
 }
 
+// The cross-view navigation seam stand-in (mirrors the deps.nav object
+// main.js provides): records show() calls, and module() hands back
+// preloaded chat-module stand-ins the test installed. The default chat
+// stand-in records open() calls; tests can replace it with a richer one
+// (e.g. one whose open() rejects) via navStub.setChatModule().
+function createNavStub(ctx) {
+  const shownViews = [];
+  const openedChats = [];
+  let chatModule = { open: (id) => { openedChats.push(id); } };
+  return {
+    shownViews,
+    openedChats,
+    setChatModule(mod) { chatModule = mod; },
+    nav: {
+      show: (view) => { shownViews.push(view); },
+      module: (name) => (name === "chat" ? chatModule : null),
+    },
+  };
+}
+
 // Boots the board module against a fresh fake DOM and fetch stub, then
 // returns the handles every board test file needs. `routes` replaces the
 // default fixture routes when provided.
@@ -213,17 +233,22 @@ function bootBoard(routes) {
   // the assembled page; its internals live in its shadow root.
   const confirmDialog = dom.querySelector("confirm-dialog");
   const streamStub = createStreamStub();
+  // The cross-view navigation seam (main.js wires the real one): the
+  // stub records show() calls and hands out chat-module stand-ins, so
+  // tests can assert the board navigated without booting the whole app.
+  const navStub = createNavStub(ctx);
   const board = ctx.createBoardModule({
     api: ctx.api, el,
     confirm: (message, options) => confirmDialog.ask(message, options),
     stream: streamStub,
+    nav: navStub.nav,
   });
   board.wire();
-  return { dom, ctx, board, confirmDialog, fetchMock, streamStub };
+  return { dom, ctx, board, confirmDialog, fetchMock, streamStub, navStub };
 }
 
 module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
   FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
-  createStreamStub, bootBoard,
+  createStreamStub, createNavStub, bootBoard,
 };

@@ -17,11 +17,19 @@
   const stream = createEventStream({ api });
 
   // Shared services only: every view module resolves its own elements
-  // (see registry.js), so there is no per-view el map here.
+  // (see registry.js), so there is no per-view el map here. `nav` is the
+  // cross-view navigation seam: show(view) switches views (the nav module
+  // is built below; the call resolves it lazily), module(name) returns an
+  // already-constructed view module so one view can drive another (e.g.
+  // the board opening a chat after an ask-agent action).
   const deps = {
     api,
     confirm: (message, options) => confirmDialog.ask(message, options),
     stream,
+    nav: {
+      show: (view) => nav.show(view),
+      module: (name) => modules[name],
+    },
   };
 
   // Construct and wire every registered view.

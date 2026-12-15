@@ -185,6 +185,41 @@ describe("main.js wiring", () => {
     expect(count("/api/runs")).toBe(runsBefore);
   });
 
+  it("provides a working cross-view nav seam through deps", async () => {
+    // The seam every view module receives through deps: show(view)
+    // drives the real nav (view switching + hash), module(name) hands
+    // back the constructed view module so one view can open another
+    // (e.g. the board opening a chat after an ask-agent action).
+    // Capture the deps main.js hands to one factory, then exercise the
+    // seam exactly as a view module would.
+    const { ctx } = boot();
+    await flush(); await flush();
+    // Re-register a probe view and re-run main.js's construction: the
+    // probe records the deps it received.
+    vm.runInContext(`
+      registerView("probe", function (deps) {
+        __exports.probeDeps = deps;
+        return { wire() {}, refresh() {} };
+      }, { viewId: "chat-view" });
+    `, ctx, { filename: "probe-view.js" });
+    const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
+    vm.runInContext(mainCode, ctx, { filename: "main.js" });
+    const deps = ctx.__exports.probeDeps;
+    expect(deps).toBeTruthy();
+    expect(typeof deps.nav.show).toBe("function");
+    // show() switches to the board view (hash + active state follow).
+    deps.nav.show("board");
+    expect(ctx.location.hash).toBe("board");
+    expect(dom.getElementById("board-view").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-view").hidden).toBeTruthy();
+    // module() returns the constructed chat module (the board would
+    // call .open(chatId) on it after an ask-agent action).
+    const chatModule = deps.nav.module("chat");
+    expect(chatModule).toBeTruthy();
+    expect(typeof chatModule.open).toBe("function");
+    expect(typeof chatModule.refresh).toBe("function");
+  });
+
   it("a new view registered at runtime appears in nav and wires correctly", async () => {
     // The regression test for "adding a view is one file": a view that
     // only calls registerView (plus a partial and a nav button in the

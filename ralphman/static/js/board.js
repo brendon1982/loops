@@ -159,10 +159,28 @@ function createBoardModule(deps) {
   // the ask-question text collector); board.js owns which card the
   // dialog shows and the navigation callback. The menus live in their
   // own module (board-action-menu.js) so the dialog modules stay lean.
+  // Navigate to the chat the ask-agent endpoint returned: close the open
+  // dialog first (so the user does not land back on the board), switch to
+  // the chat view through the nav seam main.js provides, then open the
+  // chat. Without the nav seam (e.g. a board booted in isolation) the id
+  // is only reported on the message line.
   function openChatForCard(chatId) {
-    // Navigation to the chat is its own concern (wired separately);
-    // until then the chat id is only reported on the message line.
-    setMessage("Agent chat opened: " + chatId);
+    if (state.selectedFeature) featureDialog.close();
+    if (state.selectedGoal) goalDialog.close();
+    const nav = deps.nav;
+    if (!nav) {
+      setMessage("Agent chat opened: " + chatId);
+      return;
+    }
+    nav.show("chat");
+    const chatModule = nav.module("chat");
+    if (!chatModule) {
+      setMessage("Agent chat opened: " + chatId);
+      return;
+    }
+    // open() reports its own fetch errors on the chat message line;
+    // fire-and-forget is fine here (the board's line stays clean).
+    chatModule.open(chatId);
   }
 
   const featureActionMenu = createBoardActionMenuModule({

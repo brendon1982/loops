@@ -9,7 +9,8 @@
 // so the wiring from the dialog buttons is covered too.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
-const { FEATURES, SYSTEM_STOPPED, bootBoard } = require("./board-fixtures.js");
+const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub } =
+  require("./board-fixtures.js");
 
 // Minimal stand-ins for the server's OPTION_MAPS: enough states to
 // exercise filtering without importing the whole template list.
@@ -71,12 +72,13 @@ function routes(postBody) {
 }
 
 describe("Board view: ask-agent action menu", () => {
-  let dom, ctx, board, fetchMock, streamStub;
+  let dom, ctx, board, fetchMock, streamStub, navStub;
   const postBody = { value: null };
 
   function setup() {
     postBody.value = null;
-    ({ dom, ctx, board, fetchMock, streamStub } = bootBoard(routes(postBody)));
+    ({ dom, ctx, board, fetchMock, streamStub, navStub } =
+      bootBoard(routes(postBody)));
   }
 
   // Awaiting a chain of fetch promises takes several macrotask turns in
@@ -161,7 +163,7 @@ it("a state with no options reports on the message line", async () => {
 
 // -- choosing an option --------------------------------------------------------
 
-it("clicking an option posts the ask-agent request and reports the chat", async () => {
+it("clicking an option posts the ask-agent request and navigates to the chat", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
@@ -176,11 +178,48 @@ it("clicking an option posts the ask-agent request and reports the chat", async 
   expect(JSON.parse(posts[0].options.body)).toEqual({
     card_id: "f1", card_kind: "feature", option: "decompose",
   });
-  // The menu closed and the returned chat id reached the nav callback
-  // (its placeholder reports the id on the message line).
+  // The menu closed, the feature dialog closed, and the nav seam was
+  // handed the chat view + the returned chat id (open before show would
+  // land the user back on the board).
   expect(menuPanel()).toBeNull();
+  expect(board.state.selectedFeature).toBe(null);
+  expect(navStub.shownViews).toEqual(["chat"]);
+  expect(navStub.openedChats).toEqual(["c9"]);
+});
+
+it("the goal dialog navigates to the chat the same way", async () => {
+  setup();
+  await board.refresh();
+  await board.openFeature("f1");
+  await board.openGoal("g1");
+  dom.getElementById("btn-goal-ask-agent").click();
+  await settle();
+  goalMenuPanel().querySelectorAll("button")
+    .find((b) => b.dataset.optionId === "start-work").click();
+  await settle();
+  expect(board.state.selectedGoal).toBe(null);
+  expect(navStub.shownViews).toEqual(["chat"]);
+  expect(navStub.openedChats).toEqual(["c9"]);
+});
+
+it("an ask failure shows the error on the message line and stays put", async () => {
+  // Boot without the ask-agent POST route: the fetch stub answers with
+  // 404 {error}; the menu must report it and must NOT navigate.
+  const bare = routes(postBody)
+    .filter((r) => !(r.method === "POST"));
+  ({ dom, ctx, board, fetchMock, streamStub, navStub } =
+    bootBoard(bare));
+  await board.refresh();
+  await board.openFeature("f1");
+  dom.getElementById("btn-feature-ask-agent").click();
+  await settle();
+  menuPanel().querySelectorAll("button")
+    .find((b) => b.dataset.optionId === "decompose").click();
+  await settle();
+  expect(navStub.shownViews).toEqual([]);
+  expect(navStub.openedChats).toEqual([]);
   expect(dom.getElementById("board-message").textContent)
-    .toContain("c9");
+    .toContain("Not found");
 });
 
 it("the ask-question option collects free text as question_text", async () => {
