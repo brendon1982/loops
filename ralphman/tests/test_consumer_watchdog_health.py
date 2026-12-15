@@ -38,9 +38,8 @@ _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 import paths  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PathsSnapshotMixin  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
-from ralphman import migrations  # noqa: E402
-from ralphman.migrations import board_migrations  # noqa: E402,F401
 import chat_consumer  # noqa: E402
 # Import the watchdog through the canonical package name: the liveness
 # registry lives in ``ralphman.consumer_watchdog``, and a bare import
@@ -75,7 +74,8 @@ class _FakeStore:
         return True
 
 
-class WatchdogHealthTestCase(PathsSnapshotMixin, unittest.TestCase):
+class WatchdogHealthTestCase(PathsTemplateMixin, PathsSnapshotMixin,
+                             unittest.TestCase):
     """Shared fixture: a real durable log + a recording health bus.
 
     ``PathsSnapshotMixin`` snapshots every mutable ``paths`` attribute
@@ -83,20 +83,28 @@ class WatchdogHealthTestCase(PathsSnapshotMixin, unittest.TestCase):
     reconfigures ``paths`` into the temp dir so the watchdog's
     stuck-chat sweep (``paths.get_chat_store()``) resolves a throwaway
     catalogue instead of the real ``ralphman/data/chats.db``.
+
+    ``PathsTemplateMixin`` builds one pre-migrated board template per
+    class (``setUpClass``); each test moves its per-test template copy
+    onto ``tmpdir/board.db`` instead of running the migration per test.
     """
 
     def setUp(self):
+        # Class-level template directory + per-test copy (template
+        # mixin); snapshot first so the template-backed
+        # ``paths`` swap is captured for restoration.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-watchdog-health-")
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # The template copy (already migrated) lands at ``db_path``
+        # directly, so the durable log and the ``paths`` board store
+        # share one pre-migrated file; ``journal_mode`` comes from the
+        # module-level test-only seam (see ``tools/sqlite_conn.py``).
         self.db_path = os.path.join(self.tmpdir, "board.db")
-        conn = migrations.connect(self.db_path, journal_mode="OFF")
-        try:
-            board_migrations.BOARD_SCHEMA.migrate(conn)
-        finally:
-            conn.close()
-        self.log = events_log.EventLog(self.db_path, journal_mode="OFF")
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"),
+                             board_file=self.db_path)
+        self.log = events_log.EventLog(self.db_path,
+                                       journal_mode=self.template_journal_mode)
         events_log.set_default_log(self.log)
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(self.log)
@@ -112,6 +120,9 @@ class WatchdogHealthTestCase(PathsSnapshotMixin, unittest.TestCase):
             _pkg_events_log.set_default_log(None)
         reset_watchdog_state()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Snapshot restore (PathsSnapshotMixin) and the per-test
+        # template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def _consumer(self, classify_fn=None, poll_interval=0.01):
         consumer = chat_consumer.ChatConsumer(

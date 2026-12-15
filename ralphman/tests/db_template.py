@@ -344,7 +344,8 @@ class PathsTemplateMixin:
     def tearDown(self):
         shutil.rmtree(self._board_copy_dir, ignore_errors=True)
 
-    def configure_paths(self, paths_module, root, data_dir=None):
+    def configure_paths(self, paths_module, root, data_dir=None,
+                        board_file=None):
         """``paths.configure()`` + template-backed board store swap.
 
         Runs ``paths_module.configure()`` with ``template_journal_mode``
@@ -358,17 +359,28 @@ class PathsTemplateMixin:
         opening elsewhere) keeps ``paths.BOARD_DB_FILE`` — which
         ``events_log`` and other lazily-resolved consumers read
         directly — pointing at the same migrated file.
+
+        ``board_file`` overrides the destination: modules that use the
+        board database as their durable event log (``EventLog`` opens
+        the file directly, never through ``paths``) may pass their own
+        file name inside ``root`` so the log and any lazily-built
+        ``paths`` board store stay on separate files — both pre-migrated
+        from the same template. With an override, ``paths.board_store``
+        is left untouched; the opened store is returned instead.
         """
         paths_module.configure(root=root,
                                data_dir=data_dir,
                                journal_mode=self.template_journal_mode,
                                skip_board_store=True)
-        board_path = paths_module.BOARD_DB_FILE
-        # Seed the configured file with the pre-migrated template
-        # before opening the store, so the migration run is a no-op
-        # (and the empty file is never migrated at all).
-        # ``configure()`` has already created the data directory.
+        board_path = board_file or paths_module.BOARD_DB_FILE
+        # Seed the destination with the pre-migrated template before
+        # opening the store, so the migration run is a no-op (and the
+        # empty file is never migrated at all).
+        # ``configure()`` has already created the data directory (or
+        # ``root``, which the caller's file lives inside).
         shutil.move(self._board_copy_path, board_path)
         store = BoardStore(board_path,
                            journal_mode=self.template_journal_mode)
-        paths_module.board_store = store
+        if board_file is None:
+            paths_module.board_store = store
+        return store

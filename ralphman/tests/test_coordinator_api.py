@@ -40,6 +40,7 @@ import server  # noqa: E402
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 #: ``serve_forever`` poll interval for the test HTTP server (see
 #: ``test_board_api.py`` for the reasoning).
@@ -59,7 +60,7 @@ def _request(url, method="GET", body=None):
         return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
-class CoordinatorApiTest(unittest.TestCase):
+class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # One HTTP server for the whole class (see ``test_board_api.py``
@@ -74,21 +75,29 @@ class CoordinatorApiTest(unittest.TestCase):
             kwargs={"poll_interval": TEST_POLL_INTERVAL},
             daemon=True)
         cls.thread.start()
+        # Class-level board template for the shared harness (see
+        # ``db_template.PathsTemplateMixin``); must run before any test.
+        super().setUpClass()
 
     @classmethod
     def tearDownClass(cls):
+        super().tearDownClass()
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=5)
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``); data isolation is unchanged.
-        paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"),
-                         journal_mode="OFF")
+        # ``tools/sqlite_conn.py``); data isolation is unchanged. The
+        # shared harness (db_template.PathsTemplateMixin) builds one
+        # pre-migrated board template per class; ``configure_paths()``
+        # runs ``paths.configure()`` as before and swaps in a store
+        # opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         # Point the durable event log at this test's board db
         # so publishes write durable rows into the throwaway database
         # instead of the real data/board.db.

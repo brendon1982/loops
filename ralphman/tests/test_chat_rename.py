@@ -31,22 +31,28 @@ import paths  # noqa: E402
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 # ``chat_classifier`` (the auto-rename path) publishes via the
 # dual-import pattern; set the default log on both module objects.
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
 
-class ChatRenameTest(unittest.TestCase):
+class ChatRenameTest(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
+        # Class-level board template + per-test copy (template mixin).
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
         # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
-        # close-time checkpoint.
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # close-time checkpoint. The shared harness
+        # (db_template.PathsTemplateMixin) builds one pre-migrated board
+        # template per class; ``configure_paths()`` runs
+        # ``paths.configure()`` as before and swaps in a store opened
+        # over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         # Guard: any durable publish must land in the throwaway board db,
         # never the real data/board.db (GOAL.md test-isolation rule).
         self.log = events_log.EventLog(paths.BOARD_DB_FILE)
@@ -63,6 +69,8 @@ class ChatRenameTest(unittest.TestCase):
         if paths.chat_store is not None:
             paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Per-test template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def test_rename_updates_store_and_publishes_chat_updated(self):
         store = paths.get_chat_store()

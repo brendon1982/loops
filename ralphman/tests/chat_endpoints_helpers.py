@@ -42,6 +42,7 @@ TEST_POLL_INTERVAL = 0.01
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 # ``chat_classifier.maybe_classify_chat`` (reached on turn completion)
 # publishes on the default log via the dual-import pattern: prefer the
@@ -65,7 +66,7 @@ def _request(url, method="GET", body=None):
         return exc.code, json.loads(exc.read().decode("utf-8"))
 
 
-class ChatEndpointsTest(unittest.TestCase):
+class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
     """Base class: shared HTTP server plus per-test paths/store isolation.
 
     One HTTP server for the whole class: the handler resolves the
@@ -73,6 +74,10 @@ class ChatEndpointsTest(unittest.TestCase):
     ``paths.configure()`` (fresh temp dir, fresh store) is honoured
     by the shared server. Per-test servers cost a socket bind,
     listen, serve_forever thread and blocking shutdown per test.
+
+    The board store is built from a class-level pre-migrated template
+    (``db_template.PathsTemplateMixin``); each test still gets its own
+    temp dir and store copy.
     """
 
     @classmethod
@@ -88,14 +93,21 @@ class ChatEndpointsTest(unittest.TestCase):
             kwargs={"poll_interval": TEST_POLL_INTERVAL},
             daemon=True)
         cls.thread.start()
+        # Class-level board template for the shared harness (see
+        # ``db_template.PathsTemplateMixin``); must run before any test.
+        super().setUpClass()
 
     @classmethod
     def tearDownClass(cls):
+        super().tearDownClass()
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=5)
 
     def setUp(self):
+        # Class-level template directory + per-test template copy
+        # (PathsTemplateMixin).
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_turn = chat_api.chat_engine.run_chat_turn
@@ -104,10 +116,13 @@ class ChatEndpointsTest(unittest.TestCase):
         # ``journal_mode="OFF"`` is the test-only seam (see
         # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. Data isolation is unchanged - every
-        # test still gets its own temp dir and store.
-        paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"),
-                         journal_mode="OFF")
+        # test still gets its own temp dir and store. The shared
+        # harness (db_template.PathsTemplateMixin) builds one
+        # pre-migrated board template per class; ``configure_paths()``
+        # runs ``paths.configure()`` as before and swaps in a store
+        # opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         # Reset the module-global turn manager's stop-flag seam
         # so the lazy default resolves THIS test's freshly configured
         # chat store (a previous test's tearDown may have left the seam
@@ -141,6 +156,8 @@ class ChatEndpointsTest(unittest.TestCase):
         # store). No stop flag leaks across tests either way.
         chat_api.turn_manager_module.manager._stop_store = None
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Per-test template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def _fake_turn(self, reply="fake reply"):
         """Replace run_chat_turn with a fake that stores a canned reply."""
