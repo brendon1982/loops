@@ -62,9 +62,10 @@
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
 
-/* Events screen rows: one compact summary line per row plus a
-   click-toggled <pre> payload detail. The consumer cursors line sits
-   under the queue panel header. */
+/* Events screen rows: card-styled items matching the logs view's
+   .event-list cards (border, radius, hover background), with a
+   click-toggled <pre> payload detail capped at a scrollable height.
+   The consumer cursors line sits under the queue panel header. */
 .events-cursors {
   color: var(--muted);
   font-size: 0.75rem;
@@ -75,7 +76,16 @@
 .events-row {
   display: block;
   cursor: pointer;
+  background: var(--hover-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 0.5rem;
 }
+
+/* The shared .item-list li:hover (#262b34) matches the card background,
+   so a higher-specificity hover would leave the cards with no hover
+   response; a slightly brighter scoped rule keeps one. */
+.item-list .events-row:hover { background: #2f3641; }
 
 .events-row-summary {
   display: flex;
@@ -94,12 +104,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Dead-letter rows are failures: a coloured left border makes them
+   scannable, mirroring runs.css's .event-error treatment. */
+#events-dead-letter-list .events-row {
+  border-left: 3px solid var(--danger);
+}
+
 .events-row-detail {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 0.75rem;
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 /* Health screen rows: a three-region vertical stack — a heading row
