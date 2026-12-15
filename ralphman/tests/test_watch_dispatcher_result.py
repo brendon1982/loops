@@ -82,6 +82,51 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
+    def test_feature_result_names_the_flag_trigger_when_running(self):
+        # The flag-aware predicate: the needs-attention flag fires an
+        # 'attention'/'any' watch while the status is still 'running',
+        # so the notification names the failed-goal trigger.
+        chat_id = self.make_chat()
+        feature = self.make_feature(title="Alpha", status="running")
+        self.park_subscription(chat_id, feature["id"])
+        self.store.update_feature(feature["id"], needs_attention=1)
+        # 'attention' condition: the flag satisfies it (status stays
+        # 'running'); fired through the direct evaluation seam.
+        with self.store._board() as conn:  # noqa: SLF001
+            conn.execute(
+                "UPDATE watch_subscriptions SET condition = 'attention'")
+        self.assertEqual(self.dispatcher.evaluate_feature(feature["id"]), 1)
+        result = self.last_result(chat_id)
+        self.assertIn("Watch fired: feature %s" % feature["id"], result)
+        self.assertIn("Status: running", result)
+        self.assertIn("Needs attention: yes", result)
+        # The trigger line names the failed-goal cause — not just the
+        # flag — while the feature is still running.
+        self.assertIn("Trigger: a goal of this feature failed", result)
+        self.assertIn("while the feature is still 'running'", result)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+
+    def test_feature_result_has_no_trigger_line_on_status_fires(self):
+        # No regression: a fire caused by the status itself (here the
+        # feature reaches 'attention' with the flag set) renders no
+        # trigger line — only the flag-triggered running case does.
+        chat_id = self.make_chat()
+        feature = self.make_feature(title="Alpha", status="running")
+        sub_id = self.subscribe(chat_id, "feature", feature["id"],
+                                "attention")
+        self.park_watch_call(chat_id, sub_id, "feature", feature["id"],
+                             "attention")
+        self.store.update_feature(feature["id"], status="attention",
+                                  needs_attention=1)
+        self.assertEqual(self.dispatcher.evaluate_feature(feature["id"]), 1)
+        result = self.last_result(chat_id)
+        self.assertIn("Status: attention", result)
+        self.assertIn("Needs attention: yes", result)
+        self.assertNotIn("Trigger:", result)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+
     def test_feature_result_history_is_bounded(self):
         # Scenario 2: only the last HISTORY_ROWS history rows render.
         chat_id = self.make_chat()

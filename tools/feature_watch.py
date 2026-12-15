@@ -66,14 +66,15 @@ TOOL_SPEC_WATCH = {
         "description": (
             "Register a watch on one feature and return immediately; "
             "you will be notified when the feature's condition is met. "
-            "'until' selects the condition: 'complete', 'attention' "
-            "(includes failed pipelines), or 'any' (default; the "
-            "feature leaves 'running' for any terminal-ish status, so "
-            "one watch catches both success and failure). The "
-            "notification arrives later as an injected result — the "
-            "watch survives restarts and never blocks. If the feature "
-            "is deleted before the condition is met, the watch "
-            "expires silently."
+            "'until' selects the condition: 'complete' (status-only), "
+            "'attention' (the feature reaches 'attention' OR a goal "
+            "failed — its needs-attention flag is set), or 'any' "
+            "(default; the feature leaves 'running' for any "
+            "terminal-ish status, or a goal fails — one watch catches "
+            "both success and failure). The notification arrives "
+            "later as an injected result — the watch survives "
+            "restarts and never blocks. If the feature is deleted "
+            "before the condition is met, the watch expires silently."
         ),
         "parameters": {
             "type": "object",
@@ -87,7 +88,8 @@ TOOL_SPEC_WATCH = {
                     "enum": ["complete", "attention", "any"],
                     "description": (
                         "The condition to watch for (default 'any': "
-                        "the feature leaves 'running')."
+                        "the feature leaves 'running' or a goal "
+                        "fails)."
                     ),
                 },
             },

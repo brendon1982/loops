@@ -99,6 +99,34 @@ How work moves through the board, based on `ralphman/scheduler.py`,
   `failed` and stale `reviewing` features to `attention`; the durable
   queue is at-least-once with per-consumer cursors.
 
+## Feature watches and the needs-attention flag
+
+A feature watch is register-and-return: the chat parks its turn on the
+watch call, and the dispatcher delivers the notification later as an
+injected tool result. Two design points keep failure notification
+reliable:
+
+* **Flag-aware conditions.** A failed goal sets the feature's
+  `needs_attention` flag while the feature's status stays `running`, so
+  a status-only predicate would never fire. The dispatcher's predicate
+  therefore treats the flag as an attention-ish trigger: the
+  `attention` and `left_running` (`any`) conditions fire on a terminal-ish
+  status move *or* the flag; `complete` remains a pure status
+  condition — a flagged feature is not complete. The delivered
+  notification carries a trigger line naming the failed-goal cause
+  when the flag (not a status move) fired the watch.
+* **Eager routing of failed cards.** The dispatcher's event hook
+  evaluates the parent feature as soon as a card lands in `failed`, so
+  a watch fires at the failure moment instead of waiting for the
+  periodic sweep (the sweep remains the backstop for manual DB moves).
+  Idempotent fire keeps the eager path and the sweep from double-firing.
+
+The evaluation is **accepted best-effort**: the flag may clear before
+the dispatcher evaluates (e.g. the user resolves the failed card
+first), in which case the subscription simply never fires — there is
+no compensation. The user can always cancel a pending watch via the
+UI.
+
 ## Board guidance in chat
 
 A chat that gets board tools also gets a short usage note in every

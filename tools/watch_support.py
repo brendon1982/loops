@@ -32,13 +32,19 @@ against the board state):
 
 ``feature`` (target: a row in ``features``):
 
+A goal failure sets the feature's ``needs_attention`` flag atomically
+with the card move but leaves ``status`` ``'running'``, so the
+attention-ish conditions also fire on the flag; ``complete`` is a pure
+status condition (a flagged feature is not complete).
+
 * ``complete``     — fires when the feature's ``status`` becomes
-  ``'complete'``;
+  ``'complete'`` (status-only; the flag never satisfies it);
 * ``attention``    — fires when the feature's ``status`` becomes
-  ``'attention'``;
+  ``'attention'`` or its ``needs_attention`` flag is set (a goal
+  failed);
 * ``left_running`` — fires when the feature leaves ``'running'``
   (any terminal-ish move: ``complete``, ``attention``, or back to
-  ``draft``/``reviewing``).
+  ``draft``/``reviewing``) or the flag is set.
 
 The module is store-agnostic: it only needs a ``BoardStore``-shaped
 object exposing ``_board()`` (the connection context manager),

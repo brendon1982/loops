@@ -21,6 +21,12 @@ from shared.clock import RealClock
 
 from ._common import HISTORY_ROWS, turn_manager_module
 
+#: The statuses a feature moves out of ``running`` for (the
+#: ``left_running`` terminal-ish set; mirrors the dispatcher's
+#: predicate). A fire with a status outside this set plus the
+#: needs-attention flag was triggered by the flag.
+_TERMINALISH_STATUSES = ("complete", "attention", "draft", "reviewing")
+
 try:
     from ralphman.chat_engine.context import _dangling_watch_calls
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -435,6 +441,11 @@ class DeliveryMixin:
             lines.append("Status: %s" % target["status"])
             if target.get("needs_attention"):
                 lines.append("Needs attention: yes")
+                if target["status"] not in _TERMINALISH_STATUSES:
+                    lines.append(
+                        "Trigger: a goal of this feature failed "
+                        "(needs-attention flag set) while the "
+                        "feature is still '%s'." % target["status"])
             self._append_time_line(lines, "Created", target.get("created"))
             self._append_time_line(lines, "Updated", target.get("updated"))
             history = self._safe_history("feature", sub["target_id"])
