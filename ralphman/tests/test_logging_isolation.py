@@ -19,6 +19,19 @@ Covers:
   file handler pointing at the production log.
 
 Run with:  python -m unittest ralphman.tests.test_logging_isolation -v
+
+DB-template classification (per test):
+* ``ProductionLogUntouchedTest`` — ``configure()`` is incidental setup
+  (the subject is that the production log stays untouched), so it runs
+  on ``PathsTemplateMixin`` (the existing ``journal_mode="OFF"`` seam
+  is the mixin default).
+* ``ProductionLogUntouchedTest.test_unconfigured_logging_...``,
+  ``LastResortVisibilityTest`` — no ``configure()`` at all; nothing to
+  template (no databases built).
+* ``ServerMainIsolationTest`` — the ``configure()`` happens *inside*
+  ``server.main()``, which the test drives with real argv; the subject
+  is precisely where main()'s own configure() lands its handlers, so
+  the template seam cannot be injected there. Kept un-templated.
 """
 
 import io
@@ -39,6 +52,8 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import logging_setup  # noqa: E402
 import paths  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import PathsTemplateMixin  # noqa: E402
 
 #: The production log path, captured at import time before any test
 #: reconfigures ``paths``. This is the file the isolation protects.
@@ -50,6 +65,11 @@ class _LoggingStateMixin:
     ``threading.excepthook`` so no test leaks state into another."""
 
     def setUp(self):
+        # ``PathsTemplateMixin`` sits earlier in the MRO of the
+        # converting subclass and creates the per-test board copy that
+        # its ``configure_paths()`` call needs; the other classes here
+        # never call ``configure_paths()`` and never touch the copy.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
         saved = {name: getattr(paths, name) for name in
@@ -83,8 +103,14 @@ class _LoggingStateMixin:
         self.addCleanup(restore)
 
 
-class ProductionLogUntouchedTest(_LoggingStateMixin, unittest.TestCase):
-    """Deliberate-crash-style records must not reach the production log."""
+class ProductionLogUntouchedTest(_LoggingStateMixin,
+                                 PathsTemplateMixin, unittest.TestCase):
+    """Deliberate-crash-style records must not reach the production log.
+
+    ``configure()`` is incidental setup here (the subject is the log
+    isolation), so the first test runs on the template harness; the
+    second test never configures at all.
+    """
 
     def test_error_record_does_not_touch_production_log(self):
         # Snapshot the production log before the test runs.
@@ -95,9 +121,8 @@ class ProductionLogUntouchedTest(_LoggingStateMixin, unittest.TestCase):
         # Redirect logging into a temp data dir (the isolation mechanism):
         # even if a test configures logging, the file handler lands in
         # the throwaway dir, never the production one.
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         logging_setup.reset_logging()
         logging_setup.setup_logging()
         # A deliberate crash injection, exactly like the ones in

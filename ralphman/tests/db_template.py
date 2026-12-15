@@ -345,8 +345,12 @@ class PathsTemplateMixin:
         shutil.rmtree(self._board_copy_dir, ignore_errors=True)
 
     def configure_paths(self, paths_module, root, data_dir=None,
-                        board_file=None):
+                        board_file=None, instance=None):
         """``paths.configure()`` + template-backed board store swap.
+
+        ``instance`` is forwarded to ``configure()`` for the tests that
+        exercise the multi-instance parameterization; note the per-test
+        template copy supports a single ``configure()`` call per test.
 
         Runs ``paths_module.configure()`` with ``template_journal_mode``
         (the same seam the module passed before) and the test-only
@@ -370,6 +374,7 @@ class PathsTemplateMixin:
         """
         paths_module.configure(root=root,
                                data_dir=data_dir,
+                               instance=instance,
                                journal_mode=self.template_journal_mode,
                                skip_board_store=True)
         board_path = board_file or paths_module.BOARD_DB_FILE

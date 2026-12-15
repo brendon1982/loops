@@ -26,6 +26,17 @@ modules' writes.
 Run with:  python -m unittest ralphman.tests.test_paths_snapshot -v
 """
 
+# Template-harness classification (see db_template.py):
+# This module is left un-templated. Its subject is ``paths.configure()``
+# itself: the snapshot helper tests assert that ``PATH_ATTRS`` covers
+# every attribute configure() mutates and that ``restore_paths`` puts
+# them back, and the sandbox test asserts that a bare ``configure()``
+# with a monkeypatched ``APP_DIR`` resolves its defaults inside the
+# temp dir rather than touching the real databases. The coverage tests
+# never configure at all. Converting any of these scenarios to
+# ``PathsTemplateMixin`` would run the template instead of the very
+# mutation semantics under test, so no test here can be templated.
+
 import os
 import shutil
 import sys

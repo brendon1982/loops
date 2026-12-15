@@ -7,12 +7,29 @@ settings endpoint's per-instance settings file.
 Split out of the former ``test_server.py``. The shared harness lives in
 ``server_helpers.py``.
 
+DB-template classification (per test):
+* ``SettingsEndpointTemplateTest`` — ``configure()`` is incidental setup
+  for the settings endpoint (the subject is save/get round-tripping);
+  converted to ``PathsTemplateMixin``. ``template_journal_mode = None``
+  keeps the no-seam (WAL) behaviour the module has always had.
+* ``SettingsEndpointTest.test_instances_keep_separate_settings`` — the
+  repeated ``configure()`` sequence with different instances *is* the
+  subject; left un-templated.
+* ``ChatStoreShutdownTemplateTest`` — ``configure()`` is incidental setup
+  for the shutdown path; converted (WAL default kept, as above).
+* ``ChatStoreShutdownTest`` — the reconfigure-closes-the-first-store
+  test asserts on ``configure()``'s own store lifecycle (the second
+  ``configure()`` is the subject); un-templated.
+* ``ShutdownHandlersTest`` — builds no databases at all (signal handlers,
+  atexit, a live HTTP server); nothing to template.
+
 Run with:  python -m unittest ralphman.tests.test_server_shutdown -v
 """
 
 import atexit
 import os
 import shutil
+import sys
 import signal
 import tempfile
 import threading
@@ -28,9 +45,63 @@ from server_helpers import (  # noqa: F401
     server,
 )
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import PathsTemplateMixin  # noqa: E402
+
+
+class SettingsEndpointTemplateTest(PathsTemplateMixin, unittest.TestCase):
+    """get_settings()/save_settings() round-trips (configure incidental).
+
+    The board store comes from a template copy; the shutdown-free
+    settings path exercises the same ``paths`` wiring otherwise. The
+    module has always configured without the journal seam, so keep the
+    production WAL default here.
+    """
+
+    template_journal_mode = None
+
+    def setUp(self):
+        super().setUp()
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+
+    def tearDown(self):
+        for name, value in self._orig.items():
+            setattr(paths, name, value)
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_save_then_get_uses_instance_file(self):
+        data_dir = os.path.join(self.tmpdir, "data")
+        path = os.path.join(data_dir, "settings-beta.json")
+        self.configure_paths(paths, root=self.tmpdir, data_dir=data_dir,
+                             instance="beta")
+        saved = server.save_settings({"maxSteps": 11})
+        self.assertEqual(saved["maxSteps"], 11)
+        self.assertTrue(os.path.isfile(path))
+        self.assertEqual(server.get_settings()["maxSteps"], 11)
+
+    def test_review_pipeline_roundtrips_through_the_server(self):
+        data_dir = os.path.join(self.tmpdir, "data")
+        self.configure_paths(paths, root=self.tmpdir, data_dir=data_dir)
+        pipeline = [{"name": "code", "systemPrompt": "be terse"}]
+        saved = server.save_settings({"reviewPipeline": pipeline,
+                                      "maxPipelineRounds": 2})
+        # Validation normalises steps (adds the empty default model).
+        self.assertEqual(saved["reviewPipeline"], [
+            {"name": "code", "systemPrompt": "be terse", "model": ""}])
+        self.assertEqual(saved["maxPipelineRounds"], 2)
+        self.assertEqual(server.get_settings()["reviewPipeline"],
+                         saved["reviewPipeline"])
+        self.assertEqual(server.get_settings()["maxPipelineRounds"], 2)
+
 
 class SettingsEndpointTest(unittest.TestCase):
-    """get_settings()/save_settings() must use the instance settings file."""
+    """The repeated-configure() instance sequence is the subject here.
+
+    ``configure()`` runs for real, twice per test, with different
+    instances: un-templated by design (reconfiguration behaviour, not
+    incidental setup).
+    """
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
@@ -38,19 +109,12 @@ class SettingsEndpointTest(unittest.TestCase):
 
     def tearDown(self):
         for name, value in self._orig.items():
-            setattr(server, name, value)
+            setattr(paths, name, value)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_save_then_get_uses_instance_file(self):
-        data_dir = os.path.join(self.tmpdir, "data")
-        path = os.path.join(data_dir, "settings-beta.json")
-        paths.configure(root=self.tmpdir, instance="beta", data_dir=data_dir)
-        saved = server.save_settings({"maxSteps": 11})
-        self.assertEqual(saved["maxSteps"], 11)
-        self.assertTrue(os.path.isfile(path))
-        self.assertEqual(server.get_settings()["maxSteps"], 11)
-
     def test_instances_keep_separate_settings(self):
+        # The module has always configured without the journal seam
+        # (production WAL default); keep it that way.
         data_dir = os.path.join(self.tmpdir, "data")
         alpha_path = os.path.join(data_dir, "settings-alpha.json")
         beta_path = os.path.join(data_dir, "settings-beta.json")
@@ -65,25 +129,20 @@ class SettingsEndpointTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(alpha_path))
         self.assertTrue(os.path.isfile(beta_path))
 
-    def test_review_pipeline_roundtrips_through_the_server(self):
-        data_dir = os.path.join(self.tmpdir, "data")
-        paths.configure(root=self.tmpdir, data_dir=data_dir)
-        pipeline = [{"name": "code", "systemPrompt": "be terse"}]
-        saved = server.save_settings({"reviewPipeline": pipeline,
-                                      "maxPipelineRounds": 2})
-        # Validation normalises steps (adds the empty default model).
-        self.assertEqual(saved["reviewPipeline"], [
-            {"name": "code", "systemPrompt": "be terse", "model": ""}])
-        self.assertEqual(saved["maxPipelineRounds"], 2)
-        self.assertEqual(server.get_settings()["reviewPipeline"],
-                         saved["reviewPipeline"])
-        self.assertEqual(server.get_settings()["maxPipelineRounds"], 2)
 
+class ChatStoreShutdownTemplateTest(PathsTemplateMixin, unittest.TestCase):
+    """shutdown_all() must close the cached per-chat connections.
 
-class ChatStoreShutdownTest(unittest.TestCase):
-    """shutdown_all() and configure() must close cached SQLite connections."""
+    ``configure()`` is incidental setup for the shutdown path; the
+    board store comes from a template copy and the chat store still
+    goes through the real configure() lifecycle. WAL default kept
+    (this module has always configured without the journal seam).
+    """
+
+    template_journal_mode = None
 
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_shutdown_done = processes._shutdown_done
@@ -92,13 +151,17 @@ class ChatStoreShutdownTest(unittest.TestCase):
     def tearDown(self):
         for name, value in self._orig.items():
             setattr(paths, name, value)
+        # shutdown_all() closed the chat store; null the snapshot so a
+        # later configure() cannot close an already-closed store.
+        paths.chat_store = None
         processes._shutdown_done = self._orig_shutdown_done
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        super().tearDown()
 
     def _make_store_with_open_connection(self):
-        """Configure a store, create a chat and cache its connection."""
-        paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
+        """Configure via the template, create a chat, cache its conn."""
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         store = paths.chat_store
         chat = store.create_chat("shutdown test")
         store.add_message(chat["id"], "user", "hello")
@@ -121,6 +184,37 @@ class ChatStoreShutdownTest(unittest.TestCase):
         processes.shutdown_all()
         self.assertEqual(store._chat_connections, {})
         processes.shutdown_all()  # must not raise
+
+
+class ChatStoreShutdownTest(unittest.TestCase):
+    """configure() must close the first store's cached connections.
+
+    The reconfigure-closes-the-store behaviour *is* the subject, so
+    configure() runs for real, un-templated.
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
+        self._orig_shutdown_done = processes._shutdown_done
+        processes._shutdown_done = False
+
+    def tearDown(self):
+        for name, value in self._orig.items():
+            setattr(paths, name, value)
+        processes._shutdown_done = self._orig_shutdown_done
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _make_store_with_open_connection(self):
+        """Configure a store, create a chat and cache its connection."""
+        # No journal seam, matching the module's existing call.
+        paths.configure(root=self.tmpdir,
+                         data_dir=os.path.join(self.tmpdir, "data"))
+        store = paths.chat_store
+        chat = store.create_chat("shutdown test")
+        store.add_message(chat["id"], "user", "hello")
+        self.assertIn(chat["id"], store._chat_connections)
+        return store, chat["id"]
 
     def test_configure_twice_closes_first_store_connections(self):
         first_store, chat_id = self._make_store_with_open_connection()

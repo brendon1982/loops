@@ -9,6 +9,17 @@ Split out of the former ``test_server.py``. The shared harness lives in
 Run with:  python -m unittest ralphman.tests.test_server_configure -v
 """
 
+# Template-harness classification (see db_template.py):
+# Every test in this module is left un-templated because
+# ``paths.configure()`` is the subject under test, not incidental
+# setup. The scenarios here assert on configure() semantics directly:
+# production defaults, instance-suffix derivation, store rebuilding on
+# reconfigure, thread shutdown, journal-mode forwarding, and the
+# sandboxed APP_DIR fix. Running configure() through the
+# ``PathsTemplateMixin`` would replace exactly the behaviour these
+# tests verify, so converting any of them would weaken or gut the
+# coverage. Do not template this module.
+
 import logging
 import os
 import shutil

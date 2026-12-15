@@ -10,6 +10,16 @@ Covers:
 * a cancelled turn's already-persisted messages are intact after shutdown.
 
 Run with:  python -m unittest ralphman.tests.test_shutdown_drain -v
+
+DB-template classification: in every test here ``paths.configure()`` is
+incidental setup (the subject is the shutdown/drain race, not the
+configure() path resolution), so the module runs on the
+``PathsTemplateMixin`` harness. The ``journal_mode="OFF"`` test seam is
+kept exactly as before (the mixin default); the board store the durable
+event log and the turn workers touch still comes from the real
+configure() lifecycle — only the board *file* is seeded from a
+pre-migrated template copy, so the shutdown path exercises the same
+store lifecycle on the same file ``paths.BOARD_DB_FILE`` points at.
 """
 
 import os
@@ -31,6 +41,7 @@ import paths  # noqa: E402
 import processes  # noqa: E402
 import turns  # noqa: E402
 from chats import ChatNotFoundError, ChatStore, ChatStoreClosedError  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 SETTINGS = {
     "model": "test-model",
@@ -49,17 +60,23 @@ from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
 
-class ShutdownDrainTest(unittest.TestCase):
+class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):
+    # The module has always configured with journal_mode="OFF" (the
+    # test-only seam); the mixin default is the same value, so the
+    # template and every store keep the existing journal behaviour.
+
     def setUp(self):
+        # Template harness: per-test board copy that configure_paths()
+        # seeds into the configured data dir.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_shutdown_done = processes._shutdown_done
         self._orig_shutdown_event = turns.shutdown_event.is_set()
         processes._shutdown_done = False
         turns.shutdown_event.clear()
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         # send_chat_message reads the loop settings; point them at the temp
         # data dir so no real settings file is touched.
         paths.settings_store = paths.get_settings_store()
@@ -87,6 +104,7 @@ class ShutdownDrainTest(unittest.TestCase):
         if self._orig_shutdown_event:
             turns.shutdown_event.set()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        super().tearDown()
 
     # -- the store guard ----------------------------------------------------
 

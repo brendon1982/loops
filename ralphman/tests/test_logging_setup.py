@@ -7,6 +7,13 @@ Covers:
 * WARNING+ records also reach stderr.
 
 Run with:  python -m unittest ralphman.tests.test_logging_setup -v
+
+DB-template classification: in every test here, ``paths.configure()`` is
+incidental setup (the subject is log-file location and handler
+behaviour, never the configure() path resolution), so the module runs on
+the ``PathsTemplateMixin`` harness with the module's existing
+``journal_mode="OFF"`` seam. ``template_journal_mode`` stays at the
+mixin default ("OFF") — the same value configure() received before.
 """
 
 import io
@@ -26,10 +33,18 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import logging_setup  # noqa: E402
 import paths  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from db_template import PathsTemplateMixin  # noqa: E402
 
 
-class SetupLoggingTest(unittest.TestCase):
+class SetupLoggingTest(PathsTemplateMixin, unittest.TestCase):
+    # ``journal_mode="OFF"`` seam preserved: the mixin default is "OFF",
+    # exactly what configure() received before.
+
     def setUp(self):
+        # Template harness: creates the per-test board copy that
+        # ``configure_paths()`` seeds into the configured data dir.
+        super().setUp()
         # Fresh temp data dir per test; restore the real paths and the
         # root logger afterwards so no test leaks state into another.
         self.tmpdir = tempfile.mkdtemp()
@@ -62,9 +77,8 @@ class SetupLoggingTest(unittest.TestCase):
             logging_setup._configured = saved_flag
         self.addCleanup(restore)
 
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         logging_setup.reset_logging()
 
     def test_setup_writes_record_to_server_log(self):
