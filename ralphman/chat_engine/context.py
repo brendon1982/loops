@@ -23,6 +23,7 @@ if _WORKSPACE_ROOT not in sys.path:
 
 from shared.prompt_files import guidance_sections  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
+from tools.core.registry_names import has_board_tool  # noqa: E402
 from tools.nudge import tool_precedence_nudge  # noqa: E402
 
 # Single source of the default chat system prompt: ``defaults.py`` owns
@@ -47,6 +48,55 @@ COMPACT_TOOL_NOTE = (
     "asks to compact the conversation, or when a context-pressure "
     "nudge arrives, call it with a short summary. It drops all prior "
     "tool results and replaces them with your summary."
+)
+
+#: The board-usage guidance for the chat turn. This text is appended
+#: to the system prompt (like :data:`COMPACT_TOOL_NOTE`) instead of
+#: living in the default ``chatSystemPrompt``: the board tools are
+#: always registered for the chat, but the default prompt is
+#: user-overridable, so guidance folded into it would vanish whenever
+#: a user configures ``chatSystemPrompt``. Appending keeps the board
+#: contract in every system message regardless of the prompt.
+#: :func:`build_chat_messages` appends it only when the offered tool
+#: specs include a board tool; registries without board tools (and
+#: the classifier's trimmed-history path) get nothing appended.
+BOARD_GUIDANCE_NOTE = (
+    "The shared task board organizes work as features and their child "
+    "goals (cards). A goal moves through columns: backlog -> todo -> "
+    "wip -> done/failed. You never move goals to wip or done yourself "
+    "- the scheduler picks todo cards automatically and records the "
+    "outcome. goal_stop is the manual lever: it cancels a running "
+    "goal's loop. goal_update only works on backlog cards; goal_move "
+    "out of a column the scheduler owns is refused.\n\n"
+    "Every goal belongs to a feature (feature_id is required on "
+    "goal_create). Features track the bigger lifecycle: draft -> "
+    "running -> reviewing -> complete, with attention for trouble. "
+    "When composing a feature, create it in draft with its goals in "
+    "backlog (the scheduler only picks up todo cards), then flip the "
+    "feature to running and the finished goals to todo once the "
+    "composition is complete. When a feature's goals are all done, an "
+    "automatic review pipeline runs; its proposals become new todo "
+    "goals under the same feature, looping until a round comes back "
+    "clean. feature_pipeline and pipeline_events let you watch that; "
+    "feature_rerun_pipeline unsticks a stranded review.\n\n"
+    "Ordering between goals lives in links (depends_on/blocks), not "
+    "prose: the scheduler skips a card until its depends_on links are "
+    "done. Use goal_comment to steer the loop: comments you add are "
+    "sent to the loop by default and reach the goal's next iteration, "
+    "never the running one. board_search is the FTS entry point for "
+    "finding cards, board_query for SQL-level inspection, board_stats "
+    "for aggregates.\n\n"
+    "Registering a goal_watch or feature_watch parks the turn: the "
+    "call is executed, but no tool result is returned in it and the "
+    "turn ends there - do not expect to continue after a watch call. "
+    "When the watch condition fires, the dispatcher appends the "
+    "result against that same call and starts a new turn; respond to "
+    "the notification then. Never poll a watched condition - the "
+    "watch is the mechanism. When you create or refine goals for work "
+    "the scheduler should pick up, write the goal body as a complete "
+    "brief: a verifiable objective, the concrete files/state involved, "
+    "scope boundaries, and how completion is proven. The loop agent "
+    "sees nothing but the card."
 )
 
 #: The context-pressure nudge (goal F4). Injected as a user-style message
@@ -212,7 +262,10 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     from them and appended after the compact-tool note (same append
     pattern), so it rides on every system message even when
     ``chatSystemPrompt`` is user-configured. Callers that do not pass
-    it (the classifier's trimmed-history path) get no nudge.
+    it (the classifier's trimmed-history path) get no nudge. When the
+    specs include a board tool, :data:`BOARD_GUIDANCE_NOTE` is also
+    appended here (between the nudge and the guidance section); the
+    same caller rules apply - no specs, no board note.
 
     ``compactions`` (goal F1) is the optional list of recorded compactions
     (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turned the
@@ -266,6 +319,12 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             list(tool_specs), supported_languages_text())
         if nudge:
             system = system + "\n\n" + nudge
+        # The board-usage guidance rides along only when the offered
+        # tool set actually includes a board tool (same append
+        # pattern). The board tools are chat-registry-only today;
+        # registries without them and the classifier path get none.
+        if has_board_tool(tool_specs):
+            system = system + "\n\n" + BOARD_GUIDANCE_NOTE
     # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.
