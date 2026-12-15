@@ -15,7 +15,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -53,6 +52,7 @@ _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 import events_log as _top_events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
+from waiting import poll_until  # noqa: E402
 from coordinator import (  # noqa: E402
     GOAL_TEXT_TEMPLATE,
     PIPELINE_INTERRUPTED_EVENT,
@@ -206,12 +206,7 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
                                       feature_id=feature_id)
 
     def wait_for(self, predicate, timeout: float = 5.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
+        return poll_until(predicate, timeout)
 
     def start_coordinator(self):
         self.coordinator.start()

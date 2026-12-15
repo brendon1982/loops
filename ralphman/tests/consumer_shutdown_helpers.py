@@ -36,7 +36,6 @@ from __future__ import annotations
 import os
 import sys
 import threading
-import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -77,6 +76,7 @@ chat_consumer_events_log = chat_consumer.events_log  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
+from waiting import wait_until  # noqa: E402
 from coordinator import Coordinator  # noqa: E402
 from pipeline_consumer import PipelineConsumer  # noqa: E402
 
@@ -85,14 +85,7 @@ from pipeline_consumer import PipelineConsumer  # noqa: E402
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 
 
-def _wait_until(predicate, timeout=5.0, interval=0.01):
-    """Poll ``predicate`` until True or the timeout expires."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if predicate():
-            return True
-        time.sleep(interval)
-    return predicate()
+from waiting import wait_until as _wait_until  # noqa: E402
 
 
 class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):

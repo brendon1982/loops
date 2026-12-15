@@ -27,6 +27,7 @@ import events as event_bus_module  # noqa: E402
 import events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
+from waiting import poll_until  # noqa: E402
 
 
 class FakeResult:
@@ -147,12 +148,7 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
         return events
 
     def wait_for(self, predicate, timeout: float = 5.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
+        return poll_until(predicate, timeout)
 
     def _wait_idle(self, scheduler, cycles: int = 5,
                    timeout: float = 5.0) -> bool:
@@ -174,9 +170,5 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
                 return real_wait(t)
 
             scheduler._stop_event.wait = counting_wait
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if scheduler._test_idle_count >= cycles:
-                return True
-            time.sleep(0.01)
-        return False
+        return poll_until(
+            lambda: scheduler._test_idle_count >= cycles, timeout)

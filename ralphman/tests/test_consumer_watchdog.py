@@ -48,6 +48,7 @@ import paths  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PathsSnapshotMixin  # noqa: E402
 from db_template import PathsTemplateMixin  # noqa: E402
+from waiting import wait_until as _wait_until  # noqa: E402
 
 import chat_consumer  # noqa: E402
 # Import the watchdog through the canonical package name: the liveness
@@ -65,14 +66,6 @@ from ralphman.consumer_watchdog import (  # noqa: E402
 )
 from events_log.contract import make_chat_classify  # noqa: E402
 
-
-def _wait_until(predicate, timeout=5.0, interval=0.01):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if predicate():
-            return True
-        time.sleep(interval)
-    return predicate()
 
 
 class _FakeStore:

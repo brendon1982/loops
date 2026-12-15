@@ -19,7 +19,6 @@ import json
 import os
 import sys
 import threading
-import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -36,6 +35,7 @@ import events_log  # noqa: E402
 import turns as turn_manager_module  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
+from waiting import poll_until  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools import watch_support  # noqa: E402
@@ -147,12 +147,7 @@ class WatchDispatcherFixtureMixin(BoardTemplateMixin):
         return dict(row)
 
     def wait_for(self, predicate, timeout: float = 5.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.01)
-        return False
+        return poll_until(predicate, timeout)
 
     def wait_for_turn_end(self, chat_id, timeout: float = 5.0) -> bool:
         return self.wait_for(
