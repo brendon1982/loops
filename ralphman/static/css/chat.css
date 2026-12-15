@@ -470,3 +470,47 @@
 
 .chat-context-meter.warn { color: var(--warn); }
 .chat-context-meter.danger { color: var(--danger); }
+
+/* -- queue strip (messages sent while a turn runs) ---------------------- */
+
+/* The strip: rows of queued messages between the transcript and the
+   attachment tray. Hidden while the queue is empty (the hidden
+   attribute rule keeps it out of the layout) — same pattern as the
+   watch-pending banner and the attachment tray. */
+.chat-queue-strip {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+}
+
+.chat-queue-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* One row: the (truncated) message text and a remove (×) button. */
+.chat-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.chat-queue-delete {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 0.9rem;
+  line-height: 1;
+}

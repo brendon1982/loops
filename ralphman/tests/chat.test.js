@@ -524,6 +524,154 @@ describe("Chat view", () => {
     expect(line.hidden).toBeTruthy();
   });
 
+  // -- Queue strip: messages queued while a turn runs ---------------------
+  // A send while a turn is running enqueues on the server (the same
+  // POST /messages route): the composer clears and the strip (rendered
+  // from the record's `queued` list / re-fetched on events) shows the
+  // queued message with a delete button. The strip hides when empty.
+
+  function queueRows() {
+    return dom.getElementById("chat-queue-rows").children;
+  }
+
+  function openC1WithQueue(queued, extraRoutes) {
+    return setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1",
+        body: { ...CHAT_C1, queued } },
+    ].concat(extraRoutes || []));
+  }
+
+  it("opens a chat with a non-empty queue showing the strip rows", async () => {
+    openC1WithQueue([
+      { id: 1, text: "first queued", created: 1 },
+      { id: 2, text: "second queued", created: 2 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const strip = dom.getElementById("chat-queue-strip");
+    expect(strip.hidden).toBeFalsy();
+    const rows = queueRows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("first queued");
+    expect(rows[1].textContent).toContain("second queued");
+    // Each row carries a delete button tagged with the message id.
+    const del = rows[0].find((c) => c.hasClass("chat-queue-delete"));
+    expect(del).toBeTruthy();
+    expect(del.dataset.messageId).toBe("1");
+  });
+
+  it("hides the queue strip when the queue is empty", async () => {
+    openC1WithQueue([]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    expect(queueRows()).toHaveLength(0);
+  });
+
+  it("a send while a turn is running enqueues: composer clears, strip updates", async () => {
+    openC1WithQueue([], [
+      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
+        body: { queued: [{ id: 7, text: "queued while busy", created: 3 }] } },
+      { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+        status: 202, body: { ok: true } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    // The turn is running (a first send set the flag).
+    chat.state.turnRunning = true;
+    dom.getElementById("chat-input").value = "queued while busy";
+    await chat.send();
+    await flush();
+    await flush();
+    const posts = fetchMock.calls.filter((c) => c.method === "POST"
+      && /\/api\/chats\/c1\/messages$/.test(c.url));
+    expect(posts).toHaveLength(1);
+    expect(dom.getElementById("chat-input").value).toBe("");
+    const strip = dom.getElementById("chat-queue-strip");
+    expect(strip.hidden).toBeFalsy();
+    const rows = queueRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("queued while busy");
+    // No transcript message was appended for the queued send.
+    expect(messageDivs()).toHaveLength(2);
+  });
+
+  it("the queue row's delete button deletes the message and re-renders", async () => {
+    openC1WithQueue([{ id: 5, text: "doomed", created: 1 }], [
+      { method: "DELETE", url: /\/api\/chats\/c1\/queued\/5$/,
+        body: { ok: true } },
+      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
+        body: { queued: [] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const del = queueRows()[0].find(
+      (c) => c.hasClass("chat-queue-delete"));
+    del.click();
+    await flush();
+    await flush();
+    const deletes = fetchMock.calls.filter((c) => c.method === "DELETE"
+      && /\/api\/chats\/c1\/queued\/5$/.test(c.url));
+    expect(deletes).toHaveLength(1);
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    expect(queueRows()).toHaveLength(0);
+  });
+
+  it("the strip truncates long text and carries the full text in the title", async () => {
+    const long = "x".repeat(300);
+    openC1WithQueue([{ id: 1, text: long, created: 1 }]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const span = queueRows()[0].find(
+      (c) => c.hasClass("chat-queue-text"));
+    expect(span.textContent.length < long.length).toBeTruthy();
+    expect(span.title).toBe(long);
+  });
+
+  it("message events refresh the queue strip (dispatch handoff)", async () => {
+    openC1WithQueue([{ id: 9, text: "about to dispatch", created: 1 }], [
+      // The dispatcher removed the head and spawned the turn: the user
+      // message event arrives and the strip re-fetches as empty.
+      { method: "GET", url: /\/api\/chats\/c1\/queued$/, body: { queued: [] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "user",
+      content: "about to dispatch" });
+    await flush();
+    await flush();
+    // The dispatched message shows in the thread...
+    const texts = Array.from(messageDivs()).map((d) => d.textContent);
+    expect(texts.some((t) => t.includes("about to dispatch"))).toBeTruthy();
+    // ...and has left the strip (which hides when empty).
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    expect(queueRows()).toHaveLength(0);
+  });
+
+  it("turn terminal events refresh the queue strip", async () => {
+    openC1WithQueue([{ id: 11, text: "stays queued", created: 1 }], [
+      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
+        body: { queued: [{ id: 11, text: "stays queued", created: 1 }] } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("turn_completed", { chatId: "c1" });
+    await flush();
+    await flush();
+    const gets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(gets.length > 0).toBeTruthy();
+    expect(queueRows()).toHaveLength(1);
+  });
+
   // -- Watch parking: watch-pending waiting state -------------------------------
   // The server computes watchPending from the persisted history (a
   // dangling watch call); the UI mirrors it: waiting indicator visible,

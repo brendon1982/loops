@@ -37,7 +37,7 @@ function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
-          markCompactedToolCalls, setStopFlagged } = callbacks;
+          markCompactedToolCalls, setStopFlagged, refreshQueue } = callbacks;
 
   // -- event-stream wiring ------------------------------------------------
   // The stream is attached to the selected chat; every `message` event is
@@ -49,6 +49,12 @@ function createChatStreamModule(deps) {
     stream.subscribe("message", (message) => {
       if (!state.selected || message.chatId !== state.selected) return;
       appendMessage(message);
+      // Queue strip: a dispatched queued message arrives as a normal
+      // user message here. There is no queue event on the SSE stream,
+      // so the strip re-fetches on message events — eventually
+      // consistent with the dispatcher (it removes the head before
+      // spawning the turn that emits the message).
+      if (refreshQueue) refreshQueue();
     });
     stream.subscribe("turn_started", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
@@ -86,6 +92,10 @@ function createChatStreamModule(deps) {
           // indicator is cleared.
           setMessage("");
         }
+        // The queue dispatcher drains the queue after a terminal state:
+        // refresh the strip so a dispatched item leaves it (the new
+        // turn's message events re-refresh on their own).
+        if (refreshQueue) refreshQueue();
         refresh();
       });
     }
@@ -158,6 +168,10 @@ function createChatStreamModule(deps) {
       if (callbacks.setStopFlagged) {
         callbacks.setStopFlagged(Boolean(payload.stopFlagged));
       }
+      // Queue strip: the reconnect payload carries no queue, so the
+      // strip re-fetches — an item dispatched while the connection was
+      // down must leave the strip on reconnect.
+      if (refreshQueue) refreshQueue();
       if (!payload.turnRunning) setMessage("");
       // Reconcile the context meter from the refetched record:
       // without this the meter keeps its stale value until the user
@@ -203,6 +217,9 @@ function createChatStreamModule(deps) {
     if (state.selected !== id) return;
     if (chat.turnRunning) return;
     renderMessages(chat.messages || []);
+    // The missed terminal state may have dispatched the queue's head:
+    // refresh the strip alongside the transcript.
+    if (refreshQueue) refreshQueue();
     setTurnRunning(false);
     setMessage("");
   }

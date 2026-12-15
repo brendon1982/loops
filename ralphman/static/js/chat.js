@@ -38,6 +38,10 @@ function createChatModule(deps) {
     // disabled and the waiting indicator shows; the server rejects
     // sends in this state anyway.
     watchPending: false,
+    // The queued messages of the open chat, oldest first
+    // ({ id, text, created } records — rendered by chat-queue.js in
+    // the queue strip above the attachment tray).
+    queued: [],
     // The chat-level stop flag (server-provided stopFlagged on
     // the chat record). While true the Stop button stays visible: the
     // dispatcher suppresses resume turns for this chat until the user
@@ -183,6 +187,8 @@ function createChatModule(deps) {
     // Attachments never leak across chats: the pending tray is cleared
     // with the thread.
     attachments.clearAttachments();
+    // Nor do queued messages: the strip empties with the thread.
+    queue.setQueued([]);
     // No chat selected: attach the single EventSource to the global
     // "chats" channel so chat_reordered events from other
     // tabs still reach the list. attach(null) would leave the stream
@@ -238,6 +244,15 @@ function createChatModule(deps) {
     el, state, callbacks: { setMessage },
   });
 
+  // The queue strip (messages sent while a turn runs): rendered from
+  // the chat record's `queued` list by chat-queue.js (loaded before
+  // this file). Constructed with the shared state object and the error
+  // line writer; send() refreshes it after a busy send and the stream
+  // handlers refresh it when the queue drains.
+  const queue = createChatQueueModule({
+    state, api, callbacks: { setMessage },
+  });
+
   // Event-stream wiring + reconcile safety net (goal CS3): the module
   // lives in chat-stream.js. It is constructed after the list module so
   // the chat_updated handler can patch list items in place via
@@ -247,7 +262,7 @@ function createChatModule(deps) {
     callbacks: {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
       renderMessages, renderList, refresh, markCompactedToolCalls,
-      setWatchPending, setStopFlagged,
+      setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
     },
   });
@@ -311,6 +326,9 @@ function createChatModule(deps) {
         // Attachments never leak across chats: opening a chat starts
         // with an empty pending tray.
         attachments.clearAttachments();
+        // The queue strip renders the fetched record's queued list
+        // (the server populates `queued` in getChat).
+        queue.setQueued(chat.queued || []);
         setMessage("");
         // Attach the shared event stream to the newly opened chat and reset
         // the turn UI: the server is the source of truth for whether a turn
@@ -350,9 +368,13 @@ function createChatModule(deps) {
 
   // Send a message: the POST returns 202 immediately; the turn runs on a
   // worker thread and its messages arrive as `message` events on the
-  // stream. A thinking indicator shows while the turn runs.
+  // stream. A thinking indicator shows while the turn runs. While a
+  // turn is running the same POST enqueues on the server (the queue is
+  // drained when the turn ends): the composer clears, the strip updates
+  // and the message joins the queue instead of the transcript. The
+  // queue is text-only, so attachments are not queued.
   async function send() {
-    if (!state.selected || state.turnRunning || state.watchPending) return;
+    if (!state.selected || state.watchPending) return;
     const text = el.chatInput.value.trim();
     // A send carries text OR at least one attachment (or both); an
     // empty composer with no attachments is a no-op.
@@ -360,6 +382,20 @@ function createChatModule(deps) {
     if (!text && !hasAttachments) return;
     setMessage("");
     try {
+      if (state.turnRunning) {
+        if (!text) {
+          // Attachments cannot ride the queue: keep them pending so
+          // the user can send with the next turn instead of losing
+          // them.
+          setMessage("Attachments cannot be queued while a turn is "
+            + "running — they stay pending.", "warning");
+          return;
+        }
+        await api.sendChatMessage(state.selected, text);
+        el.chatInput.value = "";
+        await queue.refresh();
+        return;
+      }
       await api.sendChatMessage(state.selected, text,
         attachments.getAttachments());
       el.chatInput.value = "";
@@ -440,6 +476,9 @@ function createChatModule(deps) {
     list.wireList();
     // Attachment wiring: paperclip, drag-and-drop, paste, lightbox.
     attachments.wire();
+    // Queue strip wiring: the row delete buttons (one delegated
+    // listener on the row container).
+    queue.wire();
     streamModule.wireStream();
   }
 
