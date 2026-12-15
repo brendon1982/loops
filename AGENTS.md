@@ -113,6 +113,12 @@ When a goal says "pure refactor", all of the following must hold:
   read; "nothing triggers it today" is not isolation. When a service
   has no seam for a boundary, add one rather than relying on the
   default never firing.
+- **Tests that assert on time-dependent production output must use the
+  clock seam** — obtain time through the injectable clock
+  (`shared/clock.py`; `FakeClock` from `shared/testing.py`) rather than
+  real wall-clock reads. Do not patch `time` globally and do not assert
+  on real wall-clock values; see `docs/clock-seam.md` for the protocol
+  and `FakeClock` usage.
 - **Every test module that can reach the network must install a
   fail-fast network guard** (the `tests/network_guard.py` pattern:
   block `socket.create_connection` in `setUpModule`, restore it in
