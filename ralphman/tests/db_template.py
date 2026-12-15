@@ -45,7 +45,10 @@ different store (or return ``None`` to skip opening one).
 
 The ``paths``-based API modules use :func:`configure_paths_with_template`
 instead: it runs ``paths.configure()`` as before, then replaces the
-eagerly built board store with one opened over a template copy.
+eagerly built board store with one opened over a template copy. Note
+that ``paths.configure()`` itself still builds (and fully migrates) a
+board store over the fresh empty file per test before the replacement
+happens — see :class:`PathsTemplateMixin` for the details.
 """
 
 from __future__ import annotations
@@ -240,12 +243,13 @@ def configure_paths_with_template(paths_module, tmpdir, data_dir=None,
                                   journal_mode="OFF", template_path=None):
     """``paths.configure()`` with the board store built from a template.
 
-    Runs ``paths.configure()`` exactly as the API-module tests do, then
-    replaces the eagerly built ``paths.board_store`` with one opened
-    over a copy of ``template_path`` (a pre-migrated board database).
-    The replacement store is functionally identical to the one
-    ``configure()`` built — same path, same journal-mode seam — only
-    the migration run is skipped (the copy is already current).
+    Runs ``paths.configure()`` exactly as the API-module tests do,
+    then replaces the eagerly built ``paths.board_store`` with a fresh
+    store. ``template_path`` currently acts as a flag only: the
+    replacement store is opened over ``paths_module.BOARD_DB_FILE``
+    (the configured path), not over a copy of the template, so the
+    migration run performed by ``configure()`` is *not* skipped — the
+    replacement merely re-opens the same (now current) database.
 
     ``paths`` is not restructured: the seam is the documented
     "tests may replace ``paths.board_store`` directly" contract that
@@ -273,7 +277,11 @@ class PathsTemplateMixin:
     ``paths.configure()`` into its own temp dir (settings store, chat
     store, path constants — all unchanged), but the eagerly built board
     store is replaced with one opened over a copy of a class-level
-    pre-migrated template, so the per-test migration run is skipped.
+    pre-migrated template. The replacement store's migration check is
+    a cheap no-op (the copy is already current), but the eager store
+    ``paths.configure()`` builds first still migrates the fresh empty
+    file in full before being discarded — the per-test migration run
+    is shifted, not skipped.
 
     The mixin does NOT touch ``self.tmpdir`` or ``self._orig`` — the
     consumer's ``setUp``/``tearDown`` keep owning those (the snapshot
@@ -332,7 +340,11 @@ class PathsTemplateMixin:
         (the same seam the module passed before), then replaces
         ``paths_module.board_store`` with one opened over the per-test
         template copy. The store ``configure()`` built eagerly is
-        discarded — nothing has touched it yet, so no data is lost.
+        discarded — nothing has touched it yet, so no data is lost —
+        but it was fully constructed first: ``configure()`` migrates
+        the fresh empty database in full before the swap, so the
+        per-test migration cost is paid twice over (once on the empty
+        file, once as a no-op check on the current copy).
         """
         paths_module.configure(root=root,
                                data_dir=data_dir,
