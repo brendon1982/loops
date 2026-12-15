@@ -159,6 +159,7 @@ each module in its own subprocess and times every test).
 The suite's remaining slow spots (coordinator rollup/recovery,
 dispatcher tests) no longer include real-sleep cost.
 
-See also: `docs/test-db-templates.md` (the companion test-speed
+See also: `docs/test-waits.md` (the test-side wait rule that pairs
+with this seam), `docs/test-db-templates.md` (the companion test-speed
 work), `investigations/python-profiling/README.md` (the profiling
 toolkit used for these numbers).
