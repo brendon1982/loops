@@ -44,6 +44,7 @@ from scheduler import Scheduler  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
+from event_wait_helpers import collect_events_until  # noqa: E402
 
 
 def _fid(store):
@@ -168,7 +169,7 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(moves[-1]["reason"], "scheduler")
 
         # A card_moved event was published on the board channel.
-        events = self.collect_board_events(queue_)
+        events = self.collect_board_events(queue_, expected=1)
         moved = [e for e in events
                  if e.get("type") == "card_moved"
                  and e.get("payload", {}).get("card", {}).get("id")
@@ -276,33 +277,14 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
                         events_log.BOARD_CHANNEL, queue_)
         return queue_
 
-    def collect_board_events(self, queue_, timeout: float = 2.0) -> list:
-        """Collect board events until the timeout hits.
-
-        Exits early once the queue has been quiet for a full settle
-        window (see ``scheduler_helpers``): previously this burned the
-        full timeout even when every event had long since arrived.
+    def collect_board_events(self, queue_, timeout: float = 2.0,
+                             expected: int = None) -> list:
+        """Blocking read of board events (shared helper, see
+        ``event_wait_helpers``); returns as soon as ``expected``
+        events arrive or the queue stays quiet for a settle window.
         """
-        events = []
-        deadline = time.time() + timeout
-        settle = 0.1
-        quiet_since = None
-        while time.time() < deadline:
-            try:
-                events.append(queue_.get_nowait())
-                quiet_since = None
-            except Exception:
-                if quiet_since is None:
-                    quiet_since = time.time()
-                elif time.time() - quiet_since >= settle:
-                    break
-                time.sleep(0.01)
-        while True:
-            try:
-                events.append(queue_.get_nowait())
-            except Exception:
-                break
-        return events
+        return collect_events_until(queue_, timeout=timeout,
+                                    expected=expected)
 
 
 if __name__ == "__main__":

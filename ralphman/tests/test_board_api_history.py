@@ -11,6 +11,7 @@ HTTP harness lives in ``board_api_helpers.py``.
 Run with:  python -m unittest ralphman.tests.test_board_api_history -v
 """
 
+import queue
 import time
 import unittest
 
@@ -24,6 +25,8 @@ from board_api_helpers import (  # noqa: F401
 
 # ``board_api_helpers`` puts the ralphman package on sys.path; import
 # the runtime modules after it so the plain-name imports resolve.
+import events as event_bus_module  # noqa: E402
+import events_log  # noqa: E402
 import paths  # noqa: E402
 import scheduler as scheduler_module  # noqa: E402
 
@@ -97,14 +100,29 @@ class BoardApiHistoryTest(BoardApiTestCase):
         def fake_runner(card_arg, cancel_event):
             return _FakeResult("complete")
 
+        # The lifecycle move to ``done`` publishes ``card_moved`` on
+        # the board channel *after* the move (and its history rows)
+        # are committed, so blocking on that event replaces the
+        # sleep-poll over the card's column: by the time it arrives,
+        # the history rows are already durable.
+        queue_ = event_bus_module.bus.subscribe(events_log.BOARD_CHANNEL)
+        self.addCleanup(event_bus_module.bus.unsubscribe,
+                        events_log.BOARD_CHANNEL, queue_)
         paths.scheduler = scheduler_module.Scheduler(
             paths.get_board_store(), fake_runner, poll_interval=0.05)
         paths.scheduler.start()
         deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline:
-            if paths.get_board_store().get_card(card["id"])["column"] == "done":
+        seen_done = False
+        while time.monotonic() < deadline and not seen_done:
+            try:
+                event = queue_.get(timeout=max(
+                    0.0, deadline - time.monotonic()))
+            except queue.Empty:
                 break
-            time.sleep(0.02)
+            if (event["type"] == "card_moved"
+                    and event["payload"]["card"]["id"] == card["id"]
+                    and event["payload"]["card"]["column"] == "done"):
+                seen_done = True
         paths.scheduler.stop()
         paths.scheduler = None
         status, body = _request(

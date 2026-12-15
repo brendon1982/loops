@@ -203,7 +203,10 @@ class LifecycleTest(SchedulerTestBase):
                 == "failed"))
         finally:
             scheduler.stop()
-        events = self.collect_board_events(queue_)
+        # Three lifecycle moves -> exactly six card_moved publishes
+        # (wip + terminal per card); the blocking read returns as soon
+        # as the sixth lands.
+        events = self.collect_board_events(queue_, expected=6)
         moved = [e for e in events if e["type"] == "card_moved"]
         by_id = {e["payload"]["card"]["id"]: e["payload"]["card"]
                  for e in moved}
@@ -224,7 +227,8 @@ class LifecycleTest(SchedulerTestBase):
                              else ["done", "wip"])
         # Every lifecycle move also publishes the durable
         # goal.transition topic (wip + terminal per card).
-        transitions = self.collect_board_events(topic_queue)
+        # Same six publishes on the durable goal.transition topic.
+        transitions = self.collect_board_events(topic_queue, expected=6)
         self.assertEqual(
             sorted(e["payload"]["cardId"] for e in transitions),
             sorted([done_card["id"], stopped_card["id"], failed_card["id"]]
@@ -454,7 +458,8 @@ class RecoverTest(SchedulerTestBase):
         scheduler = Scheduler(self.store, FakeRunner([]))
         recovered = scheduler.recover()
         self.assertEqual(recovered, [stale["id"]])
-        events = self.collect_board_events(queue_)
+        # Recovery publishes exactly one card_moved (wip -> failed).
+        events = self.collect_board_events(queue_, expected=1)
         moved = [e for e in events if e["type"] == "card_moved"]
         self.assertEqual(len(moved), 1)
         card = moved[0]["payload"]["card"]

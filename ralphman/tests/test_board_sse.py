@@ -14,7 +14,6 @@ never touched.
 Run with:  python -m unittest ralphman.tests.test_board_sse -v
 """
 
-import io
 import json
 import os
 import shutil
@@ -34,6 +33,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 import board_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
 import events_log  # noqa: E402
+import events_log  # noqa: E402
 import paths  # noqa: E402
 import scheduler_service  # noqa: E402
 import server  # noqa: E402
@@ -49,43 +49,15 @@ from tools.test_db import inspect_connect  # noqa: E402
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from event_wait_helpers import (  # noqa: E402
+    collect_events_until,
+    subscribe_with_queue,
+    wait_for_frames,
+)
+from sse_handler_helpers import FakeHandler, FakeWFile  # noqa: E402,F401
 
 #: A syntactically valid but nonexistent card id (32 hex chars).
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
-
-
-class FakeWFile(io.BytesIO):
-    """A wfile that records everything written to it."""
-
-    def flush(self):
-        pass
-
-
-class FakeHandler:
-    """Minimal stand-in for RalphManHandler for ``_serve_sse``."""
-
-    def __init__(self, path, wfile=None):
-        self.path = path
-        self.wfile = wfile if wfile is not None else FakeWFile()
-        self.close_connection = False
-        self.error_status = None
-        self.error_message = None
-
-    def send_response(self, status):
-        pass
-
-    def send_header(self, name, value):
-        pass
-
-    def end_headers(self):
-        pass
-
-    def _send_error_json(self, message, status=400):
-        self.error_status = status
-        self.error_message = message
-
-    def _validate_sse_channel(self, channel):
-        return server.RalphManHandler._validate_sse_channel(self, channel)
 
 
 class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
@@ -109,6 +81,12 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         # default (``template_journal_mode = None``), so the log does
         # too.
         events_log.set_default_log(events_log.EventLog(paths.BOARD_DB_FILE))
+        # ``events.publish`` fans out to the top-level module object and
+        # the package-qualified twin separately; point both at this
+        # test's log so no publish can reach the real ``data/board.db``.
+        import ralphman.events_log as events_log_pkg
+        events_log_pkg.set_default_log(
+            events_log_pkg.EventLog(paths.BOARD_DB_FILE))
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
         sse.SSE_HEARTBEAT_SECONDS = 0.05
         # The card poller sleeps ``CARD_POLL_INTERVAL`` between sweeps; the
@@ -127,6 +105,8 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
 
     def tearDown(self):
         events_log.set_default_log(None)
+        import ralphman.events_log as events_log_pkg
+        events_log_pkg.set_default_log(None)
         sse.sse_shutdown.set()  # unblock any handler still looping
         board_api._stop_card_poller()
         # Wait for the poller to actually observe the stop flag instead of
@@ -165,6 +145,20 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
                 return True
             time.sleep(0.02)
         return False
+
+    def _subscribe_queue(self, channel):
+        """Bus subscription whose queue is the event-correlated wait.
+
+        Returns the subscriber queue so lifecycle tests can block on the
+        exact publishes their actions emit (``queue.get(timeout=...)``
+        via :func:`collect_events_until`) instead of polling the wfile's
+        buffered bytes. Teardown unsubscribes twice (here and via
+        cleanup); ``bus.unsubscribe`` is idempotent.
+        """
+        return subscribe_with_queue(channel, self.addCleanup)
+
+    def _unsubscribe(self, channel, queue_):
+        event_bus_module.bus.unsubscribe(channel, queue_)
 
     def _create_card(self, title="Card"):
         # Cards must be scoped to a feature; create a fresh one each
@@ -238,18 +232,27 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=board", wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed("board"))
+            queue_ = self._subscribe_queue("board")
             card = self._create_card("Live")
             board_api.move_board_card(card["id"], column="todo")
             board_api.delete_board_card(card["id"])
-            self.assertTrue(self._wait_for(
-                lambda: all(tag in wfile.getvalue() for tag in (
-                    b"event: card_created",
-                    b"event: card_moved",
-                    b"event: card_deleted"))))
+            # The card's three lifecycle events plus the feature the
+            # card creation helper makes; block until every one has
+            # been published instead of polling the wfile's bytes.
+            events = collect_events_until(queue_, expected=4)
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_created", b"event: card_moved",
+                        b"event: card_deleted")))
+            self.assertEqual(
+                sorted(e["type"] for e in events),
+                ["card_created", "card_deleted", "card_moved",
+                 "feature_created"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            # The test's own subscription must be gone before the
+            # subscriber-count assertions below run.
+            self._unsubscribe("board", queue_)
         data = wfile.getvalue()
         self.assertIn(b"event: card_created", data)
         self.assertIn(b"event: card_moved", data)
@@ -263,21 +266,27 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=board", wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed("board"))
+            queue_ = self._subscribe_queue("board")
             feature = board_api.create_feature("Live Feature",
                                                description="d")
             board_api.update_feature(feature["id"], title="Renamed")
             board_api.move_feature(feature["id"], status="running")
             board_api.delete_feature(feature["id"])
-            self.assertTrue(self._wait_for(
-                lambda: all(tag in wfile.getvalue() for tag in (
-                    b"event: feature_created",
-                    b"event: feature_updated",
-                    b"event: feature_moved",
-                    b"event: feature_deleted"))))
+            # Each action publishes exactly one board event; block for
+            # all four instead of polling the wfile's buffered bytes.
+            events = collect_events_until(queue_, expected=4)
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: feature_created", b"event: feature_updated",
+                        b"event: feature_moved",
+                        b"event: feature_deleted")))
+            self.assertEqual(
+                sorted(e["type"] for e in events),
+                ["feature_created", "feature_deleted",
+                 "feature_moved", "feature_updated"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe("board", queue_)
         data = wfile.getvalue()
         self.assertIn(b"event: feature_created", data)
         self.assertIn(b"event: feature_updated", data)
@@ -293,16 +302,23 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=board", wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed("board"))
+            queue_ = self._subscribe_queue("board")
             ok, _ = scheduler_service.scheduler_start()
             self.assertTrue(ok)
             ok, _ = scheduler_service.scheduler_stop()
             self.assertTrue(ok)
-            self.assertTrue(self._wait_for(
-                lambda: wfile.getvalue().count(b"event: scheduler_status") >= 2))
+            # Start and stop each publish one scheduler_status event;
+            # block for both instead of polling the wfile's bytes.
+            events = collect_events_until(queue_, expected=2)
+            self.assertTrue(wait_for_frames(
+                wfile, (b'"running": true', b'"running": false')))
+            self.assertEqual(
+                [e["type"] for e in events],
+                ["scheduler_status", "scheduler_status"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe("board", queue_)
         data = wfile.getvalue()
         self.assertIn(b'"running": true', data)
         self.assertIn(b'"running": false', data)
@@ -316,7 +332,7 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed(channel))
+            queue_ = self._subscribe_queue(channel)
             # The high-water mark is taken at subscribe time, so the
             # event row must be written AFTER the poller watch entry
             # exists; otherwise a slow subscribe thread could take the
@@ -327,12 +343,16 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
                 "card was never added to the poller watch list")
             self._write_goal_event(card, kind="iteration",
                                    payload={"note": "hello"})
-            self.assertTrue(self._wait_for(
-                lambda: b"event: card_event" in wfile.getvalue(),
-                timeout=10.0))
+            # The poller publishes one card_event per new goal-db row;
+            # block on the channel queue instead of polling the wfile.
+            events = collect_events_until(queue_, timeout=10.0, expected=1)
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_event", b"hello"), timeout=10.0))
+            self.assertEqual([e["type"] for e in events], ["card_event"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe(channel, queue_)
         data = wfile.getvalue()
         self.assertIn(b"event: card_event", data)
         self.assertIn(b"hello", data)
@@ -349,8 +369,8 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed(channel))
-            self.assertTrue(self._wait_subscribed("board"))
+            card_queue = self._subscribe_queue(channel)
+            board_queue = self._subscribe_queue("board")
             # The high-water mark is taken at subscribe time, so the
             # event row must be written AFTER the poller watch entry
             # exists (see the polled-goal-events test).
@@ -360,13 +380,27 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
                 "card was never added to the poller watch list")
             self._write_goal_event(card, payload={"note": "overlay"})
             board_api.move_board_card(card["id"], column="todo")
-            self.assertTrue(self._wait_for(
-                lambda: b"event: card_event" in wfile.getvalue()
-                and b"event: card_moved" in wfile.getvalue(),
-                timeout=10.0))
+            # One polled card_event on the card channel, one card_moved
+            # on the board base layer: block for each on its queue
+            # instead of polling the wfile for both frames.
+            overlay_events = collect_events_until(card_queue, timeout=10.0,
+                                                  expected=1)
+            self.assertEqual([e["type"] for e in overlay_events],
+                             ["card_event"])
+            board_events = collect_events_until(board_queue, timeout=10.0,
+                                                expected=1)
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_event", b"overlay",
+                        b"event: card_moved"), timeout=10.0))
+            self.assertEqual([e["type"] for e in overlay_events],
+                             ["card_event"])
+            self.assertEqual([e["type"] for e in board_events],
+                             ["card_moved"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe(channel, card_queue)
+            self._unsubscribe("board", board_queue)
         data = wfile.getvalue()
         # The card_event overlay keeps its current shape (raw row).
         self.assertIn(b"event: card_event", data)
@@ -393,20 +427,31 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
         thread = self._run_handler(handler)
         try:
-            self.assertTrue(self._wait_subscribed(channel))
-            self.assertTrue(self._wait_subscribed("board"))
+            feature_queue = self._subscribe_queue(channel)
+            board_queue = self._subscribe_queue("board")
             board_api._publish_pipeline(feature["id"], "pipeline_step",
                                         {"step": "plan"})
-            # Wait for BOTH the feature overlay and the mirrored board
-            # base layer: the overlay is published first, so waiting
-            # only for it can race the board event's delivery.
-            self.assertTrue(self._wait_for(
-                lambda: b"event: pipeline_step" in wfile.getvalue()
-                and b'"channel": "board"' in wfile.getvalue(),
-                timeout=10.0))
+            # The pipeline event lands on both the feature overlay and
+            # the mirrored board base layer (overlay first); block for
+            # each on its queue instead of polling the wfile.
+            overlay_events = collect_events_until(feature_queue,
+                                                  timeout=10.0, expected=1)
+            self.assertEqual([e["type"] for e in overlay_events],
+                             ["pipeline_step"])
+            board_events = collect_events_until(board_queue, timeout=10.0,
+                                                expected=1)
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: pipeline_step",
+                        b'"channel": "board"'), timeout=10.0))
+            self.assertEqual([e["type"] for e in overlay_events],
+                             ["pipeline_step"])
+            self.assertEqual([e["type"] for e in board_events],
+                             ["pipeline_step"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe(channel, feature_queue)
+            self._unsubscribe("board", board_queue)
         data = wfile.getvalue()
         # The feature overlay keeps its raw payload shape.
         self.assertIn(b"event: pipeline_step", data)

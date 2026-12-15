@@ -45,12 +45,18 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 import board_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
 import paths  # noqa: E402
+import ralphman.events_log as events_log_pkg  # noqa: E402
 import scheduler as scheduler_module  # noqa: E402
 import sse  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board_api_helpers import BoardApiTestCase, _FakeResult  # noqa: E402
-from test_board_sse import FakeHandler, FakeWFile  # noqa: E402
+from event_wait_helpers import (  # noqa: E402
+    collect_events_until,
+    subscribe_with_queue,
+    wait_for_frames,
+)
+from sse_handler_helpers import FakeHandler, FakeWFile  # noqa: E402
 
 
 def _parse_frames(raw):
@@ -82,6 +88,11 @@ class BoardLiveUpdateTest(BoardApiTestCase):
 
     def setUp(self):
         super().setUp()
+        # ``events.publish`` fans out to the top-level module object and
+        # the package-qualified twin separately; point both at this
+        # test's board db so no publish can reach the real ``data/``.
+        events_log_pkg.set_default_log(events_log_pkg.EventLog(
+            paths.BOARD_DB_FILE, journal_mode="OFF"))
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
         sse.SSE_HEARTBEAT_SECONDS = 0.05
         # A previous test's shutdown_all() may have set the shutdown
@@ -91,6 +102,7 @@ class BoardLiveUpdateTest(BoardApiTestCase):
     def tearDown(self):
         sse.sse_shutdown.set()  # unblock any handler still looping
         sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
+        events_log_pkg.set_default_log(None)
         super().tearDown()
 
     # -- helpers -----------------------------------------------------------
@@ -119,6 +131,17 @@ class BoardLiveUpdateTest(BoardApiTestCase):
                 return True
             time.sleep(0.02)
         return False
+
+    def _subscribe_queue(self, channel):
+        """Bus subscription whose queue backs the event-correlated wait.
+
+        Teardown unsubscribes twice (here and via cleanup);
+        ``bus.unsubscribe`` is idempotent.
+        """
+        return subscribe_with_queue(channel, self.addCleanup)
+
+    def _unsubscribe(self, channel, queue_):
+        event_bus_module.bus.unsubscribe(channel, queue_)
 
     def _run_card(self, result_status, error=""):
         """Run one card through the scheduler with a fake runner.
@@ -161,18 +184,23 @@ class BoardLiveUpdateTest(BoardApiTestCase):
         card = self._create_card("Live happy")
         self._move(card["id"], column="todo")
         wfile, handler, thread = self._attach_sse_client("board")
+        queue_ = self._subscribe_queue("board")
         try:
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("complete")
-            self.assertTrue(
-                self._wait_for(
-                    lambda: self._card_moved_columns(wfile, card["id"])
-                    == ["wip", "done"], timeout=10.0),
-                "board client never observed wip then done: %r"
-                % wfile.getvalue())
+            # The todo->wip->done lifecycle publishes exactly two
+            # card_moved events; block on the board queue for both
+            # instead of polling the wfile's buffered bytes.
+            events = collect_events_until(queue_, timeout=10.0, expected=2)
+            self.assertEqual([e["type"] for e in events],
+                             ["card_moved", "card_moved"])
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_moved", b"\"column\": \"wip\"",
+                        b"\"column\": \"done\""), timeout=10.0))
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe("board", queue_)
         # The moves arrived as pushes on the open stream — the client
         # never had to poll or refresh to see them.
         self.assertEqual(
@@ -185,18 +213,22 @@ class BoardLiveUpdateTest(BoardApiTestCase):
         card = self._create_card("Live failed")
         self._move(card["id"], column="todo")
         wfile, handler, thread = self._attach_sse_client("board")
+        queue_ = self._subscribe_queue("board")
         try:
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("failed", error="boom")
-            self.assertTrue(
-                self._wait_for(
-                    lambda: self._card_moved_columns(wfile, card["id"])
-                    == ["wip", "failed"], timeout=10.0),
-                "board client never observed wip then failed: %r"
-                % wfile.getvalue())
+            # The todo->wip->failed lifecycle publishes exactly two
+            # card_moved events; block on the board queue for both.
+            events = collect_events_until(queue_, timeout=10.0, expected=2)
+            self.assertEqual([e["type"] for e in events],
+                             ["card_moved", "card_moved"])
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_moved", b"\"column\": \"wip\"",
+                        b"\"column\": \"failed\""), timeout=10.0))
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe("board", queue_)
         self.assertEqual(
             self._card_moved_columns(wfile, card["id"]), ["wip", "failed"])
         # The failed frame carries the runner's error text.
@@ -220,19 +252,25 @@ class BoardLiveUpdateTest(BoardApiTestCase):
         self._move(card["id"], column="todo")
         channel = "card-%s" % card["id"]
         wfile, handler, thread = self._attach_sse_client(channel)
+        board_queue = self._subscribe_queue("board")
         try:
             self.assertTrue(self._wait_subscribed(channel))
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("complete")
-            self.assertTrue(
-                self._wait_for(
-                    lambda: self._card_moved_columns(wfile, card["id"])
-                    == ["wip", "done"], timeout=10.0),
-                "card channel never carried the board base layer: %r"
-                % wfile.getvalue())
+            # The lifecycle publishes two board-channel card_moved
+            # events; block on the board queue (the base layer the
+            # card stream multiplexes) for both.
+            events = collect_events_until(board_queue, timeout=10.0,
+                                          expected=2)
+            self.assertEqual([e["type"] for e in events],
+                             ["card_moved", "card_moved"])
+            self.assertTrue(wait_for_frames(
+                wfile, (b"event: card_moved", b"\"column\": \"wip\"",
+                        b"\"column\": \"done\""), timeout=10.0))
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
+            self._unsubscribe("board", board_queue)
         frames = _parse_frames(wfile.getvalue())
         moved = [payload for event, payload in frames
                  if event == "card_moved"
