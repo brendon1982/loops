@@ -418,11 +418,12 @@ class DeliveryMixin:
 
         Mirrors the old ``goal_watch`` output shape: the final record
         (the goal card / the feature) plus the last few history rows.
+        Every timestamp is UTC; the header line says so once.
         """
         lines = []
-        registered = self._fmt_ts(sub.get("created"))
         if sub["target_kind"] == "goal":
-            lines.append("Watch fired: goal %s reached '%s'."
+            lines.append("Watch fired: goal %s reached '%s' "
+                         "(all times UTC)."
                          % (sub["target_id"], target["column"]))
             lines.append("Goal: %s" % target["title"])
             lines.append("Column: %s" % target["column"])
@@ -435,7 +436,8 @@ class DeliveryMixin:
             self._append_time_line(lines, "Updated", target.get("updated"))
             history = self._safe_history("card", sub["target_id"])
         else:
-            lines.append("Watch fired: feature %s status is '%s'."
+            lines.append("Watch fired: feature %s status is '%s' "
+                         "(all times UTC)."
                          % (sub["target_id"], target["status"]))
             lines.append("Feature: %s" % target["title"])
             lines.append("Status: %s" % target["status"])
@@ -450,10 +452,10 @@ class DeliveryMixin:
             self._append_time_line(lines, "Updated", target.get("updated"))
             history = self._safe_history("feature", sub["target_id"])
         self._append_time_line(lines, "Watch registered",
-                               sub.get("created"), utc=True)
+                               sub.get("created"))
         if history:
             lines.append("")
-            lines.append("Recent history (UTC):")
+            lines.append("Recent history:")
             for row in history:
                 at = self._fmt_ts(row.get("created"))
                 suffix = " at=%s" % at if at else ""
@@ -465,18 +467,16 @@ class DeliveryMixin:
         return "\n".join(lines)
 
     @staticmethod
-    def _append_time_line(lines: list, label: str, value,
-                          utc: bool = False) -> None:
+    def _append_time_line(lines: list, label: str, value) -> None:
         """Append a ``label: time`` line when the timestamp is present.
 
-        Every timestamp in the result is UTC: ``utc=True`` labels the
-        line itself, the history section header labels its rows.
+        Every timestamp in the result is UTC; the header line states
+        that once so individual lines stay unlabelled.
         """
         text = DeliveryMixin._fmt_ts(value)
         if not text:
             return
-        suffix = " (UTC)" if utc else ""
-        lines.append("%s: %s%s" % (label, text, suffix))
+        lines.append("%s: %s" % (label, text))
 
     def _safe_history(self, kind: str, target_id: str) -> list:
         """The last :data:`HISTORY_ROWS` history rows (best-effort)."""

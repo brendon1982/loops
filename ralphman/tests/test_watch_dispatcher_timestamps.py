@@ -80,15 +80,18 @@ class WatchDispatcherTimestampsTest(WatchDispatcherFixtureMixin, unittest.TestCa
 
         messages = self.chat_store.list_messages(chat_id)
         result = messages[-1]["content"]
-        # The header carries the registration time, labelled UTC —
-        # not the (wall-clock) delivery time.
-        self.assertIn("Watch registered: %s (UTC)" % _utc(fixed_sub_created),
+        # The header states UTC once for the whole result; the
+        # registration time renders unlabelled — not the (wall-clock)
+        # delivery time.
+        self.assertIn("(all times UTC)", result)
+        self.assertIn("Watch registered: %s" % _utc(fixed_sub_created),
                       result)
+        self.assertNotIn("(UTC)", result)
         # The work start/finish stamps render from the target record.
         self.assertIn("Started: %s" % _utc(fixed_started), result)
         self.assertIn("Finished: %s" % _utc(fixed_finished), result)
-        # The history rows carry per-transition UTC times.
-        self.assertIn("Recent history (UTC):", result)
+        # The history rows carry per-transition times (UTC per header).
+        self.assertIn("Recent history:", result)
         self.assertIn(
             "- todo -> done (scheduler) at=%s" % _utc(fixed_moved), result)
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
@@ -117,6 +120,7 @@ class WatchDispatcherTimestampsTest(WatchDispatcherFixtureMixin, unittest.TestCa
 
         messages = self.chat_store.list_messages(chat_id)
         result = messages[-1]["content"]
+        self.assertIn("(all times UTC)", result)
         self.assertIn("Created: %s" % _utc(feature_created), result)
         self.assertIn("Updated: %s" % _utc(feature_updated), result)
         self.assertIn("- running -> complete", result)
