@@ -597,6 +597,18 @@
   letter-spacing: 0.04em;
 }
 
+/* The per-message token readout on the label line (model_message
+   bubbles): muted, compact, matching the chat readout's styling. */
+.board-event-usage {
+  margin-left: 8px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .board-event-body {
   margin: 3px 0 0;
   font-family: ui-monospace, Consolas, monospace;

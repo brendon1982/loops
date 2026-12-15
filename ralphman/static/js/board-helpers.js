@@ -174,6 +174,10 @@ function buildEventNode(event, expandedSeqs) {
     case "model_message": {
       if (!payload.content && !(payload.tool_calls || []).length) return null;
       const wrapper = buildEventWrapper(event, "model_message");
+      // The usage readout joins the label line (runs view pattern):
+      // visible for content bubbles and tool-call-only bubbles alike.
+      const usage = buildBoardUsageMeta(payload);
+      if (usage) wrapper.firstChild.appendChild(usage);
       if (payload.content) {
         wrapper.appendChild(textNode("board-event-body", payload.content));
       }
@@ -269,7 +273,24 @@ function buildEventWrapper(event, style) {
   return h("div", {
     class: "board-event board-event-" + event.kind
       + " board-event-" + style,
-  }, h("div", { class: "board-event-label", text: eventLabel(event) }));
+  }, h("div", { class: "board-event-label" }, eventLabel(event)));
+}
+
+// The per-message token readout for an event that carries usage
+// (model_message payloads): "5.8k in / 67 out", plus a "· 5.8k cached"
+// suffix, matching the chat's readout. Returns null when usage is
+// absent or malformed (older runs, endpoints that omit usage): never
+// zeros, never garbage. Formatting/parsing shared with chat-helpers.js
+// (buildUsageReadout) and runs.js (buildUsageMeta); the rendered
+// string stays per-view.
+function buildBoardUsageMeta(payload) {
+  const parsed = parseUsage(payload && payload.usage);
+  if (!parsed) return null;
+  const { prompt, completion, cached } = parsed;
+  let text = formatTokens(prompt) + " in / " + formatTokens(completion)
+    + " out";
+  if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
+  return h("span", { class: "board-event-usage", text: text });
 }
 
 function noteText(kind, payload) {

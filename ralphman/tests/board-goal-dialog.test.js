@@ -203,6 +203,55 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   expect(detail.hidden).toBe(true);
 });
 
+it("model_message bubbles show a token usage readout when usage is present", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+      body: (url) => eventsPage(url, {
+        cardId: "g3", afterSeq: 0, lastSeq: 1,
+        events: [
+          { seq: 1, iteration: 1, kind: "model_message", step: 1,
+            payload: { content: "Let me look.", tool_calls: [],
+              usage: { prompt_tokens: 5800, completion_tokens: 67,
+                prompt_tokens_details: { cached_tokens: 5000 } } },
+            created: 100 },
+        ] }) },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  const bubble = dom.getElementById("goal-events").children[0];
+  const label = bubble.children[0];
+  const usage = Array.from(label.children)
+    .find((c) => c.hasClass("board-event-usage"));
+  // The readout joins the iter/step label line, chat-style formatting
+  // including the cached suffix.
+  expect(usage).toBeTruthy();
+  expect(usage.textContent).toBe("5.8k in / 67 out \u00b7 5k cached");
+  expect(label.textContent).toContain("iter 1 \u00b7 step 1");
+});
+
+it("model_message bubbles without usage show no token readout", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  // The EVENTS fixture's model_message carries no usage key (older
+  // runs): the label line renders as before, no readout.
+  const bubble = dom.getElementById("goal-events").children[0];
+  const label = bubble.children[0];
+  expect(label.textContent).toBe("iter 1 \u00b7 step 1");
+  expect(Array.from(label.children)
+    .find((c) => c.hasClass("board-event-usage"))).toBeFalsy();
+});
+
 it("appends live SSE card events and dedupes by seq", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
