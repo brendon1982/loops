@@ -590,7 +590,13 @@
   border: 1px solid var(--border);
 }
 
+/* Flex row so a token readout (when present) can sit flush right of
+   the label text — the chat role line's pattern. With no readout the
+   label is the row's only item and looks unchanged. */
 .board-event-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   font-size: 0.68rem;
   color: var(--muted);
   text-transform: uppercase;
@@ -598,9 +604,10 @@
 }
 
 /* The per-message token readout on the label line (model_message
-   bubbles): muted, compact, matching the chat readout's styling. */
+   bubbles): muted, compact, matching the chat readout's styling;
+   margin-left:auto pushes it flush right within the bubble. */
 .board-event-usage {
-  margin-left: 8px;
+  margin-left: auto;
   font-size: 0.68rem;
   color: var(--muted);
   text-transform: none;
