@@ -55,8 +55,7 @@ class EvaluationMixin:
             if feature is None:
                 self._expire(sub["id"])
                 continue
-            if not self._feature_satisfied(sub["condition"],
-                                           feature["status"]):
+            if not self._feature_satisfied(sub["condition"], feature):
                 continue
             if self._fire(sub):
                 fired += 1
@@ -72,14 +71,27 @@ class EvaluationMixin:
         # 'any': the goal leaves 'wip' (reaches done or failed).
         return column in ("done", "failed")
 
-    def _feature_satisfied(self, condition: str, status: str) -> bool:
-        """The feature condition vocabulary (tools.watch_support)."""
+    def _feature_satisfied(self, condition: str, feature: dict) -> bool:
+        """The feature condition vocabulary (tools.watch_support).
+
+        A goal failure sets the feature's ``needs_attention`` flag
+        atomically with the card move but leaves ``status`` 'running',
+        so the attention-ish conditions also consult the flag (read
+        from the freshly re-read feature row, never the event
+        payload). A flagged feature is NOT complete: 'complete' stays
+        a pure status condition.
+        """
+        status = feature["status"]
+        flagged = bool(feature.get("needs_attention"))
         if condition == "complete":
             return status == "complete"
         if condition == "attention":
-            return status == "attention"
-        # 'left_running': any terminal-ish move out of 'running'.
-        return status in ("complete", "attention", "draft", "reviewing")
+            return status == "attention" or flagged
+        # 'left_running': any terminal-ish move out of 'running',
+        # or the attention flag set (a failed goal under a running
+        # feature).
+        return (status in ("complete", "attention", "draft", "reviewing")
+                or flagged)
 
     # -- the fire (idempotent) ------------------------------------------------
 
