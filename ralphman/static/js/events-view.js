@@ -119,9 +119,13 @@ function createEventsViewModule(deps) {
   // plus a hidden <pre> with the pretty-printed payload. Clicking the
   // row toggles the detail.
   function buildQueueRow(row) {
+    // Some channels (e.g. goal.transition) echo the type verbatim; the
+    // duplicated label adds nothing, so skip the channel chip then.
+    const channel = row.channel || "?";
     const summary = h("div", { class: "events-row-summary" },
       h("span", { class: "events-row-seq", text: "#" + row.seq }),
-      h("span", { class: "events-row-channel", text: row.channel || "?" }),
+      channel === row.type ? null
+        : h("span", { class: "events-row-channel", text: channel }),
       h("span", { class: "events-row-type", text: row.type || "?" }),
       h("span", { class: "meta", text: formatDate(row.created) }));
     const detail = h("pre", { class: "events-row-detail", hidden: true },
@@ -155,9 +159,12 @@ function createEventsViewModule(deps) {
   // One dead-letter row: the queue row's summary plus the consumer and
   // the error summary. Clicking toggles the payload detail.
   function buildDeadLetterRow(row) {
+    // Same channel/type dedupe as the queue rows.
+    const channel = row.channel || "?";
     const summary = h("div", { class: "events-row-summary" },
       h("span", { class: "events-row-seq", text: "#" + row.seq }),
-      h("span", { class: "events-row-channel", text: row.channel || "?" }),
+      channel === row.type ? null
+        : h("span", { class: "events-row-channel", text: channel }),
       h("span", { class: "events-row-type", text: row.type || "?" }),
       h("span", { class: "events-row-consumer", text: row.consumer || "?" }),
       h("span", { class: "meta", text: formatDate(row.created) }));

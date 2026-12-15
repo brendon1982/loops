@@ -73,7 +73,11 @@
   overflow-wrap: anywhere;
 }
 
-.events-row {
+/* The layout must out-specify the shared `.item-list li` flex rule
+   (class + type beats a bare class); otherwise the rows lay out as
+   flex rows and the payload detail renders BESIDE the summary line
+   instead of stacked below it. */
+.item-list li.events-row {
   display: block;
   cursor: pointer;
   background: var(--hover-bg);
@@ -85,7 +89,7 @@
 /* The shared .item-list li:hover (#262b34) matches the card background,
    so a higher-specificity hover would leave the cards with no hover
    response; a slightly brighter scoped rule keeps one. */
-.item-list .events-row:hover { background: #2f3641; }
+.item-list li.events-row:hover { background: #2f3641; }
 
 .events-row-summary {
   display: flex;
@@ -110,8 +114,14 @@
   border-left: 3px solid var(--danger);
 }
 
+/* The payload sits in its own inset pane (background + radius, like
+   .log-output) so it reads as part of the card rather than bare text
+   floating inside it. */
 .events-row-detail {
-  margin: 0.25rem 0 0;
+  margin: 0.5rem 0 0;
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--muted);
