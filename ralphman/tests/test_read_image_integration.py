@@ -28,69 +28,33 @@ Covers, per the goal's integration pass:
 Run with:  python -m unittest ralphman.tests.test_read_image_integration -v
 """
 
-import base64
-import io
 import json
 import os
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from shared.network_guard import setUpModule, tearDownModule  # noqa: E402
 
 from chats import ChatStore  # noqa: E402
 import chat_engine  # noqa: E402
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-PNG_B64 = base64.b64encode(PNG).decode("ascii")
-
-SETTINGS = {
-    "model": "test-model",
-    "baseUrl": "http://127.0.0.1:8080/v1",
-    "provider": "anthropic",
-    "commandTimeout": 120,
-    "maxOutput": 102400,
-}
-
-SHELL = ["sh", "-c"] if os.name != "nt" else ["cmd", "/c"]
-SHELL_KIND = "posix" if os.name != "nt" else "cmd"
-
-
-def _tool_call(call_id, name, arguments):
-    return {"id": call_id, "type": "function",
-            "function": {"name": name, "arguments": json.dumps(arguments)}}
-
-
-def _store_tool_images(store, chat_id, call_id="call1"):
-    """Store an assistant read_image call + its image-bearing tool row."""
-    store.add_message(
-        chat_id, "assistant", "",
-        tool_calls=[_tool_call(call_id, "read_image",
-                               {"path": "pic.png"})])
-    store.add_message(
-        chat_id, "tool", "path: pic.png (image attached)",
-        tool_call_id=call_id,
-        attachments=[{"name": "pic.png", "mime": "image/png",
-                      "data": PNG_B64}])
-
-
-class _FakeResponse(io.BytesIO):
-    """Minimal stand-in for the urlopen context manager."""
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc_info):
-        return False
-
-
-def _ok_response(payload):
-    return _FakeResponse(json.dumps(payload).encode("utf-8"))
+from read_image_helpers import (  # noqa: E402
+    PNG,
+    PNG_B64,
+    SETTINGS,
+    SHELL,
+    SHELL_KIND,
+    CooperativeFakeClock,
+    FakeResponse,
+    ok_response,
+    store_tool_images,
+    tool_call,
+)
 
 
 class _IntegrationBase(unittest.TestCase):
@@ -100,7 +64,14 @@ class _IntegrationBase(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="read-image-integration-")
         with open(os.path.join(self.tmpdir, "pic.png"), "wb") as fh:
             fh.write(PNG)
-        self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
+        # The store's flush-timer thread sleeps through the injected
+        # clock instead of the global time module: a purely recording
+        # fake would spin the timer at full speed (millions of sleep
+        # calls per test), so the clock cooperates -- a hair of real
+        # time per call, the request burned as virtual time.
+        self.clock = CooperativeFakeClock()
+        self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"),
+                               clock=self.clock)
         self.chat = self.store.create_chat("Integration")
 
     def tearDown(self):
@@ -120,7 +91,7 @@ class _IntegrationBase(unittest.TestCase):
             captured.append(json.loads(request.data.decode("utf-8")))
             body = payloads[min(state["n"], len(payloads) - 1)]
             state["n"] += 1
-            return _ok_response(body)
+            return ok_response(body)
 
         # Patched on the transport modules themselves, so the router's
         # references (module objects) pick up the fake.
@@ -130,24 +101,41 @@ class _IntegrationBase(unittest.TestCase):
         for patcher in patchers:
             patcher.start()
             self.addCleanup(patcher.stop)
-        mock.patch.object(self._sleep_module().time, "sleep").start()
         return captured
 
     def _transport_modules(self):
         from shared import api_client, anthropic_client
         return [api_client, anthropic_client]
 
-    def _sleep_module(self):
-        from shared import api_client
-        return api_client
+    def _clocked_chat_fn(self, provider):
+        """Router dispatch bound to the injected clock.
 
-    def _turn(self, settings=None, **overrides):
+        ``shared.api_router.chat`` forwards unknown kwargs to the
+        selected client, and both clients take ``clock`` for their
+        retry backoff. The fake transport never raises transient
+        errors, so the backoff sleep never fires; the clock is injected
+        so that stays an implementation detail rather than a hidden
+        real-time dependency. The engine's own dispatch path binds the
+        clock differently (it has no clock kwarg), so the test supplies
+        the clocked dispatch via ``chat_fn`` -- the engine's documented
+        test seam -- while still exercising the full production
+        router/client stack.
+        """
+        from functools import partial
+        from shared import api_router
+        return partial(api_router.chat, provider=provider,
+                       clock=self.clock)
+
+    def _turn(self, settings=None, chat_fn=None, **overrides):
         """One chat turn through the production router (no chat_fn)."""
+        settings = dict(SETTINGS, **(settings or {}))
+        if chat_fn is None:
+            chat_fn = self._clocked_chat_fn(settings.get("provider"))
         kwargs = {
             "store": self.store,
             "chat_id": self.chat["id"],
             "user_text": "look at the image",
-            "settings": dict(SETTINGS, **(settings or {})),
+            "settings": settings,
             "workspace": self.tmpdir,
             "shell": SHELL,
             "shell_kind": SHELL_KIND,
@@ -155,6 +143,7 @@ class _IntegrationBase(unittest.TestCase):
             "max_output": 102400,
             "api_key": "key",
             "poll_interval": 0.01,
+            "chat_fn": chat_fn,
         }
         kwargs.update(overrides)
         return chat_engine.run_chat_turn(**kwargs)
@@ -247,7 +236,7 @@ class AnthropicToolResultImageTests(_IntegrationBase):
         # A stored read_image result (from a previous turn) resumes
         # through the anthropic dialect: the API view is rebuilt with
         # the image, landing on the wire as a block array.
-        _store_tool_images(self.store, self.chat["id"])
+        store_tool_images(self.store, self.chat["id"])
         captured = self._fake_transport([
             {"content": [{"type": "text", "text": "still a png"}],
              "stop_reason": "end_turn"},
@@ -275,13 +264,14 @@ class OpenAiToolListGatingTests(_IntegrationBase):
         def fake_urlopen(request, timeout=None):
             captured.append(json.loads(request.data.decode("utf-8")))
             reply = script[min(len(captured) - 1, len(script) - 1)]
-            return _ok_response({"choices": [{"message": reply}]})
+            return ok_response({"choices": [{"message": reply}]})
 
         from shared import api_client
         with mock.patch.object(api_client.urllib.request, "urlopen",
                                side_effect=fake_urlopen):
             self._turn(settings={"provider": "openai-compatible"})
         return captured
+
 
     def test_read_image_absent_from_the_tool_list(self):
         captured = self._capture_openai_payload([
@@ -298,7 +288,7 @@ class OpenAiToolListGatingTests(_IntegrationBase):
         # openai client's defensive strip keeps the wire clean.
         captured = self._capture_openai_payload([
             {"content": "",
-             "tool_calls": [_tool_call("call1", "read_image",
+             "tool_calls": [tool_call("call1", "read_image",
                                        {"path": "pic.png"})]},
             {"content": "done"},
         ])
@@ -370,13 +360,13 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
                 if call_count["n"] % 2 == 1:
                     payload = {"choices": [{"message": {
                         "role": "assistant", "content": "",
-                        "tool_calls": [_tool_call(
+                        "tool_calls": [tool_call(
                             "call1", "read_image",
                             {"path": "pic.png"})]}}]}
                 else:
                     payload = {"choices": [{"message": {
                         "role": "assistant", "content": "done"}}]}
-            return _ok_response(payload)
+            return ok_response(payload)
 
         import shared.api_client as api_client
         import shared.anthropic_client as anthropic_client
@@ -387,6 +377,7 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
             self.addCleanup(patcher.stop)
         self._turn()
         first_blocks = self._tool_result_blocks(captured[1])
+
         self.assertIsInstance(first_blocks[0]["content"], list)
 
         # A second chat on the flipped setting: same read_image call,
@@ -412,7 +403,7 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
         # The stored image-bearing tool result is rebuilt into the API
         # view on a resume turn (anthropic): the wire carries the
         # block-array tool_result with the image.
-        _store_tool_images(self.store, self.chat["id"])
+        store_tool_images(self.store, self.chat["id"])
         captured = self._fake_transport([
             {"content": [{"type": "text", "text": "ok"}],
              "stop_reason": "end_turn"},
@@ -429,12 +420,12 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
         # the tool message a plain string -- no attachment shape, no
         # image bytes on the wire (the engines never re-execute on a
         # resume turn, so this is the client-side guard's job).
-        _store_tool_images(self.store, self.chat["id"])
+        store_tool_images(self.store, self.chat["id"])
         captured = []
 
         def fake_urlopen(request, timeout=None):
             captured.append(json.loads(request.data.decode("utf-8")))
-            return _ok_response({"choices": [{"message": {
+            return ok_response({"choices": [{"message": {
                 "role": "assistant", "content": "done"}}]})
 
         from shared import api_client
@@ -443,6 +434,7 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
             self._turn(settings={"provider": "openai-compatible"},
                        user_text=None)
         raw = json.dumps(captured[0])
+
         self.assertNotIn(PNG_B64, raw)
         self.assertNotIn("attachments", raw)
         sent = captured[0]["messages"]
@@ -459,7 +451,7 @@ class CompactionStripsToolImagesTests(_IntegrationBase):
         # compact call on a later turn: the compaction records its id
         # and the rebuilt API view omits the message entirely (the
         # stored row is never touched).
-        _store_tool_images(self.store, self.chat["id"])
+        store_tool_images(self.store, self.chat["id"])
         self.store.record_compaction(
             self.chat["id"], ["call1"], "summary")
         from ralphman.chat_engine.context import build_chat_messages
