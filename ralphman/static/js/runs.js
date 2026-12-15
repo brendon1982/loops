@@ -311,9 +311,10 @@ function createRunsModule(deps) {
   }
 
   // A non-collapsible bubble: label + body, styled by severity. When the
-  // event carries usage (assistant events), a small usage
-  // line joins the head: "\u2191 12.4k / \u2193 512 tokens". Hidden when
-  // usage is null/absent (older runs).
+  // event carries usage (assistant events), a small usage line joins the
+  // head, rendered with the shared formatUsageText/usageTooltip helpers
+  // (tool-bubble.js) so it matches the chat and goal dialog readouts.
+  // Hidden when usage is null/absent (older runs).
   function buildEventBubble(event, style, text) {
     const head = h("div", { class: "event-head" },
       h("span", { class: "event-kind", text: event.event || "event" }),
@@ -328,16 +329,16 @@ function createRunsModule(deps) {
   }
 
   // The per-message usage readout for an event, or null when the event
-  // carries no usable usage record. Compact (k) formatting, matching the
-  // chat meter.
+  // carries no usable usage record. Same canonical string as the chat
+  // and goal dialog readouts (formatUsageText in tool-bubble.js).
   function buildUsageMeta(event) {
     const parsed = parseUsage(event.usage);
     if (!parsed) return null;
-    const { prompt, completion } = parsed;
     const meta = document.createElement("span");
     meta.className = "event-meta event-usage";
-    meta.textContent = "\u2191 " + formatTokens(prompt)
-      + " / \u2193 " + formatTokens(completion) + " tokens";
+    meta.textContent = formatUsageText(parsed);
+    // Exact raw numbers on hover, like the chat readout.
+    meta.title = usageTooltip(parsed);
     return meta;
   }
 

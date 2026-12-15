@@ -120,7 +120,7 @@ function loadClientModules() {
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "renderMarkdown, marked, DOMPurify, " +
-    "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, " +
+    "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, formatUsageText, usageTooltip, " +
     "createNavModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, createChatAttachmentsModule, " +
     "createBoardModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
     "registerView, getViewRegistry });",

@@ -94,6 +94,53 @@ describe("tool-bubble.js", () => {
       expect(ctx.parseUsage(42)).toBeNull();
     });
   });
+
+  describe("formatUsageText()", () => {
+    it("formats prompt and completion compactly", () => {
+      setup();
+      const text = ctx.formatUsageText({
+        prompt: 12400, completion: 512, cached: 0,
+      });
+      expect(text).toBe("12.4k in / 512 out");
+    });
+
+    it("appends the cached suffix when cached is positive", () => {
+      setup();
+      const text = ctx.formatUsageText({
+        prompt: 5800, completion: 67, cached: 4096,
+      });
+      expect(text).toBe("5.8k in / 67 out \u00b7 4.1k cached");
+    });
+
+    it("omits the cached suffix when cached is zero", () => {
+      setup();
+      const text = ctx.formatUsageText({
+        prompt: 1200, completion: 34, cached: 0,
+      });
+      expect(text).toBe("1.2k in / 34 out");
+      expect(text).not.toContain("cached");
+    });
+  });
+
+  describe("usageTooltip()", () => {
+    it("reports the exact raw counts", () => {
+      setup();
+      const tip = ctx.usageTooltip({
+        prompt: 5800, completion: 67, cached: 4096,
+      });
+      expect(tip).toContain("prompt: 5800");
+      expect(tip).toContain("completion: 67");
+      expect(tip).toContain("cached: 4096");
+    });
+
+    it("reports zero cached when none", () => {
+      setup();
+      const tip = ctx.usageTooltip({
+        prompt: 10, completion: 2, cached: 0,
+      });
+      expect(tip).toContain("cached: 0");
+    });
+  });
 });
 
 run();

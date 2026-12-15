@@ -84,21 +84,18 @@ function dropPosition(chats, dragId, targetId, below) {
 }
 
 // Build the per-message token readout from a raw OpenAI-style usage
-// dict: "5.8k in / 67 out", plus a "· 5.8k cached" suffix when the
-// prompt tokens included cached ones. Returns null when usage is
+// dict. The string and tooltip come from the shared formatUsageText /
+// usageTooltip helpers (tool-bubble.js), so the chat, runs, and goal
+// dialog readouts all render identically. Returns null when usage is
 // absent or malformed (non-numeric counts): never zeros, never
 // garbage — the same discipline as the context meter.
 function buildUsageReadout(usage) {
   const parsed = parseUsage(usage);
   if (!parsed) return null;
-  const { prompt, completion, cached } = parsed;
-  let text = formatTokens(prompt) + " in / " + formatTokens(completion)
-    + " out";
-  if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
-  const readout = h("span", { class: "chat-message-usage", text: text });
+  const readout = h("span", { class: "chat-message-usage",
+    text: formatUsageText(parsed) });
   // Exact raw numbers on hover for debugging individual tool calls.
-  readout.title = "prompt: " + prompt + ", completion: " + completion
-    + ", cached: " + (cached > 0 ? cached : 0);
+  readout.title = usageTooltip(parsed);
   return readout;
 }
 

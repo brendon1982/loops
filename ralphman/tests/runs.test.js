@@ -654,8 +654,9 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
-    // Usage present: compact readout in the bubble head.
-    expect(events[0].text()).toContain("\u2191 12.4k / \u2193 512 tokens");
+    // Usage present: the canonical readout string in the bubble head
+    // (shared with the chat and goal dialog readouts).
+    expect(events[0].text()).toContain("12.4k in / 512 out");
     expect(events[0].querySelector(".event-usage")).toBeTruthy();
     // Usage null (older runs): no usage line at all.
     expect(events[1].text()).not.toContain("tokens");
@@ -684,7 +685,7 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(1);
-    expect(events[0].text()).toContain("\u2191 900 / \u2193 40 tokens");
+    expect(events[0].text()).toContain("900 in / 40 out");
   });
 
   it("filters events from the input element via the input event", async () => {

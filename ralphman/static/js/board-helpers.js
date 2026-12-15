@@ -277,20 +277,19 @@ function buildEventWrapper(event, style) {
 }
 
 // The per-message token readout for an event that carries usage
-// (model_message payloads): "5.8k in / 67 out", plus a "· 5.8k cached"
-// suffix, matching the chat's readout. Returns null when usage is
-// absent or malformed (older runs, endpoints that omit usage): never
-// zeros, never garbage. Formatting/parsing shared with chat-helpers.js
-// (buildUsageReadout) and runs.js (buildUsageMeta); the rendered
-// string stays per-view.
+// (model_message payloads). Returns null when usage is absent or
+// malformed (older runs, endpoints that omit usage): never zeros,
+// never garbage. Parses via the shared parseUsage and renders via the
+// shared formatUsageText/usageTooltip helpers (tool-bubble.js), so the
+// chat, runs, and board readouts all render identically.
 function buildBoardUsageMeta(payload) {
   const parsed = parseUsage(payload && payload.usage);
   if (!parsed) return null;
-  const { prompt, completion, cached } = parsed;
-  let text = formatTokens(prompt) + " in / " + formatTokens(completion)
-    + " out";
-  if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
-  return h("span", { class: "board-event-usage", text: text });
+  const readout = h("span", { class: "board-event-usage",
+    text: formatUsageText(parsed) });
+  // Exact raw numbers on hover for debugging individual tool calls.
+  readout.title = usageTooltip(parsed);
+  return readout;
 }
 
 function noteText(kind, payload) {

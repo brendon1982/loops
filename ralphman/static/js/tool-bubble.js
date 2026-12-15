@@ -212,16 +212,15 @@ function toolCallSummary(call) {
 }
 
 // Parse an OpenAI-style usage dict into {prompt, completion, cached}
-// numbers, or null when the input is missing/unusable. Shared by the
-// chat view's per-message readout (chat.js buildUsageReadout) and the
-// runs view's per-event readout (runs.js buildUsageMeta); the rendered
-// strings stay per-view.
+// numbers, or null when the input is missing/unusable. Shared by every
+// per-message token readout (chat, runs, goal dialog / pipeline):
+// see formatUsageText for the single canonical string.
 //
-// Guard behaviour: both call sites guarded identically — a missing or
+// Guard behaviour: every call site guarded identically — a missing or
 // non-object usage, or a prompt/completion count that is not a number
 // >= 0 (Number("lots") is NaN, Number(null) is 0 but null is rejected
 // by the >= 0 check only because NaN/undefined fail; null coerces to 0
-// and passes, matching today's behaviour at both sites) — yields null.
+// and passes, matching today's behaviour at all sites) — yields null.
 // `cached` is read from prompt_tokens_details.cached_tokens and
 // defaults to 0 when the details block or the field is absent.
 function parseUsage(usage) {
@@ -232,6 +231,29 @@ function parseUsage(usage) {
   const details = usage.prompt_tokens_details;
   const cached = details ? Number(details.cached_tokens) : 0;
   return { prompt, completion, cached };
+}
+
+// The single canonical token-count string for a parsed usage dict:
+// "5.8k in / 67 out", plus a "· 5.8k cached" suffix when the prompt
+// tokens included cached ones. Every per-message readout (chat, runs,
+// goal dialog, pipeline transcript) renders this exact string — one
+// format across all surfaces, so a user who learns one learns all.
+// Counts are compacted via formatTokens; the cached suffix is omitted
+// when zero.
+function formatUsageText(parsed) {
+  const { prompt, completion, cached } = parsed;
+  let text = formatTokens(prompt) + " in / " + formatTokens(completion)
+    + " out";
+  if (cached > 0) text += " \u00b7 " + formatTokens(cached) + " cached";
+  return text;
+}
+
+// The raw-number tooltip shared by every readout: exact counts for
+// debugging individual tool calls, hidden behind the compact display.
+function usageTooltip(parsed) {
+  const { prompt, completion, cached } = parsed;
+  return "prompt: " + prompt + ", completion: " + completion
+    + ", cached: " + (cached > 0 ? cached : 0);
 }
 
 // Full payload shown when a tool-call bubble is expanded.
