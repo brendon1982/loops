@@ -33,7 +33,7 @@ class CompactionStorageTest(ChatTemplateMixin, unittest.TestCase):
     # setUp/tearDown come from the shared template harness.
 
     def test_old_chat_database_gains_compactions_table(self):
-        """A user_version-2 chat database migrates to 3 additively.
+        """A user_version-2 chat database migrates additively to current.
 
         The messages table is untouched (old messages readable
         unchanged) and the new ``compactions`` table starts empty.
@@ -73,7 +73,7 @@ class CompactionStorageTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(schema.current_version(conn), 5)
+                self.assertEqual(schema.current_version(conn), 6)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",

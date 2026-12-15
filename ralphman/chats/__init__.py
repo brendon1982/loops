@@ -14,6 +14,8 @@ submodules (no file exceeds ~500 lines):
   (mixed into :class:`ChatStore`).
 * :mod:`ralphman.chats.compactions` — compaction operations (mixed
   into :class:`ChatStore`).
+* :mod:`ralphman.chats.queued` — queued-message operations (mixed
+  into :class:`ChatStore`).
 
 This ``__init__`` re-exports the public API so every existing
 ``from ralphman import chats`` / ``import chats`` / ``from chats import

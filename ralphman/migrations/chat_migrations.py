@@ -140,6 +140,23 @@ def _add_attachments_column(conn):
     migrations.add_column(conn, "messages", "attachments", "TEXT")
 
 
+@migrations.migration(6, "create queued_messages table")
+def _create_queued_messages_table(conn):
+    # Per-chat queued user messages: text submitted while the chat is
+    # busy, held until dispatch. One row per queued item (text plus
+    # creation timestamp). The table lives in the per-chat database, so
+    # it is chat-scoped implicitly (no chat_id column). Queued items are
+    # deliberately NOT stored in ``messages``: they must never leak into
+    # the transcript, windowing, or replay.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS queued_messages (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               text TEXT NOT NULL,
+               created REAL NOT NULL
+           )"""
+    )
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -149,7 +166,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
     "chat-messages", [_create_messages_table, _add_usage_column,
-                      _create_compactions_table, _add_attachments_column])
+                      _create_compactions_table, _add_attachments_column,
+                      _create_queued_messages_table])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

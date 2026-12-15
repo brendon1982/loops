@@ -4,7 +4,8 @@
 Catalogue operations (list/create/get/rename/delete/reorder, the
 classification guard) live here; per-chat message and compaction
 operations live in :mod:`ralphman.chats.messages` and
-:mod:`ralphman.chats.compactions` and are mixed into :class:`ChatStore`
+:mod:`ralphman.chats.compactions`, and queued-message operations in
+:mod:`ralphman.chats.queued`; all are mixed into :class:`ChatStore`
 via inheritance. The public surface is unchanged: ``ChatStore`` still
 exposes list_chats/create_chat/get_chat/delete_chat/add_message/...
 exactly as the former single-module ``ralphman/chats.py`` did.
@@ -32,11 +33,12 @@ from .base import (
 )
 from .compactions import CompactionOperations
 from .messages import MessageOperations
+from .queued import QueuedMessageOperations
 from .stop_flags import StopFlagOperations
 
 
 class ChatStore(MessageOperations, CompactionOperations,
-                StopFlagOperations):
+                StopFlagOperations, QueuedMessageOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
