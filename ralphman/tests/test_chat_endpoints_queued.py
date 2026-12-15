@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Route-level tests for the per-chat queued-message endpoints.
+
+Covers send-while-busy enqueueing and the queue management routes
+``GET /api/chats/<id>/queued`` and
+``DELETE /api/chats/<id>/queued/<message_id>`` via
+``/api/chats/<id>/messages``.
+
+Shared fixtures live in ``chat_endpoints_helpers.py`` (same pattern as
+``test_chat_endpoints_messages.py``).
+
+Run with:  python -m unittest ralphman.tests.test_chat_endpoints_queued -v
+"""
+
+import os
+import sys
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Importing the helper first sets up sys.path for the ralphman modules.
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
+from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: E402
+import chat_api  # noqa: E402
+import chat_engine  # noqa: E402
+import paths  # noqa: E402
+
+
+class ChatQueuedEndpointsTest(ChatEndpointsTest):
+
+    def _start_slow_turn(self, chat_id):
+        """Swap in a turn that blocks until cancelled by the stop route."""
+        def slow_turn(*, store, chat_id, user_text, should_cancel=None,
+                      **kwargs):
+            store.add_message(chat_id, "user", user_text)
+            while should_cancel is None or not should_cancel():
+                time.sleep(0.02)
+            raise chat_engine.TurnCancelled("cancelled")
+        chat_api.chat_engine.run_chat_turn = slow_turn
+
+    def _create_chat(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        return created["id"]
+
+    def test_send_while_busy_enqueues_not_in_messages(self):
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        self._start_slow_turn(chat_id)
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "first"})
+        self.assertEqual(status, 202)
+        # While the turn runs: 202 + queued, and NOT in the transcript.
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "second"})
+        self.assertEqual(status, 202)
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual([q["text"] for q in body["queued"]], ["second"])
+        self.assertEqual([m["content"] for m in body["messages"]], ["first"])
+        # Finish the turn so the shared teardown sees a settled state.
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+
+    def test_send_while_busy_with_attachments_enqueues_text_only(self):
+        # v1 scope: attachments are not queued — the text joins the
+        # queue and the message is still accepted (no 409).
+        import base64
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        self._start_slow_turn(chat_id)
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "first"})
+        self.assertEqual(status, 202)
+        attachments = [{"name": "a.png", "mime": "image/png",
+                        "data": base64.b64encode(b"\x89PNG").decode()}]
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "second",
+                                      "attachments": attachments})
+        self.assertEqual(status, 202)
+        status, body = _request(
+            self.base + "/api/chats/%s/queued" % chat_id)
+        self.assertEqual([q["text"] for q in body["queued"]], ["second"])
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+
+    def test_enqueue_does_not_clear_stop_flag(self):
+        # The busy/enqueue path must NOT clear the chat-level stop
+        # flag: the flag clear belongs to dispatch time (later goal).
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        self._start_slow_turn(chat_id)
+        _request(self.base + "/api/chats/%s/messages" % chat_id,
+                 "POST", {"text": "first"})
+        chat_api.turn_manager_module.manager.set_stop(chat_id)
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "second"})
+        self.assertEqual(status, 202)
+        self.assertTrue(
+            chat_api.turn_manager_module.manager.is_stop_set(chat_id))
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
+
+    def test_send_while_idle_starts_normal_turn(self):
+        self._fake_turn("pong")
+        chat_id = self._create_chat()
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        self.assertTrue(self._wait_turn(chat_id))
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual([m["content"] for m in body["messages"]],
+                         ["ping", "pong"])
+        self.assertEqual(body["queued"], [])
+
+    def test_list_queued_route(self):
+        chat_id = self._create_chat()
+        status, body = _request(
+            self.base + "/api/chats/%s/queued" % chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"queued": []})
+        paths.get_chat_store().enqueue(chat_id, "hello")
+        status, body = _request(
+            self.base + "/api/chats/%s/queued" % chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual([q["text"] for q in body["queued"]], ["hello"])
+
+    def test_list_queued_unknown_chat_is_404(self):
+        status, body = _request(self.base + "/api/chats/nope/queued")
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
+    def test_delete_queued_route(self):
+        chat_id = self._create_chat()
+        store = paths.get_chat_store()
+        record = store.enqueue(chat_id, "hello")
+        status, body = _request(
+            self.base + "/api/chats/%s/queued/%d" % (chat_id, record["id"]),
+            "DELETE")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"ok": True})
+        self.assertEqual(store.list_queued(chat_id), [])
+
+    def test_delete_queued_unknown_id_is_404(self):
+        chat_id = self._create_chat()
+        paths.get_chat_store().enqueue(chat_id, "hello")
+        status, body = _request(
+            self.base + "/api/chats/%s/queued/9999" % chat_id, "DELETE")
+        self.assertEqual(status, 404)
+        self.assertIn("error", body)
+
+    def test_delete_queued_unknown_chat_is_404(self):
+        status, _ = _request(
+            self.base + "/api/chats/nope/queued/1", "DELETE")
+        self.assertEqual(status, 404)
+
+    def test_delete_queued_non_integer_id_is_400(self):
+        chat_id = self._create_chat()
+        status, body = _request(
+            self.base + "/api/chats/%s/queued/abc" % chat_id, "DELETE")
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+
+    def test_get_chat_payload_carries_queued(self):
+        chat_id = self._create_chat()
+        paths.get_chat_store().enqueue(chat_id, "waiting")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual([q["text"] for q in body["queued"]], ["waiting"])
+
+
+if __name__ == "__main__":
+    unittest.main()

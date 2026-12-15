@@ -91,9 +91,18 @@ def _validate_attachments(attachments, max_bytes: int) -> list:
 
 
 def handle_chats_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/chats and /api/chats/<id>."""
+    """Serve GET /api/chats, /api/chats/<id> and .../queued."""
     if path == "/api/chats":
         return handler._send_json({"chats": chat_api.list_chats()})
+    if path.startswith("/api/chats/") and path.endswith("/queued"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/queued")])
+        try:
+            queued = paths.get_chat_store().list_queued(chat_id)
+            return handler._send_json({"queued": queued})
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
     if path.startswith("/api/chats/"):
         chat_id = unquote(path[len("/api/chats/"):])
         try:
@@ -175,8 +184,31 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 400)
 
 
+def _handle_queued_delete(handler, path: str) -> None:
+    """Serve DELETE /api/chats/<id>/queued/<message_id>."""
+    chat_id, _, raw_message_id = path[len("/api/chats/"):].partition("/queued/")
+    chat_id = unquote(chat_id)
+    try:
+        message_id = int(raw_message_id)
+    except ValueError:
+        return handler._send_error_json("Queued message id must be an integer.",
+                                        400)
+    try:
+        if not paths.get_chat_store().delete_queued(chat_id, message_id):
+            # Unknown id: nothing matched in the chat's queue.
+            return handler._send_error_json(
+                "Queued message %d not found." % message_id, 404)
+        return handler._send_json({"ok": True})
+    except ChatNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
+
+
 def handle_chats_delete(handler, path: str, parsed) -> None:
-    """Serve DELETE /api/chats/<id>."""
+    """Serve DELETE /api/chats/<id> and .../queued/<message_id>."""
+    if "/queued/" in path:
+        return _handle_queued_delete(handler, path)
     chat_id = unquote(path[len("/api/chats/"):])
     try:
         chat_api.delete_chat(chat_id)

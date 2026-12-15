@@ -68,6 +68,10 @@ def get_chat(chat_id: str) -> dict:
     store = paths.get_chat_store()
     chat = store.get_chat(chat_id)
     chat["messages"] = store.list_messages(chat_id)
+    # Messages enqueued while a turn runs (oldest first) — the UI
+    # renders the queued strip from this payload instead of a separate
+    # fetch on every load.
+    chat["queued"] = store.list_queued(chat_id)
     _decorate_chat_state(chat_id, chat)
     context_usage = _latest_context_usage(chat["messages"])
     if context_usage is not None:

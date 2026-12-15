@@ -86,10 +86,14 @@ def send_chat_message(chat_id: str, text: str,
                       attachments: list = None) -> dict:
     """Validate a message and start a chat turn on a worker thread.
 
-    Returns the chat record. Raises :class:`ValueError` for an empty
-    message, :class:`ChatNotFoundError` for an unknown chat and
-    :class:`turn_manager_module.TurnBusyError` when a turn is already
-    running for the chat.
+    When a turn is already running for the chat the message is
+    enqueued instead (text-only — attachments on queued messages are
+    out of scope) and returned with the chat record; the queue is
+    drained when the running turn ends. Raises :class:`ValueError` for
+    an empty message and :class:`ChatNotFoundError` for an unknown
+    chat. The stop flag is deliberately NOT cleared on the enqueue
+    path: a queued message is not a user action on the running turn,
+    and the flag clear belongs to dispatch time.
     """
     text = (text or "").strip()
     # Attachments are validated by the route handler; an empty list is
@@ -101,6 +105,15 @@ def send_chat_message(chat_id: str, text: str,
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     store.get_chat(chat_id)
+    # A running turn means this message joins the chat's queue instead
+    # of spawning a second turn. Text-only: attachments are not
+    # queued in v1 (the queue stores plain text until dispatch).
+    # The chat-level stop flag is NOT cleared here — clearing happens
+    # at dispatch time so a stopped chat does not resume from the
+    # queue on its own.
+    if turn_manager_module.manager.is_running(chat_id):
+        store.enqueue(chat_id, text)
+        return store.get_chat(chat_id)
     # A user message is an explicit user action — it clears
     # the chat-level stop flag (the user has spoken; the loop is theirs
     # to restart). The message is accepted even while the flag is set.

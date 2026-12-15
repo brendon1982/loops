@@ -33,6 +33,14 @@ const api = {
   stopChatTurn(id) {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/stop", {});
   },
+  // Messages enqueued while a turn runs (oldest first).
+  listQueued(id) {
+    return api.request("GET", "/api/chats/" + encodeURIComponent(id) + "/queued");
+  },
+  deleteQueued(id, messageId) {
+    return api.request("DELETE", "/api/chats/" + encodeURIComponent(id)
+      + "/queued/" + encodeURIComponent(messageId));
+  },
   // The escape hatch while a watch is pending — cancels the
   // chat's pending watch subscription(s) and closes the history.
   cancelWatch(id) {

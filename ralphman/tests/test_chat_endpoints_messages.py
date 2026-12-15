@@ -201,7 +201,7 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
             self.assertEqual(status, 400, attachments)
             self.assertIn("error", body)
 
-    def test_double_send_while_turn_running_is_409(self):
+    def test_double_send_while_turn_running_enqueues(self):
         def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
             store.add_message(chat_id, "user", user_text)
             # Block until the turn is cancelled by the stop endpoint.
@@ -215,11 +215,15 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
                              "POST", {"text": "ping"})
         self.assertEqual(status, 202)
-        # A second send while the first turn runs must be rejected.
-        status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
-                                "POST", {"text": "again"})
-        self.assertEqual(status, 409)
-        self.assertIn("error", body)
+        # A second send while the first turn runs joins the chat's
+        # queue instead of spawning a second turn (text-only, not in
+        # the transcript).
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "again"})
+        self.assertEqual(status, 202)
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual([q["text"] for q in body["queued"]], ["again"])
+        self.assertNotIn("again", [m["content"] for m in body["messages"]])
         # Stop the turn, then it must finish as cancelled.
         status, body = _request(self.base + "/api/chats/%s/stop" % chat_id,
                                 "POST", {})
@@ -254,6 +258,13 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
                              "POST", {"text": "ping"})
         self.assertEqual(status, 202)
+        # Wait until the worker thread has actually started the turn so
+        # the busy check below is deterministic (the 202 returns before
+        # the thread is running).
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not \
+                chat_api.turn_manager_module.manager.is_running(chat_id):
+            time.sleep(0.02)
         status, body = _request(self.base + "/api/chats/" + chat_id, "DELETE")
         self.assertEqual(status, 409)
         self.assertIn("error", body)
