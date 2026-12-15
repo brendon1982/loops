@@ -56,6 +56,7 @@ events_log = chat_consumer.events_log  # noqa: E402
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):
@@ -68,22 +69,25 @@ def _wait_until(predicate, timeout=5.0, interval=0.01):
     return predicate()
 
 
-class ChatClassifierTest(unittest.TestCase):
+class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_turn = chat_api.chat_engine.run_chat_turn
         # ``journal_mode="OFF"`` is the test-only seam (see
         # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
-        # close-time checkpoint.
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
-        # The durable queue points at this test's board db.
-        # The board store is constructed first so the ``events_log``
-        # table exists (the turn worker's publish goes through the
-        # default log, which must find the schema).
-        paths.get_board_store()
+        # close-time checkpoint. The shared harness
+        # (db_template.PathsTemplateMixin) builds one pre-migrated
+        # board template per class; ``configure_paths()`` runs
+        # ``paths.configure()`` with the same seam and swaps in a
+        # store opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
+        # The durable queue points at this test's board db. The
+        # template-backed store already carries the ``events_log``
+        # table (the turn worker's publish goes through the default
+        # log, which must find the schema).
         self.log = events_log.EventLog(
             os.path.join(self.tmpdir, "data", "board.db"),
             journal_mode="OFF")

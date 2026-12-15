@@ -41,6 +41,7 @@ chat_classifier = chat_consumer.chat_classifier  # noqa: E402
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from db_template import PathsTemplateMixin  # noqa: E402
 
 # ``chat_classifier`` publishes via the dual-import pattern (prefer the
 # package-qualified ``ralphman.events_log``); the two module objects have
@@ -74,16 +75,20 @@ def _capture_records(fn):
     return result, records
 
 
-class ChatClassifierLoggingTest(unittest.TestCase):
+class ChatClassifierLoggingTest(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
         # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
-        # close-time checkpoint.
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # close-time checkpoint. The shared harness
+        # (db_template.PathsTemplateMixin) builds one pre-migrated
+        # board template per class; ``configure_paths()`` runs
+        # ``paths.configure()`` with the same seam and swaps in a
+        # store opened over a copy of the template.
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         self._orig_classify_fn = chat_classifier._test_chat_fn
         chat_classifier._test_chat_fn = None
         # Guard: any durable publish must land in the throwaway board db,
