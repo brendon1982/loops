@@ -138,3 +138,34 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_rerun_pipeline",
     "feature_watch",
 })
+
+#: The combined board-tool vocabulary: the goal tools plus the feature
+#: tools, exactly as the chat engine's prompt-assembly gates read them
+#: (the "does this tool set include a board tool?" question). Deriving
+#: the gate from this union instead of a hand-written tuple here or in
+#: the engine keeps the gate on the same source the dispatch and
+#: metadata factories route on: a new board tool added to either set
+#: above is inside the gate the moment it lands.
+BOARD_TOOL_NAMES = BOARD_TOOLS | FEATURE_TOOLS
+
+
+def has_board_tool(specs) -> bool:
+    """Whether ``specs`` contains at least one board tool.
+
+    ``specs`` is any iterable of tool specs (the chat registry's
+    ``TOOLS`` / ``tools_for`` lists, or the API-view dicts built from
+    them); each spec's name is read from ``spec["function"]["name"]``
+    with a plain-string fallback. Membership is decided by
+    :data:`BOARD_TOOL_NAMES` (the ``BOARD_TOOLS | FEATURE_TOOLS``
+    union), the single authoritative source for "is this a board
+    tool?" - so adding a board tool to either frozenset keeps the
+    prompt-assembly gates in sync without touching them.
+    """
+    for spec in specs or []:
+        if isinstance(spec, dict):
+            name = (spec.get("function") or {}).get("name", "")
+        else:
+            name = str(spec)
+        if name in BOARD_TOOL_NAMES:
+            return True
+    return False
