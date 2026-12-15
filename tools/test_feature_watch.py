@@ -7,8 +7,7 @@ and the right condition, the tool performs no polling (no sleep/wait),
 the condition vocabulary (complete / attention / left_running, with
 ``any`` as the alias for ``left_running``), argument validation,
 unknown-feature errors, lazy expiry of pending subscriptions when the
-watched feature is deleted, the bounded fired-result formatting,
-dispatch through the chat registry, and proof that the tool is
+watched feature is deleted, dispatch through the chat registry, and proof that the tool is
 chat-only (never dispatchable in the loop registry).
 """
 
@@ -24,7 +23,7 @@ from tools.db_template import (  # noqa: E402
     ShellDetectionMixin,
 )
 from tools.test_db import inspect_connect  # noqa: E402
-from tools.feature_watch import feature_watch, format_feature_result
+from tools.feature_watch import feature_watch
 from tools.watch_support import expire_pending_for  # noqa: E402
 from tools.chat_registry import execute_tool  # noqa: E402
 from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
@@ -254,58 +253,6 @@ class FeatureWatchExpiryTests(FeatureWatchTestCase):
                                             feature["id"]), 0)
         rows = self.subscriptions()
         self.assertEqual(rows[0]["status"], "pending")
-
-
-class FeatureWatchResultFormatTests(FeatureWatchTestCase):
-    """The bounded fired-result formatting (consumed by the dispatcher)."""
-
-    def test_result_carries_record_history_and_pipeline_summary(self):
-        feature = self.store.create_feature(
-            "Alpha", description="the description")
-        self.store.update_feature(feature["id"], status="running")
-        self.store.update_feature(feature["id"], status="complete")
-        run_id = self.store.create_pipeline_run(feature["id"], 1)
-        self.store.finish_pipeline_run(run_id, "complete",
-                                       outcome="accepted")
-        result = format_feature_result(self.store, feature["id"])
-        self.assertIn("Watch fired: feature %s" % feature["id"], result)
-        self.assertIn("Status: complete", result)
-        self.assertIn("Needs attention: no", result)
-        self.assertIn("the description", result)
-        # Recent history rows (the status moves are recorded).
-        self.assertIn("Recent history", result)
-        self.assertIn("running -> complete", result)
-        # The pipeline-run summary.
-        self.assertIn("Pipeline runs", result)
-        self.assertIn("round=1", result)
-        self.assertIn("outcome=accepted", result)
-
-    def test_result_is_bounded(self):
-        feature = self.store.create_feature("Alpha")
-        for _ in range(10):
-            self.store.update_feature(feature["id"], status="running")
-            self.store.update_feature(feature["id"], status="complete")
-        for _ in range(10):
-            self.store.create_pipeline_run(feature["id"], 1)
-        result = format_feature_result(self.store, feature["id"],
-                                       history_limit=3, runs_limit=2)
-        # Only the bounded slices appear.
-        self.assertIn("most recent 3", result)
-        self.assertIn("most recent 2", result)
-        self.assertEqual(result.count("- run id="), 2)
-        self.assertIn("8 more run(s) not shown", result)
-
-    def test_result_without_pipeline_runs(self):
-        feature = self.store.create_feature("Alpha")
-        result = format_feature_result(self.store, feature["id"])
-        self.assertIn("(no pipeline runs)", result)
-
-    def test_result_degrades_for_a_vanished_feature(self):
-        feature = self.store.create_feature("Alpha")
-        self.store.delete_feature(feature["id"])
-        result = format_feature_result(self.store, feature["id"])
-        self.assertIn("Feature record unavailable", result)
-        self.assertFalse(result.startswith("error:"))
 
 
 class FeatureWatchDispatchTests(FeatureWatchTestCase):

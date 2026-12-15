@@ -26,14 +26,9 @@ Expiry is lazy: when the watched feature is deleted, its pending
 subscriptions never fire — the dispatcher marks them ``expired`` at
 fire time via :func:`tools.watch_support.expire_pending_for`.
 
-Result formatting on fire
--------------------------
-
-:func:`format_feature_result` renders the fired notification's bounded
-result (consumed by the dispatcher): the feature record
-(status, needs_attention, description) plus recent feature history
-rows and the feature's pipeline-run summary — bounded, mirroring the
-``goal_watch`` output shape.
+The fired notification's result is formatted by the dispatcher itself
+(:class:`ralphman.watch_dispatcher.delivery.DeliveryMixin`); this
+module registers the subscription and nothing else.
 
 Read-only contract
 ------------------
@@ -54,12 +49,6 @@ the loops.
 from __future__ import annotations
 
 from tools.board_support import get_board_store  # noqa: F401  (convention)
-from tools.feature_tools import (
-    _fmt_feature_record,
-    _fmt_history_rows,
-    _fmt_time,
-    _positive_int,
-)
 from tools.watch_support import (
     format_registration,
     register_subscription,
@@ -69,14 +58,6 @@ from tools.watch_support import (
 #: The statuses a feature leaves ``running`` for (the ``left_running``
 #: condition's terminal-ish set; mirrors the dispatcher's predicate).
 LEFT_RUNNING_STATUSES = ("complete", "attention", "draft", "reviewing")
-
-#: Default and maximum number of history rows the fired result carries.
-DEFAULT_HISTORY_LIMIT = 5
-MAX_HISTORY_LIMIT = 20
-
-#: Default and maximum number of pipeline runs the fired result carries.
-DEFAULT_RUNS_LIMIT = 5
-MAX_RUNS_LIMIT = 20
 
 TOOL_SPEC_WATCH = {
     "type": "function",
@@ -152,88 +133,3 @@ def feature_watch(store, feature_id: str, until: str = None,
     if not isinstance(condition, str) or condition.startswith("error:"):
         condition = str(until or "").strip().lower() or "left_running"
     return format_registration("feature", feature_id, condition, sub_id)
-
-
-# -- result formatting on fire (consumed by the dispatcher) -----------------------
-
-def format_feature_result(store, feature_id: str,
-                          history_limit: int = None,
-                          runs_limit: int = None) -> str:
-    """The bounded fired-notification result for one feature.
-
-    Mirrors the ``goal_watch`` output shape: the feature record
-    (status, needs_attention, description) plus recent feature history
-    rows and the feature's pipeline-run summary. Every section is
-    bounded and best-effort — a broken read degrades to a placeholder
-    line, never an exception.
-    """
-    history_limit, error = _positive_int(history_limit, "history_limit",
-                                         MAX_HISTORY_LIMIT)
-    if error:
-        return error
-    if history_limit is None:
-        history_limit = DEFAULT_HISTORY_LIMIT
-    runs_limit, error = _positive_int(runs_limit, "runs_limit",
-                                      MAX_RUNS_LIMIT)
-    if error:
-        return error
-    if runs_limit is None:
-        runs_limit = DEFAULT_RUNS_LIMIT
-
-    lines = ["Watch fired: feature %s." % feature_id]
-    try:
-        feature = store.get_feature(feature_id)
-    except Exception as exc:  # noqa: BLE001 — the record is decoration
-        lines.append("Feature record unavailable: %s: %s"
-                     % (type(exc).__name__, exc))
-        feature = None
-    if feature is not None:
-        lines.append("Feature: %s" % feature.get("title"))
-        lines.append("Status: %s" % feature.get("status"))
-        lines.append("Needs attention: %s"
-                     % ("yes" if feature.get("needs_attention") else "no"))
-        description = str(feature.get("description") or "").strip()
-        if description:
-            lines.append("Description: %s" % description)
-        lines.append("")
-        lines.append("Feature record:")
-        lines.append(_fmt_feature_record(feature))
-
-    lines.append("")
-    lines.append("Recent history (most recent %d, oldest first):"
-                 % history_limit)
-    try:
-        history = store.feature_history(feature_id)
-    except Exception as exc:  # noqa: BLE001 — history is decoration
-        lines.append("  (history unavailable: %s: %s)"
-                     % (type(exc).__name__, exc))
-        history = []
-    recent = history[-history_limit:]
-    lines.append(_fmt_history_rows(recent))
-
-    lines.append("")
-    lines.append("Pipeline runs (most recent %d, newest first):"
-                 % runs_limit)
-    try:
-        runs = store.list_pipeline_runs(feature_id)
-    except Exception as exc:  # noqa: BLE001 — runs are decoration
-        lines.append("  (pipeline runs unavailable: %s: %s)"
-                     % (type(exc).__name__, exc))
-        runs = []
-    if not runs:
-        lines.append("  (no pipeline runs)")
-    else:
-        for run in list(reversed(runs))[:runs_limit]:
-            lines.append(
-                "  - run id=%s round=%s status=%s outcome=%s started=%s "
-                "finished=%s" % (
-                    run.get("id"), run.get("round"),
-                    run.get("status") or "-", run.get("outcome") or "-",
-                    _fmt_time(run.get("started")) or "-",
-                    _fmt_time(run.get("finished")) or "-",
-                ))
-        total = len(runs)
-        if total > runs_limit:
-            lines.append("... %d more run(s) not shown (runs_limit=%d)"
-                         % (total - runs_limit, runs_limit))
-    return "\n".join(lines)
