@@ -8,10 +8,10 @@ so ``configure()`` is always honoured).
 from __future__ import annotations
 
 import threading
-import time
 
 import paths
 import turns as turn_manager_module
+from shared.clock import get_clock
 
 # Guards shutdown_all() so it runs its work exactly once, no matter how
 # many paths reach it (signal handler, finally block, atexit backstop).
@@ -80,18 +80,22 @@ def _shutdown_all_once() -> None:
     # chat consumer (writes classification renames into the
     # chat store). A consumer that ignores its stop event is abandoned
     # (logged by its own ``stop()``), never waited on forever.
-    drain_deadline = time.monotonic() + CONSUMER_DRAIN_TIMEOUT
+    # The drain deadline runs on the clock seam (``shared.clock``) so
+    # tests can inject a virtual clock; the timing behaviour is
+    # byte-identical to direct ``time`` calls under ``RealClock``.
+    clock = get_clock()
+    drain_deadline = clock.monotonic() + CONSUMER_DRAIN_TIMEOUT
     if paths.coordinator is not None:
         paths.coordinator.stop(timeout=CONSUMER_DRAIN_TIMEOUT)
     if paths.pipeline_consumer is not None:
         paths.pipeline_consumer.stop(
-            timeout=max(0.0, drain_deadline - time.monotonic()))
+            timeout=max(0.0, drain_deadline - clock.monotonic()))
     if paths.watch_dispatcher is not None:
         paths.watch_dispatcher.stop(
-            timeout=max(0.0, drain_deadline - time.monotonic()))
+            timeout=max(0.0, drain_deadline - clock.monotonic()))
     if paths.chat_consumer is not None:
         paths.chat_consumer.stop(
-            timeout=max(0.0, drain_deadline - time.monotonic()))
+            timeout=max(0.0, drain_deadline - clock.monotonic()))
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
     board_api._stop_card_poller()

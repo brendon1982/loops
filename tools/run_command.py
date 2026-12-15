@@ -7,8 +7,9 @@ import shutil
 import signal
 import subprocess
 import tempfile
-import time
 from pathlib import Path
+
+from shared.clock import Clock, RealClock
 
 TOOL_NAME = "run_command"
 
@@ -132,6 +133,7 @@ def run_command(
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
     taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
+    clock: Clock | None = None,
 ) -> tuple[str, int | None, float, bool]:
     """Run a command and return (model_visible_result, exit_code, seconds, timed_out).
 
@@ -142,7 +144,9 @@ def run_command(
     ``poll_interval`` is how often the in-flight subprocess is polled;
     ``kill_grace_timeout`` bounds the wait after a kill; ``taskkill_timeout``
     bounds the ``taskkill`` call on Windows. All three default to the values
-    this module used to hard-code.
+    this module used to hard-code. ``clock`` (optional) is the timing seam
+    (default :class:`~shared.clock.RealClock`): the deadline and elapsed
+    measurement run through it so tests can inject a virtual clock.
     """
     command = command.strip()
     if not command:
@@ -151,7 +155,8 @@ def run_command(
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     argv = shell_argv(shell, shell_kind, command)
-    started = time.monotonic()
+    clock = clock if clock is not None else RealClock()
+    started = clock.monotonic()
 
     with tempfile.TemporaryFile() as output:
         kwargs: dict[str, object] = {}
@@ -174,7 +179,7 @@ def run_command(
 
         timed_out = False
         cancelled = False
-        deadline = time.monotonic() + timeout
+        deadline = clock.monotonic() + timeout
         while True:
             try:
                 process.wait(timeout=poll_interval)
@@ -188,7 +193,7 @@ def run_command(
                     except subprocess.TimeoutExpired:
                         pass
                     break
-                if time.monotonic() >= deadline:
+                if clock.monotonic() >= deadline:
                     timed_out = True
                     kill_tree(process, taskkill_timeout=taskkill_timeout)
                     try:
@@ -197,7 +202,7 @@ def run_command(
                         pass
                     break
 
-        elapsed = time.monotonic() - started
+        elapsed = clock.monotonic() - started
         size = output.tell()
         output.seek(0)
         if size <= max_output:

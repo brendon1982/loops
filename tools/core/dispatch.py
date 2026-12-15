@@ -71,6 +71,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         poll_interval: float = DEFAULT_POLL_INTERVAL,
         kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
         taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT,
+        run_command_clock=None,
         max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
         max_hunks: int = DEFAULT_MAX_HUNKS,
         read_image_max_size: int = DEFAULT_MAX_IMAGE_SIZE,
@@ -110,6 +111,11 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         (see ``ralphman/loop/settings.py`` / ``ralphman/settings.py``); each
         defaults to the value the tool module used to hard-code, so direct
         callers and tests are unaffected.
+
+        ``run_command_clock`` (optional) is the timing seam forwarded to
+        ``run_command`` (default ``None`` keeps ``RealClock``): tests can
+        inject a virtual clock so the deadline/elapsed measurement runs
+        without real time.
 
         ``search_skip_dirs`` / ``search_context_lines`` /
         ``search_max_matches`` / ``search_line_max_chars`` (optional) are
@@ -189,6 +195,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 poll_interval=poll_interval,
                 kill_grace_timeout=kill_grace_timeout,
                 taskkill_timeout=taskkill_timeout,
+                clock=run_command_clock,
             )
             return ToolOutcome(
                 result=result,

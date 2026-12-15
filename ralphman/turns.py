@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
+
+from shared.clock import get_clock
 
 logger = logging.getLogger("ralphman.turns")
 
@@ -238,14 +239,18 @@ class TurnManager:
         with self._lock:
             threads = [t.thread for t in self._turns.values()
                        if t.thread is not None]
-        deadline = time.monotonic() + max(0.0, timeout)
+        # The deadline runs on the clock seam (``shared.clock``) so
+        # tests can inject a virtual clock; under ``RealClock`` the
+        # timing behaviour is byte-identical to direct ``time`` calls.
+        clock = get_clock()
+        deadline = clock.monotonic() + max(0.0, timeout)
         remaining = 0
         for thread in threads:
             if thread is threading.current_thread():
                 continue
             # Share the timeout across all threads so the total drain
             # stays bounded even with several workers.
-            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            thread.join(timeout=max(0.0, deadline - clock.monotonic()))
             if thread.is_alive():
                 remaining += 1
         return remaining
