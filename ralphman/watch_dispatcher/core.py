@@ -250,6 +250,14 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         DB before firing (the goal's authoritative-state rule). The
         event type comes from the durable row's ``type``;
         the payload stamp is the fallback for pre-migration rows.
+
+        A card event that left the card in ``failed`` additionally
+        evaluates the card's parent feature eagerly (a failed goal is
+        the feature-watch's attention moment, and the failure should
+        not wait for the sweep backstop). That extra evaluation is
+        best-effort: its failures degrade to a debug log and never
+        change this row's outcome — the goal evaluation that already
+        ran for the same event must not be broken by it.
         """
         # ``row.get`` cannot raise on the log's own row shape, but the
         # read stays inside the guarded region anyway: nothing in the
@@ -264,8 +272,9 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
                 # consumer loop turns it into a retry/dead-letter.
                 event_type = contract.board_event_type(row)
                 if contract.is_card_event(event_type):
-                    self.evaluate_goal(
-                        contract.decode_board_card_id(row))
+                    card_id = contract.decode_board_card_id(row)
+                    self.evaluate_goal(card_id)
+                    self._evaluate_failed_card_feature(row, card_id)
                     self._last_processed_seq = row.get("seq")
                     return HANDLED
                 if contract.is_feature_event(event_type):
@@ -275,8 +284,9 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
                     return HANDLED
                 return IGNORED
             if channel == events_log.GOAL_TRANSITION_TOPIC:
-                self.evaluate_goal(
-                    contract.decode_transition(row, "cardId"))
+                card_id = contract.decode_transition(row, "cardId")
+                self.evaluate_goal(card_id)
+                self._evaluate_failed_card_feature(row, card_id)
                 self._last_processed_seq = row.get("seq")
                 return HANDLED
             if channel == events_log.FEATURE_TRANSITION_TOPIC:
@@ -294,6 +304,41 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
                          row.get("seq"), exc_info=True)
             return FAILED
         return IGNORED
+
+    def _evaluate_failed_card_feature(self, row: dict, card_id: str) -> None:
+        """Eagerly evaluate the parent feature when a card failed.
+
+        Only the ``failed`` column triggers the extra evaluation: the
+        other moves are the goal watch's business, and the feature's
+        own status transitions have their own events. The
+        authoritative column is re-read from the store (never trusted
+        from the event payload — the authoritative-state rule); the
+        parent feature id comes from the freshly read card record.
+
+        Best-effort by contract: the row's outcome is already decided
+        by the goal evaluation that ran first, so any failure here is
+        logged at debug and swallowed — the goal evaluation must not
+        be undone, and the row must never be retried because of this.
+        Duplicate evaluation is harmless: ``evaluate_feature``
+        re-reads authoritative state and the fire is one conditional
+        UPDATE, so a later sweep can never fire twice.
+        """
+        try:
+            card = self._card(card_id)
+            if card is None or card.get("column") != "failed":
+                return
+            feature_id = card.get("feature_id")
+            if not feature_id:
+                logger.debug(
+                    "watch dispatcher: card %s failed but carries no "
+                    "feature id; no parent-feature evaluation", card_id)
+                return
+            self.evaluate_feature(feature_id)
+        except Exception:
+            logger.debug(
+                "watch dispatcher: failed-card parent-feature evaluation "
+                "for card %s (seq %s) failed", card_id, row.get("seq"),
+                exc_info=True)
 
     def _health_data(self) -> dict:
         """The heartbeat payload: cursor position, lag, subscription state.
