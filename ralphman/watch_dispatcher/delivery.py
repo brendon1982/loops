@@ -17,6 +17,8 @@ import sys
 import threading
 import time
 
+from shared.clock import RealClock
+
 from ._common import HISTORY_ROWS, turn_manager_module
 
 try:
@@ -339,11 +341,11 @@ class DeliveryMixin:
             # cleared here once the worker is gone (the worker itself
             # never clears it: it is still inside the completion hook
             # while the drain runs).
-            deadline = time.time() + 5.0
-            while time.time() < deadline:
+            deadline = self.clock.now() + 5.0
+            while self.clock.now() < deadline:
                 if not self._worker_alive(chat_id):
                     break
-                time.sleep(0.01)
+                self.clock.sleep(0.01)
             with self._lock:
                 self._drain_wait.discard(chat_id)
             # The worker has exited (or the wait timed out): the queue

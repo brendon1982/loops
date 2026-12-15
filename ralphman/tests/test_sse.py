@@ -214,5 +214,40 @@ class SSEHandlerTest(unittest.TestCase):
             event_bus_module.bus.subscriber_count(self.chat["id"]), 0)
 
 
+class PullEventClockSeamTest(unittest.TestCase):
+    """``_pull_event`` takes an injected clock (default ``RealClock``).
+
+    A :class:`FakeClock` makes the heartbeat deadline consume instantly:
+    every poll slice is recorded instead of really sleeping.
+    """
+
+    def test_pull_event_deadline_slices_via_injected_clock(self):
+        import queue
+        from shared.testing import FakeClock
+
+        clock = FakeClock()
+        plain_sleep = clock.sleep
+
+        def advancing_sleep(seconds):
+            plain_sleep(seconds)
+            clock.advance(seconds)  # virtual time burns the deadline
+
+        clock.sleep = advancing_sleep
+        original_heartbeat = sse.SSE_HEARTBEAT_SECONDS
+        try:
+            sse.SSE_HEARTBEAT_SECONDS = 0.15
+            result = sse._pull_event([(queue.Queue(), False)], clock=clock)
+        finally:
+            sse.SSE_HEARTBEAT_SECONDS = original_heartbeat
+
+        # Empty queue: the deadline expires and the pull yields None ...
+        self.assertIsNone(result)
+        # ... via 0.05-second virtual sleep slices, no real waiting.
+        self.assertTrue(clock.sleeps)
+        # Every slice is the 0.05 poll cap or the final remainder.
+        self.assertTrue(all(0 < s <= 0.05 for s in clock.sleeps))
+        self.assertEqual(sum(clock.sleeps), 0.15)
+
+
 if __name__ == "__main__":
     unittest.main()

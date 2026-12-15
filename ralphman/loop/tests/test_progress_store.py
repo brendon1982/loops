@@ -327,5 +327,82 @@ class TestConcurrency(ProgressStoreTestBase):
                 self.assertIn(f"writer {index} round {round_index}", text)
 
 
+class TestClockSeam(ProgressStoreTestBase):
+    """``_mutate``'s busy-retry deadline loop takes an injected clock.
+
+    The store's ``clock`` seam (default ``RealClock``) drives the
+    retry-after-lock deadline: with a :class:`FakeClock` the 60-second
+    deadline and its 0.01-second slices are consumed instantly.
+    """
+
+    def test_mutate_retry_after_lock_uses_injected_clock(self):
+        import sqlite3
+        from unittest import mock
+        from shared.testing import FakeClock
+
+        from ralphman.loop import progress_store as store_module
+
+        clock = FakeClock()
+        store = ProgressStore(self.db_path,
+                              journal_mode=self.template_journal_mode,
+                              clock=clock)
+        plain_sleep = clock.sleep
+
+        def advancing_sleep(seconds):
+            plain_sleep(seconds)
+            clock.advance(seconds)  # virtual time burns the deadline
+
+        clock.sleep = advancing_sleep
+        real_connect = store_module.sqlite_conn.connect
+        calls = []
+
+        def locked_then_ok(db_path, **kwargs):
+            calls.append(db_path)
+            if len(calls) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return real_connect(db_path, **kwargs)
+
+        with mock.patch.object(store_module.sqlite_conn, "connect",
+                               locked_then_ok):
+            store.append("after-lock")
+
+        # One locked attempt, one retry: the retry slept the recorded
+        # 0.01-second slice instead of really waiting.
+        self.assertEqual(len(calls), 2)
+        self.assertIn(0.01, clock.sleeps)
+        self.assertEqual(store.read(), "after-lock\n")
+
+    def test_mutate_gives_up_at_deadline_with_fake_clock(self):
+        import sqlite3
+        from unittest import mock
+        from shared.testing import FakeClock
+
+        from ralphman.loop import progress_store as store_module
+
+        clock = FakeClock()
+        store = ProgressStore(self.db_path,
+                              journal_mode=self.template_journal_mode,
+                              clock=clock)
+        plain_sleep = clock.sleep
+
+        def advancing_sleep(seconds):
+            plain_sleep(seconds)
+            clock.advance(seconds)  # virtual time burns the deadline
+
+        clock.sleep = advancing_sleep
+        with mock.patch.object(store_module.sqlite_conn, "connect",
+                               side_effect=sqlite3.OperationalError(
+                                   "database is locked")):
+            with self.assertRaises(sqlite3.OperationalError):
+                store.append("never")
+
+        # ~60s deadline consumed in 0.01-second slices, instantly.
+        self.assertGreaterEqual(len(clock.sleeps), 5900)
+        self.assertTrue(all(s == 0.01 for s in clock.sleeps))
+        # One slice may overshoot the deadline by up to one slice width
+        # (the deadline is checked before each sleep).
+        self.assertLessEqual(clock.total_slept(), 60.01)
+
+
 if __name__ == "__main__":
     unittest.main()

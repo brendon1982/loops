@@ -49,6 +49,8 @@ except ImportError:  # running with ralphman/ itself on sys.path
     board_migrations = migrations.board_migrations
     _migrations = migrations
 
+from shared.clock import RealClock
+
 try:
     from tools import sqlite_conn
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -135,8 +137,14 @@ class ProgressStore:
     engine's diagnostic-note entry point (same append semantics).
     """
 
-    def __init__(self, db_path: str, journal_mode: str = None) -> None:
+    def __init__(self, db_path: str, journal_mode: str = None,
+                 clock=None) -> None:
         self.db_path = db_path
+        # The timing seam (see ``_mutate``): ``clock.monotonic()`` /
+        # ``clock.sleep()`` drive the busy-retry deadline loop. Tests
+        # inject a fake clock; ``RealClock`` keeps production behaviour
+        # byte-identical.
+        self.clock = clock if clock is not None else RealClock()
         # ``journal_mode`` is the test-only seam (see
         # ``tools/sqlite_conn.py`` and ``ralphman/migrations/helpers.py``):
         # ``None`` — the production default — keeps WAL; an explicit
@@ -286,7 +294,7 @@ class ProgressStore:
         # (notably the deferred table/btree read of the first SELECT),
         # so a locked BEGIN IMMEDIATE or statement is retried on a fresh
         # connection instead of escaping to the caller.
-        deadline = time.monotonic() + 60.0
+        deadline = self.clock.monotonic() + 60.0
         while True:
             conn = None
             try:
@@ -332,9 +340,9 @@ class ProgressStore:
                     except Exception:  # noqa: BLE001 - rollback is best-effort
                         pass
                 if "locked" not in str(exc).lower() \
-                        or time.monotonic() >= deadline:
+                        or self.clock.monotonic() >= deadline:
                     raise
-                time.sleep(0.01)
+                self.clock.sleep(0.01)
             except BaseException:
                 if conn is not None:
                     try:

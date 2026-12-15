@@ -89,6 +89,8 @@ from ._common import (
     turn_manager_module,
     watch_support,
 )
+from shared.clock import RealClock
+
 from .delivery import DeliveryMixin
 from .evaluation import EvaluationMixin
 from .replay import ReplayMixin
@@ -131,11 +133,16 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
     def __init__(self, board_store, chat_store, event_log=None,
                  turn_manager=None, resume_fn=None,
                  poll_interval: float = POLL_INTERVAL,
-                 health_bus=None):
+                 health_bus=None, clock=None):
         ThreadedService.__init__(
             self, name="ralphman-watch-dispatcher",
             poll_interval=poll_interval, abandon_log="watch dispatcher",
             health_bus=health_bus)
+        # The timing seam (see ``_spawn_wait_drain`` in
+        # ``delivery.py``): ``clock.now()`` / ``clock.sleep()`` drive
+        # the wait-for-worker-exit poll loop. ``RealClock`` by default
+        # so existing callers need no change; tests inject a fake.
+        self.clock = clock if clock is not None else RealClock()
         self.store = board_store
         self.chat_store = chat_store
         self.event_log = event_log

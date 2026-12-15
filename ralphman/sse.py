@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import queue
 import threading
-import time
 from urllib.parse import unquote, urlparse
 
 import board_api
@@ -19,6 +18,7 @@ import chat_api
 import events as event_bus_module
 import paths
 from chats import ChatNotFoundError
+from shared.clock import RealClock
 
 # SSE stream settings: heartbeat interval and the queue pull timeout.
 SSE_HEARTBEAT_SECONDS = 15.0
@@ -147,7 +147,7 @@ def serve_sse(handler) -> None:
             bus.unsubscribe(chat_id, overlay)
 
 
-def _pull_event(queues):
+def _pull_event(queues, clock=RealClock()):
     """Block until one of ``queues`` has an event.
 
     ``queues`` is a list of ``(queue, wrapped)`` pairs where ``wrapped``
@@ -156,19 +156,22 @@ def _pull_event(queues):
     :data:`SSE_HEARTBEAT_SECONDS` of silence so the caller can send a
     ``: ping`` heartbeat. ``queue.Queue`` is backed by a condition
     variable rather than a file descriptor, so the queues are polled with
-    a short sleep instead of ``select``.
+    a short sleep instead of ``select``. ``clock`` (a
+    :class:`~shared.clock.Clock`, default ``RealClock``) is the timing
+    seam: ``clock.monotonic()`` and ``clock.sleep()`` replace the
+    direct ``time`` calls so tests can inject a fake clock.
     """
-    deadline = time.monotonic() + SSE_HEARTBEAT_SECONDS
+    deadline = clock.monotonic() + SSE_HEARTBEAT_SECONDS
     while not sse_shutdown.is_set():
         for q, wrapped in queues:
             try:
                 return q.get_nowait(), wrapped
             except queue.Empty:
                 continue
-        remaining = deadline - time.monotonic()
+        remaining = deadline - clock.monotonic()
         if remaining <= 0:
             return None
-        time.sleep(min(remaining, 0.05))
+        clock.sleep(min(remaining, 0.05))
     return None
 
 
