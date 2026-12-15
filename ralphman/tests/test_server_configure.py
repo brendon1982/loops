@@ -147,17 +147,24 @@ class ConfigureTest(unittest.TestCase):
 
     def test_journal_mode_seam_defaults_to_wal(self):
         # Production default: no journal_mode argument at all. Both the
-        # chat catalogue and the board database must stay WAL.
+        # chat catalogue and the board database must stay WAL. The
+        # board store is built lazily, so resolve it through
+        # ``get_board_store()`` (the accessor every consumer uses) to
+        # observe its database.
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"))
-        for db_path in (paths.CHAT_DB_FILE, paths.BOARD_DB_FILE):
-            mode = journal_mode_of(db_path)
-            self.assertEqual(mode.lower(), "wal", db_path)
+        mode = journal_mode_of(paths.CHAT_DB_FILE)
+        self.assertEqual(mode.lower(), "wal", paths.CHAT_DB_FILE)
+        store = paths.get_board_store()
+        self.assertEqual(store.journal_mode, None)
+        mode = journal_mode_of(paths.BOARD_DB_FILE)
+        self.assertEqual(mode.lower(), "wal", paths.BOARD_DB_FILE)
 
     def test_journal_mode_seam_off_is_forwarded_to_both_stores(self):
         # Test-only seam: an explicit journal mode replaces the WAL
         # pragma in both stores so throwaway databases skip the WAL
-        # close-time checkpoint.
+        # close-time checkpoint. The seam is remembered by configure()
+        # and forwarded to the lazily built board store.
         paths.configure(root=self.tmpdir,
                          data_dir=os.path.join(self.tmpdir, "data"),
                          journal_mode="OFF")
@@ -166,6 +173,9 @@ class ConfigureTest(unittest.TestCase):
             self.assertNotEqual(mode.lower(), "wal", db_path)
             self.assertFalse(os.path.exists(db_path + "-wal"))
             self.assertFalse(os.path.exists(db_path + "-shm"))
+        store = paths.get_board_store()
+        self.assertEqual(store.journal_mode, "OFF")
+        self.assertNotEqual(journal_mode_of(paths.BOARD_DB_FILE).lower(), "wal")
 
 
 class MainArgsTest(unittest.TestCase):

@@ -55,9 +55,19 @@ chat_store = None
 settings_store = None
 
 # Board storage: the Kanban catalogue database and the BoardStore
-# abstraction. Like the other stores it is (re)built by configure().
+# abstraction. Like the other stores it is built lazily (see
+# get_board_store()); configure() only recomputes the path and clears
+# the store so a reconfigured server resolves the new target on demand.
 BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
 board_store = None
+
+# Test-only journal-mode seam remembered by configure() and forwarded
+# to the lazily built stores (see get_board_store()). None — the
+# production default — keeps WAL. Production never sets it; tests
+# configure() with e.g. "OFF" so throwaway databases skip the WAL
+# close-time checkpoint.
+chat_journal_mode = None
+board_journal_mode = None
 
 # The in-server scheduler thread. Built lazily by
 # get_scheduler(); configure() stops any running instance first.
@@ -123,7 +133,8 @@ def get_chat_store() -> ChatStore:
     """
     global chat_store
     if chat_store is None:
-        chat_store = ChatStore(CHAT_DB_FILE)
+        chat_store = ChatStore(CHAT_DB_FILE,
+                               journal_mode=chat_journal_mode)
     return chat_store
 
 
@@ -144,8 +155,9 @@ def get_board_store() -> board_module.BoardStore:
             loop_prompt = get_settings_store().load().get("loopPrompt")
         except Exception:  # noqa: BLE001 - seeding must never fail
             loop_prompt = None
-        board_store = board_module.BoardStore(BOARD_DB_FILE,
-                                              loop_prompt=loop_prompt)
+        board_store = board_module.BoardStore(
+            BOARD_DB_FILE, loop_prompt=loop_prompt,
+            journal_mode=board_journal_mode)
         # Feature deletion must stop a running loop first (decision 14):
         # wire the store's stop hook to the in-server scheduler's cancel
         # mechanism. The scheduler is built lazily (get_scheduler), so
@@ -183,7 +195,7 @@ def get_settings_store() -> loop_settings.SettingsStore:
 
 
 def configure(root=None, instance=None, data_dir=None,
-              journal_mode=None, skip_board_store=False):
+              journal_mode=None):
     """Point RalphMan at a workspace root (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
@@ -195,26 +207,23 @@ def configure(root=None, instance=None, data_dir=None,
     ``APP_DIR/data`` is used, exactly as before. Tests pass a temp dir so
     they never write into the real data directory.
 
-    ``journal_mode`` is a test-only seam forwarded to the chat and board
-    stores (see ``tools/sqlite_conn.py``). ``None`` — the production
-    default — keeps WAL; tests may pass e.g. ``"OFF"`` so throwaway
-    databases skip the WAL close-time checkpoint. Production never passes
-    it.
+    ``journal_mode`` is a test-only seam remembered for the lazily
+    built stores (see ``tools/sqlite_conn.py``). ``None`` — the
+    production default — keeps WAL; tests may pass e.g. ``"OFF"`` so
+    throwaway databases skip the WAL close-time checkpoint. Production
+    never passes it.
 
-    ``skip_board_store`` is the matching test-only seam: ``False`` —
-    the production default — builds the eagerly migrated board store
-    (production startup must always migrate). The DB-template test
-    harness passes ``True`` because it immediately replaces the eager
-    store with one opened over a pre-migrated template copy; with the
-    seam set, ``BOARD_DB_FILE`` is still recomputed but no board store
-    is constructed at all. Production never passes it.
+    No board store is built here: the store is constructed lazily by
+    :func:`get_board_store` on first use (and fully migrated at that
+    point), so configuring a workspace never touches the board database.
     """
     global DATA_DIR
     global ROOT_DIR, RUNS_DIR, INSTANCE
     global SERVER_LOG
-    global CHAT_DB_FILE, chat_store
+    global CHAT_DB_FILE, chat_store, chat_journal_mode
     global settings_store
-    global BOARD_DB_FILE, board_store, scheduler, coordinator, log_exporter
+    global BOARD_DB_FILE, board_store, board_journal_mode
+    global scheduler, coordinator, log_exporter
     global pipeline_consumer, watch_dispatcher, chat_consumer
     global health_bus, health_aggregator
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
@@ -230,6 +239,7 @@ def configure(root=None, instance=None, data_dir=None,
     if chat_store is not None:
         chat_store.close()
     chat_store = ChatStore(CHAT_DB_FILE, journal_mode=journal_mode)
+    chat_journal_mode = journal_mode
     # Rebuild the settings store so its path is re-resolved for the new
     # data directory / instance. Settings are stateless files, so there is
     # nothing to close - only the path changes.
@@ -281,12 +291,10 @@ def configure(root=None, instance=None, data_dir=None,
     health_aggregator = None
     health_bus = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
-    # ``skip_board_store`` is the test-only seam: the DB-template
-    # harness swaps in a template-backed store right after configure(),
-    # so the eager (fully migrated) construction is pointless work.
-    # Production never passes it — startup must always build the store.
-    if skip_board_store:
-        board_store = None
-    else:
-        board_store = board_module.BoardStore(BOARD_DB_FILE,
-                                              journal_mode=journal_mode)
+    # No board store is built here: get_board_store() constructs it
+    # lazily on first use (migrating at that point), so configure()
+    # never touches the board database. Clearing the slot drops the
+    # previous target's store; the test-only journal-mode seam is
+    # remembered for the lazily built stores.
+    board_store = None
+    board_journal_mode = journal_mode

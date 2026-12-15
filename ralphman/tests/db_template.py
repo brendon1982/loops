@@ -44,11 +44,11 @@ copied database path. Subclasses may override ``open_store`` to open a
 different store (or return ``None`` to skip opening one).
 
 The ``paths``-based API modules use :func:`configure_paths_with_template`
-instead: it runs ``paths.configure()`` with the test-only
-``skip_board_store`` seam (so no eager board store is built over the
-fresh empty file), then assigns one opened over a template copy to
-``paths.board_store`` — see :class:`PathsTemplateMixin` for the
-details.
+instead: ``paths.configure()`` no longer builds a board store at all
+(the store is lazy — see ``paths.get_board_store``), so the helper
+seeds the configured path with a template copy and assigns a store
+opened over it to ``paths.board_store`` — see
+:class:`PathsTemplateMixin` for the details.
 """
 
 from __future__ import annotations
@@ -243,20 +243,18 @@ def configure_paths_with_template(paths_module, tmpdir, data_dir=None,
                                   journal_mode="OFF", template_path=None):
     """``paths.configure()`` with the board store built from a template.
 
-    Runs ``paths.configure()`` with the test-only ``skip_board_store``
-    seam (when ``template_path`` is given): the fresh empty file at the
-    configured path is never migrated and no eager store is built over
-    it. ``paths_module`` must forward the keyword to its ``configure()``
-    (the real ``paths`` module does). The template is then copied over
-    ``paths_module.BOARD_DB_FILE`` (the configured path) and a store
-    opened over the copy is assigned to ``paths_module.board_store`` —
-    the documented "tests may replace ``paths.board_store`` directly"
-    contract that ``paths.get_board_store()`` honours. Because the file
-    now carries the template's schema, the store's migration check is a
-    cheap no-op: the per-test migration run is genuinely skipped, not
-    just moved. ``template_path`` acts as the flag deciding between the
-    two modes; with ``None`` the plain ``configure()`` behaviour is kept
-    exactly (eager store built and migrated, nothing replaced).
+    Runs ``paths.configure()`` (which only recomputes paths and leaves
+    the board store unset — the real module builds it lazily) and then
+    copies the template over ``paths_module.BOARD_DB_FILE`` (the
+    configured path) and assigns a store opened over the copy to
+    ``paths_module.board_store`` — the documented "tests may replace
+    ``paths.board_store`` directly" contract that ``paths.get_board_store()``
+    honours. Because the file now carries the template's schema, the
+    store's migration check is a cheap no-op: the per-test migration
+    run never happens (nothing ever migrates the empty file).
+    ``template_path`` acts as the flag deciding between the two modes;
+    with ``None`` nothing is copied or replaced — but the board store
+    still stays unset until something builds it lazily.
 
     The caller owns cleanup: remove ``tmpdir`` in the test's
     ``tearDown`` (the replacement store lives inside it).
@@ -268,8 +266,7 @@ def configure_paths_with_template(paths_module, tmpdir, data_dir=None,
         return
     paths_module.configure(root=tmpdir,
                            data_dir=data_dir,
-                           journal_mode=journal_mode,
-                           skip_board_store=True)
+                           journal_mode=journal_mode)
     board_path = paths_module.BOARD_DB_FILE
     # Seed the configured file with the pre-migrated template before
     # opening the store, so the migration run is a no-op (and the empty
@@ -287,12 +284,12 @@ class PathsTemplateMixin:
     ``test_features_api.py``, ``test_pipeline_api.py``,
     ``test_board_sse.py``): each test still runs the full
     ``paths.configure()`` into its own temp dir (settings store, chat
-    store, path constants — all unchanged), but the board-store
-    construction is skipped via the test-only ``skip_board_store``
-    seam and replaced with one opened over a copy of a class-level
-    pre-migrated template. The fresh empty file is never migrated: the
-    replacement store's migration check is a cheap no-op (the copy is
-    already current).
+    store, path constants — all unchanged). ``configure()`` no longer
+    builds a board store at all (the real module constructs it lazily),
+    so the mixin seeds the configured path with a copy of a class-level
+    pre-migrated template and assigns a store opened over it. The fresh
+    empty file is never migrated: the replacement store's migration
+    check is a cheap no-op (the copy is already current).
 
     The mixin does NOT touch ``self.tmpdir`` or ``self._orig`` — the
     consumer's ``setUp``/``tearDown`` keep owning those (the snapshot
@@ -353,11 +350,10 @@ class PathsTemplateMixin:
         template copy supports a single ``configure()`` call per test.
 
         Runs ``paths_module.configure()`` with ``template_journal_mode``
-        (the same seam the module passed before) and the test-only
-        ``skip_board_store=True``: no board store is built over the
-        fresh empty file, so the per-test migration run never happens.
-        The per-test template copy is then moved onto the configured
-        board path (``paths_module.BOARD_DB_FILE``) and the store is
+        (the same seam the module passed before; ``configure()`` builds
+        no board store at all, so the per-test migration run never
+        happens). The per-test template copy is then moved onto the
+        configured board path (``paths_module.BOARD_DB_FILE``) and the store is
         opened over it: the file carries the template's schema, so the
         store's migration check is a cheap no-op. Moving (not just
         opening elsewhere) keeps ``paths.BOARD_DB_FILE`` — which
@@ -375,8 +371,7 @@ class PathsTemplateMixin:
         paths_module.configure(root=root,
                                data_dir=data_dir,
                                instance=instance,
-                               journal_mode=self.template_journal_mode,
-                               skip_board_store=True)
+                               journal_mode=self.template_journal_mode)
         board_path = board_file or paths_module.BOARD_DB_FILE
         # Seed the destination with the pre-migrated template before
         # opening the store, so the migration run is a no-op (and the

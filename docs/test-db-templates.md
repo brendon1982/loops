@@ -43,19 +43,20 @@ The per-test migration run is genuinely skipped, not just moved.
 | `BoardTemplateMixin` | ralphman | Tests of a `BoardStore` over a plain file | `self.tmpdir`, `self.board_path`, `self.store` (override `open_store()` to open a different store or return `None`) |
 | `ChatTemplateMixin` | ralphman | Tests of a `ChatStore` catalogue (per-chat databases are created lazily inside the copy, so isolation is unchanged) | `self.tmpdir`, `self.catalogue`, `self.store` |
 | `GoalTemplateMixin` | ralphman | Tests of the loop's goal database (`ProgressStore`) | `self.tmpdir`, `self.db_path`; the test opens the store itself (`ProgressStore` connects per read/write — nothing long-lived to close) |
-| `PathsTemplateMixin` | ralphman **and** tools | `paths`-based API/tool modules that call `paths.configure()` per test (settings store, chat store, path constants all still built per test) | `configure_paths(paths_module, root, ...)` — runs `paths.configure()` with the `skip_board_store` seam and swaps in a template-backed board store |
+| `PathsTemplateMixin` | ralphman **and** tools | `paths`-based API/tool modules that call `paths.configure()` per test (settings store, chat store, path constants all still built per test) | `configure_paths(paths_module, root, ...)` — runs `paths.configure()` (no board store built) and swaps in a template-backed board store |
 | `BoardToolTemplateMixin` | tools | Board-tool suites (`test_goal_*.py`, `test_board_*.py`, `test_feature_tools.py`) | `self.workspace`, `self.board_path` (`<workspace>/data/board.db`), `self.store`; opens via `tools.board_support.get_board_store` |
 
 Two details worth knowing about the `paths` mixins:
 
-- **`skip_board_store` seam.** `paths.configure()` gains a test-only
-  keyword so the fresh empty file at the configured path is never
-  migrated and no eager store is built over it. The per-test template
-  copy is then moved onto `paths.BOARD_DB_FILE` and a store opened over
-  it — moving (not opening elsewhere) keeps `paths.BOARD_DB_FILE`,
-  which `events_log` and other lazily-resolved consumers read directly,
-  pointing at the migrated file. With the seam absent, plain
-  `configure()` behaviour is kept exactly.
+- **Lazy board store.** `paths.configure()` never builds a board
+  store: the store is constructed on first use by
+  `paths.get_board_store()` (mirroring `get_chat_store()`), so the
+  fresh empty file at the configured path is never migrated and no
+  eager store is built over it. The per-test template copy is moved
+  onto `paths.BOARD_DB_FILE` and a store opened over it is assigned to
+  `paths.board_store` — moving (not opening elsewhere) keeps
+  `paths.BOARD_DB_FILE`, which `events_log` and other lazily-resolved
+  consumers read directly, pointing at the migrated file.
 - **`board_file` override.** Modules that use the board database as
   their durable event log can pass their own file name inside `root`
   so the log and any lazily-built `paths` board store stay on separate
