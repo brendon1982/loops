@@ -302,6 +302,16 @@ every Python test module individually (including `shared/tests/`, which
 the sequential runner does not cover) and reports results per module
 rather than per suite.
 
+**Python test profiling.** The `investigations/python-profiling/`
+folder holds ad-hoc, read-only profiling tools for the Python test
+suite: a whole-suite `cProfile` harness (`profile_tests.py`),
+wall-clock-per-test measurement (`per_test_driver.py` / single-module
+runner `per_test_single.py`), per-module wall timers
+(`time_ralphman_modules.py`, `time_tools_modules.py`), and pstats
+analysis scripts (`profile_top.py`, `profile_aggregate.py`, and
+friends). See `investigations/python-profiling/README.md` for what
+each one does and how to invoke them.
+
 The client code has behavior-based tests with a small DSL test harness
 (fake DOM, fake fetch). Run them on their own with:
 

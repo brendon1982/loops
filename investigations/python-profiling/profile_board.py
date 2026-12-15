@@ -1,6 +1,6 @@
 """Profile ralphman/tests/test_board.py and dump callee/caller detail.
 
-Usage: python investigations/profile_board.py
+Usage: python investigations/python-profiling/profile_board.py
 Run from the repository root. Read-only w.r.t. the test suite.
 """
 import cProfile

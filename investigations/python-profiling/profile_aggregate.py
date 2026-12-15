@@ -5,7 +5,7 @@ import pstats
 import re
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/").lower()
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/").lower()
 STDLIB = "c:/users/brendon page/appdata/local/python/pythoncore-3.15-64/lib/"
 
 

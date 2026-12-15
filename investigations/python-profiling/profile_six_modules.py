@@ -1,6 +1,6 @@
 """Profile each of the six target test modules and print top costs.
 
-Usage: python investigations/profile_six_modules.py [module ...]
+Usage: python investigations/python-profiling/profile_six_modules.py [module ...]
 Defaults to all six target modules. Read-only w.r.t. the test suite.
 """
 import cProfile

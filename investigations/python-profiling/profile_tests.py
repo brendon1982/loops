@@ -18,7 +18,8 @@ import sys
 import time
 import unittest
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 
 SUITES = [
     ("tests", ROOT, "tests", "."),
@@ -27,7 +28,7 @@ SUITES = [
     ("loop", ROOT, os.path.join("ralphman", "loop", "tests"), "."),
 ]
 
-OUT_DIR = os.path.join(ROOT, "investigations", "profile")
+OUT_DIR = os.path.join(HERE, "profile")
 
 
 def discover(cwd, pattern, top_level):
