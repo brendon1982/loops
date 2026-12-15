@@ -54,6 +54,10 @@ class ResolveBoardPathTests(unittest.TestCase):
 
 
 class GetBoardStoreTests(unittest.TestCase):
+    # Left un-templated: constructing (and failing to construct) the
+    # board store IS the subject of this module — a pre-migrated
+    # template would hide the behaviour under test (path resolution,
+    # lazy construction, degradation on import/construction failure).
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp.name)

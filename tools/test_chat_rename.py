@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ralphman"))
 
 from tools.chat_rename import TOOL_NAME, TOOL_SPEC, chat_rename
 from tools.chat_registry import TOOLS as CHAT_TOOLS
+from tools.db_template import PathsTemplateMixin
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
@@ -81,19 +82,24 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertEqual(parameters["required"], ["title"])
 
 
-class ChatRegistryDispatchTests(unittest.TestCase):
+class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
         # Wire the shared rename helper (ralphman/chat_api.py) to a
         # temporary store so the wired test exercises the shared helper
         # (store rename + chat_updated event) end to end.
+        # Per-test template copy (PathsTemplateMixin) before configure.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}
         import paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # The DB-template harness (tools.db_template.PathsTemplateMixin)
+        # builds one pre-migrated board template per class; this runs
+        # paths.configure() as before and swaps in a board store opened
+        # over a template copy (no per-test board migration).
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         self.paths = paths
         self.store = paths.get_chat_store()
         self.chat = self.store.create_chat("Old Title")
@@ -105,6 +111,8 @@ class ChatRegistryDispatchTests(unittest.TestCase):
         if self.paths.chat_store is not None:
             self.paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Per-test template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def test_wired_rename_updates_store_and_publishes_chat_updated(self):
         import chat_api

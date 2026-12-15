@@ -28,6 +28,7 @@ from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.compact import MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC, compact
+from tools.db_template import PathsTemplateMixin
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
 
@@ -123,18 +124,23 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertNotIn("tool_call_ids", parameters["properties"])
 
 
-class CompactFnTests(unittest.TestCase):
+class CompactFnTests(PathsTemplateMixin, unittest.TestCase):
     """The engine-built callable: eligible-id collection + recording."""
 
     def setUp(self):
+        # Per-test template copy (PathsTemplateMixin) before configure.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}
         import paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # The DB-template harness (tools.db_template.PathsTemplateMixin)
+        # builds one pre-migrated board template per class; this runs
+        # paths.configure() as before and swaps in a board store opened
+        # over a template copy (no per-test board migration).
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         self.paths = paths
         self.store = paths.get_chat_store()
         self.chat = self.store.create_chat("Compact")
@@ -149,6 +155,8 @@ class CompactFnTests(unittest.TestCase):
         if self.paths.chat_store is not None:
             self.paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Per-test template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def _seed(self):
         """Seed two older tool-result groups plus one recent group."""
@@ -231,16 +239,21 @@ class CompactFnTests(unittest.TestCase):
                          + len("result C"))
 
 
-class ChatRegistryDispatchTests(unittest.TestCase):
+class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
+        # Per-test template copy (PathsTemplateMixin) before configure.
+        super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}
         import paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
-        paths.configure(root=self.tmpdir,
-                        data_dir=os.path.join(self.tmpdir, "data"),
-                        journal_mode="OFF")
+        # The DB-template harness (tools.db_template.PathsTemplateMixin)
+        # builds one pre-migrated board template per class; this runs
+        # paths.configure() as before and swaps in a board store opened
+        # over a template copy (no per-test board migration).
+        self.configure_paths(paths, root=self.tmpdir,
+                             data_dir=os.path.join(self.tmpdir, "data"))
         self.paths = paths
         self.store = paths.get_chat_store()
         self.chat = self.store.create_chat("Compact")
@@ -255,6 +268,8 @@ class ChatRegistryDispatchTests(unittest.TestCase):
         if self.paths.chat_store is not None:
             self.paths.chat_store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        # Per-test template-copy cleanup (PathsTemplateMixin).
+        super().tearDown()
 
     def test_dispatch_records_compaction_and_confirms(self):
         self.store.add_message(self.chat_id, "tool", "result A",

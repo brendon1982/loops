@@ -108,7 +108,124 @@ class ShellDetectionMixin:
         cls.shell, cls.kind = detect_test_shell()
 
 
-__all__ = ["BoardToolTemplateMixin", "ShellDetectionMixin"]
+class PathsTemplateMixin:
+    """``paths.configure()`` per test, board store built from a template.
+
+    For the ``paths``-shaped tool test modules (e.g. ``test_chat_rename.py``,
+    ``test_compact.py``): each test still runs the full
+    ``paths.configure()`` into its own temp dir (settings store, chat
+    store, path constants — all unchanged), but the eager board-store
+    construction is skipped via the test-only ``skip_board_store`` seam
+    and replaced with one opened over a copy of a class-level
+    pre-migrated template. The fresh empty file is never migrated: the
+    replacement store's migration check is a cheap no-op (the copy is
+    already current).
+
+    The mixin does NOT touch ``self.tmpdir`` or ``self._orig`` — the
+    consumer's ``setUp``/``tearDown`` keep owning those (the snapshot
+    of ``paths`` attributes and the temp-dir removal stay exactly as
+    they were). It only adds the class-level template and the store
+    replacement around the ``paths.configure()`` call.
+
+    Import discipline: like :class:`BoardToolTemplateMixin`, no
+    ``ralphman`` import happens at module load time. The board store
+    class is resolved lazily through ``tools.board_support.get_board_store``
+    inside ``setUpClass``/``configure_paths`` only.
+
+    Usage::
+
+        class MyToolTest(PathsTemplateMixin, unittest.TestCase):
+            def setUp(self):
+                super().setUp()   # class template dir + per-test copy
+                self.tmpdir = ...
+                self._orig = ...
+                self.configure_paths(paths)   # instead of paths.configure(...)
+
+    ``configure_paths()`` runs ``paths.configure()`` with the module's
+    ``template_journal_mode`` seam and then swaps in the template-backed
+    board store.
+    """
+
+    #: Test-only journal-mode seam for the template and the replacement
+    #: store. ``"OFF"`` skips the WAL close-time checkpoint; modules
+    #: that must keep the production default override this to ``None``.
+    template_journal_mode = "OFF"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._template_tmpdir = tempfile.mkdtemp(prefix="tools-db-template-")
+        # Pre-migrated template database: one full migration run per
+        # class instead of per test. The ralphman import happens here,
+        # lazily — never at module import time (import discipline).
+        cls._template_path = os.path.join(cls._template_tmpdir, "template.db")
+        store = get_board_store(cls._template_path,
+                                journal_mode=cls.template_journal_mode)
+        if isinstance(store, str):
+            # Degrade loudly: a template that failed to build means
+            # every test in the class would fail confusingly.
+            raise RuntimeError(f"board template build failed: {store}")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._template_tmpdir, ignore_errors=True)
+
+    def setUp(self):
+        # Per-test copy of the template; the consumer's setUp creates
+        # its own temp dir and calls ``configure_paths()``.
+        self._board_copy_dir = tempfile.mkdtemp(prefix="test-",
+                                                dir=self._template_tmpdir)
+        self._board_copy_path = os.path.join(self._board_copy_dir,
+                                             "board.db")
+        shutil.copyfile(self._template_path, self._board_copy_path)
+
+    def tearDown(self):
+        shutil.rmtree(self._board_copy_dir, ignore_errors=True)
+
+    def configure_paths(self, paths_module, root, data_dir=None,
+                        board_file=None, instance=None):
+        """``paths.configure()`` + template-backed board store swap.
+
+        Runs ``paths_module.configure()`` with ``template_journal_mode``
+        (the same seam the module passed before) and the test-only
+        ``skip_board_store=True``: no board store is built over the
+        fresh empty file, so the per-test migration run never happens.
+        The per-test template copy is then moved onto the configured
+        board path (``paths_module.BOARD_DB_FILE``) and the store is
+        opened over it: the file carries the template's schema, so the
+        store's migration check is a cheap no-op.
+
+        ``board_file`` overrides the destination: modules that use the
+        board database as their durable event log may pass their own
+        file name inside ``root`` so the log and any lazily-built
+        ``paths`` board store stay on separate files — both
+        pre-migrated from the same template. With an override,
+        ``paths.board_store`` is left untouched; the opened store is
+        returned instead.
+        """
+        paths_module.configure(root=root,
+                               data_dir=data_dir,
+                               instance=instance,
+                               journal_mode=self.template_journal_mode,
+                               skip_board_store=True)
+        board_path = board_file or paths_module.BOARD_DB_FILE
+        # Seed the destination with the pre-migrated template before
+        # opening the store, so the migration run is a no-op (and the
+        # empty file is never migrated at all).
+        # ``configure()`` has already created the data directory (or
+        # ``root``, which the caller's file lives inside).
+        shutil.move(self._board_copy_path, board_path)
+        store = get_board_store(board_path,
+                                journal_mode=self.template_journal_mode)
+        if isinstance(store, str):
+            raise RuntimeError(f"board template store failed: {store}")
+        if board_file is None:
+            paths_module.board_store = store
+        return store
+
+
+__all__ = ["BoardToolTemplateMixin", "PathsTemplateMixin",
+           "ShellDetectionMixin"]
 
 
 if __name__ == "__main__":
