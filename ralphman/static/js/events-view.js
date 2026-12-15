@@ -223,6 +223,13 @@ function createEventsViewModule(deps) {
       listEl.appendChild(target.build(rows[i]));
     }
     windowMod.attach();
+    // Tail-follow (the chat's landing behaviour): a full windowed
+    // render — initial load, Refresh or a filter change — pins the
+    // view to the newest end, so the screen opens on the latest
+    // event instead of the top of the window. Prepend chunks never
+    // reach here (the shared window-list preserves scroll position),
+    // so scrolling up to read history is never disturbed.
+    scrollBottom(listEl);
   }
 
   // One queue row: a compact summary line (seq, channel, type, created)

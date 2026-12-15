@@ -305,6 +305,38 @@ describe("Events screen", () => {
     expect(queueRows()[0].textContent).toContain("#151");
   });
 
+  // -- tail-follow -----------------------------------------------------------
+
+  it("a full render pins both lists to the newest end", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    for (const id of ["events-queue-list", "events-dead-letter-list"]) {
+      dom.getElementById(id)._childHeight = 60;
+    }
+    await mod.refresh();
+    // The windowed render appends its rows then pins: scrollTop lands
+    // at scrollHeight (the newest end), not at the top of the window.
+    const queue = dom.getElementById("events-queue-list");
+    expect(queue.scrollHeight).toBe(100 * 60);
+    expect(queue.scrollTop).toBe(queue.scrollHeight);
+  });
+
+  it("prepend chunks still preserve the scroll position (no re-pin)", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    await mod.refresh();
+    const list = dom.getElementById("events-queue-list");
+    list.scrollTop = 300; // the user scrolls up to read history
+    await scrollList(list);
+    // The prepend restored the position by delta, not pinned to bottom.
+    expect(list.scrollTop).toBe(300 + 100 * 60);
+    expect(list.scrollTop).not.toBe(list.scrollHeight);
+  });
+
   // -- client-side filters ---------------------------------------------------
 
   it("the queue filter narrows the list without refetching", async () => {
