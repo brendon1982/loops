@@ -97,7 +97,6 @@ function createRunsModule(deps) {
     state.iterationTokens = {};
     setHidden(el.runDetail, false);
     el.runTitle.textContent = "Run " + formatRunId(id);
-    el.runConfig.textContent = "Loading...";
     // The iteration list is reconciled by iteration number in
     // renderIterationList (dom.js renderList), so stale items from a
     // previously opened run are removed there; no manual wipe needed.
