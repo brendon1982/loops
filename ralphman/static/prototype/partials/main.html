@@ -1,18 +1,38 @@
-<!-- main.html — drawer content: the chat view.
+<!-- main.html — drawer content: the full chat screen (two panels).
      Structure mirrors the live chat view (static/partials/view-chat.html)
-     in feature coverage, styled with daisyUI components. Everything is
-     mocked: prototype/chat.js (see partials/foot.html) drives the
-     conversation, stream simulation, attachments, queue, and banners
-     from hardcoded mock data. -->
+     in feature coverage, styled with daisyUI components: a chats-list
+     panel beside the chat panel. Everything is mocked: prototype/chat.js
+     (see partials/foot.html) drives the catalogue, selection, empty
+     state, conversation, stream simulation, attachments, queue, and
+     banners from hardcoded mock data. -->
     <div class="drawer-content flex flex-col relative">
-      <main class="flex-1 flex flex-col">
-        <!-- chat header: title, plain-text context usage, New/Delete actions -->
+      <main class="flex-1 flex min-h-0">
+        <!-- chats list panel: catalogue of mock chats + New Chat -->
+        <aside class="w-72 shrink-0 flex flex-col border-r border-base-300 bg-base-200/50">
+          <div class="flex items-center gap-2 px-4 py-3 border-b border-base-300">
+            <h2 class="font-semibold flex-1">Chats</h2>
+            <button id="prototype-btn-new-chat" type="button" class="btn btn-sm btn-primary">New Chat</button>
+          </div>
+          <ul id="prototype-chat-list" class="menu w-full p-2 overflow-y-auto"></ul>
+        </aside>
+
+        <!-- chat panel: empty state + thread (mirrors view-chat.html's
+             #chat-empty / #chat-thread pair) -->
+        <section class="flex-1 flex flex-col min-w-0">
+
+        <!-- empty state: shown when no chat is selected -->
+        <div id="prototype-chat-empty"
+             class="flex-1 flex items-center justify-center">
+          <p class="text-lg opacity-50">Select a chat</p>
+        </div>
+
+        <div id="prototype-chat-thread" class="flex-1 flex flex-col min-h-0 hidden">
+        <!-- chat header: title, plain-text context usage, Delete action -->
         <div class="flex items-center gap-3 px-6 py-3 border-b border-base-300 bg-base-100">
-          <h2 id="prototype-chat-title" class="font-semibold flex-1 truncate">Prototype chat</h2>
+          <h2 id="prototype-chat-title" class="font-semibold flex-1 truncate">Chat</h2>
           <span id="prototype-context-usage"
                 class="tooltip tooltip-left text-xs tabular-nums opacity-60 whitespace-nowrap"
                 data-tip="Tokens used of the current context window"></span>
-          <button id="prototype-btn-new-chat" type="button" class="btn btn-sm btn-ghost">New Chat</button>
           <button id="prototype-btn-delete-chat" type="button" class="btn btn-sm btn-ghost text-error">Delete Chat</button>
         </div>
 
@@ -35,6 +55,7 @@
             <span class="text-sm opacity-60 ml-2">Ralph is generating…</span>
           </div>
         </div>
+
 
         <!-- dismissible status/message line, under the thread -->
         <div id="prototype-message-line"
@@ -82,6 +103,8 @@
             </form>
           </div>
         </div>
+        </div><!-- /#prototype-chat-thread -->
+        </section><!-- /.chat panel -->
       </main>
 
       <!-- drop overlay: visual-only drag-drop mock over the chat area -->
@@ -103,7 +126,7 @@
     <dialog id="prototype-delete-modal" class="modal">
       <div class="modal-box">
         <h3 class="font-bold text-lg">Delete this chat?</h3>
-        <p class="py-2 text-sm opacity-80">The whole conversation will be removed. This is a mock — nothing is really deleted.</p>
+        <p class="py-2 text-sm opacity-80">"<span id="prototype-delete-chat-name" class="font-medium"></span>" will be removed. This is a mock — nothing is really deleted.</p>
         <div class="modal-action">
           <form method="dialog"><button class="btn btn-ghost" type="submit">Cancel</button></form>
           <button id="prototype-btn-delete-confirm" class="btn btn-error" type="button">Delete Chat</button>
@@ -112,16 +135,4 @@
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
     </dialog>
 
-    <!-- new-chat confirmation modal -->
-    <dialog id="prototype-new-chat-modal" class="modal">
-      <div class="modal-box">
-        <h3 class="font-bold text-lg">Start a new chat?</h3>
-        <p class="py-2 text-sm opacity-80">This is a mock — the thread resets to the sample conversation.</p>
-        <div class="modal-action">
-          <form method="dialog"><button class="btn btn-ghost" type="submit">Cancel</button></form>
-          <button id="prototype-btn-new-chat-confirm" class="btn btn-primary" type="button">New Chat</button>
-        </div>
-      </div>
-      <form method="dialog" class="modal-backdrop"><button>close</button></form>
-    </dialog>
   </div>

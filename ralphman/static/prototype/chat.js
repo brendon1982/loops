@@ -1,17 +1,23 @@
-/* Prototype chat view — feature-faithful mock conversation.
+/* Prototype chat view — the full chat screen, mocked.
 
    Prototype-scoped script: it only touches elements inside the
    prototype shell (ids prefixed `prototype-`). There are no API calls
-   and no SSE; the conversation, streaming reply, attachments, queue,
-   watch banner, and context usage readout are all driven from hardcoded mock
-   data. Feature coverage mirrors the live chat view: Markdown
-   rendering (marked + DOMPurify via the shared markdown.js),
-   collapsible tool-call bubbles (daisyUI collapse), a simulated
-   stream with a Stop button, attachment tray + lightbox + drop
-   overlay, a queued-messages strip, a dismissible watch-pending
-   banner and status line, header actions with modal confirms, and
+   and no SSE. The screen mirrors the live two-panel chat view
+   (static/partials/view-chat.html): a chats-list panel beside the chat
+   panel, with a "Select a chat" empty state until one is selected.
+   The catalogue, the per-chat threads, selection, New Chat and Delete
+   are all in-memory mock data. Feature coverage otherwise matches the
+   live view: Markdown rendering (marked + DOMPurify via the shared
+   markdown.js), collapsible tool-call bubbles (daisyUI collapse), a
+   simulated stream with a Stop button, attachment tray + lightbox +
+   drop overlay, a queued-messages strip, a dismissible watch-pending
+   banner and status line, header actions with a modal confirm, and
    composer UX (Enter-to-send, auto-scroll, send disabled while
-   streaming). Loaded from partials/foot.html. */
+   streaming). Loaded from partials/foot.html.
+
+   KNOWN GAP vs the live list: drag-and-drop reordering of chats is not
+   mocked here — the live chat-list.js supports reordering by dragging
+   list items; the prototype list is display-only. */
 (function () {
   'use strict';
 
@@ -30,7 +36,9 @@
     '<text x="120" y="86" text-anchor="middle" fill="white" ' +
     'font-family="sans-serif" font-size="20">mock photo.png</text></svg>');
 
-  function mockConversation() {
+  // The original showcase conversation (Markdown + collapsible tool
+  // bubbles) lives in its own mock chat.
+  function showcaseConversation() {
     return [
       { role: 'user', text: 'Hi Ralph — what can you do?' },
       { role: 'assistant', text: 'I run your coding loops, track goals, and keep the board up to date. I can render **Markdown**, like this:\n\n- `inline code`\n- **bold** and *italics*\n\nAsk me about a goal and I will start working on it.' },
@@ -43,10 +51,36 @@
     ];
   }
 
-  function mockQueue() {
+  // Each seeded chat carries a small thread of its own so switching
+  // chats visibly swaps the conversation.
+  function seedChats() {
     return [
-      { id: 'q1', text: 'Also, ping me when the loop finishes.', attachments: 1 },
-      { id: 'q2', text: 'And schedule a review for Friday.', attachments: 0 }
+      { id: 'c1', title: 'Prototype demo', updated: '2 hours ago',
+        context: 12800, queued: [], watchPending: false,
+        messages: showcaseConversation() },
+      { id: 'c2', title: 'Refactor the event bus', updated: 'Yesterday',
+        context: 9600, queued: [
+          { id: 'q1', text: 'Also, ping me when the loop finishes.', attachments: 1 },
+          { id: 'q2', text: 'And schedule a review for Friday.', attachments: 0 }
+        ], watchPending: false,
+        messages: [
+          { role: 'user', text: 'The event bus feels bloated — where would you start?' },
+          { role: 'assistant', text: 'I scanned the publishers:\n\n[[TOOL]]\n\nThe hotspots are `events_log` (9 callers) and `board` (6). I would extract a small **Publisher** facade first; subscribers are already uniform.' },
+          { role: 'user', text: 'Good. Open a goal for the facade?' },
+          { role: 'assistant', text: 'Noted — a mock goal draft would land on the board here. In this prototype nothing is really created.' }
+        ] },
+      { id: 'c3', title: 'Weekend trip photos', updated: '3 days ago',
+        context: 4200, queued: [], watchPending: true,
+        messages: [
+          { role: 'user', text: 'Can you watch the weather and remind me if it clears up?' },
+          { role: 'assistant', text: 'Sure — I parked a watch on this chat. [[TOOL]]\n\nThe chat is paused until the watched condition fires, like the live view does with a dangling watch call.' }
+        ] },
+      { id: 'c4', title: 'Board hygiene sweep', updated: 'Last week',
+        context: 7100, queued: [], watchPending: false,
+        messages: [
+          { role: 'user', text: 'Sweep the board for stale cards.' },
+          { role: 'assistant', text: 'Looking around.\n\n[[TOOL]]\n\nNothing stale found — the three "In progress" cards all moved this week.' }
+        ] }
     ];
   }
 
@@ -63,16 +97,30 @@
   // -- state -----------------------------------------------------------------
 
   var state = {
-    messages: mockConversation(),
-    queue: mockQueue(),
-    attachments: [],       // {name, src}
-    streaming: false,
-    streamTimer: null,
-    streamAbort: null,     // non-null while a stream is being stopped
+    chats: seedChats(),   // mock catalogue (newest-ish first, like the live list)
+    selected: null,       // id of the selected chat (null = "Select a chat" empty state)
+    nextChatId: 5,
     nextQueuedId: 3,
     nextAttachmentId: 1,
+    // Per-session UI state of the OPEN chat (not persisted into the
+    // catalogue when switching — mirrors the live view, where a chat
+    // switch clears the pending tray, the queue overlay and the
+    // composer):
+    attachments: [],      // {name, src}
+    streaming: false,
+    streamTimer: null,
+    streamAbort: null,    // non-null while a stream is being stopped
     scrollPinned: true
   };
+
+  function selectedChat() {
+    if (!state.selected) return null;
+    return state.chats.find(function (c) { return c.id === state.selected; }) || null;
+  }
+
+  function chatById(id) {
+    return state.chats.find(function (c) { return c.id === id; }) || null;
+  }
 
   // -- helpers ---------------------------------------------------------------
 
@@ -173,6 +221,351 @@
     line.classList.remove('hidden');
   }
 
+  // -- chats list panel ------------------------------------------------------
+
+  // Relative-time label from the mock catalogue's `updated` field
+  // (free-form strings like "2 hours ago", mirroring the live list's
+  // formatDate output).
+  function relativeTime(chat) {
+    return chat.updated || '';
+  }
+
+  // One chat list item: a full-width item button (title line + a
+  // meta line with the relative time and the message count, plus a
+  // queued-count badge — the live list shows title, date, and a
+  // queued badge) next to a Delete button.
+  function buildListItem(chat) {
+    var li = document.createElement('li');
+    li.className = 'p-0';
+    li.dataset.chatId = chat.id;
+
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'w-full text-left rounded-box px-3 py-2';
+    var stack = document.createElement('span');
+    stack.className = 'flex flex-col gap-0.5 w-full';
+    var title = document.createElement('span');
+    title.className = 'font-medium truncate';
+    title.textContent = chat.title || 'Chat';
+    var meta = document.createElement('span');
+    meta.className = 'text-xs opacity-60 truncate';
+    stack.appendChild(title);
+    stack.appendChild(meta);
+    var queuedBadge = document.createElement('span');
+    queuedBadge.className = 'badge badge-sm opacity-70 self-start';
+    stack.appendChild(queuedBadge);
+    button.appendChild(stack);
+    button.addEventListener('click', function () { openChat(chat.id); });
+
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn btn-ghost btn-xs text-error opacity-50 hover:opacity-100 self-center';
+    del.title = 'Delete chat';
+    del.setAttribute('aria-label', 'Delete ' + (chat.title || 'chat'));
+    del.textContent = 'Delete';
+    del.addEventListener('click', function (event) {
+      event.stopPropagation();
+      requestDelete(chat.id);
+    });
+
+    li.appendChild(button);
+    li.appendChild(del);
+
+    function update() {
+      var selected = chat.id === state.selected;
+      li.classList.toggle('bg-base-300', selected);
+      button.classList.toggle('bg-base-200', selected);
+      var parts = [];
+      var when = relativeTime(chat);
+      if (when) parts.push(when);
+      var count = (chat.messages || []).length;
+      if (count > 0) parts.push(count + (count === 1 ? ' message' : ' messages'));
+      meta.textContent = parts.join(' \u00b7 ');
+      var queued = (chat.queued || []).length;
+      queuedBadge.textContent = '\ud83d\udce8 ' + queued;
+      queuedBadge.title = queued + ' queued message' + (queued === 1 ? '' : 's');
+      queuedBadge.hidden = queued <= 0;
+    }
+    update();
+    return { node: li, update: update };
+  }
+
+  // Per-item updaters, so a selection change can restyle the list
+  // in place without rebuilding the nodes.
+  var listUpdates = [];
+
+  function renderList() {
+    var listEl = el('prototype-chat-list');
+    if (!listEl) return;
+    listEl.textContent = '';
+    listUpdates = [];
+    if (state.chats.length === 0) {
+      var empty = document.createElement('li');
+      empty.className = 'px-3 py-2 text-sm opacity-60';
+      empty.textContent = "No chats yet. Click 'New Chat' to start one.";
+      listEl.appendChild(empty);
+      return;
+    }
+    state.chats.forEach(function (chat) {
+      var item = buildListItem(chat);
+      listEl.appendChild(item.node);
+      listUpdates.push(item.update);
+    });
+  }
+  // -- panels: empty state vs thread ------------------------------------------
+
+  function setWatchBannerVisible(on) {
+    var banner = el('prototype-watch-pending');
+    if (banner) banner.classList.toggle('hidden', !on);
+  }
+
+  // Single source of truth for the empty state / thread pair (the live
+  // view's chat-empty / chat-thread). With no selection: clear the
+  // header so a deleted chat leaves no ghost behind.
+  function syncPanels() {
+    var empty = el('prototype-chat-empty');
+    var thread = el('prototype-chat-thread');
+    var chat = selectedChat();
+    if (empty) empty.classList.toggle('hidden', Boolean(chat));
+    if (thread) thread.classList.toggle('hidden', !chat);
+    if (!chat) {
+      var title = el('prototype-chat-title');
+      if (title) title.textContent = 'Chat';
+    }
+  }
+
+  // -- context usage display ---------------------------------------------------
+
+  var CONTEXT_WINDOW = 128000;
+
+  function formatTokenCount(tokens) {
+    return Math.round(tokens / 1000) + 'k';
+  }
+
+  function renderContextUsage() {
+    var usage = el('prototype-context-usage');
+    if (!usage) return;
+    var chat = selectedChat();
+    var prompt = chat ? chat.context : 0;
+    var percent = Math.round(prompt * 100 / CONTEXT_WINDOW);
+    usage.textContent = formatTokenCount(prompt) + ' / '
+      + formatTokenCount(CONTEXT_WINDOW) + ' (' + percent + '%)';
+  }
+
+  // -- conversation rendering ---------------------------------------------------
+
+  function renderThread() {
+    var listEl = el('prototype-chat-messages');
+    var chat = selectedChat();
+    if (!listEl) return;
+    listEl.textContent = '';
+    if (!chat) return;
+    chat.messages.forEach(function (msg) {
+      listEl.appendChild(bubbleNode(msg));
+    });
+    state.scrollPinned = true;
+  }
+
+  function renderAll(scrollBox) {
+    renderThread();
+    var chat = selectedChat();
+    if (chat && state.scrollPinned && scrollBox) scrollBottom(scrollBox);
+  }
+
+  // -- attachments -----------------------------------------------------------
+
+  function clearAttachments() {
+    state.attachments = [];
+    renderAttachmentTray();
+  }
+
+  function renderAttachmentTray() {
+    var tray = el('prototype-attachment-tray');
+    var chips = el('prototype-attachment-chips');
+    if (!tray || !chips) return;
+    chips.textContent = '';
+    state.attachments.forEach(function (att) {
+      var chip = document.createElement('div');
+      chip.className = 'relative';
+      var img = document.createElement('img');
+      img.src = att.src;
+      img.alt = att.name;
+      img.title = att.name + ' — click to enlarge';
+      img.className = 'h-14 w-20 object-cover rounded-box border border-base-300 cursor-zoom-in';
+      img.addEventListener('click', function () {
+        var lightbox = el('prototype-lightbox');
+        el('prototype-lightbox-img').src = att.src;
+        if (lightbox && typeof lightbox.showModal === 'function') {
+          lightbox.showModal();
+        }
+      });
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-circle btn-xs absolute -top-1 -right-1 btn-error';
+      remove.setAttribute('aria-label', 'Remove attachment');
+      remove.innerHTML = '&times;';
+      remove.addEventListener('click', function () {
+        state.attachments = state.attachments.filter(function (a) {
+          return a.id !== att.id;
+        });
+        renderAttachmentTray();
+      });
+      chip.appendChild(img);
+      chip.appendChild(remove);
+      chips.appendChild(chip);
+    });
+    tray.classList.toggle('hidden', state.attachments.length === 0);
+  }
+
+  function addMockAttachments() {
+    var samples = [
+      { name: 'mock-chart.png', src: SAMPLE_IMG_A },
+      { name: 'mock-photo.png', src: SAMPLE_IMG_B }
+    ];
+    samples.forEach(function (sample) {
+      state.attachments.push({
+        id: 'att' + state.nextAttachmentId++,
+        name: sample.name,
+        src: sample.src
+      });
+    });
+    renderAttachmentTray();
+    setMessage('2 mock images attached — this prototype never uploads anything.');
+  }
+
+  // -- queued-messages strip ---------------------------------------------------
+
+  function renderQueue() {
+    var strip = el('prototype-queue-strip');
+    var rows = el('prototype-queue-rows');
+    if (!strip || !rows) return;
+    var chat = selectedChat();
+    var queue = chat ? chat.queued : [];
+    rows.textContent = '';
+    queue.forEach(function (item) {
+      var row = document.createElement('div');
+      row.className = 'flex items-center gap-2 bg-base-200 rounded-box px-3 py-1.5 text-sm';
+      var text = document.createElement('span');
+      text.className = 'flex-1 truncate';
+      text.textContent = item.text;
+      text.title = item.text;
+      row.appendChild(text);
+      if (item.attachments > 0) {
+        var chip = document.createElement('span');
+        chip.className = 'badge badge-sm opacity-70';
+        chip.title = item.attachments + ' attachment'
+          + (item.attachments === 1 ? '' : 's') + ' ride this queued message';
+        chip.textContent = '\ud83d\udcce ' + item.attachments;
+        row.appendChild(chip);
+      }
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-circle btn-xs btn-ghost';
+      remove.setAttribute('aria-label', 'Remove queued message');
+      remove.title = 'Remove from queue';
+      remove.innerHTML = '&times;';
+      remove.addEventListener('click', function () {
+        var open = selectedChat();
+        if (!open) return;
+        open.queued = open.queued.filter(function (q) { return q.id !== item.id; });
+        renderQueue();
+        renderListSelection();
+      });
+      row.appendChild(remove);
+      rows.appendChild(row);
+    });
+    strip.classList.toggle('hidden', queue.length === 0);
+  }
+
+  // -- selection, create, delete -----------------------------------------------
+
+  // Restyle the list in place (selection highlight) without rebuilding.
+  function renderListSelection() {
+    listUpdates.forEach(function (update) { update(); });
+  }
+
+  // Open one chat: swap the thread, header and mock state. Mirrors the
+  // live open() — expansion, pending tray, queue and message line all
+  // reset per open; the chat's own record (messages, queued,
+  // watchPending) is the source of truth.
+  function openChat(id) {
+    var chat = chatById(id);
+    if (!chat) return;
+    stopSimulatedStream();
+    state.selected = id;
+    var title = el('prototype-chat-title');
+    if (title) title.textContent = chat.title || 'Chat';
+    state.attachments = [];
+    renderAttachmentTray();
+    setWatchBannerVisible(Boolean(chat.watchPending));
+    renderQueue();
+    renderContextUsage();
+    setMessage('');
+    syncPanels();
+    renderListSelection();
+    var listEl = el('prototype-chat-messages');
+    var scrollBox = listEl ? listEl.parentElement : null;
+    renderAll(scrollBox);
+  }
+
+  // New Chat: create an empty mock chat, prepend it to the catalogue
+  // and select it (no confirm modal — the live list's New Chat button
+  // creates immediately).
+  function createChat() {
+    var chat = {
+      id: 'c' + state.nextChatId++,
+      title: 'New Chat',
+      updated: 'just now',
+      context: 0,
+      queued: [],
+      watchPending: false,
+      messages: []
+    };
+    state.chats.unshift(chat);
+    renderList();
+    openChat(chat.id);
+    var input = el('prototype-chat-input');
+    if (input) input.focus();
+    setMessage('New mock chat started.');
+  }
+
+  // Delete: the header/list buttons open the modal confirm; the modal
+  // removes the chat. Deleting the selected chat falls back to the
+  // empty state (the live view's behavior).
+  var pendingDeleteId = null;
+
+  function requestDelete(id) {
+    var chat = chatById(id);
+    if (!chat) return;
+    pendingDeleteId = id;
+    var name = el('prototype-delete-chat-name');
+    if (name) name.textContent = chat.title || 'Chat';
+    var modal = el('prototype-delete-modal');
+    if (modal && typeof modal.showModal === 'function') modal.showModal();
+  }
+
+  function confirmDelete() {
+    var modal = el('prototype-delete-modal');
+    if (modal && typeof modal.close === 'function') modal.close();
+    var id = pendingDeleteId;
+    pendingDeleteId = null;
+    if (!id) return;
+    if (state.selected === id) stopSimulatedStream();
+    state.chats = state.chats.filter(function (c) { return c.id !== id; });
+    if (state.selected === id) state.selected = null;
+    renderList();
+    if (!state.selected) {
+      // Fall back to the empty state, clearing any stale thread UI.
+      setWatchBannerVisible(false);
+      renderQueue();
+      renderContextUsage();
+      clearAttachments();
+      setMessage('');
+      syncPanels();
+    }
+    setMessage('Mock chat deleted.');
+  }
+
   // -- streaming simulation -----------------------------------------------------
 
   function setGenerating(on) {
@@ -189,6 +582,8 @@
 
   function startSimulatedStream(scrollBox) {
     var listEl = el('prototype-chat-messages');
+    var chat = selectedChat();
+    if (!chat) return;
     state.streaming = true;
     state.streamAbort = null;
     setStreamingControls(true);
@@ -267,138 +662,6 @@
     }, 3000);
   }
 
-  // -- attachments -----------------------------------------------------------
-
-  function renderAttachmentTray() {
-    var tray = el('prototype-attachment-tray');
-    var chips = el('prototype-attachment-chips');
-    if (!tray || !chips) return;
-    chips.textContent = '';
-    state.attachments.forEach(function (att) {
-      var chip = document.createElement('div');
-      chip.className = 'relative';
-      var img = document.createElement('img');
-      img.src = att.src;
-      img.alt = att.name;
-      img.title = att.name + ' — click to enlarge';
-      img.className = 'h-14 w-20 object-cover rounded-box border border-base-300 cursor-zoom-in';
-      img.addEventListener('click', function () {
-        var lightbox = el('prototype-lightbox');
-        el('prototype-lightbox-img').src = att.src;
-        if (lightbox && typeof lightbox.showModal === 'function') {
-          lightbox.showModal();
-        }
-      });
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'btn btn-circle btn-xs absolute -top-1 -right-1 btn-error';
-      remove.setAttribute('aria-label', 'Remove attachment');
-      remove.innerHTML = '&times;';
-      remove.addEventListener('click', function () {
-        state.attachments = state.attachments.filter(function (a) {
-          return a.id !== att.id;
-        });
-        renderAttachmentTray();
-      });
-      chip.appendChild(img);
-      chip.appendChild(remove);
-      chips.appendChild(chip);
-    });
-    tray.classList.toggle('hidden', state.attachments.length === 0);
-  }
-
-  function addMockAttachments() {
-    var samples = [
-      { name: 'mock-chart.png', src: SAMPLE_IMG_A },
-      { name: 'mock-photo.png', src: SAMPLE_IMG_B }
-    ];
-    samples.forEach(function (sample) {
-      state.attachments.push({
-        id: 'att' + state.nextAttachmentId++,
-        name: sample.name,
-        src: sample.src
-      });
-    });
-    renderAttachmentTray();
-    setMessage('2 mock images attached — this prototype never uploads anything.');
-  }
-
-  // -- queued-messages strip ---------------------------------------------------
-
-  function renderQueue() {
-    var strip = el('prototype-queue-strip');
-    var rows = el('prototype-queue-rows');
-    if (!strip || !rows) return;
-    rows.textContent = '';
-    state.queue.forEach(function (item) {
-      var row = document.createElement('div');
-      row.className = 'flex items-center gap-2 bg-base-200 rounded-box px-3 py-1.5 text-sm';
-      var text = document.createElement('span');
-      text.className = 'flex-1 truncate';
-      text.textContent = item.text;
-      text.title = item.text;
-      row.appendChild(text);
-      if (item.attachments > 0) {
-        var chip = document.createElement('span');
-        chip.className = 'badge badge-sm opacity-70';
-        chip.title = item.attachments + ' attachment'
-          + (item.attachments === 1 ? '' : 's') + ' ride this queued message';
-        chip.textContent = '\ud83d\udcce ' + item.attachments;
-        row.appendChild(chip);
-      }
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'btn btn-circle btn-xs btn-ghost';
-      remove.setAttribute('aria-label', 'Remove queued message');
-      remove.title = 'Remove from queue';
-      remove.innerHTML = '&times;';
-      remove.addEventListener('click', function () {
-        state.queue = state.queue.filter(function (q) { return q.id !== item.id; });
-        renderQueue();
-      });
-      row.appendChild(remove);
-      rows.appendChild(row);
-    });
-    strip.classList.toggle('hidden', state.queue.length === 0);
-  }
-
-  // -- context usage display ---------------------------------------------------
-
-  // Mock token counts: a plausible mid-conversation prompt size inside
-  // a 128k context window.
-  var CONTEXT_PROMPT = 12800;
-  var CONTEXT_WINDOW = 128000;
-
-  function formatTokenCount(tokens) {
-    return Math.round(tokens / 1000) + 'k';
-  }
-
-  function renderContextUsage() {
-    var usage = el('prototype-context-usage');
-    if (!usage) return;
-    var percent = Math.round(CONTEXT_PROMPT * 100 / CONTEXT_WINDOW);
-    usage.textContent = formatTokenCount(CONTEXT_PROMPT) + ' / '
-      + formatTokenCount(CONTEXT_WINDOW) + ' (' + percent + '%)';
-  }
-
-  // -- conversation actions -------------------------------------------------------
-
-  function renderAll(scrollBox) {
-    var listEl = el('prototype-chat-messages');
-    listEl.textContent = '';
-    state.messages.forEach(function (msg) {
-      listEl.appendChild(bubbleNode(msg));
-    });
-    if (state.scrollPinned) scrollBottom(scrollBox);
-  }
-
-  function resetToMock(scrollBox) {
-    stopSimulatedStream();
-    state.messages = mockConversation();
-    state.scrollPinned = true;
-    renderAll(scrollBox);
-  }
-
   // -- wiring ----------------------------------------------------------------------
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -408,7 +671,10 @@
     var scrollBox = listEl ? listEl.parentElement : null;
     if (!listEl || !form || !input || !scrollBox) return;
 
-    renderAll(scrollBox);
+    // Initial load: no chat is selected — the "Select a chat" empty
+    // state shows, mirroring the live view.
+    renderList();
+    syncPanels();
     renderQueue();
     renderContextUsage();
 
@@ -428,10 +694,12 @@
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       if (state.streaming) return; // send is disabled while streaming
+      var chat = selectedChat();
+      if (!chat) return; // no chat selected: empty state, nothing to send
       var text = input.value.trim();
       if (!text) return;
       var msg = { role: 'user', text: text };
-      state.messages.push(msg);
+      chat.messages.push(msg);
       listEl.appendChild(bubbleNode(msg));
       input.value = '';
       input.focus();
@@ -508,7 +776,10 @@
 
     // Dismissable banners.
     el('prototype-btn-cancel-watch').addEventListener('click', function () {
+      var chat = selectedChat();
+      if (chat) chat.watchPending = false;
       el('prototype-watch-pending').classList.add('hidden');
+      renderListSelection();
       setMessage('Watch cancelled — this chat resumes normally.');
     });
     el('prototype-btn-dismiss-watch').addEventListener('click', function () {
@@ -519,31 +790,13 @@
     });
 
     // Header actions with modal confirms (no window.confirm).
-    var deleteModal = el('prototype-delete-modal');
-    var newChatModal = el('prototype-new-chat-modal');
     el('prototype-btn-delete-chat').addEventListener('click', function () {
-      if (deleteModal && typeof deleteModal.showModal === 'function') {
-        deleteModal.showModal();
-      }
+      if (state.selected) requestDelete(state.selected);
     });
-    el('prototype-btn-delete-confirm').addEventListener('click', function () {
-      if (deleteModal && typeof deleteModal.close === 'function') {
-        deleteModal.close();
-      }
-      resetToMock(scrollBox);
-      setMessage('Mock chat deleted — the thread reset to the sample conversation.');
-    });
-    el('prototype-btn-new-chat').addEventListener('click', function () {
-      if (newChatModal && typeof newChatModal.showModal === 'function') {
-        newChatModal.showModal();
-      }
-    });
-    el('prototype-btn-new-chat-confirm').addEventListener('click', function () {
-      if (newChatModal && typeof newChatModal.close === 'function') {
-        newChatModal.close();
-      }
-      resetToMock(scrollBox);
-      setMessage('New mock chat started.');
-    });
+    el('prototype-btn-delete-confirm').addEventListener('click', confirmDelete);
+
+    // New Chat lives in the chats-list panel header: it creates the
+    // mock chat immediately (no confirm modal), like the live view.
+    el('prototype-btn-new-chat').addEventListener('click', createChat);
   });
 })();
