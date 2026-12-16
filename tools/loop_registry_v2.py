@@ -26,6 +26,7 @@ from shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
 )
+from tools.browser_tools import BROWSER_TOOL_SPECS
 from tools.compact import LOOP_COMPACT_TOOL_SPEC
 from tools.core import (
     CODE_TOOL_SPECS,
@@ -40,7 +41,8 @@ from tools.core import (
 def _base_specs() -> list:
     """The v2 tool specs that do not depend on provider capabilities."""
     return list(CORE_TOOL_SPECS) + list(CODE_TOOL_SPECS) + [
-        PROGRESS_UPDATE_TOOL_SPEC, LOOP_COMPACT_TOOL_SPEC]
+        PROGRESS_UPDATE_TOOL_SPEC, LOOP_COMPACT_TOOL_SPEC] \
+        + list(BROWSER_TOOL_SPECS)
 
 
 def tools_for(capabilities: ProviderCapabilities) -> list:

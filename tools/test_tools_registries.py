@@ -14,6 +14,15 @@ from tools.review_registry import TOOLS as REVIEW_TOOLS
 from tools.review_registry import execute_tool as review_execute_tool
 from tools.tools_helpers import detect_test_shell
 
+#: The eight browser tools every host registry now exposes (chat,
+#: loop, review, consolidation). ``session_id`` is the lease identity;
+#: each host maps its unit of work onto it (see the registry specs).
+BROWSER_NAMES = [
+    "browser_navigate", "browser_click", "browser_type",
+    "browser_press_key", "browser_evaluate", "browser_screenshot",
+    "browser_release", "browser_status",
+]
+
 
 class RegistrySplitTests(unittest.TestCase):
     """The chat and loop registries expose the same API but different sets."""
@@ -57,7 +66,7 @@ class RegistrySplitTests(unittest.TestCase):
              "feature_pipeline",
              "pipeline_events", "feature_rerun_pipeline",
              "feature_watch", "chat_rename",
-             "compact"],
+             "compact"] + BROWSER_NAMES,
         )
 
     def test_loop_registry_exposes_core_tools(self):
@@ -70,20 +79,23 @@ class RegistrySplitTests(unittest.TestCase):
              "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
              "code_search_node", "code_edit_node", "code_wrap_node",
-             "progress_update", "compact"]
+             "progress_update", "compact"] + BROWSER_NAMES,
         )
 
-    def test_review_registry_exposes_readonly_tools_only(self):
+    def test_review_registry_exposes_readonly_tools_plus_browser(self):
         """The review registry is the read-only tools plus
-        progress_update and the in-memory compact tool: no board
-        tools, no write_file/edit_file, and only the four read-only
-        code tools (no code_edit_node/code_wrap_node)."""
+        progress_update, the in-memory compact tool, and the eight
+        browser tools (the review agent may view the system through
+        the browser): no board tools, no write_file/edit_file, and
+        only the four read-only code tools (no code_edit_node/
+        code_wrap_node)."""
         names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
         self.assertEqual(
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update", "compact"]
+             "code_search_node", "progress_update", "compact"
+             ] + BROWSER_NAMES,
         )
 
     def test_consolidation_registry_extends_the_review_tools(self):
@@ -96,8 +108,8 @@ class RegistrySplitTests(unittest.TestCase):
             names,
             ["run_command", "read_file", "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update", "compact",
-             "propose_goal"]
+             "code_search_node", "progress_update", "compact"
+             ] + BROWSER_NAMES + ["propose_goal"],
         )
 
     def test_write_tools_not_visible_in_review_registry(self):

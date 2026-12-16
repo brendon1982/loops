@@ -7,6 +7,7 @@ metadata dict whose ``label`` names the actual target of the call.
 
 from __future__ import annotations
 
+from tools.browser_tools import BROWSER_TOOLS, browser_label
 from tools.core.board_dispatch import _board_label
 from tools.core.board_dispatch import _feature_label
 from tools.core.registry_names import BOARD_TOOLS
@@ -137,6 +138,8 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
                 else "chat_rename"
         elif name == "compact" and name in registered:
             metadata["label"] = "compact"
+        elif name in BROWSER_TOOLS and name in registered:
+            metadata["label"] = browser_label(name, arguments)
         elif name in FEATURE_TOOLS and name in registered:
             metadata["board_path"] = board_path
             metadata["label"] = _feature_label(name, arguments)

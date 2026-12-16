@@ -400,6 +400,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         code_workspace_languages=(
                             state.settings.code_workspace_languages),
                         board_path=state.settings.board_path,
+                        session_id=state.session_id,
                         progress_read=(
                             state.progress_store.read
                             if state.progress_store is not None else None

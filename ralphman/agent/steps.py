@@ -308,6 +308,7 @@ def _execute_calls(state: _AgentState, iteration: int, step: int,
                     state.settings.code_workspace_languages),
                 board_path=state.settings.board_path,
                 proposal_context=state.proposal_context,
+                session_id=state.session_id,
                 # The per-feature progress record (pipeline runs):
                 # ``progress_update`` executes against the store the
                 # same way the v2 loop engine wires it. ``None`` keeps

@@ -21,6 +21,7 @@ provider should call ``tools_for``.
 
 from __future__ import annotations
 
+from tools.browser_tools import BROWSER_TOOL_SPECS
 from tools.goal_comment import GOAL_COMMENT_TOOL_SPECS
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
 from tools.goal_link import GOAL_LINK_TOOL_SPECS
@@ -57,7 +58,8 @@ def _base_specs() -> list:
             + list(FEATURE_PIPELINE_TOOL_SPECS)
             + list(FEATURE_RERUN_TOOL_SPECS)
             + list(FEATURE_WATCH_TOOL_SPECS)
-            + [CHAT_RENAME_SPEC, COMPACT_SPEC])
+            + [CHAT_RENAME_SPEC, COMPACT_SPEC]
+            + list(BROWSER_TOOL_SPECS))
 
 
 def tools_for(capabilities: ProviderCapabilities) -> list:

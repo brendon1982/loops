@@ -88,13 +88,9 @@ class PipelineMixin:
             # ``running`` for startup recovery instead of
             # starting a new round that shutdown would only interrupt.
             return None
-        # Blocking acquire: one run per feature at a time, queued.
-        # The pipeline-consumer thread processes events
-        # strictly one at a time, so the lock is uncontended in
-        # practice; a blocking acquire keeps a second event for the
-        # same feature from being silently dropped when a caller
-        # races the consumer (the documented ordering: queue at the
-        # consumer, lock as the backstop — never drop).
+        # Blocking acquire: one run per feature at a time, queued —
+        # the consumer thread queues, the lock is only a backstop,
+        # and a second event is never silently dropped.
         if not self._pipeline_lock.acquire(blocking=True):
             return None
         try:
@@ -180,11 +176,8 @@ class PipelineMixin:
                 "still present." % max_rounds)
             return "cap"
 
-        # -- the round header in the progress record -----------------------
-        # Round-scoped: the header lands in this round's own
-        # row, not the shared blob. The store's concatenated view
-        # (``round=None``) strips the duplicate header, so the view
-        # stays byte-identical to the pre-round-dimension blob.
+        # Round-scoped header: the concatenated view (round=None)
+        # strips it, staying byte-identical to the pre-round blob.
         if progress_store is not None:
             progress_store.append("## Round %d" % round_number,
                                   round=round_number)
@@ -210,19 +203,12 @@ class PipelineMixin:
                 self._flag_failed_run(feature_id, run_status, outcome)
                 return run_status
 
-        # -- condensation: bound the stored record -------------------------
-        # Mechanical, coordinator-enforced: when the concatenated
-        # record exceeds the threshold, older rounds are replaced by a
-        # short ``## History`` summary (their full text is deleted —
-        # the record is a working ledger; the pipeline runs table is
-        # the audit log). The latest round survives verbatim, so
-        # consolidation always sees the current round in full.
+        # Mechanical condensation: older rounds collapse into a
+        # ``## History`` summary; the latest round survives verbatim.
         self._condense_progress(progress_store, round_number)
 
-        # -- consolidation: the review registry plus propose_goal -----------
-        # A pipeline with no review steps is a no-op: there are no
-        # findings to consolidate, so the consolidation agent never
-        # runs and the round completes clean without a model call.
+        # No review steps -> no findings to consolidate: the
+        # consolidation agent never runs and the round completes clean.
         if pipeline:
             consolidation_status = self._run_consolidation(
                 feature_id, run_id, settings, progress_store)
@@ -252,6 +238,15 @@ class PipelineMixin:
                                        outcome="findings")
         self.set_feature_status(feature_id, "running")
         return "findings"
+
+    @staticmethod
+    def _session_id(feature_id, run_id) -> str:
+        """The browser session identity for one agent run.
+
+        Composite of feature and run so concurrent review steps
+        against the same feature never share a browser lease.
+        """
+        return "feature:%s:run:%s" % (feature_id, run_id)
 
     def _run_step(self, feature_id: str, run_id: int, step: dict,
                   settings: dict, progress_store=None,
@@ -283,6 +278,7 @@ class PipelineMixin:
             proposal_context=None,
             progress_store=progress_store,
             progress_round=round_number,
+            session_id=self._session_id(feature_id, run_id),
         )
         # The step's ``tokens`` column is a token count — the
         # runner's summed usage, never its iteration count.
@@ -327,6 +323,7 @@ class PipelineMixin:
                 registry=_consolidation_registry(),
                 proposal_context=self._proposal_context,
                 progress_store=progress_store,
+                session_id=self._session_id(feature_id, run_id),
             )
         finally:
             self._proposal_context = None
@@ -382,7 +379,8 @@ class PipelineMixin:
     def _invoke_agent(self, *, goal_text: str, instructions: str, sink,
                       settings: dict, model, max_iterations, max_steps,
                       progress_steps, registry, proposal_context,
-                      progress_store=None, progress_round=None):
+                      progress_store=None, progress_round=None,
+                      session_id=None):
         """One agent run through the injected runner (or the default)."""
         from ralphman.loop.settings import Settings as LoopSettings
 
@@ -397,7 +395,8 @@ class PipelineMixin:
             max_steps=max_steps, progress_steps=progress_steps,
             registry=registry,
             proposal_context=proposal_context, workspace=workspace,
-            progress_store=progress_store, progress_round=progress_round)
+            progress_store=progress_store, progress_round=progress_round,
+            session_id=session_id)
 
     # -- progress record -------------------------------------------------------
 

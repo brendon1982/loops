@@ -451,6 +451,13 @@ def main():
         log.info("RalphMan shutting down.")
     finally:
         processes.shutdown_all()
+        # Browser teardown: release live leases and stop the shared
+        # pool. Best-effort — never let shutdown raise here.
+        try:
+            from ralphman.browser.runtime import shutdown_browser
+            shutdown_browser()
+        except Exception:
+            log.debug("browser shutdown failed", exc_info=True)
 
 
 if __name__ == "__main__":

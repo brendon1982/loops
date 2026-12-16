@@ -100,6 +100,7 @@ def run_loop(
     instructions: str | None = None,
     progress_store: ProgressStore | None = None,
     comments_provider=None,
+    session_id: str | None = None,
 ) -> LoopResult:
     """Run the loop until completion, failure, or cancellation.
 
@@ -156,6 +157,7 @@ def run_loop(
         shell_kind=shell_kind,
         shell_label=shell_label,
         progress_store=progress_store,
+        session_id=session_id,
     )
 
     goal_path = workspace / "GOAL.md"

@@ -99,8 +99,8 @@ class ChatBindingTests(unittest.TestCase):
 
     def test_v2_tool_list_is_core_plus_code_plus_progress_update(self):
         """The v2 registry is the core tools + the six code_* tools +
-        progress_update + compact only: no board tools (create_card,
-        move_card, ...) leak in."""
+        progress_update + compact + the eight browser_* tools: no board
+        tools (create_card, move_card, ...) leak in."""
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertEqual(
             sorted(names),
@@ -108,7 +108,11 @@ class ChatBindingTests(unittest.TestCase):
                     "search_file",
                     "code_outline", "code_symbol_at", "code_search_def",
                     "code_search_node", "code_edit_node", "code_wrap_node",
-                    "progress_update", "compact"]),
+                    "progress_update", "compact",
+                    "browser_navigate", "browser_click", "browser_type",
+                    "browser_press_key", "browser_evaluate",
+                    "browser_screenshot", "browser_release",
+                    "browser_status"]),
         )
 
     def test_binding_reexports_shared_names(self):

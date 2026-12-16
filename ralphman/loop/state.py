@@ -55,6 +55,10 @@ class _RunState:
     #: The progress record store (goal C). ``None`` keeps the file-based
     #: PROGRESS.md fallback for standalone CLI use and tests.
     progress_store: ProgressStore | None = None
+    #: The host's stable identity for this run (the goal id), mapped by
+    #: the scheduler onto the browser tools' generic ``session_id``
+    #: contract. ``None`` keeps standalone/CLI runs browser-unbound.
+    session_id: str | None = None
 
     def progress_text(self, progress_path: Path) -> str | None:
         """The progress text for the system prompt.

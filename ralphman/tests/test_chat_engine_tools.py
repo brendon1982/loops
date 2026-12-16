@@ -246,9 +246,9 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # Regression test for the original bug: the chat used to call
         # ``ralph.chat``, which hardcoded the core-only loop tool list,
         # so the model never saw the board tools. The engine must pass
-        # ``tools=TOOLS`` from ``tools.chat_registry`` (all 28 tools,
-        # board, feature, watch, and chat_rename tools included) on
-        # every model call.
+        # ``tools=TOOLS`` from ``tools.chat_registry`` (all tools,
+        # board, feature, watch, chat_rename, and browser tools
+        # included) on every model call.
         from tools.chat_registry import TOOLS
         seen = []
 
@@ -261,7 +261,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # turn.py passes the raw internal specs; the derivation to the
         # API-bound schema happens inside shared.api_client.chat.
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 39)
+        self.assertEqual(len(TOOLS), 47)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("goal_list", names)
         self.assertIn("goal_create", names)
@@ -271,6 +271,8 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         self.assertIn("run_command", names)
         self.assertIn("chat_rename", names)
         self.assertIn("compact", names)
+        self.assertIn("browser_navigate", names)
+        self.assertIn("browser_release", names)
 
 
 if __name__ == "__main__":

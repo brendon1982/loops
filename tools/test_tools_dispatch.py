@@ -51,7 +51,11 @@ class RegistryTests(unittest.TestCase):
              "feature_pipeline",
              "pipeline_events", "feature_rerun_pipeline",
              "feature_watch", "chat_rename",
-             "compact"],
+             "compact",
+             "browser_navigate", "browser_click", "browser_type",
+             "browser_press_key", "browser_evaluate",
+             "browser_screenshot", "browser_release",
+             "browser_status"],
         )
 
     def test_dispatch_run_command(self):

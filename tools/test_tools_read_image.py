@@ -1,8 +1,10 @@
 """Unit tests for `tools/read_image.py` and the ToolOutcome images field."""
 
 import base64
+import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -104,6 +106,60 @@ class ReadImageTests(unittest.TestCase):
 
     def test_default_max_image_size_is_ten_megabytes(self):
         self.assertEqual(DEFAULT_MAX_IMAGE_SIZE, 10 * 1024 * 1024)
+
+
+class BrowserArtifactExemptionTests(unittest.TestCase):
+    """Screenshot paths under the browser artifacts root are allowed.
+
+    ``browser_screenshot`` writes under the server's data dir (not the
+    workspace), so the exemption resolves ``paths.DATA_DIR`` lazily;
+    the test stubs the ``paths`` module with a sandboxed ``DATA_DIR``.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.workspace = base / "workspace"
+        self.workspace.mkdir()
+        self.artifacts = base / "data" / "browser-artifacts"
+        self.artifacts.mkdir(parents=True)
+        shot = self.artifacts / "shot.png"
+        shot.write_bytes(_PNG_BYTES)
+        self.shot = shot
+        self._stub = types.ModuleType("paths")
+        self._stub.DATA_DIR = str(base / "data")
+        self._saved = sys.modules.get("paths")
+        sys.modules["paths"] = self._stub
+
+    def tearDown(self):
+        if self._saved is None:
+            sys.modules.pop("paths", None)
+        else:
+            sys.modules["paths"] = self._saved
+        self._tmp.cleanup()
+
+    def test_artifact_under_browser_root_is_read(self):
+        result, images = read_image(str(self.shot), self.workspace)
+        self.assertNotIn("error", result)
+        self.assertIsNotNone(images)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0]["mime"], "image/png")
+
+    def test_path_outside_the_exempt_root_still_rejected(self):
+        elsewhere = self.shot.parent.parent / "settings.json"
+        elsewhere.write_text("{}")
+        result, images = read_image(str(elsewhere), self.workspace)
+        self.assertIn("escapes the workspace", result)
+        self.assertIsNone(images)
+
+    def test_sibling_directory_is_not_exempt(self):
+        sibling = self.shot.parent.parent / "other"
+        sibling.mkdir()
+        stray = sibling / "x.png"
+        stray.write_bytes(_PNG_BYTES)
+        result, images = read_image(str(stray), self.workspace)
+        self.assertIn("escapes the workspace", result)
+        self.assertIsNone(images)
 
 
 if __name__ == "__main__":

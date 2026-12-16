@@ -145,10 +145,29 @@ def _ok_response(payload: dict):
 #: therefore never carry a ``short_description``. The v2 loop registry
 #: and the review registry (bound by the pipeline agent) offer the
 #: in-memory ``compact`` tool alongside their nudge-rendering specs;
-#: the tool itself is exempt like the chat registry's extras.
+#: the tool itself is exempt like the chat registry's extras. The eight
+#: browser tools are exempt the same way: they are session tools whose
+#: documentation lives in their own spec descriptions, not in the
+#: tool-precedence nudge.
 SHORT_DESCRIPTION_EXEMPT = {
     ("v2", "compact"),
     ("review", "compact"),
+    ("v2", "browser_navigate"),
+    ("v2", "browser_click"),
+    ("v2", "browser_type"),
+    ("v2", "browser_press_key"),
+    ("v2", "browser_evaluate"),
+    ("v2", "browser_screenshot"),
+    ("v2", "browser_release"),
+    ("v2", "browser_status"),
+    ("review", "browser_navigate"),
+    ("review", "browser_click"),
+    ("review", "browser_type"),
+    ("review", "browser_press_key"),
+    ("review", "browser_evaluate"),
+    ("review", "browser_screenshot"),
+    ("review", "browser_release"),
+    ("review", "browser_status"),
 }
 
 

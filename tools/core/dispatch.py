@@ -11,8 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tools.board_support import get_board_store, resolve_board_path
-from tools.chat_rename import chat_rename
-from tools.compact import compact, loop_compact
+from tools.core.host_dispatch import _host_dispatch
 from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.code_dispatch import _code_dispatch
 from tools.core.board_dispatch import _FEATURE_DISPATCH
@@ -24,8 +23,6 @@ from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import edit_file
 from tools.feature_watch import feature_watch
 from tools.goal_watch import goal_watch
-from tools.progress_update import progress_update
-from tools.propose_goal import propose_goal as _propose_goal
 from tools.read_file import read_file
 from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.read_image import read_image
@@ -96,6 +93,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         progress_max_read=None,
         proposal_context=None,
         chat_id: str | None = None,
+        session_id: str | None = None,
         chat_rename_fn=None,
         compact_fn=None,
         loop_compact_fn=None,
@@ -103,79 +101,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
-        ``cancel_check`` (optional) is a zero-argument callable; while a
-        ``run_command`` subprocess is in flight it is polled so the caller
-        can cancel the turn and kill the process tree.
-
-        The remaining keyword arguments carry the configured tool settings
-        (see ``ralphman/loop/settings.py`` / ``ralphman/settings.py``); each
-        defaults to the value the tool module used to hard-code, so direct
-        callers and tests are unaffected.
-
-        ``run_command_clock`` (optional) is the timing seam forwarded to
-        ``run_command`` (default ``None`` keeps ``RealClock``): tests can
-        inject a virtual clock so the deadline/elapsed measurement runs
-        without real time.
-
-        ``search_skip_dirs`` / ``search_context_lines`` /
-        ``search_max_matches`` / ``search_line_max_chars`` (optional) are
-        the ``search_file`` settings: the skip-dir list for
-        directory recursion, the default context-lines / max-matches
-        (the model's per-call arguments still win), and the per-line
-        truncation threshold. ``None`` keeps the values the tool module
-        hard-codes, so direct callers and tests are unaffected.
-
-        The ``code_*`` keyword arguments carry the code-tool
-        settings (``codeOutlineMaxEntries``, ``codeSearchDefMaxResults``,
-        ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
-        into the ``code_*`` tool branches; each defaults to ``None``,
-        which keeps the tool module's hard-coded default, so direct
-        callers and tests are unaffected. ``None`` is never forwarded as
-        a ``default_*`` value (that would override the module default
-        with ``None``); the branches substitute the module constant.
-
-        ``board_path`` (optional) is the Kanban board database the board
-        tools operate on. It is forwarded to the board tool dispatch
-        branches (which arrive with the board tools themselves); ``None``
-        means the board tools resolve their default under the workspace.
-
-        ``progress_read`` / ``progress_write`` (optional) are the
-        ``ProgressStore`` callables the ``progress_update`` tool
-        operates on (the v2 loop engine wires them from its
-        ``progress_store``); when either is ``None`` the tool reports an
-        error instead of writing. ``progress_max_read`` (optional) caps
-        the characters ``progress_update`` mode ``read`` returns per
-        call (``max_output``-style); ``None`` keeps the tool module's
-        default.
-
-        ``proposal_context`` (optional) is the callable the
-        ``propose_goal`` tool (consolidation registry only) uses to
-        resolve its ``(feature_id, run_id)`` binding: a zero-argument
-        callable returning a ``(feature_id, run_id)`` tuple, wired by
-        the coordinator. When ``None`` the tool reports an
-        error instead of writing.
-
-        ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
-        the ``chat_rename`` tool (chat registry only) operates on:
-        ``chat_id`` is the chat the current turn is running in and
-        ``chat_rename_fn`` is the wired callable ``rename(title) ->
-        dict`` (built from the engine's store plus the shared rename
-        helper). When either is ``None`` the tool reports an
-        error instead of renaming.
-
-        ``compact_fn`` (optional) is the wired callable ``compact(summary)
-        -> dict`` the ``compact`` tool (goal C1, chat registry only)
-        operates on: built per turn from the engine's store, it collects
-        every eligible tool-result id (all not yet compacted) and
-        records the compaction through goal F1's API. When ``None`` the
-        tool reports an error instead of compacting.
-
-        ``loop_compact_fn`` (optional) is the v2 loop's variant of the
-        ``compact`` wiring: a callable ``compact(summary) -> dict``
-        built per iteration over the iteration's in-memory message list
-        (keep-recent collapse). When it is set it takes precedence over
-        the chat's ``chat_id``/``compact_fn`` path; the loop engine only
-        ever sees the in-memory variant, the chat only the store one.
+        The remaining keyword arguments carry the configured tool
+        settings (see ``ralphman/loop/settings.py`` /
+        ``ralphman/settings.py``); each defaults to the value the tool
+        module used to hard-code, so direct callers and tests are
+        unaffected. The per-knob detail lives with the branch that
+        consumes it: ``tools/core/host_dispatch.py`` (progress,
+        propose_goal, chat/compact, session identity) and
+        ``ralphman/browser/tools.py`` (browser leases).
         """
         if name not in routable:
             return ToolOutcome(
@@ -310,92 +243,19 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
             )
 
-        if name == "propose_goal":
-            # The consolidation agent's only write path. The
-            # coordinator binds the (feature_id, run_id) context through
-            # ``proposal_context``; the agent's model never supplies it.
-            if proposal_context is None:
-                result = ("error: propose_goal is not bound to a "
-                          "feature/run in this context")
-            else:
-                try:
-                    feature_id, run_id = proposal_context()
-                except Exception as exc:  # noqa: BLE001 - never escape
-                    feature_id = run_id = None
-                    result = f"error: {type(exc).__name__}: {exc}"
-                else:
-                    resolved_board_path = resolve_board_path(
-                        board_path, workspace)
-                    store = get_board_store(resolved_board_path, workspace)
-                    if isinstance(store, str):
-                        result = store
-                    else:
-                        result = _propose_goal(
-                            store, arguments,
-                            feature_id=feature_id, run_id=run_id)
-            return ToolOutcome(
-                result=result,
-                exit_code=None,
-                duration_s=0.0,
-                timed_out=False,
-                command="propose_goal",
-                metadata={"tool": name},
-            )
 
-        if name == "progress_update":
-            mode = str(arguments.get("mode") or "append")
-            if progress_read is None or progress_write is None:
-                result = ("error: progress_update is not available in "
-                          "this run (no progress store wired)")
-            else:
-                try:
-                    result = progress_update(
-                        arguments, progress_read, progress_write,
-                        max_write_size=max_write_size, max_hunks=max_hunks,
-                        **({"max_read_size": progress_max_read}
-                           if progress_max_read is not None else {}),
-                    )
-                except Exception as exc:  # noqa: BLE001 - never escape a tool
-                    result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
-                result=result,
-                exit_code=None,
-                duration_s=0.0,
-                timed_out=False,
-                command=f"progress_update (mode={mode})",
-                metadata={"tool": name, "mode": mode},
-            )
-
-        if name == "chat_rename":
-            try:
-                result = chat_rename(chat_id, chat_rename_fn, arguments)
-            except Exception as exc:  # noqa: BLE001 - never escape a tool
-                result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
-                result=result,
-                exit_code=None,
-                duration_s=0.0,
-                timed_out=False,
-                command="chat_rename",
-                metadata={"tool": name},
-            )
-
-        if name == "compact":
-            try:
-                if loop_compact_fn is not None:
-                    result = loop_compact(loop_compact_fn, arguments)
-                else:
-                    result = compact(chat_id, compact_fn, arguments)
-            except Exception as exc:  # noqa: BLE001 - never escape a tool
-                result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
-                result=result,
-                exit_code=None,
-                duration_s=0.0,
-                timed_out=False,
-                command="compact",
-                metadata={"tool": name},
-            )
+        host_outcome = _host_dispatch(
+            name, arguments, workspace=workspace,
+            board_path=board_path,
+            progress_read=progress_read, progress_write=progress_write,
+            progress_max_read=progress_max_read,
+            max_write_size=max_write_size, max_hunks=max_hunks,
+            proposal_context=proposal_context,
+            chat_id=chat_id, chat_rename_fn=chat_rename_fn,
+            compact_fn=compact_fn, loop_compact_fn=loop_compact_fn,
+            session_id=session_id)
+        if host_outcome is not None:
+            return host_outcome
 
         # Implemented board tools dispatch through the table above; the
         # resolved board path is what each branch forwards to its tool

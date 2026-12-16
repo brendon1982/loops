@@ -22,6 +22,18 @@ import logging
 import os
 from typing import Any, Callable, Optional
 
+from ralphman.browser.module_tools import (
+    browser_click,
+    browser_evaluate,
+    browser_navigate,
+    browser_press_key,
+    browser_release,
+    browser_screenshot,
+    browser_status,
+    browser_type,
+)
+from ralphman.browser.runtime import default_tools, shutdown_browser
+
 logger = logging.getLogger(__name__)
 
 from ralphman.browser.artifacts import (
@@ -46,6 +58,8 @@ from ralphman.browser.types import (
 __all__ = [
     "BrowserTools",
     "RELEASE_REMINDER",
+    "default_tools",
+    "shutdown_browser",
     "browser_navigate",
     "browser_click",
     "browser_type",
@@ -54,7 +68,6 @@ __all__ = [
     "browser_screenshot",
     "browser_release",
     "browser_status",
-    "default_tools",
 ]
 
 #: The reminder every navigate response ends with, so the agent never
@@ -435,63 +448,3 @@ def _timeout_ms(timeout_seconds: Optional[float]) -> Optional[float]:
     if timeout_seconds is None:
         return None
     return max(timeout_seconds, 0.0) * 1000.0
-
-
-
-# -- default instance and module-level wrappers --------------------------------
-
-_default_instance: Optional[BrowserTools] = None
-
-
-def default_tools(chat_id: str = "browser") -> BrowserTools:
-    """The :class:`BrowserTools` behind the module-level names, built
-    lazily with a production session manager. The default ``chat_id``
-    (``"browser"``) is the single-user chat the wrappers act for;
-    per-chat callers build their own instances instead."""
-    global _default_instance
-    if _default_instance is None:
-        _default_instance = BrowserTools(SessionManager(), chat_id)
-    return _default_instance
-
-
-def browser_navigate(url: str) -> ToolResult:
-    """Navigate to ``url``, acquiring the chat's lease if needed."""
-    return default_tools().navigate(url)
-
-
-def browser_click(selector: str) -> ToolResult:
-    """Click ``selector`` on the active page."""
-    return default_tools().click(selector)
-
-
-def browser_type(selector: str, text: str, clear_first: bool = False) -> ToolResult:
-    """Type ``text`` into ``selector``."""
-    return default_tools().type_text(selector, text, clear_first=clear_first)
-
-
-def browser_press_key(key: str, element: Optional[str] = None) -> ToolResult:
-    """Send a key press to the active page."""
-    return default_tools().press_key(key, element=element)
-
-
-def browser_evaluate(js: str) -> ToolResult:
-    """Evaluate ``js`` in the active page."""
-    return default_tools().evaluate(js)
-
-
-def browser_screenshot(
-    full_page: bool = False,
-    selector: Optional[str] = None,
-) -> ToolResult:
-    """Capture the active page as a PNG artifact."""
-    return default_tools().screenshot(full_page=full_page, selector=selector)
-
-
-def browser_release() -> ToolResult:
-    """Release the chat's lease (idempotent)."""
-    return default_tools().release()
-
-
-def browser_status() -> ToolResult:
-    """Report the chat's lease state."""
-    return default_tools().status()

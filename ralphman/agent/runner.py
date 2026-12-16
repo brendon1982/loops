@@ -147,6 +147,11 @@ class _AgentState:
     #: The round the run's progress wiring is scoped to:
     #: ``None`` keeps the no-round (concatenated-view) behaviour.
     progress_round: int | None = None
+    #: The host's stable identity for this run (a feature/run
+    #: composite built by the coordinator), mapped onto the browser
+    #: tools' generic ``session_id`` contract. ``None`` keeps the run
+    #: browser-unbound (its browser calls report an error).
+    session_id: str | None = None
 
     def now(self) -> float:
         return time.time()
@@ -204,6 +209,7 @@ def run_agent(
     proposal_context=None,
     progress_store: ProgressStore | None = None,
     progress_round: int | None = None,
+    session_id: str | None = None,
 ) -> AgentResult:
     """Run one bounded agent session until completion, failure, or stop.
 
@@ -247,6 +253,13 @@ def run_agent(
     round only. ``None`` keeps the no-round
     (concatenated-view) behaviour.
 
+    ``session_id`` (optional, from the coordinator) is the run's host
+    identity for the browser tools' generic session contract: the
+    coordinator derives a feature/run composite (e.g.
+    ``"feature:<id>:run:<n>"``) so concurrent review steps against the
+    same feature never collide on one lease. ``None`` leaves the run
+    browser-unbound (browser calls report an error).
+
     ``progress_steps`` (optional, from the step config) reserves the
     last N steps of each iteration as a dedicated end-of-iteration
     progress phase (mirroring the loop engine): the phase message is
@@ -287,6 +300,7 @@ def run_agent(
         progress_steps=progress_steps,
         progress_store=progress_store,
         progress_round=progress_round,
+        session_id=session_id,
         execute_tool=registry.execute_tool,
         tool_metadata=registry.tool_metadata,
         tool_specs=list(registry.TOOLS),

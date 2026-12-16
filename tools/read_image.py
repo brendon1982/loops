@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import os
 from pathlib import Path
 
 TOOL_NAME = "read_image"
@@ -69,6 +70,25 @@ def _image_mime(path: Path) -> str | None:
     return None
 
 
+def _extra_image_roots() -> list:
+    """Extra directories allowed outside the workspace, or ``[]``.
+
+    The browser automation artifacts root is exempt so an agent can
+    ``read_image`` a screenshot path returned by ``browser_screenshot``
+    (those live under the server's data directory, not the workspace).
+    Resolution is lazy: a test sandbox's ``paths.DATA_DIR`` is honoured
+    as configured, and any import/lookup failure simply exempts nothing.
+    """
+    try:
+        import paths
+        root = os.path.join(paths.DATA_DIR, "browser-artifacts")
+    except Exception:  # noqa: BLE001 - no exemption is a fine default
+        return []
+    # realpath: match the resolved (long-path) form the caller uses, so
+    # 8.3 short paths in the data dir do not defeat the exemption.
+    return [os.path.realpath(root)]
+
+
 def read_image(path: str, workspace: Path,
                max_image_size: int = DEFAULT_MAX_IMAGE_SIZE) -> tuple:
     """Read the image at `path` under `workspace`; return ``(result, images)``.
@@ -92,7 +112,11 @@ def read_image(path: str, workspace: Path,
     try:
         target.relative_to(workspace.resolve())
     except ValueError:
-        return f"error: path escapes the workspace: {path}", None
+        allowed = any(
+            target.is_relative_to(Path(extra))
+            for extra in _extra_image_roots())
+        if not allowed:
+            return f"error: path escapes the workspace: {path}", None
     if not target.is_file():
         return f"error: no such file: {path}", None
 

@@ -154,6 +154,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         instructions=resolve_loop_instructions(paths.BOARD_DB_FILE),
         progress_store=progress_store,
         comments_provider=comments_provider,
+        session_id=None if card.get("id") is None else str(card["id"]),
     )
 
 
