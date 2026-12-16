@@ -80,12 +80,16 @@ class SSEHandlerTest(unittest.TestCase):
         self._saved_store = paths.chat_store
         paths.chat_store = self.store
         self._saved_heartbeat = sse.SSE_HEARTBEAT_SECONDS
+        # The shutdown flag is process-global and other modules' tests
+        # may leave it set; always start from a fresh cleared Event so
+        # handler loops actually stream.
         self._saved_shutdown = sse.sse_shutdown
         sse.sse_shutdown = threading.Event()
 
     def tearDown(self):
         sse.sse_shutdown.set()  # unblock any handler still looping
         paths.chat_store = self._saved_store
+        sse.sse_shutdown = self._saved_shutdown  # restore, do not mutate
         sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
@@ -227,6 +231,10 @@ class PullEventClockSeamTest(unittest.TestCase):
         import queue
         from shared.testing import FakeClock
 
+        # The shutdown flag is process-global; other modules' tests may
+        # leave it set, which would make the pull return immediately.
+        saved_shutdown = sse.sse_shutdown
+        sse.sse_shutdown = threading.Event()
         clock = FakeClock()
         plain_sleep = clock.sleep
 
@@ -241,6 +249,7 @@ class PullEventClockSeamTest(unittest.TestCase):
             result = sse._pull_event([(queue.Queue(), False)], clock=clock)
         finally:
             sse.SSE_HEARTBEAT_SECONDS = original_heartbeat
+            sse.sse_shutdown = saved_shutdown
 
         # Empty queue: the deadline expires and the pull yields None ...
         self.assertIsNone(result)
