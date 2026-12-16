@@ -97,6 +97,13 @@ When a goal says "pure refactor", all of the following must hold:
   `ralphman.events_log` twin, and any other alias. They are distinct
   module objects with separate `_default_log` globals; see
   `coordinator_helpers.py` for the pattern.
+- **A loop goal that serves a page for visual QA must isolate its
+  data dir** — never boot the full `server.py` with default flags (that
+  opens the live board/chat/goal databases and can corrupt or fail to
+  boot against the live instance). Use `--data-dir <temp dir>`,
+  `--instance <name>`, or a plain static file server, and kill any
+  background server you spawn before completing the goal. See
+  `docs/data-dir-ownership.md`.
 - **Use the `paths_snapshot` helper** (`snapshot_paths` /
   `restore_paths`, or `PathsSnapshotMixin`) and the `journal_mode="OFF"`
   test seam; never call a bare `paths.configure()` without sandboxing
