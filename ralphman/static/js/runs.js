@@ -186,8 +186,6 @@ function createRunsModule(deps) {
     setHidden(el.iterationDetail, false);
     el.iterationTitle.textContent = "Iteration " + iteration;
     setEventFilter("");
-    el.iterationEvents.textContent = "Loading...";
-    el.systemPrompt.textContent = "Loading...";
     // Fetch → stale-check (the user may have selected another run while
     // the request was in flight) → apply, via dom.js loadGuarded. The
     // error path shows the message in the events pane (and clears the
