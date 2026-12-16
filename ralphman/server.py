@@ -201,14 +201,28 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return goals_api.handle_runs_get(self, path, parsed)
         if path == "/" or path == "/index.html":
             return self._serve_index()
+        if path == "/prototype" or path == "/prototype/index.html":
+            # The prototype shell is assembled like the main app, but from
+            # its own skeleton and partials directory.
+            return self._serve_assembled("prototype/index.html",
+                                         "prototype/partials")
         return self._serve_static(path.lstrip("/"), None)
 
     def _serve_index(self):
         """Serve the assembled index page (skeleton + partials)."""
+        return self._serve_assembled("index.html", "partials")
+
+    def _serve_assembled(self, skeleton, partials_subdir):
+        """Serve an assembled page: skeleton template + partials."""
         try:
-            data = index_render._render_index()
+            data = index_render._render_index(skeleton, partials_subdir)
         except (OSError, ValueError) as exc:
-            return self._send_error_json("Index render failed: %s" % exc, 500)
+            self.send_response(500)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(("Index render failed: %s" % exc).encode("utf-8"))
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))

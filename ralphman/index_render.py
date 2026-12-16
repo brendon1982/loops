@@ -14,17 +14,18 @@ import paths
 PARTIAL_MARKER_RE = re.compile(r"<!--\s*partial:\s*([^\s>]+?)\s*-->")
 
 
-def _render_index():
-    """Assemble the index page from static/index.html and its partials.
+def _render_index(skeleton="index.html", partials_subdir="partials"):
+    """Assemble an index page from a skeleton template and its partials.
 
-    Reads the skeleton template and replaces each `<!-- partial: NAME -->`
-    marker with the contents of static/partials/NAME. Partial names are
-    resolved against STATIC_DIR/partials/ only; names containing `..` or a
-    path separator are rejected. Raises OSError/ValueError on failure so the
-    caller can turn them into a 500.
+    Reads the skeleton template from STATIC_DIR (default ``index.html``)
+    and replaces each `<!-- partial: NAME -->` marker with the contents of
+    STATIC_DIR/partials_subdir/NAME. Partial names are resolved against the
+    partials directory only; names containing `..` or a path separator are
+    rejected. Raises OSError/ValueError on failure so the caller can turn
+    them into a 500.
     """
-    partials_dir = os.path.join(paths.STATIC_DIR, "partials")
-    with open(os.path.join(paths.STATIC_DIR, "index.html"), "r",
+    partials_dir = os.path.join(paths.STATIC_DIR, partials_subdir)
+    with open(os.path.join(paths.STATIC_DIR, skeleton), "r",
               encoding="utf-8") as fh:
         template = fh.read()
 
