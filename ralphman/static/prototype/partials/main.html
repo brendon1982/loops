@@ -1,22 +1,124 @@
 <!-- main.html — drawer content: the chat view.
-     The message list and composer are rendered by
-     prototype/chat.js from mock data (see partials/foot.html). -->
-    <div class="drawer-content flex flex-col">
+     Structure mirrors the live chat view (static/partials/view-chat.html)
+     in feature coverage, styled with daisyUI components. Everything is
+     mocked: prototype/chat.js (see partials/foot.html) drives the
+     conversation, stream simulation, attachments, queue, and banners
+     from hardcoded mock data. -->
+    <div class="drawer-content flex flex-col relative">
       <main class="flex-1 flex flex-col">
+        <!-- chat header: title, mock context meter, New/Delete actions -->
+        <div class="flex items-center gap-3 px-6 py-3 border-b border-base-300 bg-base-100">
+          <h2 id="prototype-chat-title" class="font-semibold flex-1 truncate">Prototype chat</h2>
+          <span id="prototype-context-meter" class="tooltip tooltip-left flex items-center gap-2"
+                data-tip="Context usage in the current window"></span>
+          <button id="prototype-btn-new-chat" type="button" class="btn btn-sm btn-ghost">New Chat</button>
+          <button id="prototype-btn-delete-chat" type="button" class="btn btn-sm btn-ghost text-error">Delete Chat</button>
+        </div>
+
+        <!-- watch-pending banner: paused-state mock with a cancel button -->
+        <p id="prototype-watch-pending"
+           class="alert alert-warning rounded-none m-0 text-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-5 w-5" fill="none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86l-8.02 13.9A2 2 0 004 21h16a2 2 0 001.73-3.24l-8.02-13.9a2 2 0 00-3.42 0z"/></svg>
+          <span class="flex-1">Waiting for a watch to fire — this chat is paused until the watched condition is met.</span>
+          <button id="prototype-btn-cancel-watch" type="button" class="btn btn-xs btn-ghost">Cancel watch</button>
+          <button id="prototype-btn-dismiss-watch" type="button" class="btn btn-xs btn-ghost btn-square" aria-label="Dismiss" title="Dismiss">&times;</button>
+        </p>
+
+        <!-- message thread -->
         <div class="flex-1 overflow-y-auto p-6">
           <div id="prototype-chat-messages"
                class="max-w-3xl mx-auto flex flex-col gap-3"></div>
+          <!-- generating indicator, shown while the simulated reply streams -->
+          <div id="prototype-generating" class="max-w-3xl mx-auto mt-2 hidden" aria-live="polite">
+            <span class="loading loading-dots loading-sm"></span>
+            <span class="text-sm opacity-60 ml-2">Ralph is generating…</span>
+          </div>
         </div>
+
+        <!-- dismissible status/message line, under the thread -->
+        <div id="prototype-message-line"
+             class="max-w-3xl mx-auto w-full px-6 pb-2 hidden" role="status">
+          <div id="prototype-message-info" class="alert alert-info py-2 text-sm">
+            <span id="prototype-message-text" class="flex-1"></span>
+            <button id="prototype-btn-dismiss-message" type="button"
+                    class="btn btn-xs btn-ghost btn-square" aria-label="Dismiss" title="Dismiss">&times;</button>
+          </div>
+        </div>
+
         <div class="border-t border-base-300 bg-base-100 p-4">
-          <form id="prototype-chat-composer"
-                class="max-w-3xl mx-auto flex items-end gap-2">
-            <textarea id="prototype-chat-input" rows="1"
-                      class="textarea textarea-bordered resize-none flex-1"
-                      placeholder="Send a message…"></textarea>
-            <button id="prototype-chat-send" type="submit"
-                    class="btn btn-primary">Send</button>
-          </form>
+          <div class="max-w-3xl mx-auto">
+            <!-- queued-messages strip: mock pending rows above the composer -->
+            <div id="prototype-queue-strip" class="mb-2">
+              <div class="text-xs font-medium uppercase opacity-60 mb-1">Queued messages</div>
+              <div id="prototype-queue-rows" class="flex flex-col gap-1"></div>
+            </div>
+
+            <!-- attachment tray: thumbnails of pending attachments.
+                 The "+ mock image" shortcut keeps the feature
+                 reachable with no files on hand. -->
+            <div id="prototype-attachment-tray" class="mb-2 flex flex-wrap items-center gap-2">
+              <div id="prototype-attachment-chips" class="flex flex-wrap gap-2"></div>
+              <button id="prototype-btn-mock-image" type="button"
+                      class="btn btn-sm btn-ghost self-center"
+                      title="Attach two generated sample images">+ mock image</button>
+            </div>
+
+            <form id="prototype-chat-composer"
+                  class="flex items-end gap-2">
+              <button id="prototype-btn-attach" type="button"
+                      class="btn btn-square btn-ghost"
+                      title="Attach an image" aria-label="Attach an image">&#128206;</button>
+              <input id="prototype-file-input" type="file" accept="image/*" multiple class="hidden">
+              <textarea id="prototype-chat-input" rows="1"
+                        class="textarea textarea-bordered resize-none flex-1"
+                        placeholder="Send a message… (Enter to send, Shift+Enter for a new line)"></textarea>
+              <button id="prototype-chat-send" type="submit"
+                      class="btn btn-primary">Send</button>
+              <button id="prototype-chat-stop" type="button"
+                      class="btn btn-error hidden">Stop</button>
+            </form>
+          </div>
         </div>
       </main>
+
+      <!-- drop overlay: visual-only drag-drop mock over the chat area -->
+      <div id="prototype-drop-overlay"
+           class="absolute inset-0 z-20 hidden items-center justify-center bg-base-200/80 border-4 border-dashed border-primary m-2 rounded-box pointer-events-none">
+        <span class="text-lg font-medium">Drop images to attach</span>
+      </div>
     </div>
+
+    <!-- lightbox: thumbnail click opens the attachment full-size -->
+    <dialog id="prototype-lightbox" class="modal">
+      <div class="modal-box max-w-3xl">
+        <img id="prototype-lightbox-img" class="w-full rounded-box" alt="attachment">
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+
+    <!-- delete-chat confirmation modal (replaces window.confirm) -->
+    <dialog id="prototype-delete-modal" class="modal">
+      <div class="modal-box">
+        <h3 class="font-bold text-lg">Delete this chat?</h3>
+        <p class="py-2 text-sm opacity-80">The whole conversation will be removed. This is a mock — nothing is really deleted.</p>
+        <div class="modal-action">
+          <form method="dialog"><button class="btn btn-ghost" type="submit">Cancel</button></form>
+          <button id="prototype-btn-delete-confirm" class="btn btn-error" type="button">Delete Chat</button>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+
+    <!-- new-chat confirmation modal -->
+    <dialog id="prototype-new-chat-modal" class="modal">
+      <div class="modal-box">
+        <h3 class="font-bold text-lg">Start a new chat?</h3>
+        <p class="py-2 text-sm opacity-80">This is a mock — the thread resets to the sample conversation.</p>
+        <div class="modal-action">
+          <form method="dialog"><button class="btn btn-ghost" type="submit">Cancel</button></form>
+          <button id="prototype-btn-new-chat-confirm" class="btn btn-primary" type="button">New Chat</button>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
   </div>

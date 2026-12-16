@@ -1,6 +1,12 @@
 <!-- foot.html — closing tags for the prototype shell.
-     prototype/chat.js is prototype-scoped (served from the static
-     fallthrough); the main SPA's js/ directory is untouched. -->
+     The prototype reuses the main SPA's vendored markdown pipeline
+     (marked -> DOMPurify, served read-only from js/vendor and js/) —
+     parse first, sanitize second, never the reverse. prototype/ and
+     theme-scoped scripts stay prototype-local; the main SPA's own js/
+     files are not modified. -->
+<script src="/js/vendor/marked.umd.js"></script>
+<script src="/js/vendor/purify.min.js"></script>
+<script src="/js/markdown.js"></script>
 <script src="/prototype/chat.js"></script>
 <script src="/prototype/theme.js"></script>
 </body>

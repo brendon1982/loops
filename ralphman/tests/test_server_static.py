@@ -243,9 +243,12 @@ class PrototypeShellTest(unittest.TestCase):
         self.assertIn("textarea", body)
         self.assertIn("btn", body)
         # The prototype-scoped script is linked, and the main SPA's
-        # js/ directory is not pulled in.
+        # own js/ directory is not pulled in — except the shared
+        # markdown pipeline (js/markdown.js), which the prototype is
+        # allowed to reuse read-only.
         self.assertIn('/prototype/chat.js', body)
-        self.assertNotIn('src="/js/', body.replace('/js/vendor/', ''))
+        non_vendor_js = body.replace('/js/vendor/', '').replace('/js/markdown.js', '')
+        self.assertNotIn('src="/js/', non_vendor_js)
 
     def test_prototype_chat_js_is_served(self):
         status, headers, body = self._get("/prototype/chat.js")
