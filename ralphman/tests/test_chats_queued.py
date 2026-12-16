@@ -45,7 +45,8 @@ class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
             self.assertIsNotNone(_table_ddl(conn, "queued_messages"))
             cols = [r[1] for r in conn.execute(
                 "PRAGMA table_info(queued_messages)")]
-            self.assertEqual(cols, ["id", "text", "created"])
+            self.assertEqual(cols, ["id", "text", "created",
+                                    "attachments"])
         finally:
             conn.close()
 
@@ -95,6 +96,98 @@ class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
         record = self.store.enqueue(a, "in A")
         self.assertFalse(self.store.delete_queued(b, record["id"]))
         self.assertEqual(len(self.store.list_queued(a)), 1)
+
+    def test_enqueue_with_attachments_round_trip(self):
+        # Queued attachments persist in the same JSON format as
+        # ``messages.attachments`` ({name, mime, base64 data} dicts).
+        chat_id = self.store.create_chat("A")["id"]
+        attachments = [{"name": "a.png", "mime": "image/png",
+                        "data": "iVBORw0"}]
+        record = self.store.enqueue(chat_id, "with image", attachments)
+        listed = self.store.list_queued(chat_id)
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["id"], record["id"])
+        self.assertEqual(listed[0]["attachments"], attachments)
+        # The raw column carries the same JSON blob the messages table
+        # uses for its attachments column.
+        path = chat_db_path(chat_id, self.store.directory)
+        conn = inspect_connect(path)
+        try:
+            row = conn.execute(
+                "SELECT attachments FROM queued_messages").fetchone()
+            import json
+            self.assertEqual(json.loads(row[0]), attachments)
+        finally:
+            conn.close()
+
+    def test_enqueue_without_attachments_records_none(self):
+        # A text-only queued item stores NULL in the column and the
+        # record carries ``attachments: None`` (the stored transcript
+        # carries no ``attachments`` key; the queue payload always has
+        # it so the strip can branch on it safely).
+        chat_id = self.store.create_chat("A")["id"]
+        record = self.store.enqueue(chat_id, "text only")
+        self.assertIsNone(record["attachments"])
+        listed = self.store.list_queued(chat_id)
+        self.assertIsNone(listed[0]["attachments"])
+        # The empty-list normalisation matches add_message's posture.
+        record = self.store.enqueue(chat_id, "empty list", [])
+        self.assertIsNone(record["attachments"])
+
+    def test_queued_attachments_survive_a_new_store_instance(self):
+        chat_id = self.store.create_chat("A")["id"]
+        attachments = [{"name": "b.jpg", "mime": "image/jpeg",
+                        "data": "/9j/4AA"}]
+        self.store.enqueue(chat_id, "persisted image", attachments)
+        self.store.close()
+        store = ChatStore(self.catalogue,
+                          journal_mode=self.template_journal_mode)
+        try:
+            listed = store.list_queued(chat_id)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["attachments"], attachments)
+        finally:
+            store.close()
+
+    def test_legacy_queued_row_without_column_migrates(self):
+        # An existing chat database predating the attachments column:
+        # the per-chat migration adds it via ALTER and the row reads
+        # back as ``attachments: None``.
+        chat_id = self.store.create_chat("A")["id"]
+        self.store.list_messages(chat_id)  # ensure the per-chat DB exists
+        path = chat_db_path(chat_id, self.store.directory)
+        # Rebuild the table the way a pre-migration DB looks:
+        # ``queued_messages`` without the attachments column, with one
+        # row already queued (version 0 like the old bootstrap).
+        conn = inspect_connect(path)
+        try:
+            conn.execute("DROP TABLE IF EXISTS queued_messages")
+            conn.execute("""CREATE TABLE queued_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    text TEXT NOT NULL,
+                    created REAL NOT NULL
+                )""")
+            # Pre-migration databases carried ``user_version`` 6 (the
+            # queued-table migration); stamp it so the reopen actually
+            # runs migration 7 instead of skipping an already-stamped DB.
+            conn.execute("PRAGMA user_version = 6")
+            conn.execute(
+                "INSERT INTO queued_messages (text, created) "
+                "VALUES ('legacy', 1.0)")
+            conn.commit()
+        finally:
+            conn.close()
+        # Re-open through the store: the migration re-adds the column.
+        self.store.close()
+        store = ChatStore(self.catalogue,
+                          journal_mode=self.template_journal_mode)
+        try:
+            listed = store.list_queued(chat_id)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["text"], "legacy")
+            self.assertIsNone(listed[0]["attachments"])
+        finally:
+            store.close()
 
     def test_queued_items_never_appear_in_list_messages(self):
         chat_id = self.store.create_chat("A")["id"]

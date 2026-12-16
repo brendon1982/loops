@@ -179,6 +179,17 @@ def _create_queued_messages_table(conn):
     )
 
 
+@migrations.migration(7, "add attachments column to queued_messages table")
+def _add_queued_attachments_column(conn):
+    # Image attachments (name, mime, base64 data) on a queued message,
+    # in the same nullable JSON text format as ``messages.attachments``:
+    # a busy send with attachments enqueues them and the dispatcher
+    # hands them to the turn exactly as a direct send would. Existing
+    # rows keep NULL (no backfill) — a queued message enqueued before
+    # this column existed simply has no attachments.
+    migrations.add_column(conn, "queued_messages", "attachments", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -190,7 +201,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
     "chat-messages", [_create_messages_table, _add_usage_column,
                       _create_compactions_table, _add_attachments_column,
-                      _create_queued_messages_table])
+                      _create_queued_messages_table,
+                      _add_queued_attachments_column])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

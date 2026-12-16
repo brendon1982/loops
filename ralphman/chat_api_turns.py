@@ -88,9 +88,9 @@ def send_chat_message(chat_id: str, text: str,
     """Validate a message and start a chat turn on a worker thread.
 
     When a turn is already running for the chat the message is
-    enqueued instead (text-only — attachments on queued messages are
-    out of scope) and returned with the chat record; the queue is
-    drained when the running turn ends by the queue dispatcher
+    enqueued instead — attachments included — and returned with the
+    chat record; the queue is drained when the running turn ends by
+    the queue dispatcher
     (:mod:`queue_dispatch`). Raises :class:`ValueError` for
     an empty message and :class:`ChatNotFoundError` for an unknown
     chat. The stop flag is deliberately NOT cleared on the enqueue
@@ -108,14 +108,15 @@ def send_chat_message(chat_id: str, text: str,
     store = paths.get_chat_store()
     store.get_chat(chat_id)
     # A running turn means this message joins the chat's queue instead
-    # of spawning a second turn. Text-only: attachments are not
-    # queued in v1 (the queue stores plain text until dispatch).
+    # of spawning a second turn. The attachments ride the queue row
+    # (stored in the same JSON format as ``messages.attachments``) and
+    # reach the dispatched turn through the dispatcher's spawn call.
     # The chat-level stop flag is NOT cleared here — clearing happens
     # at dispatch time so a stopped chat does not resume from the
     # queue on its own. The queue dispatcher is armed so the busy
     # turn's completion dispatches this message (see queue_dispatch).
     if turn_manager_module.manager.is_running(chat_id):
-        store.enqueue(chat_id, text)
+        store.enqueue(chat_id, text, attachments)
         queue_dispatch.arm_queue_dispatch(chat_id)
         return store.get_chat(chat_id)
     # A user message is an explicit user action — it clears

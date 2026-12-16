@@ -57,7 +57,11 @@ operations themselves.
 
 Three operations back the whole feature:
 
-- `enqueue(chat_id, text)` — appends a row, returns the stored record.
+- `enqueue(chat_id, text, attachments=None)` — appends a row (text plus
+  the item's attachments, stored as nullable JSON in the same format as
+  `messages.attachments`), returns the stored record (each record carries
+  `id`, `text`, `created`, and `attachments` — `None` when the item has
+  none).
 - `list_queued(chat_id)` — the queue in insertion order (oldest first);
   the queue's order is row id, and nothing outside the queue references
   a row id.
@@ -74,9 +78,10 @@ turn of the chat drains it in order.
 - **Enqueue-on-busy** (`ralphman/chat_api_turns.py`):
   `send_chat_message` checks the turn manager; if a turn is running it
   calls `store.enqueue` and `queue_dispatch.arm_queue_dispatch`, then
-  returns the chat record. The queue is text-only — attachments are not
-  queued (the UI keeps them pending instead). The chat-level stop flag
-  is deliberately **not** cleared on this path.
+  returns the chat record — attachments included: a busy send with
+  attachments enqueues like a plain busy send, and the queued item
+  carries the attachment metadata through to the dispatched turn.
+  The chat-level stop flag is deliberately **not** cleared on this path.
 - **GET `/api/chats/<id>/queued`** (`ralphman/chat_api_routes.py`) —
   the strip's refresh endpoint: `{"queued": [...]}`.
 - **DELETE `/api/chats/<id>/queued/<message_id>`** — per-row delete;
@@ -153,7 +158,9 @@ transcript and the attachment tray:
   (`setQueued(chat.queued)` in `chat.js`); `refresh()` re-fetches
   `GET /api/chats/<id>/queued`. Rows are keyed by message id, so a
   re-render updates in place and only removes the dispatched/deleted
-  row; the strip is hidden when the queue is empty.
+  row; the strip is hidden when the queue is empty. A row whose item
+  carries attachments shows a small attachment chip (📎 + count), the
+  same signal the transcript renders for attached messages.
 - **Refresh points:** chat open, after a busy send, and on turn
   lifecycle events on the SSE stream (`chat-stream.js`) — message
   events (a dispatched item arrives as a normal user message; there is

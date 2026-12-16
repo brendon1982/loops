@@ -371,8 +371,9 @@ function createChatModule(deps) {
   // stream. A thinking indicator shows while the turn runs. While a
   // turn is running the same POST enqueues on the server (the queue is
   // drained when the turn ends): the composer clears, the strip updates
-  // and the message joins the queue instead of the transcript. The
-  // queue is text-only, so attachments are not queued.
+  // and the message joins the queue instead of the transcript.
+  // Attachments ride the queue like text and are shown as a small
+  // indicator on the strip row; the dispatched turn carries them.
   async function send() {
     if (!state.selected || state.watchPending) return;
     const text = el.chatInput.value.trim();
@@ -383,16 +384,14 @@ function createChatModule(deps) {
     setMessage("");
     try {
       if (state.turnRunning) {
-        if (!text) {
-          // Attachments cannot ride the queue: keep them pending so
-          // the user can send with the next turn instead of losing
-          // them.
-          setMessage("Attachments cannot be queued while a turn is "
-            + "running — they stay pending.", "warning");
-          return;
-        }
-        await api.sendChatMessage(state.selected, text);
+        // The busy send carries attachments like any other: the
+        // server queues them with the text and the dispatched turn
+        // receives them. The tray clears with the textarea — the
+        // bytes rode this POST.
+        await api.sendChatMessage(state.selected, text,
+          hasAttachments ? attachments.getAttachments() : null);
         el.chatInput.value = "";
+        attachments.clearAttachments();
         await queue.refresh();
         return;
       }

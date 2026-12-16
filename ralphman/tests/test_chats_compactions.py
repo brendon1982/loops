@@ -73,7 +73,7 @@ class CompactionStorageTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(schema.current_version(conn), 6)
+                self.assertEqual(schema.current_version(conn), 7)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",

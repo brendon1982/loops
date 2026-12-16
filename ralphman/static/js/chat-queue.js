@@ -56,6 +56,12 @@ function createChatQueueModule(deps) {
       (item) => String(item.id),
       (item) => {
         const text = String(item.text || "");
+        // The attachment indicator: queued items may carry image
+        // attachments ({name, mime, data} records, same shape as the
+        // transcript's). The row shows a small clip + count chip;
+        // a legacy/text-only row carries none.
+        const attachmentCount = Array.isArray(item.attachments)
+          ? item.attachments.length : 0;
         return {
           node: h("div", { class: "chat-queue-row" },
             h("span", {
@@ -63,6 +69,15 @@ function createChatQueueModule(deps) {
               text: truncate(text, 120),
               title: text,
             }),
+            ...(attachmentCount > 0
+              ? [h("span", {
+                  class: "chat-queue-attachments",
+                  text: "\ud83d\udcce " + attachmentCount,
+                  title: attachmentCount + " attachment"
+                    + (attachmentCount === 1 ? "" : "s")
+                    + " ride this queued message",
+                })]
+              : []),
             h("button", {
               class: "chat-queue-delete",
               type: "button",

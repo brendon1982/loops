@@ -13,7 +13,8 @@ Covered (the goal's proof list):
   assert flag cleared and turn ran);
 * queue intact when turn fails;
 * watch-pending case does not dispatch;
-* delete-while-queued prevents dispatch.
+* delete-while-queued prevents dispatch;
+* attachments ride the queue into the dispatched turn.
 
 The engine turn is faked via the ``chat_api.chat_engine.run_chat_turn``
 injection point (the documented seam); the chat store is the real
@@ -83,6 +84,7 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         self._orig_classify_fn = chat_classifier._test_chat_fn
         chat_classifier._test_chat_fn = None
         self.seen = []  # user_text of every engine turn, in order
+        self.seen_attachments = []  # user_attachments of each engine turn
 
     def tearDown(self):
         chat_api.chat_engine.run_chat_turn = self._orig_turn
@@ -114,9 +116,11 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         """
         on_enter = on_enter or (lambda text: None)
 
-        def fake_turn(*, store, chat_id, user_text, **kwargs):
+        def fake_turn(*, store, chat_id, user_text, user_attachments=None,
+                      **kwargs):
             index = len(self.seen)
             self.seen.append(user_text)
+            self.seen_attachments.append(user_attachments)
             on_enter(user_text)
             if user_text in fail_texts:
                 raise RuntimeError("engine exploded on %r" % user_text)
@@ -129,9 +133,9 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
     def _send(self, chat_id, text):
         chat_api.send_chat_message(chat_id, text)
 
-    def _enqueue_armed(self, chat_id, text):
+    def _enqueue_armed(self, chat_id, text, attachments=None):
         """Queue a message and arm the dispatcher (as send does)."""
-        self.store.enqueue(chat_id, text)
+        self.store.enqueue(chat_id, text, attachments)
         arm_queue_dispatch(chat_id)
 
     def _drained(self, chat_id):
@@ -306,6 +310,42 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         self.assertTrue(self._drained(chat_id))
         settle()
         self.assertEqual(self.seen, ["first"])
+        self.assertEqual(self.store.list_queued(chat_id), [])
+
+    def test_queued_message_dispatches_with_attachments(self):
+        # A queued message carrying attachments dispatches through
+        # the same engine seam as a direct send: the turn receives
+        # ``user_attachments`` and the queue empties.
+        attachments = [{"name": "a.png", "mime": "image/png",
+                        "data": "aGVsbG8="}]
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        # Enqueue on an idle chat, then attempt the dispatch
+        # explicitly (same pattern as the watch-parking test): the
+        # completion hook only fires from an actual turn end.
+        self.store.enqueue(chat_id, "queued image", attachments)
+        self.assertTrue(dispatch_queued(self.store, chat_id, _spawn_queued))
+        self.assertTrue(wait_until(
+            lambda: not self.manager.is_running(chat_id)))
+        settle()
+        self.assertEqual(self.seen, ["queued image"])
+        self.assertEqual(self.seen_attachments, [attachments])
+
+    def test_delete_attached_queued_item_prevents_dispatch(self):
+        # Deleting a queued item that carries attachments removes it
+        # like any other queued row: nothing dispatches.
+        attachments = [{"name": "a.png", "mime": "image/png",
+                        "data": "aGVsbG8="}]
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        record = self.store.enqueue(chat_id, "do not send", attachments)
+        self.assertEqual(record["attachments"], attachments)
+        rows = self.store.list_queued(chat_id)
+        self.assertTrue(self.store.delete_queued(chat_id, rows[0]["id"]))
+        arm_queue_dispatch(chat_id)
+        self.assertTrue(self._drained(chat_id))
+        settle()
+        self.assertEqual(self.seen, [])
         self.assertEqual(self.store.list_queued(chat_id), [])
 
     def test_dispatch_skipped_while_turn_in_flight(self):

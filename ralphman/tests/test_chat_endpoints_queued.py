@@ -63,9 +63,10 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
         self.assertTrue(self._wait_turn(chat_id))
 
-    def test_send_while_busy_with_attachments_enqueues_text_only(self):
-        # v1 scope: attachments are not queued — the text joins the
-        # queue and the message is still accepted (no 409).
+    def test_send_while_busy_with_attachments_enqueues_with_attachments(self):
+        # A busy send carrying attachments enqueues like a plain busy
+        # send (202, no 409) and the queued item carries the attachment
+        # metadata through the queue payload.
         import base64
         _, created = _request(self.base + "/api/chats", "POST",
                               {"title": "T"})
@@ -83,8 +84,29 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         status, body = _request(
             self.base + "/api/chats/%s/queued" % chat_id)
         self.assertEqual([q["text"] for q in body["queued"]], ["second"])
+        self.assertEqual(body["queued"][0]["attachments"], attachments)
+        # getChat's ``queued`` field carries the same metadata.
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(body["queued"][0]["attachments"], attachments)
         _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
         self.assertTrue(self._wait_turn(chat_id))
+
+    def test_delete_queued_item_with_attachments(self):
+        # A queued item that carries attachments deletes through the
+        # same route as a text-only item (the attachments column is
+        # removed with the row).
+        chat_id = self._create_chat()
+        store = paths.get_chat_store()
+        attachments = [{"name": "a.png", "mime": "image/png",
+                        "data": "aGVsbG8="}]
+        record = store.enqueue(chat_id, "with image", attachments)
+        self.assertEqual(record["attachments"], attachments)
+        status, body = _request(
+            self.base + "/api/chats/%s/queued/%d" % (chat_id, record["id"]),
+            "DELETE")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"ok": True})
+        self.assertEqual(store.list_queued(chat_id), [])
 
     def test_enqueue_does_not_clear_stop_flag(self):
         # The busy/enqueue path must NOT clear the chat-level stop

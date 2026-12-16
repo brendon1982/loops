@@ -119,7 +119,7 @@ def _requeue_head(store, chat_id: str, head: dict) -> None:
     the row id so the loss is at least diagnosable.
     """
     try:
-        store.enqueue(chat_id, head["text"])
+        store.enqueue(chat_id, head["text"], head.get("attachments"))
     except Exception:  # noqa: BLE001 - the row is gone; report loudly
         logger.warning("queued message re-insert failed for chat %s "
                        "(row id %s)", chat_id, head.get("id"),
@@ -141,10 +141,11 @@ def _watch_pending(store, chat_id: str) -> bool:
 def dispatch_queued(store, chat_id: str, spawn) -> bool:
     """Dispatch the queue's head message as a new turn, if possible.
 
-    ``spawn(chat_id, store, text)`` starts the turn worker — the
-    caller supplies the send path's turn-spawn machinery so the
-    engine plumbing cannot drift between the two. Returns True when
-    a turn was started.
+    ``spawn(chat_id, store, text, attachments)`` starts the turn
+    worker — the caller supplies the send path's turn-spawn machinery
+    so the engine plumbing cannot drift between the two. The queued
+    item's attachments (or ``None``) ride along exactly as a direct
+    send carries them. Returns True when a turn was started.
 
     The queued message counts as "the user has spoken" AT DISPATCH
     TIME: the chat-level stop flag is cleared when the message's turn
@@ -167,7 +168,7 @@ def dispatch_queued(store, chat_id: str, spawn) -> bool:
         return False
     try:
         manager.clear_stop(chat_id)
-        spawn(chat_id, store, head["text"])
+        spawn(chat_id, store, head["text"], head.get("attachments"))
     except turn_manager_module.TurnBusyError:
         # The race guard: a turn slipped in between the readiness
         # check and the start. The row goes back — the queue is user
@@ -184,8 +185,13 @@ def dispatch_queued(store, chat_id: str, spawn) -> bool:
     return True
 
 
-def _spawn_queued(chat_id: str, store, text: str) -> None:
+def _spawn_queued(chat_id: str, store, text: str,
+                  attachments: list = None) -> None:
     """Start the queued message's turn via the send path's machinery.
+
+    The attachments (if any) are passed to ``_spawn_turn`` the same
+    way ``send_chat_message`` passes them on a direct send — the
+    queued item runs through the identical engine plumbing.
 
     Imported lazily: ``chat_api_turns`` imports this module (the
     enqueue path arms the dispatcher), so the reverse edge must not
@@ -194,7 +200,8 @@ def _spawn_queued(chat_id: str, store, text: str) -> None:
     from chat_api import _detect_chat_shell, get_settings
     from chat_api_turns import _spawn_turn
     shell, shell_kind, _shell_label = _detect_chat_shell()
-    _spawn_turn(chat_id, store, text, get_settings(), shell, shell_kind)
+    _spawn_turn(chat_id, store, text, get_settings(), shell, shell_kind,
+                attachments=attachments)
 
 
 def _on_complete(chat_id: str, turn) -> None:
