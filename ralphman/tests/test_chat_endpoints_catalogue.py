@@ -32,6 +32,22 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 200)
         self.assertEqual(body["chats"], [])
 
+    def test_list_chats_payload_carries_queued_count(self):
+        # Every list record carries ``queuedCount``: 0 while the queue
+        # is empty, the row count after enqueues. The queued text
+        # itself stays out of the list payload.
+        status, body = _request(self.base + "/api/chats", "POST",
+                                {"title": "T"})
+        chat_id = body["id"]
+        status, body = _request(self.base + "/api/chats")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["chats"][0]["queuedCount"], 0)
+        paths.chat_store.enqueue(chat_id, "waiting one")
+        paths.chat_store.enqueue(chat_id, "waiting two")
+        status, body = _request(self.base + "/api/chats")
+        self.assertEqual(body["chats"][0]["queuedCount"], 2)
+        self.assertNotIn("waiting one", body["chats"][0])
+
     def test_create_chat_appears_in_list(self):
         status, body = _request(self.base + "/api/chats", "POST",
                                 {"title": "First"})

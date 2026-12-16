@@ -17,7 +17,7 @@ import chat_engine
 from chat_engine.context import _dangling_watch_calls, newest_attachment_seq
 import ask_agent_templates
 import chats
-from chats import ChatNotFoundError
+from chats import ChatNotFoundError, QueueFullError
 import events as event_bus_module
 import paths
 from shared.token_usage import call_usage
@@ -25,6 +25,9 @@ import turns as turn_manager_module
 
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = turn_manager_module.TurnBusyError
+
+# Re-exported so the route handler can map a full queue to its status.
+QueueFullError = QueueFullError
 
 # Turn entry points (send/resume/stop) and the cancel-watch escape
 # hatch live in sibling modules (extracted to keep this file under the
@@ -40,8 +43,18 @@ logger = logging.getLogger("ralphman.chat-api")
 
 
 def list_chats() -> list[dict]:
-    """Return the chat catalogue, oldest first."""
-    return paths.get_chat_store().list_chats()
+    """Return the chat catalogue, oldest first.
+
+    Each record also carries ``queuedCount``: how many messages the
+    chat has waiting in its queue (0 when empty). The side list badges
+    chats with pending messages so they are visible even when the chat
+    is not open; the queued text itself stays out of the list payload.
+    """
+    store = paths.get_chat_store()
+    chats_list = store.list_chats()
+    for chat in chats_list:
+        chat["queuedCount"] = store.queued_count(chat["id"])
+    return chats_list
 
 
 def create_chat(title: str = None) -> dict:

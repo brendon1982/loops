@@ -177,11 +177,16 @@ function createChatListModule(deps) {
     // stays a sibling of the button.
     const title = h("span", { class: "chat-item-title" });
     const meta = h("span", { class: "meta" });
+    // The queued-count badge: shown only when the chat has messages
+    // waiting in its queue (``queuedCount`` comes from the chat list
+    // payload; the queued text itself never leaves the server).
+    const queueBadge = h("span", { class: "chat-item-queued",
+                                   hidden: true });
     const button = h("button", {
       type: "button",
       class: "item-button",
       on: { click: () => open(li.dataset.chatId) },
-    }, h("span", { class: "chat-item-stack" }, title, meta));
+    }, h("span", { class: "chat-item-stack" }, title, meta, queueBadge));
     const del = h("button", {
       class: "danger chat-delete",
       text: "Delete",
@@ -206,6 +211,9 @@ function createChatListModule(deps) {
       li.classList.toggle("selected", next.id === state.selected);
       setItemTitle(button, title, next.title);
       meta.textContent = formatDate(next.updated);
+      const queued = next.queuedCount || 0;
+      queueBadge.textContent = String(queued);
+      queueBadge.hidden = queued <= 0;
     }
 
     update(chat);

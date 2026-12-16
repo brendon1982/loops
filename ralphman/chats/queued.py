@@ -15,7 +15,22 @@ the transcript, windowing, or replay.
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
 import time
+
+from .base import chat_db_path
+
+#: Maximum number of queued items a single chat may hold. The busy-send
+#: path rejects with :class:`QueueFullError` when the cap would be
+#: exceeded; the value is deliberately server-side only — clients
+#: surface the error message the server returns instead of keeping
+#: their own copy of the limit.
+QUEUE_DEPTH_CAP = 20
+
+
+class QueueFullError(Exception):
+    """Raised when a chat's queue already holds :data:`QUEUE_DEPTH_CAP` items."""
 
 
 def _queued_from_row(row) -> dict:
@@ -57,12 +72,18 @@ class QueuedMessageOperations:
         stores) or ``None`` when the item carries none. Raises
         :class:`ChatNotFoundError` for an unknown chat (same convention
         as every other per-chat method, via the existence check in
-        ``_connect_chat``).
+        ``_connect_chat``) and :class:`QueueFullError` when the queue
+        already holds :data:`QUEUE_DEPTH_CAP` items.
         """
         self._ensure_open()
         now = time.time()
         with self._connect_chat(chat_id) as conn:
             with self._chat_lock(chat_id):
+                if self._queued_count(conn) >= QUEUE_DEPTH_CAP:
+                    raise QueueFullError(
+                        "This chat's queue is full (limit %d). "
+                        "Wait for it to drain or delete a queued "
+                        "message." % QUEUE_DEPTH_CAP)
                 self._chat_pending[chat_id] = (
                     self._chat_pending.get(chat_id, 0) + 1)
                 self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
@@ -86,7 +107,34 @@ class QueuedMessageOperations:
                     self._chat_busy[chat_id] -= 1
         return _queued_from_row(row)
 
+    def queued_count(self, chat_id: str) -> int:
+        """Return the number of queued items in the chat (0 when empty).
 
+        Counts without opening the per-chat database: a chat whose
+        database does not exist yet has never queued anything, so the
+        count is 0. Used by the chat-list endpoint to badge chats with
+        pending messages.
+        """
+        self._ensure_open()
+        self.get_chat(chat_id)  # existence check (raises ChatNotFoundError)
+        path = chat_db_path(chat_id, self.directory)
+        if not os.path.exists(path):
+            return 0
+        conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        try:
+            return conn.execute(
+                "SELECT COUNT(*) FROM queued_messages").fetchone()[0]
+        finally:
+            conn.close()
+
+    def _queued_count(self, conn) -> int:
+        """COUNT(*) on the connection's ``queued_messages`` table.
+
+        The connection comes from :meth:`_connect_chat`, so the table
+        is guaranteed to exist (the per-chat migration ran on connect).
+        """
+        return conn.execute(
+            "SELECT COUNT(*) FROM queued_messages").fetchone()[0]
 
     def list_queued(self, chat_id: str) -> list[dict]:
         """Return the chat's queued messages in insertion order (oldest first).

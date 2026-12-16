@@ -24,6 +24,7 @@ from chats_helpers import (  # noqa: E402
     get_schema,
     inspect_connect,
 )
+from chats.queued import QUEUE_DEPTH_CAP, QueueFullError  # noqa: E402
 
 
 class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
@@ -217,6 +218,54 @@ class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
             self.assertEqual(listed[0]["text"], "persisted")
         finally:
             store.close()
+
+    def test_enqueue_respects_queue_depth_cap(self):
+        # Boundary: the first QUEUE_DEPTH_CAP enqueues succeed; the
+        # (cap + 1)th raises QueueFullError and nothing is stored.
+        chat_id = self.store.create_chat("A")["id"]
+        for index in range(QUEUE_DEPTH_CAP):
+            record = self.store.enqueue(chat_id, "item %d" % index)
+            self.assertEqual(record["text"], "item %d" % index)
+        self.assertEqual(len(self.store.list_queued(chat_id)),
+                         QUEUE_DEPTH_CAP)
+        with self.assertRaises(QueueFullError):
+            self.store.enqueue(chat_id, "one too many")
+        # The rejected enqueue stored nothing.
+        self.assertEqual(len(self.store.list_queued(chat_id)),
+                         QUEUE_DEPTH_CAP)
+
+    def test_enqueue_after_deleting_frees_cap_slot(self):
+        # The cap counts current rows: freeing a slot lets a new
+        # enqueue through even though the cap was reached before.
+        chat_id = self.store.create_chat("A")["id"]
+        records = [self.store.enqueue(chat_id, "item %d" % index)
+                   for index in range(QUEUE_DEPTH_CAP)]
+        with self.assertRaises(QueueFullError):
+            self.store.enqueue(chat_id, "blocked")
+        self.store.delete_queued(chat_id, records[0]["id"])
+        record = self.store.enqueue(chat_id, "unblocked")
+        self.assertEqual(record["text"], "unblocked")
+        self.assertEqual(len(self.store.list_queued(chat_id)),
+                         QUEUE_DEPTH_CAP)
+
+    def test_queued_count(self):
+        # The list-endpoint count: 0 for an empty queue, the row count
+        # after enqueues, and 0 when the per-chat database does not
+        # exist yet (the chat was never touched).
+        chat_id = self.store.create_chat("A")["id"]
+        self.assertEqual(self.store.queued_count(chat_id), 0)
+        fresh_id = self.store.create_chat("B")["id"]
+        self.assertEqual(self.store.queued_count(fresh_id), 0)
+        self.store.enqueue(chat_id, "one")
+        self.store.enqueue(chat_id, "two")
+        self.assertEqual(self.store.queued_count(chat_id), 2)
+        listed = self.store.list_queued(chat_id)
+        self.store.delete_queued(chat_id, listed[0]["id"])
+        self.assertEqual(self.store.queued_count(chat_id), 1)
+
+    def test_queued_count_unknown_chat_raises(self):
+        with self.assertRaises(ChatNotFoundError):
+            self.store.queued_count("nope")
 
     def test_queued_unknown_chat_raises(self):
         with self.assertRaises(ChatNotFoundError):

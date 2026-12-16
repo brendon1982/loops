@@ -25,6 +25,7 @@ from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: E402
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
 import paths  # noqa: E402
+from chats.queued import QUEUE_DEPTH_CAP  # noqa: E402
 
 
 class ChatQueuedEndpointsTest(ChatEndpointsTest):
@@ -185,6 +186,38 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
             self.base + "/api/chats/%s/queued/abc" % chat_id, "DELETE")
         self.assertEqual(status, 400)
         self.assertIn("error", body)
+
+    def test_busy_send_rejected_when_queue_is_full(self):
+        # Boundary: with a turn running, enqueues up to the cap
+        # succeed (202); the next one is rejected with 429 and a
+        # clear message, and the queue stays at cap rows.
+        chat_id = self._create_chat()
+        store = paths.get_chat_store()
+        for index in range(QUEUE_DEPTH_CAP - 1):
+            store.enqueue(chat_id, "pre %d" % index)
+        self._start_slow_turn(chat_id)
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "first"})
+        self.assertEqual(status, 202)
+        # One enqueue fills the queue to the cap (1 + cap - 1).
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "last allowed"})
+        self.assertEqual(status, 202)
+        self.assertEqual(len(store.list_queued(chat_id)), QUEUE_DEPTH_CAP)
+        # The cap-th would exceed: 429 with the server's message.
+        status, body = _request(
+            self.base + "/api/chats/%s/messages" % chat_id,
+            "POST", {"text": "one too many"})
+        self.assertEqual(status, 429)
+        self.assertIn("queue is full", body["error"])
+        self.assertIn(str(QUEUE_DEPTH_CAP), body["error"])
+        # The rejected send stored nothing.
+        self.assertEqual(len(store.list_queued(chat_id)), QUEUE_DEPTH_CAP)
+        self.assertNotIn("one too many",
+                         [q["text"] for q in store.list_queued(chat_id)])
+        # Finish the turn so the shared teardown sees a settled state.
+        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        self.assertTrue(self._wait_turn(chat_id))
 
     def test_get_chat_payload_carries_queued(self):
         chat_id = self._create_chat()

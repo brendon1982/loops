@@ -25,6 +25,7 @@ lives in the :mod:`ralphman.chats.store` module docstring.
 
 from __future__ import annotations
 
+from .queued import QUEUE_DEPTH_CAP, QueueFullError
 from .store import (
     CATALOGUE_DB,
     DATA_DIR,
@@ -37,8 +38,10 @@ from .store import (
 __all__ = [
     "CATALOGUE_DB",
     "DATA_DIR",
+    "QUEUE_DEPTH_CAP",
     "ChatNotFoundError",
     "ChatStore",
     "ChatStoreClosedError",
+    "QueueFullError",
     "chat_db_path",
 ]

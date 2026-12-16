@@ -73,6 +73,17 @@ but startup deliberately does **not** auto-dispatch them: after a
 restart the user sees the queue in the strip and the next completed
 turn of the chat drains it in order.
 
+**Depth cap.** Each chat's queue is limited to `QUEUE_DEPTH_CAP` rows
+(20, defined in `ralphman/chats/queued.py` — the one place the number
+lives). `enqueue` raises `QueueFullError` when the cap would be
+exceeded, and the busy-send path in `POST /api/chats/<id>/messages`
+maps that to a 429 with the server's message, which the UI surfaces on
+the error line — clients do not duplicate the cap locally. Because the
+queue never auto-drains after a restart, a chat with pending messages
+is also visible at a glance: the chat list payload carries a
+`queuedCount` per chat (a cheap `COUNT(*)`), rendered as a small badge
+on the chat row in the side list.
+
 ## API surface
 
 - **Enqueue-on-busy** (`ralphman/chat_api_turns.py`):
@@ -86,6 +97,12 @@ turn of the chat drains it in order.
   the strip's refresh endpoint: `{"queued": [...]}`.
 - **DELETE `/api/chats/<id>/queued/<message_id>`** — per-row delete;
   404 for an unknown id or chat, 400 for a non-integer id.
+- **429 on the busy-send path** — when the queue is at the depth cap,
+  `POST /api/chats/<id>/messages` returns 429 with a clear message
+  instead of enqueueing.
+- **`queuedCount` in the list payload** — each record in
+  `GET /api/chats` carries `queuedCount` (the per-chat queue length),
+  which the side list renders as a badge on the chat row.
 - **`queued` in the getChat payload** (`ralphman/chat_api.py`):
   `get_chat_full` attaches `chat["queued"] = store.list_queued(chat_id)`
   so the UI strip renders on chat open without a second fetch.

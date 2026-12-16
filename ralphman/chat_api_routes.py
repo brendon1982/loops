@@ -18,7 +18,7 @@ import ask_agent_templates
 import chat_api
 import paths
 from board import CardNotFoundError, FeatureNotFoundError
-from chats import ChatNotFoundError
+from chats import ChatNotFoundError, QueueFullError
 
 #: Body-size allowance for the chat messages route. Base64 inflates the
 #: decoded payload by ~33%, so the allowance is the configured image
@@ -177,6 +177,10 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_json(chat, 202)
         except ChatNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)
+        except QueueFullError as exc:
+            # The queue depth cap would be exceeded: the client shows
+            # this message verbatim (the cap lives server-side only).
+            return handler._send_error_json(str(exc), 429)
         except chat_api.TurnBusyError as exc:
             return handler._send_error_json(str(exc), 409)
         except ValueError as exc:

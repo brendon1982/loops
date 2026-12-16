@@ -23,7 +23,32 @@
 
 .chat-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat-item-stack .meta { align-self: flex-end; }
+.chat-item-stack .meta { align-self: flex-end; margin-left: auto; }
+
+/* Queued-count badge on a chat list item: a small accent pill on the
+   date line, shown only when the chat has messages waiting in its
+   queue (the queued text never leaves the server). */
+.chat-item-stack .chat-item-queued {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 1.2em;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 1.2em;
+  text-align: center;
+}
+
+/* The badge anchors to the stack's bottom-right (the date line); the
+   date line carries right padding so the two never overlap. */
+.chat-item-stack { position: relative; }
+
+.chat-item-stack .meta:has(+ .chat-item-queued:not([hidden])) {
+  padding-right: 2.2em;
+}
 
 .chat-delete { margin-left: 8px; }
 
