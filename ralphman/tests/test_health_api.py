@@ -50,7 +50,7 @@ class HealthApiTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.httpd = server.ThreadingHTTPServer(
+        cls.httpd = server.RalphManServer(
             ("127.0.0.1", 0), server.RalphManHandler)
         cls.thread = threading.Thread(
             target=cls.httpd.serve_forever,

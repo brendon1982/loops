@@ -202,13 +202,13 @@ class ServerMainIsolationTest(_LoggingStateMixin, unittest.TestCase):
         import processes
         import server
 
-        saved_serve = server.ThreadingHTTPServer
+        saved_serve = server.RalphManServer
         saved_shutdown = processes.shutdown_all
         saved_sigterm = __import__("signal").getsignal(
             __import__("signal").SIGTERM)
 
         def restore():
-            server.ThreadingHTTPServer = saved_serve
+            server.RalphManServer = saved_serve
             processes.shutdown_all = saved_shutdown
             __import__("signal").signal(__import__("signal").SIGTERM,
                                         saved_sigterm)
@@ -221,7 +221,7 @@ class ServerMainIsolationTest(_LoggingStateMixin, unittest.TestCase):
             def serve_forever(self):
                 raise KeyboardInterrupt
 
-        server.ThreadingHTTPServer = FakeServer
+        server.RalphManServer = FakeServer
         processes.shutdown_all = lambda: None
         old_argv = sys.argv
         sys.argv = ["server.py", "--root", self.tmpdir,

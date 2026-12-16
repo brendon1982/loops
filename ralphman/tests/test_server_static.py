@@ -70,7 +70,7 @@ class StaticCacheControlTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.httpd = server.ThreadingHTTPServer(
+        cls.httpd = server.RalphManServer(
             ("127.0.0.1", 0), server.RalphManHandler)
         # A small ``poll_interval`` keeps ``shutdown()`` responsive; the
         # 0.5s default would charge this class a flat half-second on

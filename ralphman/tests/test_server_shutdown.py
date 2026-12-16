@@ -261,8 +261,8 @@ class ShutdownHandlersTest(unittest.TestCase):
         # within milliseconds. Installing the handlers must NOT stop the
         # server: serve_forever() must keep blocking until someone calls
         # shutdown() explicitly.
-        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0),
-                                           server.RalphManHandler)
+        httpd = server.RalphManServer(("127.0.0.1", 0),
+                                      server.RalphManHandler)
         thread = threading.Thread(target=httpd.serve_forever,
                                   daemon=True)
         thread.start()

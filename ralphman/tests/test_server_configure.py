@@ -184,7 +184,7 @@ class MainArgsTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
-        self._orig_serve = server.ThreadingHTTPServer
+        self._orig_serve = server.RalphManServer
         self._orig_shutdown = processes.shutdown_all
         self._orig_sigterm = signal.getsignal(signal.SIGTERM)
         # server.main() calls setup_logging(), which would
@@ -216,7 +216,7 @@ class MainArgsTest(unittest.TestCase):
         threading.excepthook = self._orig_excepthook
         for name, value in self._orig.items():
             setattr(paths, name, value)
-        server.ThreadingHTTPServer = self._orig_serve
+        server.RalphManServer = self._orig_serve
         processes.shutdown_all = self._orig_shutdown
         signal.signal(signal.SIGTERM, self._orig_sigterm)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -231,7 +231,7 @@ class MainArgsTest(unittest.TestCase):
             def serve_forever(self):
                 raise KeyboardInterrupt
 
-        server.ThreadingHTTPServer = FakeServer
+        server.RalphManServer = FakeServer
         processes.shutdown_all = lambda: None
         old_argv = sys.argv
         sys.argv = ["server.py"] + argv

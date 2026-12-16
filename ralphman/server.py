@@ -29,8 +29,7 @@ import json
 import logging
 import os
 import signal
-from http.server import BaseHTTPRequestHandler
-from http.server import ThreadingHTTPServer as _ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 import board_api
@@ -77,7 +76,7 @@ def save_settings(data) -> dict:
 # HTTP handler
 # --------------------------------------------------------------------------
 
-class RalphManServer(_ThreadingHTTPServer):
+class RalphManServer(ThreadingHTTPServer):
     """ThreadingHTTPServer that logs unhandled request errors.
 
     The stdlib default ``handle_error`` only ``print()``s a traceback
@@ -98,13 +97,6 @@ class RalphManServer(_ThreadingHTTPServer):
         which = self._current_request or "(unknown request)"
         logger.error("unhandled exception serving %s from %s",
                      which, client_address, exc_info=True)
-
-
-# main() instantiates the server through this module-level name so the
-# existing test seam (server.ThreadingHTTPServer = FakeServer, used by
-# test_server_configure / test_logging_isolation to avoid binding a
-# real socket) keeps working. It defaults to RalphManServer.
-ThreadingHTTPServer = RalphManServer
 
 
 class RalphManHandler(BaseHTTPRequestHandler):
@@ -431,12 +423,12 @@ def main():
     # /api/health endpoint always has a snapshot to serve (empty until
     # subsystems start publishing).
     scheduler_service.get_health_aggregator()
-    # Resolved through the module-level name so the test seam
-    # (server.ThreadingHTTPServer = FakeServer) keeps working: tests
-    # swap the class main() instantiates to avoid binding a real
-    # socket. The name defaults to RalphManServer (see above).
-    ThreadingHTTPServer.daemon_threads = True
-    server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
+    # Tests that drive main() without binding a real socket swap
+    # ``server.RalphManServer`` with a fake (see test_server_configure
+    # / test_logging_isolation); the bare name below resolves against
+    # the module globals at call time, so the swap is honoured.
+    RalphManServer.daemon_threads = True
+    server = RalphManServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()
     log.info("RalphMan serving on http://%s:%d", args.host, args.port)
     try:
