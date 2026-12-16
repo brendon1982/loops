@@ -112,7 +112,8 @@ _BOARD_CORE_DISPATCH = {
     "goal_events": lambda store, a: goal_events(
         store, goal_id=a.get("goal_id", ""),
         iteration=a.get("iteration"), kind=a.get("kind"),
-        after=a.get("after"), limit=a.get("limit")),
+        after=a.get("after"), limit=a.get("limit"),
+        tail=a.get("tail")),
     "board_stats": lambda store, a: board_stats(
         store, since_days=a.get("since_days")),
     "board_query": lambda store, a, default_limit=None: board_query(

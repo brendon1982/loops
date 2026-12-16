@@ -49,7 +49,8 @@ TOOL_SPEC_EVENTS = {
             "order with seq, iteration, kind, step, payload (parsed JSON "
             "when valid, raw text otherwise), and created timestamp. "
             "Optionally filter by iteration, kind, and/or a seq "
-            "high-water mark (after)."
+            "high-water mark (after). Set tail to return the newest "
+            "limit events instead of the oldest."
         ),
         "parameters": {
             "type": "object",
@@ -77,6 +78,13 @@ TOOL_SPEC_EVENTS = {
                     "type": "integer",
                     "description": (
                         "Maximum events to return (default 100, max 500)."
+                    ),
+                },
+                "tail": {
+                    "type": "boolean",
+                    "description": (
+                        "Return the newest limit matching events instead "
+                        "of the oldest (cannot be combined with after)."
                     ),
                 },
             },

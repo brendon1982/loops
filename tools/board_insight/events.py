@@ -36,7 +36,7 @@ def _fmt_payload(payload) -> str:
 
 def goal_events(store, goal_id: str, iteration: int = None,
                 kind: str = None, after: int = None,
-                limit: int = None) -> str:
+                limit: int = None, tail: bool = None) -> str:
     """A goal's loop event stream, read from its goal database."""
     goal_id = str(goal_id or "").strip()
     if not goal_id:
@@ -52,6 +52,8 @@ def goal_events(store, goal_id: str, iteration: int = None,
                                 MAX_EVENTS_LIMIT)
     if error:
         return error
+    if tail and after is not None:
+        return "error: tail cannot be combined with after"
 
     try:
         goal = store.get_card(goal_id)
@@ -83,10 +85,19 @@ def goal_events(store, goal_id: str, iteration: int = None,
     try:
         total = conn.execute(
             "SELECT COUNT(*) FROM events" + clause, params).fetchone()[0]
-        rows = conn.execute(
-            "SELECT seq, iteration, kind, step, payload, created FROM events"
-            + clause + " ORDER BY seq ASC LIMIT ?",
-            params + [limit]).fetchall()
+        if tail:
+            rows = conn.execute(
+                "SELECT seq, iteration, kind, step, payload, created "
+                "FROM events" + clause + " ORDER BY seq DESC LIMIT ?",
+                params + [limit]).fetchall()
+            # Select the newest events, but render oldest-first so the
+            # transcript still reads chronologically.
+            rows = sorted(rows, key=lambda row: row["seq"])
+        else:
+            rows = conn.execute(
+                "SELECT seq, iteration, kind, step, payload, created "
+                "FROM events" + clause + " ORDER BY seq ASC LIMIT ?",
+                params + [limit]).fetchall()
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
     finally:
@@ -116,6 +127,10 @@ def goal_events(store, goal_id: str, iteration: int = None,
                _fmt_time(row["created"]),
                _fmt_payload(row["payload"])))
     if total > len(rows):
-        lines.append("... %d more event(s) not shown (limit=%d)"
-                     % (total - len(rows), limit))
+        if tail:
+            lines.append("... %d older event(s) not shown (tail, limit=%d)"
+                         % (total - len(rows), limit))
+        else:
+            lines.append("... %d more event(s) not shown (limit=%d)"
+                         % (total - len(rows), limit))
     return "\n".join(lines)
