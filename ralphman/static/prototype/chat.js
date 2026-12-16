@@ -210,8 +210,9 @@
     input.type = 'checkbox';
     wrap.appendChild(input);
     var title = document.createElement('div');
-    title.className = 'collapse-title opacity-70';
-    title.textContent = tool.summary;
+    title.className = 'collapse-title opacity-70 flex items-center gap-1.5';
+    title.innerHTML = protoIcon('wrench', 'h-4 w-4 shrink-0 opacity-60')
+      + '<span>' + tool.summary + '</span>';
     wrap.appendChild(title);
     var content = document.createElement('div');
     content.className = 'collapse-content px-3 pb-2.5';
@@ -366,7 +367,8 @@
     stack.appendChild(title);
     stack.appendChild(meta);
     var queuedBadge = document.createElement('span');
-    queuedBadge.className = 'badge badge-sm opacity-70 self-start';
+    queuedBadge.className = 'badge badge-sm opacity-70 self-start '
+      + 'inline-flex items-center gap-1';
     stack.appendChild(queuedBadge);
     // Right padding keeps the title clear of the pinned kebab so the
     // text never runs under it.
@@ -433,7 +435,8 @@
       if (count > 0) parts.push(count + (count === 1 ? ' message' : ' messages'));
       meta.textContent = parts.join(' \u00b7 ');
       var queued = (chat.queued || []).length;
-      queuedBadge.textContent = '\ud83d\udce8 ' + queued;
+      queuedBadge.innerHTML = protoIcon('envelope', 'h-4 w-4')
+        + '<span>' + queued + '</span>';
       queuedBadge.title = queued + ' queued message' + (queued === 1 ? '' : 's');
       queuedBadge.hidden = queued <= 0;
     }
@@ -549,7 +552,8 @@
       remove.type = 'button';
       remove.className = 'btn btn-circle btn-xs absolute -top-1 -right-1 btn-error';
       remove.setAttribute('aria-label', 'Remove attachment');
-      remove.innerHTML = '&times;';
+      remove.title = 'Remove attachment';
+      remove.innerHTML = protoIcon('x-mark', 'h-4 w-4');
       remove.addEventListener('click', function () {
         state.attachments = state.attachments.filter(function (a) {
           return a.id !== att.id;
@@ -599,10 +603,10 @@
       row.appendChild(text);
       if (item.attachments > 0) {
         var chip = document.createElement('span');
-        chip.className = 'badge badge-sm opacity-70';
+        chip.className = 'badge badge-sm opacity-70 inline-flex items-center gap-1';
         chip.title = item.attachments + ' attachment'
           + (item.attachments === 1 ? '' : 's') + ' ride this queued message';
-        chip.textContent = '\ud83d\udcce ' + item.attachments;
+        chip.innerHTML = protoIcon('paper-clip', 'h-4 w-4') + item.attachments;
         row.appendChild(chip);
       }
       var remove = document.createElement('button');
@@ -610,7 +614,7 @@
       remove.className = 'btn btn-circle btn-xs btn-ghost';
       remove.setAttribute('aria-label', 'Remove queued message');
       remove.title = 'Remove from queue';
-      remove.innerHTML = '&times;';
+      remove.innerHTML = protoIcon('x-mark', 'h-4 w-4');
       remove.addEventListener('click', function () {
         var open = selectedChat();
         if (!open) return;
