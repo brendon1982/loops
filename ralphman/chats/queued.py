@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import time
 
 from .base import chat_db_path
@@ -110,22 +109,29 @@ class QueuedMessageOperations:
     def queued_count(self, chat_id: str) -> int:
         """Return the number of queued items in the chat (0 when empty).
 
-        Counts without opening the per-chat database: a chat whose
-        database does not exist yet has never queued anything, so the
-        count is 0. Used by the chat-list endpoint to badge chats with
-        pending messages.
+        A chat whose database does not exist yet has never queued
+        anything, so the count is 0 without touching disk. Otherwise
+        the count goes through the normal :meth:`_connect_chat` path —
+        never a raw connection: the per-chat migration (which creates
+        ``queued_messages``) only runs on connect, so a chat whose
+        database predates the queue would fail with "no such table" on
+        any read that bypasses it. Used by the chat-list endpoint to
+        badge chats with pending messages.
         """
         self._ensure_open()
         self.get_chat(chat_id)  # existence check (raises ChatNotFoundError)
-        path = chat_db_path(chat_id, self.directory)
-        if not os.path.exists(path):
+        if not os.path.exists(chat_db_path(chat_id, self.directory)):
             return 0
-        conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
-        try:
-            return conn.execute(
-                "SELECT COUNT(*) FROM queued_messages").fetchone()[0]
-        finally:
-            conn.close()
+        with self._connect_chat(chat_id) as conn:
+            with self._chat_read_lock(chat_id):
+                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
+                try:
+                    with conn:
+                        return conn.execute(
+                            "SELECT COUNT(*) FROM queued_messages"
+                        ).fetchone()[0]
+                finally:
+                    self._chat_busy[chat_id] -= 1
 
     def _queued_count(self, conn) -> int:
         """COUNT(*) on the connection's ``queued_messages`` table.

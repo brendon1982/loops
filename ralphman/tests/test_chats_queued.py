@@ -23,6 +23,7 @@ from chats_helpers import (  # noqa: E402
     chat_db_path,
     get_schema,
     inspect_connect,
+    remove_db_files,
 )
 from chats.queued import QUEUE_DEPTH_CAP, QueueFullError  # noqa: E402
 
@@ -266,6 +267,61 @@ class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
     def test_queued_count_unknown_chat_raises(self):
         with self.assertRaises(ChatNotFoundError):
             self.store.queued_count("nope")
+
+    def test_queued_count_migrates_stale_database(self):
+        """A chat database predating the queue schema migrates on count.
+
+        The count must go through the store's normal connect path: a
+        raw connection would skip the per-chat migration and raise
+        "no such table: queued_messages" against a database that
+        predates the queue schema.
+        """
+        self.store.close()
+        chat_id = "staleque"
+        with self.store._catalogue() as conn:
+            conn.execute("INSERT INTO chats (id, title, created, updated) "
+                         "VALUES (?, 'Stale', 1.0, 2.0)", (chat_id,))
+        path = chat_db_path(chat_id, self.store.directory)
+        remove_db_files(path)
+        # Build a database from just before the queue schema existed:
+        # run every migration up to (not including) the one that
+        # creates ``queued_messages``.
+        conn = inspect_connect(path)
+        try:
+            schema = get_schema("chat-messages")
+            queued = [m for m in schema.migrations
+                      if m.description == "create queued_messages table"]
+            self.assertEqual(len(queued), 1)
+            cutoff = queued[0].version
+            for m in schema.migrations:
+                if m.version >= cutoff:
+                    break
+                conn.execute("PRAGMA user_version = %d" % m.version)
+                m.func(conn)
+            conn.commit()
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0],
+                             cutoff - 1)
+            self.assertIsNone(_table_ddl(conn, "queued_messages"))
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            # The count migrates the database on connect instead of
+            # failing with "no such table".
+            self.assertEqual(store.queued_count(chat_id), 0)
+            schema = get_schema("chat-messages")
+            conn = inspect_connect(path)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                self.assertIsNotNone(_table_ddl(conn, "queued_messages"))
+            finally:
+                conn.close()
+            # And the migrated queue accepts writes and reads back.
+            store.enqueue(chat_id, "after upgrade")
+            self.assertEqual(store.queued_count(chat_id), 1)
+        finally:
+            store.close()
 
     def test_queued_unknown_chat_raises(self):
         with self.assertRaises(ChatNotFoundError):

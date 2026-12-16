@@ -127,6 +127,31 @@ When a goal says "pure refactor", all of the following must hold:
   API. Per-module installation is required — see the parallel-runner
   rule above — but the guard itself is shared, not reimplemented.
 
+## Database connections and migrations
+
+- **Never bypass the store's connection machinery.** Every read or
+  write against a store database must go through the store's own
+  connect path (e.g. `ChatStore._connect_chat` / `_catalogue`), which
+  runs the schema migrations lazily on first connect. Raw
+  `sqlite3.connect(...)` calls in feature code — especially "cheap"
+  fast paths like read-only `mode=ro` connections — skip migrations
+  and crash with `no such table` against databases that predate a
+  schema change. A fast path that skips the DB entirely (file does
+  not exist yet) is fine; one that skips the migration step is not.
+- **Migrations are append-only.** Never edit a shipped migration; add
+  a new one with the next version number. Per-chat and catalogue
+  databases have separate schema lists in
+  `ralphman/migrations/chat_migrations.py` — check which database a
+  table belongs to before registering its migration, and let the
+  comment state it.
+- **Migration comments must say where the table lives** (catalogue vs.
+  per-chat database) so the registration list and the code cannot drift
+  apart silently.
+- **Every schema change needs a step-up test** covering an existing
+  database at the previous version, not just fresh-DB builds: fresh
+  databases run all migrations from 0, so a missing registration on an
+  existing-DB upgrade path passes a fresh-DB test suite silently.
+
 ## Failure-logging discipline
 
 - **Never swallow an exception without logging it.** Every `except`

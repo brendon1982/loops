@@ -140,7 +140,10 @@ def _create_compactions_table(conn):
 def _create_chat_stop_flags_table(conn):
     # The durable per-chat stop flag. One row per chat whose
     # stop was requested (chat-level stop: the flag suppresses future
-    # watch resume turns, not just the current turn object). The flag
+    # watch resume turns, not just the current turn object). The table
+    # lives in the catalogue database: the flag is looked up before a
+    # resume turn can start, so it must be resolvable even when the
+    # chat's own database does not exist yet. The flag
     # is cleared only by an explicit user action (sending a message or
     # cancelling the watch), never automatically. Durable by design: an
     # in-memory flag would be lost on restart and re-open the loop the
