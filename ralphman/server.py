@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import signal
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -43,6 +44,7 @@ import logging_setup
 import paths
 import processes
 import scheduler_service
+import data_dir_lock
 import sse
 
 # Re-exported so tests (and the handler) can catch a busy chat.
@@ -351,8 +353,7 @@ def install_shutdown_handlers():
       ``finally`` block in ``main()`` runs ``processes.shutdown_all()``.
       The handler never raises anything other than that SystemExit.
     * An ``atexit`` backstop runs ``processes.shutdown_all`` on any
-      normal interpreter exit — including ``sys.exit()`` from the signal
-      handler — exactly once (shutdown_all is idempotent).
+      normal interpreter exit, exactly once (shutdown_all is idempotent).
 
     On Windows, console-close and ``taskkill /F`` cannot be caught here;
     see the module docstring.
@@ -371,6 +372,23 @@ def install_shutdown_handlers():
     atexit.register(processes.shutdown_all)
 
 
+def _close_log_handlers() -> None:
+    """Close and detach root-logger handlers (best-effort shutdown).
+
+    The data-dir lock covers the server log inside DATA_DIR, so the
+    log file handle must be released before the lock goes — on clean
+    shutdown and on the contended-start exit alike. Never raises.
+    """
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        try:
+            root.removeHandler(handler)
+            handler.close()
+        except Exception:  # noqa: BLE001 - shutdown must never raise
+            logging.getLogger("ralphman.server").debug(
+                "log handler close failed", exc_info=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="RalphMan web UI")
     parser.add_argument("--host", default="127.0.0.1")
@@ -383,8 +401,7 @@ def main():
                              "files so multiple servers can run side by side.")
     parser.add_argument("--data-dir", default=None,
                         help="Data directory for pid/log/settings/chat "
-                             "files (default: ralphman/data). Useful for "
-                             "throwaway smoke-test instances.")
+                             "files (default: ralphman/data).")
     args = parser.parse_args()
     paths.configure(root=args.root, instance=args.instance,
                     data_dir=args.data_dir)
@@ -393,6 +410,20 @@ def main():
     # to stderr) before any subsystem starts, so a background thread
     # crash is never unrecorded again.
     logging_setup.setup_logging()
+    # Hard data-dir lock: exactly one server may operate on a data
+    # directory at a time. Acquired before any subsystem touches the
+    # directory (logging writes server.log inside it); a contended
+    # start exits non-zero with an actionable message instead. The lock
+    # dies with this process, so a crash can never wedge the directory.
+    try:
+        dir_lock = data_dir_lock.acquire_data_dir_lock()
+    except data_dir_lock.DataDirLockedError as exc:
+        # logging_setup may already have installed a file handler on
+        # the data-dir log; print first, then close handlers best
+        # effort so the exit code is the report.
+        print(str(exc), file=sys.stderr)
+        _close_log_handlers()
+        return 1
     # Global thread safety net: any exception that escapes a
     # thread's target function is logged with full traceback instead of
     # killing the daemon thread silently.
@@ -458,7 +489,11 @@ def main():
             shutdown_browser()
         except Exception:
             log.debug("browser shutdown failed", exc_info=True)
+        # Release the data-dir lock last: it covers the whole data
+        # directory, so every writer inside it must be down first.
+        data_dir_lock.release_data_dir_lock(dir_lock)
+        _close_log_handlers()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
