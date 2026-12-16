@@ -430,8 +430,8 @@ def main():
     logging_setup.install_excepthook()
     log = logging.getLogger("ralphman.server")
 
-    # Crash recovery: any card left in wip died with the previous server
-    # process; move it to failed so state never silently rots.
+    # Crash recovery: wip cards are classified against liveness
+    # evidence; only dead ones fail, the rest get a deferred re-check.
     scheduler_service.get_scheduler().recover()
     # Coordinator crash recovery: a feature left in
     # ``reviewing`` died with the previous server process; its

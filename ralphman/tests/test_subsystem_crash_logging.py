@@ -189,7 +189,9 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(recovered, [card["id"]])
         joined = "\n".join(cap.output)
         self.assertIn(card["id"], joined)
-        self.assertIn("cause unknown", joined)
+        # The recovery log names the card and the reason it was failed:
+        # no liveness evidence within the staleness window.
+        self.assertIn("no liveness evidence", joined)
         # The card row keeps the canned error text (unchanged).
         self.assertEqual(self.store.get_card(card["id"])["column"], "failed")
 

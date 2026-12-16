@@ -25,9 +25,12 @@ dependents blocked — they become eligible again only when the
 dependency (or a replacement card with the same id) reaches ``done``,
 or the link is removed.
 
-Crash recovery: :meth:`Scheduler.recover` (server startup) moves any
-card left in ``wip`` (its loop died with the process) to ``failed``
-with an explanatory error, so state never silently rots.
+Crash recovery: :meth:`Scheduler.recover` (server startup)
+classifies each card left in ``wip`` against liveness evidence (a
+fresh scheduler heartbeat naming the card, or fresh goal events) —
+cards with no evidence beyond the staleness window are moved to
+``failed``, cards with evidence are left in wip and re-checked by a
+deferral sweep on the poll loop. See :mod:`scheduler_recovery`.
 
 Feature-coordinator hooks (all optional; the scheduler stays
 feature-agnostic): ``eligibility(card) -> bool`` gates each todo card
@@ -64,9 +67,6 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 
 #: How long the main loop sleeps between polls of the to-do column.
 POLL_INTERVAL = 1.0
-
-#: Error text used by :meth:`Scheduler.recover` for stale wip cards.
-RECOVERY_ERROR = "loop died with server shutdown"
 
 #: The pick snapshot the per-card hooks are consulted with. Set by
 #: :meth:`Scheduler._next_todo_card` for the duration of one pick and
@@ -111,6 +111,14 @@ from scheduler_lifecycle import (  # noqa: F401
     run_in_worker,
     set_card_fields,
     stamp_inflight_card,
+)
+from scheduler_recovery import (  # noqa: F401
+    LIVENESS_STALENESS_WINDOW,
+    RECOVERY_ERROR,
+    LivenessChecker,
+    RecoverySweep,
+    recover_wip_cards,
+    sweep_deferred,
 )
 
 
@@ -160,6 +168,11 @@ class Scheduler:
         self._cancel_event: threading.Event | None = None
         self._current_card_id: str | None = None
         self._lock = threading.Lock()
+        # Liveness-aware crash recovery (see :mod:`scheduler_recovery`):
+        # the checker reads heartbeat + goal-event evidence; the sweep
+        # holds the cards recover() deferred for re-check on the loop.
+        self._recovery_checker = LivenessChecker(store, health_bus=health_bus)
+        self._recovery_sweep = RecoverySweep(store, self._recovery_checker)
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -217,29 +230,16 @@ class Scheduler:
     # -- crash recovery -------------------------------------------------------
 
     def recover(self) -> list[dict]:
-        """Move any card left in ``wip`` to ``failed`` (server startup).
+        """Liveness-aware crash recovery (server startup).
 
-        A card in ``wip`` at startup means its loop died with the
-        previous server process; it is moved to ``failed`` with reason
-        ``recovery``. Returns the list of recovered cards.
+        Each card left in ``wip`` is classified against liveness
+        evidence (see :mod:`scheduler_recovery`): a card with no
+        evidence beyond the staleness window is moved to ``failed``
+        with the canned ``RECOVERY_ERROR``; a card with evidence (or
+        an undecidable absence) stays in wip and is registered for the
+        deferred sweep. Returns the ids failed immediately.
         """
-        recovered = []
-        for card in self.store.list_cards_by_column().get("wip", []):
-            now = time.time()
-            # Name the card in the log: the canned RECOVERY_ERROR text
-            # alone hides the real cause (the loop died with the
-            # previous process and left no per-card trace).
-            logger.warning(
-                "recovery: card %s was left in wip by a dead loop; "
-                "moved to failed (cause unknown, canned error: %r)",
-                card["id"], RECOVERY_ERROR)
-            self.store.move_card(card["id"], "failed", reason="recovery",
-                                 exit_status="failed", error=RECOVERY_ERROR)
-            self._set_card_fields(card["id"], finished_at=now,
-                                  exit_status="failed", error=RECOVERY_ERROR)
-            publish_card_moved(self.store, card["id"])
-            recovered.append(card["id"])
-        return recovered
+        return recover_wip_cards(self, self._recovery_sweep)
 
     # -- main loop -------------------------------------------------------------
 
@@ -256,6 +256,10 @@ class Scheduler:
         try:
             while not self._stop_event.is_set():
                 error = None
+                # The deferred recovery sweep re-checks wip cards whose
+                # liveness evidence may have expired (see the idle
+                # branch below for the path it also runs on).
+                sweep_deferred(self)
                 try:
                     card = self._next_todo_card()
                     if card is None:
