@@ -52,8 +52,9 @@ function createChatStreamModule(deps) {
       // Queue strip: a dispatched queued message arrives as a normal
       // user message here. There is no queue event on the SSE stream,
       // so the strip re-fetches on message events — eventually
-      // consistent with the dispatcher (it removes the head before
-      // spawning the turn that emits the message).
+      // consistent with the dispatcher (a batch dispatch drains the
+      // whole queue before spawning the turn that emits the message
+      // events, so every queued row leaves on the next refresh).
       if (refreshQueue) refreshQueue();
     });
     stream.subscribe("turn_started", (payload) => {
@@ -92,9 +93,9 @@ function createChatStreamModule(deps) {
           // indicator is cleared.
           setMessage("");
         }
-        // The queue dispatcher drains the queue after a terminal state:
-        // refresh the strip so a dispatched item leaves it (the new
-        // turn's message events re-refresh on their own).
+        // The queue dispatcher drains the whole queue after a terminal
+        // state: refresh the strip so the dispatched rows leave it (the
+        // new turn's message events re-refresh on their own).
         if (refreshQueue) refreshQueue();
         refresh();
       });
@@ -169,8 +170,9 @@ function createChatStreamModule(deps) {
         callbacks.setStopFlagged(Boolean(payload.stopFlagged));
       }
       // Queue strip: the reconnect payload carries no queue, so the
-      // strip re-fetches — an item dispatched while the connection was
-      // down must leave the strip on reconnect.
+      // strip re-fetches — items dispatched while the connection was
+      // down (a batch drain empties the whole queue at once) must
+      // leave the strip on reconnect.
       if (refreshQueue) refreshQueue();
       if (!payload.turnRunning) setMessage("");
       // Reconcile the context meter from the refetched record:
@@ -217,7 +219,7 @@ function createChatStreamModule(deps) {
     if (state.selected !== id) return;
     if (chat.turnRunning) return;
     renderMessages(chat.messages || []);
-    // The missed terminal state may have dispatched the queue's head:
+    // The missed terminal state may have dispatched the queued batch:
     // refresh the strip alongside the transcript.
     if (refreshQueue) refreshQueue();
     setTurnRunning(false);

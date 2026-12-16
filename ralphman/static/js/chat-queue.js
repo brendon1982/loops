@@ -20,9 +20,11 @@
 //               writer, used for delete failures.
 //
 // Live updates: chat.js / chat-stream.js call refresh() on chat open,
-// after a busy send, and on the turn lifecycle events — when a turn
-// dispatches the queue's head the item leaves the strip here and
-// appears as a normal user message in the thread.
+// after a busy send, and on the turn lifecycle events — a dispatch
+// drains the WHOLE queue as one turn, so every queued row leaves the
+// strip on a single refresh and appears as distinct user messages in
+// the thread; keyed rendering (removals only, full re-fetch) handles
+// the all-at-once case with no per-row assumptions.
 //
 // renderList lives in dom.js and truncate in format.js (loaded before
 // this file).

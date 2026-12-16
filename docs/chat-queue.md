@@ -32,16 +32,20 @@ dispatched — based on `ralphman/chats/queued.py`,
                                      │
                                      ▼
                       dispatch_queued(store, chat_id, _spawn_queued)
+                        (all under _dispatch_lock)
                         • turn running?      → leave queue, return
                         • watch pending?     → park queue, return
-                        • pop head, clear_stop, spawn turn
+                        • drain the WHOLE queue in insertion order
+                          (_drain_all), clear_stop ONCE, spawn one
+                          turn carrying the batch
                             – TurnBusyError / spawn failure
-                              → requeue head (never dropped)
+                              → requeue ALL rows in original order
+                                (_requeue_many, never dropped)
                                      │
                                      ▼
-                      the spawned turn ends → fires the re-armed
-                      hook → next queued message considered
-                      (chain continues until the queue is empty)
+                      the batch turn ends → fires the re-armed
+                      hook → the (normally empty) queue is
+                      considered; chain stops on an empty queue
 ```
 
 ## Storage: a separate table on purpose
@@ -109,7 +113,7 @@ on the chat row in the side list.
 
 ## Dispatch lifecycle
 
-`ralphman/queue_dispatch.py` is the lifecycle half. Four fixed design
+`ralphman/queue_dispatch.py` is the lifecycle half. Five fixed design
 decisions shape it:
 
 **Dispatch after every terminal state.** The completion hook fires for
@@ -119,11 +123,21 @@ queued the message and the strip gives delete as the escape hatch. After
 a failure it also dispatches: the queue is user intent regardless of
 why the previous turn broke.
 
-**The stop flag is cleared at dispatch time, not enqueue time.** A
-queued message counts as "the user has spoken" only when its turn
-actually starts (`manager.clear_stop` in `dispatch_queued`, the same
-path `send_chat_message` uses). Clearing it at enqueue would let a
-stopped chat resume on its own.
+**Dispatch is a batch drain: one turn for the whole queue.** When a
+dispatch fires, the ENTIRE queue is taken in insertion order and
+delivered as ONE engine turn — N queued messages cost one turn, not N.
+The engine's `user_messages` seam (`run_chat_turn`) persists each item
+as its own user message, in order, before the model loop; the texts are
+never string-joined into a single prompt. A message enqueued after the
+drain started stays queued for the next turn — correct, not a lost
+message. After a successful batch drain the queue is normally empty, so
+the chain-stop path (empty queue → no re-arm) applies naturally.
+
+**The stop flag is cleared at dispatch time, not enqueue time** — and
+exactly ONCE per batch: the drain counts as "the user has spoken" once
+for the whole batch (`manager.clear_stop` in `dispatch_queued`, the same
+path `send_chat_message` uses), not once per message. Clearing it at
+enqueue would let a stopped chat resume on its own.
 
 **Watch parking blocks dispatch.** While the chat's history carries a
 dangling watch call (`_watch_pending`), the queue waits — dispatching a
@@ -153,18 +167,28 @@ seam, bounded at 5 seconds — for the worker to exit, then dispatches.
 The bound only prevents an infinite park if the worker wedges; a missed
 dispatch is covered by the already-armed hook on a later turn end.
 
-## Races: pop-then-requeue
+## Races: drain-then-requeue under `_dispatch_lock`
 
-The pop and the turn start are not atomic: another start could slip in
+The drain and the turn start are not atomic: another start could slip in
 between. The safety net is that dispatch goes through the manager's own
 busy check — `dispatch_queued` first checks `manager.is_running` (a turn
 slipped in → leave the queue intact) and then `start_turn` itself raises
-`TurnBusyError`. On a busy or broken spawn the popped head is put back
-with `_requeue_head` (a plain re-enqueue; the reassigned row id is
-harmless because queue order is insertion order and nothing references
-the old id — the UI refetches the list). A failed re-insert is logged at
-warning with the row id so a loss is at least diagnosable. No race path
-drops a message.
+`TurnBusyError`. On a busy or broken spawn EVERY popped row goes back at
+the front of the queue with `_requeue_many`, in its original order (the
+reassigned row ids are harmless because queue order is insertion order
+and nothing references the old id — the UI refetches the list). A failed
+re-insert is logged at warning with the row id so a loss is at least
+diagnosable. No race path drops a message.
+
+Atomicity of the drain window: the busy / watch guards, the drain,
+the spawn, and the requeue-on-failure all run under a module-level
+`_dispatch_lock`, which the busy-send path in `send_chat_message` also
+holds around its `store.enqueue` — so a concurrent enqueue can never
+interleave between the drain and the requeue and reorder the batch. It
+lands either before the drain (part of the batch) or after it (queued
+for the next turn). Lock ordering is flat: `_dispatch_lock` and
+`_armed_lock` are never held simultaneously by one thread, so the two
+cannot deadlock.
 
 ## The UI strip
 
@@ -175,14 +199,17 @@ transcript and the attachment tray:
   (`setQueued(chat.queued)` in `chat.js`); `refresh()` re-fetches
   `GET /api/chats/<id>/queued`. Rows are keyed by message id, so a
   re-render updates in place and only removes the dispatched/deleted
-  row; the strip is hidden when the queue is empty. A row whose item
+  rows; the strip is hidden when the queue is empty. A batch drain
+  empties the whole strip at one dispatch — keyed rendering plus a
+  full refetch handles the all-at-once case with no per-row
+  assumptions or animation. A row whose item
   carries attachments shows a small attachment chip (📎 + count), the
   same signal the transcript renders for attached messages.
 - **Refresh points:** chat open, after a busy send, and on turn
   lifecycle events on the SSE stream (`chat-stream.js`) — message
-  events (a dispatched item arrives as a normal user message; there is
+  events (dispatched items arrive as normal user messages; there is
   no queue event on the stream, so the strip refetches), terminal
-  events (the drained head leaves the strip), reconnect (an item
+  events (the drained rows leave the strip), reconnect (items
   dispatched while the connection was down must leave the strip), and
   the missed-terminal reconciliation pass. Refreshes are
   best-effort: a transient failure is logged and the next event retries;

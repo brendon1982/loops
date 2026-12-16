@@ -72,7 +72,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   search_context_lines: int = None,
                   search_max_matches: int = None,
                   search_line_max_chars: int = None,
-                  user_attachments: list = None) -> dict:
+                  user_attachments: list = None,
+                  user_messages: list = None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_router.chat`` and is called with
@@ -95,6 +96,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     duplicate ladder (warn at 2, block at 3, stop at ``duplicate_stop_at``,
     default 8). Duplicate state is per-turn only: the same command in a
     later turn is never blocked.
+
+    ``user_messages`` is the batch-delivery seam: a list of
+    ``{"text": str, "attachments": list|None}`` dicts persisted as
+    distinct user messages in order before the model loop runs (one
+    turn fed by several user messages — the queue dispatcher drains
+    the whole queue into one turn through it). It replaces
+    ``user_text``/``user_attachments`` when given; neither of those
+    may also be set (a ``ValueError`` guards the misuse).
     """
     from functools import partial
 
@@ -114,6 +123,47 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from shared.normalization import normalize_tool_result
     from shared.prompts import chat_reflection_message
 
+    def _tool_kwargs():
+        """Per-call extra kwargs for ``execute_tool``.
+
+        The tool callables built per turn from this turn's store
+        (rename, compact) plus the optional execution limits — every
+        entry is only forwarded when a value was supplied; the tools
+        ignore the kwargs they do not use.
+        """
+        # ``chat_id`` + ``chat_rename_fn``: rename context — the rename
+        # callable is built from this turn's store so it publishes
+        # ``chat_updated`` like every other rename path. The watch
+        # tools dispatch against ``tool_call_id`` (recorded on the
+        # subscription row so delivery replay can find the result).
+        # ``compact_fn``: built per turn from this store, it collects
+        # every eligible tool-result id and records the compaction.
+        # The tools ignore the kwargs they do not use.
+        kwargs = {
+            "chat_id": chat_id,
+            "tool_call_id": call_id,
+            "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
+            "compact_fn": _make_compact_fn(store, chat_id),
+        }
+        optional = {
+            "poll_interval": poll_interval,
+            "kill_grace_timeout": kill_grace_timeout,
+            "taskkill_timeout": taskkill_timeout,
+            "max_write_size": max_write_size,
+            "max_hunks": max_edit_hunks,
+            "read_image_max_size": read_image_max_size,
+            "query_limit": query_limit,
+            "search_limit": search_limit,
+            "search_skip_dirs": search_skip_dirs,
+            "search_context_lines": search_context_lines,
+            "search_max_matches": search_max_matches,
+            "search_line_max_chars": search_line_max_chars,
+        }
+        for key, value in optional.items():
+            if value is not None:
+                kwargs[key] = value
+        return kwargs
+
     if chat_fn is None:
         # Provider-aware dispatch: the ``provider`` setting selects the
         # client (openai-compatible or anthropic); missing/unknown values
@@ -126,11 +176,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         block_at=CHAT_DUPLICATE_BLOCK_AT,
         stop_at=int(duplicate_stop_at),
     )
-    # Per-turn scope: never persist duplicate state across turns.
     # Whether this provider's dialect accepts images in tool results.
     # When off, any image payload a tool produced is dropped from both
-    # the API view and the persisted message (with a debug log — the
-    # drop is deliberate, not silent).
+    # the API view and the persisted message (debug-logged: deliberate,
+    # never silent). Duplicate state is per-turn only: never persisted.
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
     # The chat tool list is provider-gated: ``read_image`` is offered
@@ -163,9 +212,23 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     emit("turn_started", {"chatId": chat_id})
     history = store.list_messages(chat_id)
-    if user_text is not None:
-        # Watch parking: a chat with a dangling watch call is parked — the
-        # user path is blocked upstream (``chat_api.send_chat_message``
+    if user_messages is not None:
+        # A batch turn is not a resume turn: ``user_text`` /
+        # ``user_attachments`` must be None; anything else is a
+        # caller bug.
+        if user_text is not None or user_attachments is not None:
+            raise ValueError(
+                "run_chat_turn: user_messages replaces user_text / "
+                "user_attachments; pass one form only.")
+        # Batch delivery: each queued item lands as its own user
+        # message, in order, before the model loop runs.
+        for item in user_messages:
+            _add("user", item.get("text"),
+                 attachments=item.get("attachments"))
+        history = store.list_messages(chat_id)
+    elif user_text is not None:
+        # Watch parking: a chat with a dangling watch call is parked —
+        # the user path is blocked upstream (``chat_api.send_chat_message``
         # rejects while a watch is pending), so no placeholder is ever
         # needed here. A resume turn runs from the persisted history
         # only: the dispatcher-appended result is already stored, no
@@ -193,28 +256,24 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     nudge_decision = NudgeDecision()
 
     reply = ""
-    # The chat does not limit how many tool-call rounds a turn may take:
-    # the loop keeps running until the model returns a reply without tool
+    # No round limit: the loop runs until the model replies without tool
     # calls. Repeated identical calls are handled by the duplicate ladder
     # (warn -> block -> reflect -> stop at the configured threshold).
     while True:
         if should_cancel():
             emit("turn_cancelled", {"chatId": chat_id})
             raise TurnCancelled("Turn cancelled.")
-        # Goal F4: before each model call, nudge the model toward the
-        # compact tool when the last known context pressure reached the
-        # ``compactAtPercent`` threshold. At most once per turn, and
-        # skipped entirely when nothing is compactable (no tool results
-        # at all, or every one already compacted). The nudge is advisory: it
-        # is injected as a user-style message into the API list and the
-        # transcript (so the user sees why); the model decides whether
-        # to compact. The engine never force-compacts.
+        # Advisory nudge toward the compact tool when the last known
+        # context pressure reached ``compactAtPercent``: at most once
+        # per turn, skipped when nothing is compactable. Injected as a
+        # user-style message into the API list and the transcript (so
+        # the user sees why); the model decides whether to compact —
+        # the engine never force-compacts.
         if (_compactable_tool_call_ids(history, compactions)
                 and nudge_decision.should_nudge(history, settings)):
-            # The chat supplies its own compactability rule and its own
-            # wording (the shared helper's generic text points at
-            # dropping tool results, which is not the chat's contract);
-            # the shared helper owns the guard, threshold, and tracking.
+            # The chat supplies its own wording (the shared helper's
+            # generic text is not the chat's contract); the shared
+            # helper owns the guard, threshold, and tracking.
             nudge_text = _compact_nudge_text(nudge_decision.last_percent)
             messages.append({"role": "user", "content": nudge_text})
             _add("user", nudge_text)
@@ -225,18 +284,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                           tools=chat_tools, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
-        # The model call may carry token usage.
-        # Persist it on the assistant message when present; when absent
-        # (or None) store nothing — no empty dict.
+        # Token usage, when carried: persisted on the assistant
+        # message (None stores nothing — no empty dict), published over
+        # the bus channel for the UI meter (never zeros when unknown),
+        # and remembered for the next nudge check — computed from fresh
+        # usage, so after a mid-turn compaction the meter recovers.
         usage = message.get("usage") or None
-        # Publish the usage over the chat's bus channel so the
-        # UI can show context pressure. The percent is computed here so
-        # the UI stays dumb. When usage is unknown (fake clients,
-        # endpoints that omit it) nothing is emitted — never zeros.
-        # Goal F4: remember the percent for the next call's nudge check.
-        # The percent is computed from this call's fresh usage, so after
-        # a mid-turn compaction the next call's usage (and the meter)
-        # reflects the stripped conversation - the meter recovers.
         nudge_decision.observe(usage, settings.get("contextWindow"))
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
@@ -314,58 +367,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             blocked_targets.append(
                                 str(metadata.get("path") or "") or None)
                     else:
-                        tool_kwargs = {}
-                        # Chat context for the ``chat_rename`` tool
-                        #: the current chat id plus the rename
-                        # callable built from this turn's store and the
-                        # shared rename helper, so the rename
-                        # publishes ``chat_updated`` like every other
-                        # rename path. Other tools ignore both kwargs.
-                        tool_kwargs["chat_id"] = chat_id
-                        # Dispatch context for the watch tools: the
-                        # model's per-call id, recorded on the
-                        # subscription row so the delivery replay can
-                        # find the notification result in the chat.
-                        # Other tools ignore the kwarg.
-                        tool_kwargs["tool_call_id"] = call_id
-                        tool_kwargs["chat_rename_fn"] = (
-                            _make_chat_rename_fn(store, chat_id))
-                        # Chat context for the ``compact`` tool (goal
-                        # C1): the callable built per turn from this
-                        # turn's store — it collects every eligible
-                        # tool-result id (all not yet compacted) and
-                        # records the compaction via goal F1's API.
-                        # Other tools ignore the kwarg.
-                        tool_kwargs["compact_fn"] = (
-                            _make_compact_fn(store, chat_id))
-                        if poll_interval is not None:
-                            tool_kwargs["poll_interval"] = poll_interval
-                        if kill_grace_timeout is not None:
-                            tool_kwargs["kill_grace_timeout"] = kill_grace_timeout
-                        if taskkill_timeout is not None:
-                            tool_kwargs["taskkill_timeout"] = taskkill_timeout
-                        if max_write_size is not None:
-                            tool_kwargs["max_write_size"] = max_write_size
-                        if max_edit_hunks is not None:
-                            tool_kwargs["max_hunks"] = max_edit_hunks
-                        if read_image_max_size is not None:
-                            tool_kwargs["read_image_max_size"] = (
-                                read_image_max_size)
-                        if query_limit is not None:
-                            tool_kwargs["query_limit"] = query_limit
-                        if search_limit is not None:
-                            tool_kwargs["search_limit"] = search_limit
-                        if search_skip_dirs is not None:
-                            tool_kwargs["search_skip_dirs"] = search_skip_dirs
-                        if search_context_lines is not None:
-                            tool_kwargs["search_context_lines"] = (
-                                search_context_lines)
-                        if search_max_matches is not None:
-                            tool_kwargs["search_max_matches"] = (
-                                search_max_matches)
-                        if search_line_max_chars is not None:
-                            tool_kwargs["search_line_max_chars"] = (
-                                search_line_max_chars)
+                        tool_kwargs = _tool_kwargs()
                         outcome = execute_tool(
                             name,
                             arguments,

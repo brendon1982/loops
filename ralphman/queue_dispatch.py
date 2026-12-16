@@ -3,8 +3,8 @@
 The queue side (``chats.QueuedMessageOperations``) stores queued
 messages in the per-chat database; this module is the lifecycle half:
 when a chat's turn ends — success, cancellation (the user pressed
-Stop), or failure — the head of the queue is dispatched as a new
-turn, so queued messages actually reach the model.
+Stop), or failure — the whole queue is drained as ONE turn, so queued
+messages actually reach the model.
 
 Design decisions (fixed):
 
@@ -13,6 +13,12 @@ Design decisions (fixed):
   queued the message and the UI strip gives them delete as the escape
   hatch. After a failed turn the queue also dispatches, since the
   queue is user intent regardless of why the previous turn broke.
+* **Dispatch is a batch drain.** When a dispatch fires, the ENTIRE
+  queue is taken in insertion order and delivered as ONE turn: the
+  engine's ``user_messages`` seam persists each queued item as a
+  distinct user message (never string-joined) ahead of the model loop.
+  N queued messages cost one turn, not N. A message enqueued after
+  the drain started stays queued for the next turn.
 * **The stop flag is cleared at DISPATCH time**, not at enqueue time:
   the queued message counts as "the user has spoken" only when its
   turn actually starts (the same ``manager.clear_stop`` path
@@ -33,9 +39,14 @@ Design decisions (fixed):
 Races: the dispatch goes through the turn manager's own busy check
 (``start_turn`` raises :class:`~turns.TurnBusyError`), so if a turn
 is somehow in flight the queue is left intact — no message is
-dropped. The queue row is removed only after the turn worker started
-successfully; on a busy or broken start the row goes back to the
-front of the queue. The completion hook runs on the chat's worker
+dropped. The whole batch is popped only when the spawn is about to
+proceed; on a busy or broken start EVERY popped row goes back in its
+original order (``_requeue_many``). The pop-all + requeue-all window
+runs under ``_dispatch_lock``, which the busy-send path also holds
+around its enqueue: a concurrent enqueue can never interleave between
+the drain and the requeue and reorder the batch. Lock ordering is
+flat (``_dispatch_lock`` and ``_armed_lock`` are never held
+simultaneously by one thread), so the two cannot deadlock. The completion hook runs on the chat's worker
 thread before it exits, so the dispatch is handed to a short-lived
 dispatch thread that waits for the worker to exit (bounded) —
 starting a turn from the dying worker's own thread would race its
@@ -53,7 +64,9 @@ arms the chat at enqueue time, so the busy turn that ends always
 has the hook waiting; a message enqueued through any other path (or
 while no hook is armed) is dispatched by the chat's next completed
 turn. A queue left non-empty by the busy or watch-pending guards
-stays armed: the hook re-registers before it returns.
+stays armed: the hook re-registers before it returns. After a batch
+drain the queue is normally empty, so the chain-stop path (empty
+queue → no re-arm) applies naturally.
 
 Stdlib only.
 """
@@ -80,6 +93,14 @@ logger = logging.getLogger("ralphman.queue-dispatch")
 _armed: set[str] = set()
 _armed_lock = threading.Lock()
 
+# Serialises a whole dispatch: the busy / watch guards, the drain,
+# the spawn, and the requeue-on-failure run as one critical section,
+# and the busy-send path in ``send_chat_message`` holds it around its
+# ``store.enqueue`` so an enqueue can never slip between the drain
+# and a failed dispatch's requeue (which would reorder the batch).
+# Never held together with ``_armed_lock`` — flat lock order.
+_dispatch_lock = threading.Lock()
+
 
 def _worker_alive(turn) -> bool:
     """True while the completing worker thread has not exited yet.
@@ -91,39 +112,44 @@ def _worker_alive(turn) -> bool:
     return thread is not None and thread.is_alive()
 
 
-def _pop_head(store, chat_id: str):
-    """Remove and return the queue's head record, or ``None``.
+def _drain_all(store, chat_id: str) -> list:
+    """Remove and return EVERY queued record in insertion order.
 
-    The pop and the worker start are NOT atomic: a turn could slip in
-    between the two. The start's ``TurnBusyError`` guard is what makes
-    the sequence safe — on a busy chat the row is re-inserted (see
-    :func:`_requeue_head`) so no message is lost.
+    The drain and the worker start are NOT atomic: the start's
+    ``TurnBusyError`` guard plus :data:`_dispatch_lock` (held by the
+    caller across the drain) are what make the sequence safe — on a
+    busy or broken start the records are re-inserted (see
+    :func:`_requeue_many`) so no message is lost.
     """
-    queue = store.list_queued(chat_id)
-    if not queue:
-        return None
-    head = queue[0]
-    store.delete_queued(chat_id, head["id"])
-    return head
+    items = []
+    for record in store.list_queued(chat_id):
+        store.delete_queued(chat_id, record["id"])
+        items.append(record)
+    return items
 
 
-def _requeue_head(store, chat_id: str, head: dict) -> None:
-    """Put a popped head back at the front of the queue.
+def _requeue_many(store, chat_id: str, items: list) -> None:
+    """Re-insert popped records at the FRONT of the queue, in order.
 
-    Best-effort recovery for the race window between the pop and the
-    turn start: if the start was rejected (a turn slipped in) the row
-    goes back so the message is never lost. The re-insert re-assigns
-    the row id, which is harmless — the queue's order is insertion
-    order and nothing else referenced the old id (the UI strip
-    refetches the list). A failed re-insert is logged at warning with
-    the row id so the loss is at least diagnosable.
+    Best-effort recovery for the race window between the drain and
+    the turn start: if the start was rejected (a turn slipped in) the
+    rows go back in their original order so no message is lost. The
+    caller holds :data:`_dispatch_lock` across the whole window, and
+    the busy-send path enqueues under the same lock — so nothing can
+    append between the drain and the requeue, and re-enqueueing one
+    by one in order restores the exact batch order. The re-inserts
+    re-assign the row ids, which is harmless — the queue's order is
+    insertion order and nothing else referenced the old ids (the UI
+    strip refetches the list). A failed re-insert is logged at
+    warning with the row id so the loss is at least diagnosable.
     """
-    try:
-        store.enqueue(chat_id, head["text"], head.get("attachments"))
-    except Exception:  # noqa: BLE001 - the row is gone; report loudly
-        logger.warning("queued message re-insert failed for chat %s "
-                       "(row id %s)", chat_id, head.get("id"),
-                       exc_info=True)
+    for item in items:
+        try:
+            store.enqueue(chat_id, item["text"], item.get("attachments"))
+        except Exception:  # noqa: BLE001 - the row is gone; report loudly
+            logger.warning("queued message re-insert failed for chat %s "
+                           "(row id %s)", chat_id, item.get("id"),
+                           exc_info=True)
 
 
 def _watch_pending(store, chat_id: str) -> bool:
@@ -139,59 +165,73 @@ def _watch_pending(store, chat_id: str) -> bool:
 
 
 def dispatch_queued(store, chat_id: str, spawn) -> bool:
-    """Dispatch the queue's head message as a new turn, if possible.
+    """Dispatch the queue's ENTIRE contents as one turn, if possible.
 
-    ``spawn(chat_id, store, text, attachments)`` starts the turn
-    worker — the caller supplies the send path's turn-spawn machinery
-    so the engine plumbing cannot drift between the two. The queued
-    item's attachments (or ``None``) ride along exactly as a direct
-    send carries them. Returns True when a turn was started.
+    ``spawn(chat_id, store, items)`` starts the turn worker with the
+    drained batch — ``items`` is the list of queue records
+    (``{"id", "text", "created", "attachments"}``) in insertion order,
+    delivered as distinct user messages in one turn (the caller
+    supplies the send path's turn-spawn machinery so the engine
+    plumbing cannot drift between the two). Returns True when a turn
+    was started.
 
-    The queued message counts as "the user has spoken" AT DISPATCH
-    TIME: the chat-level stop flag is cleared when the message's turn
-    actually starts, not when it was enqueued. Dispatch is skipped —
-    and the queue left intact — when a turn is running for the chat
-    or a watch is pending.
+    The queued messages count as "the user has spoken" AT DISPATCH
+    TIME: the chat-level stop flag is cleared once for the whole
+    batch when its turn actually starts, not when the messages were
+    enqueued. Dispatch is skipped — and the queue left intact — when
+    a turn is running for the chat or a watch is pending.
+
+    The busy / watch guards, the drain, the spawn, and the
+    requeue-on-failure all run under :data:`_dispatch_lock` (which
+    the busy-send enqueue path also takes around its ``enqueue``),
+    so an enqueue racing this window lands either before the drain
+    (part of the batch) or after it (queued for the next turn) —
+    never between the drain and the requeue.
     """
     manager = turn_manager_module.manager
-    if manager.is_running(chat_id):
-        # The busy guard: a turn is somehow in flight (the completion
-        # hook fired while another start won the race). Leave the
-        # queue intact; do not drop messages.
-        return False
-    if _watch_pending(store, chat_id):
-        # Watch parking: queued messages wait until the watch fires
-        # or is cancelled and the resulting turn completes.
-        return False
-    head = _pop_head(store, chat_id)
-    if head is None:
-        return False
-    try:
-        manager.clear_stop(chat_id)
-        spawn(chat_id, store, head["text"], head.get("attachments"))
-    except turn_manager_module.TurnBusyError:
-        # The race guard: a turn slipped in between the readiness
-        # check and the start. The row goes back — the queue is user
-        # intent and is never dropped by a race.
-        _requeue_head(store, chat_id, head)
-        logger.debug("queued dispatch for chat %s deferred: turn busy",
-                     chat_id)
-        return False
-    except Exception:  # noqa: BLE001 - the spawn failed; keep the row
-        _requeue_head(store, chat_id, head)
-        logger.warning("queued dispatch spawn failed for chat %s",
-                       chat_id, exc_info=True)
-        return False
+    with _dispatch_lock:
+        if manager.is_running(chat_id):
+            # The busy guard: a turn is somehow in flight (the
+            # completion hook fired while another start won the race).
+            # Leave the queue intact; do not drop messages.
+            return False
+        if _watch_pending(store, chat_id):
+            # Watch parking: queued messages wait until the watch
+            # fires or is cancelled and the resulting turn completes.
+            return False
+        items = _drain_all(store, chat_id)
+        if not items:
+            return False
+        try:
+            # One clear for the whole batch: the drain counts as "the
+            # user has spoken" once, not once per message.
+            manager.clear_stop(chat_id)
+            spawn(chat_id, store, items)
+        except turn_manager_module.TurnBusyError:
+            # The race guard: a turn slipped in between the readiness
+            # check and the start. Every popped row goes back in its
+            # original order — the queue is user intent and is never
+            # dropped by a race.
+            _requeue_many(store, chat_id, items)
+            logger.debug("queued dispatch for chat %s deferred: turn "
+                         "busy", chat_id)
+            return False
+        except Exception:  # noqa: BLE001 - the spawn failed; keep the rows
+            _requeue_many(store, chat_id, items)
+            logger.warning("queued dispatch spawn failed for chat %s",
+                           chat_id, exc_info=True)
+            return False
     return True
 
 
-def _spawn_queued(chat_id: str, store, text: str,
-                  attachments: list = None) -> None:
-    """Start the queued message's turn via the send path's machinery.
+def _spawn_queued(chat_id: str, store, items: list) -> None:
+    """Start the queued batch's turn via the send path's machinery.
 
-    The attachments (if any) are passed to ``_spawn_turn`` the same
-    way ``send_chat_message`` passes them on a direct send — the
-    queued item runs through the identical engine plumbing.
+    ``items`` (the drained queue records, in insertion order) rides
+    to the engine's ``user_messages`` seam through ``_spawn_turn``
+    exactly as a direct send carries its own text and attachments —
+    the batch runs through the identical engine plumbing. ``text`` is
+    unused when ``queued_items`` carries the batch.
 
     Imported lazily: ``chat_api_turns`` imports this module (the
     enqueue path arms the dispatcher), so the reverse edge must not
@@ -200,8 +240,8 @@ def _spawn_queued(chat_id: str, store, text: str,
     from chat_api import _detect_chat_shell, get_settings
     from chat_api_turns import _spawn_turn
     shell, shell_kind, _shell_label = _detect_chat_shell()
-    _spawn_turn(chat_id, store, text, get_settings(), shell, shell_kind,
-                attachments=attachments)
+    _spawn_turn(chat_id, store, "", get_settings(), shell, shell_kind,
+                queued_items=items)
 
 
 def _on_complete(chat_id: str, turn) -> None:

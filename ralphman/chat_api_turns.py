@@ -31,15 +31,22 @@ from chat_api import (
 
 
 def _run_engine_turn(store, chat_id: str, text, settings, shell,
-                     shell_kind, turn, attachments=None) -> None:
+                     shell_kind, turn, attachments=None,
+                     user_messages=None) -> None:
     """Run one engine turn with the shared kwargs block.
 
     The single call site for ``chat_engine.run_chat_turn``: both the
     user-message path (``send_chat_message``) and the dispatcher's
     resume path (``resume_chat_turn``) go through here so the engine
-    settings cannot drift between the two.
+    settings cannot drift between the two. ``user_messages`` is the
+    queue dispatcher's batch-delivery seam (a list of
+    ``{"text": ..., "attachments": ...}`` dicts, persisted as distinct
+    user messages in one turn); it replaces ``text`` when given (the
+    engine requires ``user_text`` as a keyword but ignores it on the
+    batch path; the single-text arguments are passed as ``None``).
     """
-    chat_engine.run_chat_turn(
+    batch = bool(user_messages)
+    kwargs = dict(
         store=store,
         chat_id=chat_id,
         user_text=text,
@@ -72,6 +79,15 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         should_cancel=lambda: (turn.cancel.is_set()
                                or turn_manager_module.shutdown_event.is_set()),
     )
+    if batch:
+        # The batch seam supersedes the single-text channel: the
+        # batch's messages are persisted in order before the model
+        # loop, so the text/attachments are neutralised here rather
+        # than risk the engine treating the turn as a resume.
+        kwargs["user_messages"] = user_messages
+        kwargs["user_text"] = None
+        kwargs["user_attachments"] = None
+    chat_engine.run_chat_turn(**kwargs)
 
 
 def _handle_turn_error(turn, chat_id: str, exc) -> None:
@@ -115,8 +131,15 @@ def send_chat_message(chat_id: str, text: str,
     # at dispatch time so a stopped chat does not resume from the
     # queue on its own. The queue dispatcher is armed so the busy
     # turn's completion dispatches this message (see queue_dispatch).
+    # The enqueue runs under the dispatcher's dispatch lock: the
+    # dispatch drains the whole queue and, on a failed spawn,
+    # re-inserts every popped row — this enqueue must not interleave
+    # inside that window and reorder the batch. A turn that starts
+    # after this point (the drain won the race) leaves the message
+    # queued for the next turn, which is correct.
     if turn_manager_module.manager.is_running(chat_id):
-        store.enqueue(chat_id, text, attachments)
+        with queue_dispatch._dispatch_lock:
+            store.enqueue(chat_id, text, attachments)
         queue_dispatch.arm_queue_dispatch(chat_id)
         return store.get_chat(chat_id)
     # A user message is an explicit user action — it clears
@@ -138,7 +161,8 @@ def send_chat_message(chat_id: str, text: str,
 
 
 def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
-                shell_kind: str, attachments: list = None) -> None:
+                shell_kind: str, attachments: list = None,
+                queued_items: list = None) -> None:
     """Start the chat turn worker for ``text`` (send + dispatch shared).
 
     The machinery ``send_chat_message`` uses to start a turn, minus
@@ -154,12 +178,18 @@ def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
     running for the chat (callers pre-check; the manager's own check
     is the race guard — nothing is lost because the queued row is
     removed from the queue only after this call returns).
+
+    ``queued_items`` is the queue dispatcher's batch: a non-empty list
+    of ``{"text": ..., "attachments": ...}`` dicts runs as ONE turn
+    whose user messages are the queued items in order (the engine's
+    ``user_messages`` seam); ``text`` is then unused.
     """
 
     def run(turn):
         try:
             _run_engine_turn(store, chat_id, text, settings, shell,
-                             shell_kind, turn, attachments=attachments)
+                             shell_kind, turn, attachments=attachments,
+                             user_messages=queued_items)
             turn.state = "completed"
             # Auto-classify the chat after its first turn: a cheap guard
             # plus a durable-queue publish; the
