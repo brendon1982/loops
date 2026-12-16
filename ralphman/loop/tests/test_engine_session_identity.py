@@ -73,12 +73,12 @@ class TestRunLoopForwardsSessionIdentity(EngineTestBase):
         return result
 
     def test_session_id_reaches_tool_dispatch(self):
-        result = self._run("goal-42")
+        result = self._run("host-42")
         self.assertEqual(result.status, "complete")
         browser_calls = [c for c in self.registry.calls
                          if c[0] == "browser_status"]
         self.assertEqual(len(browser_calls), 1)
-        self.assertEqual(browser_calls[0][2]["session_id"], "goal-42")
+        self.assertEqual(browser_calls[0][2]["session_id"], "host-42")
 
     def test_none_session_id_stays_none(self):
         # Standalone/CLI runs stay browser-unbound: None is forwarded

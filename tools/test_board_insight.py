@@ -236,6 +236,44 @@ class GoalEventsTests(InsightToolTestCase):
                              kind="nothing")
         self.assertIn("(no events)", result)
 
+    def test_tail_returns_newest_events(self):
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             tail=True, limit=2)
+        # Newest two events (seq=3, seq=4), rendered oldest-first.
+        self.assertIn("4 matching", result)
+        self.assertIn("seq=3", result)
+        self.assertIn("seq=4", result)
+        self.assertNotIn("seq=1", result)
+        self.assertNotIn("seq=2", result)
+        self.assertLess(result.index("seq=3"), result.index("seq=4"))
+        # Trailer points at the older events that were cut off.
+        self.assertIn("2 older event(s) not shown", result)
+
+    def test_tail_combines_with_kind_filter(self):
+        # The fixture has iteration_start at seq 1 and 3; tail picks
+        # the newest match (seq=3).
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             tail=True, kind="iteration_start", limit=1)
+        self.assertIn("2 matching", result)
+        self.assertIn("seq=3", result)
+        self.assertNotIn("seq=1", result)
+
+    def test_tail_with_after_is_error(self):
+        result = goal_events(self.store, goal_id=self.goal["id"],
+                             tail=True, after=2)
+        self.assertTrue(result.startswith("error:"))
+        self.assertIn("tail", result)
+        self.assertIn("after", result)
+
+    def test_default_ordering_unchanged(self):
+        # Without tail, limit still selects the OLDEST events.
+        result = goal_events(self.store, goal_id=self.goal["id"], limit=2)
+        self.assertIn("showing 2", result)
+        self.assertIn("seq=1", result)
+        self.assertIn("seq=2", result)
+        self.assertNotIn("seq=3", result)
+        self.assertNotIn("seq=4", result)
+
 
 class BoardStatsTests(InsightToolTestCase):
     def test_empty_board(self):

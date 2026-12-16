@@ -186,12 +186,12 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
 class TestLoopSessionMapping(_BrowserDispatchTestBase):
     import tools.loop_registry_v2 as _mod
     registry_module = _mod
-    host_session = "goal-42"
+    host_session = "host-42"
 
     def test_session_id_is_the_lease_identity(self):
         out = self.call("browser_navigate", {"url": "http://x/"})
         self.assertEqual(out.result, "fake ok")
-        self.assertEqual(self.last_call()[0], "goal-42")
+        self.assertEqual(self.last_call()[0], "host-42")
 
     def test_without_session_reports_error_not_crash(self):
         out = self.call("browser_status", session_id=None)
