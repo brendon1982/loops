@@ -60,9 +60,15 @@ const PIPELINE_F3 = {
 const STEP_EVENTS = {
   stepId: 11, afterSeq: 0, lastSeq: 2,
   events: [
+    // Production shape: the call is embedded in the model_message AND
+    // carried as a standalone tool_call row; only the embedded bubble
+    // renders (the standalone row is suppressed to avoid a duplicate).
     { seq: 1, iteration: 1, kind: "model_message", step: 1,
-      payload: { content: "Reviewing the diff.", tool_calls: [] },
-      created: 200 },
+      payload: { content: "Reviewing the diff.", tool_calls: [
+        { id: "call_1_0", type: "function",
+          function: { name: "run_command",
+            arguments: '{"command": "ls"}' } },
+      ] }, created: 200 },
     { seq: 2, iteration: 1, kind: "tool_call", step: 2,
       payload: { name: "run_command", arguments: { command: "ls" } },
       created: 201 },
@@ -175,9 +181,11 @@ it("expanding a step line loads the transcript once", async () => {
   // back empty (the client pages until the server stops returning
   // events).
   expect(calls("GET", "/pipeline/runs/2/steps/11/events")).toHaveLength(2);
+  // One rendered row: the model_message wrapper (the standalone
+  // tool_call row renders no bubble -- its call is embedded above).
   const bubbles = Array.from(transcript.children)
     .filter((c) => c.hasClass("board-event"));
-  expect(bubbles).toHaveLength(2);
+  expect(bubbles).toHaveLength(1);
   expect(transcript.textContent).toContain("Reviewing the diff.");
   // A second expand/collapse does not refetch (loaded once).
   stepLine(11).click();
@@ -194,8 +202,10 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
   stepLine(11).click();
   await flush();
   const transcript = stepTranscript(11);
+  // One rendered row (the standalone tool_call fixture row renders
+  // no bubble).
   expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
-    .toHaveLength(2);
+    .toHaveLength(1);
   streamStub.emit("pipeline_event", {
     featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
     kind: "model_message", step: 3,
@@ -209,7 +219,7 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
     payload: { content: "Live update.", tool_calls: [] }, created: 300,
   });
   expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
-    .toHaveLength(3);
+    .toHaveLength(2);
 });
 
 it("skips and logs a live pipeline_event whose builder returns a non-Node", async () => {
@@ -224,8 +234,10 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
   stepLine(11).click();
   await flush();
   const transcript = stepTranscript(11);
+  // One rendered row (the standalone tool_call fixture row renders
+  // no bubble).
   expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
-    .toHaveLength(2);
+    .toHaveLength(1);
   // Force the bad shape: the builder returns a plain object instead of
   // a node for this one event.
   const realBuilder = ctx.buildEventNode;
@@ -245,7 +257,7 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
   }
   // No DOMException, no append, one logged failure naming the context.
   expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
-    .toHaveLength(2);
+    .toHaveLength(1);
   expect(errors).toHaveLength(1);
   expect(String(errors[0][0])).toContain("[board] pipeline event append");
   // A well-formed event afterwards still appends: one bad event did
@@ -256,7 +268,7 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
     payload: { content: "Good shape.", tool_calls: [] }, created: 301,
   });
   expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
-    .toHaveLength(3);
+    .toHaveLength(2);
   expect(transcript.textContent).toContain("Good shape.");
 });
 

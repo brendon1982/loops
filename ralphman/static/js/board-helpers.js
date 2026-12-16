@@ -187,10 +187,14 @@ function buildEventNode(event, expandedSeqs) {
       return wrapper;
     }
     case "tool_call":
-      return buildToolCallBubble(event, {
-        name: payload.name, arguments: payload.arguments,
-        command: payload.command,
-      }, expandedSeqs);
+      // Every executed call also ships inside the model_message's
+      // tool_calls at the same step, and that wrapper already renders
+      // one bubble per call -- a standalone bubble here would render
+      // the same call twice. Suppress it (mirroring the Logs export,
+      // which skips tool_call for the same reason); event handling
+      // (thinking indicator, seq tracking) is unaffected because it
+      // keys on the event row, not this render.
+      return null;
     case "tool_result": {
       const summary = "\u2713 " + truncate(payload.name || "tool", 60)
         + (payload.exit_code !== undefined && payload.exit_code !== null

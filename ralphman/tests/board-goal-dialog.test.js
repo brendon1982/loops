@@ -172,11 +172,13 @@ it("opening a goal replays its events into the thread", async () => {
   await board.refresh();
   await board.openGoal("g3");
   // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows.
+  // thread shows iteration 1's rows. Only the model_message wrapper
+  // renders: the standalone tool_call row renders no bubble of its own
+  // (its call is already embedded in the model_message above).
   const events = dom.getElementById("goal-events").children;
-  expect(events).toHaveLength(2);
+  expect(events).toHaveLength(1);
   expect(events[0].textContent).toContain("Let me look.");
-  expect(events[1].textContent).toContain("run_command");
+  expect(events[0].textContent).toContain("run_command");
 });
 
 it("tool calls render as collapsed bubbles that expand on click", async () => {
@@ -189,7 +191,9 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  const bubble = dom.getElementById("goal-events").children[1];
+  // The embedded call bubble lives inside the model_message wrapper:
+  // [label line, content body, collapsible bubble].
+  const bubble = dom.getElementById("goal-events").children[0].children[2];
   // The bubble is [label, toggle, detail]: buildCollapsible prepends a
   // stable iter/step label line.
   const toggle = bubble.children[1];
@@ -201,6 +205,49 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   toggle.click();
   expect(detail.hidden).toBe(true);
+});
+
+it("renders each tool call exactly once when embedded and standalone rows coexist", async () => {
+  // The production log keeps both shapes for the same call: one
+  // model_message with N embedded tool_calls, then N standalone
+  // tool_call rows. The thread must show N bubbles total, not 2N --
+  // the standalone rows render no bubble of their own.
+  const calls = [
+    { id: "call_1_0", type: "function",
+      function: { name: "run_command",
+        arguments: '{"command": "ls"}' } },
+    { id: "call_1_1", type: "function",
+      function: { name: "read_file",
+        arguments: '{"path": "a.py"}' } },
+  ];
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+      body: (url) => eventsPage(url, { cardId: "g3", afterSeq: 0,
+        lastSeq: 3, events: [
+          { seq: 1, iteration: 1, kind: "model_message", step: 1,
+            payload: { content: "Let me look.", tool_calls: calls },
+            created: 100 },
+          { seq: 2, iteration: 1, kind: "tool_call", step: 2,
+            payload: { name: "run_command",
+              arguments: { command: "ls" } }, created: 101 },
+          { seq: 3, iteration: 1, kind: "tool_call", step: 2,
+            payload: { name: "read_file", arguments: { path: "a.py" } },
+            created: 102 },
+        ] }) },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  // One wrapper row, and exactly one collapsible bubble per call.
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
+  const bubbles = dom.getElementById("goal-events")
+    .querySelectorAll(".board-event-collapsible");
+  expect(bubbles).toHaveLength(2);
+  expect(bubbles[0].children[1].textContent).toContain("run_command");
+  expect(bubbles[1].children[1].textContent).toContain("read_file");
 });
 
 it("model_message bubbles show a token usage readout when usage is present", async () => {
@@ -263,18 +310,26 @@ it("appends live SSE card events and dedupes by seq", async () => {
   await board.refresh();
   await board.openGoal("g3");
   // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows.
-  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // thread shows iteration 1's rows: only the model_message wrapper
+  // (the fixture's standalone tool_call row renders no bubble).
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
   // A live event with a new seq is appended.
   streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
     step: 3, payload: { name: "run_command", exit_code: 0, result: "ok" },
     created: 102 });
-  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
   // A duplicate seq (overlap between the SSE channel and the replay)
   // is skipped.
   streamStub.emit("card_event", { seq: 2, iteration: 1, kind: "tool_call",
     step: 2, payload: { name: "run_command" }, created: 101 });
-  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // A live standalone tool_call row joins the cached event list but
+  // renders no bubble of its own (its call comes from the embedded
+  // model_message at the same step).
+  streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "tool_call",
+    step: 4, payload: { name: "read_file", arguments: { path: "a.py" } },
+    created: 104 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
 });
 
 it("card_event rows still append to the dialog while board events keep arriving", async () => {
@@ -290,7 +345,7 @@ it("card_event rows still append to the dialog while board events keep arriving"
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
   // A board base-layer event on the same stream triggers a board
   // refresh and does not disturb the dialog's event list.
   const before = fetchMock.calls.filter((c) => c.method === "GET"
@@ -310,10 +365,16 @@ it("card_event rows still append to the dialog while board events keep arriving"
   streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
     step: 3, payload: { name: "run_command", exit_code: 0, result: "ok" },
     created: 102 });
-  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
   streamStub.emit("card_event", { seq: 2, iteration: 1, kind: "tool_call",
     step: 2, payload: { name: "run_command" }, created: 101 });
-  expect(dom.getElementById("goal-events").children).toHaveLength(3);
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // A live standalone tool_call row caches without rendering a
+  // duplicate bubble.
+  streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "tool_call",
+    step: 4, payload: { name: "read_file", arguments: { path: "a.py" } },
+    created: 104 });
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
 });
 
 it("skips and logs a live card_event whose builder returns a non-Node", async () => {
@@ -329,7 +390,7 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
   // Force the bad shape: the builder returns a plain object instead of
   // a node for this one event.
   const realBuilder = ctx.buildEventNode;
@@ -347,8 +408,8 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
   }
   // No DOMException, no append, one logged failure naming the context.
   // (The thread shows iteration 1's rows: the default selection is the
-  // latest iteration.)
-  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // latest iteration, and the standalone tool_call row renders nothing.)
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
   expect(errors).toHaveLength(1);
   expect(String(errors[0][0])).toContain("[board] goal dialog event append");
   // A well-formed event afterwards still appends: one bad event did
@@ -356,8 +417,8 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
   streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "model_message",
     step: 4, payload: { content: "Good shape.", tool_calls: [] },
     created: 103 });
-  expect(dom.getElementById("goal-events").children).toHaveLength(3);
-  expect(dom.getElementById("goal-events").children[2].textContent)
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  expect(dom.getElementById("goal-events").children[1].textContent)
     .toContain("Good shape.");
 });
 
@@ -805,8 +866,9 @@ it("the Events and History tabs still work from the Goal tab", async () => {
   expect(dom.getElementById("goal-detail").hidden).toBeTruthy();
   expect(dom.getElementById("goal-events-wrap").hidden).toBeFalsy();
   // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows.
-  expect(dom.getElementById("goal-events").children).toHaveLength(2);
+  // thread shows iteration 1's rows: only the model_message wrapper
+  // (the standalone tool_call row renders no bubble).
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
   dom.getElementById("goal-tab-history").click();
   await flush();
   expect(dom.getElementById("goal-history").hidden).toBeFalsy();
@@ -902,7 +964,9 @@ it("stops paging when the server keeps returning the same lastSeq", async () => 
   expect(eventCalls).toHaveLength(2);
   expect(String(eventCalls[0].url)).toContain("after_seq=0");
   expect(String(eventCalls[1].url)).toContain("after_seq=2");
-  expect(dom.getElementById("goal-events").children).toHaveLength(4);
+  // Two duplicated pages of the fixture, one rendered row each (the
+  // standalone tool_call rows in the fixture render no bubble).
+  expect(dom.getElementById("goal-events").children).toHaveLength(2);
 });
 });
 
