@@ -11,16 +11,25 @@ Module layout
   the uniform :class:`ToolResult` envelope, and the prescribed expired-lease
   and pool-exhaustion error constructors;
 * :mod:`ralphman.browser.tools` — the eight tool signatures and their
-  contracts (implementations land with the session/pool work).
+  contracts (implementations land with the session work);
+* :mod:`ralphman.browser.pool` — a bounded pool of warm headless
+  Chromium processes with idle reaping.
 
 Every tool returns a :class:`~ralphman.browser.types.ToolResult` that
 always carries the ``lease_id`` and ``ttl_remaining_seconds`` so the
 agent knows which session a result belongs to and how long it has left.
 
-This package currently hosts contracts and signatures only: no browser
-is launched, and no pool logic exists yet.
+The tool implementations and the session/context layer still land
+later; the process pool is available independently.
 """
 
+from ralphman.browser.pool import (
+    DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
+    DEFAULT_IDLE_TTL_SECONDS,
+    DEFAULT_MAX_SIZE,
+    BrowserPool,
+    PoolExhausted,
+)
 from ralphman.browser.tools import (
     browser_click,
     browser_evaluate,
@@ -48,6 +57,12 @@ __all__ = [
     "LEASE_EXPIRED_ERROR",
     "lease_expired_error",
     "pool_exhausted_error",
+    # process pool
+    "BrowserPool",
+    "PoolExhausted",
+    "DEFAULT_MAX_SIZE",
+    "DEFAULT_IDLE_TTL_SECONDS",
+    "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
     # tools
     "browser_navigate",
     "browser_click",

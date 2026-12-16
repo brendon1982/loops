@@ -44,6 +44,15 @@ class FakeClock(Clock):
         self._lock = threading.Lock()
         self._now = float(start)
         self.sleeps: list[float] = []
+        #: Condition signalled (notify_all) whenever virtual time
+        #: moves. Waiting code under test should hold this condition
+        #: and wait on it with a timeout, so a test's ``advance()``
+        #: wakes waiters deterministically instead of them sleeping
+        #: in real time. Edge-free by construction: every advance
+        #: notifies, so no waiter parks on a missed signal.
+        self.changed = threading.Condition()
+        with self.changed:
+            self.changed.notify_all()
 
     # -- Clock protocol ------------------------------------------------
 
@@ -59,6 +68,11 @@ class FakeClock(Clock):
         with self._lock:
             self.sleeps.append(float(seconds))
 
+    def wake(self) -> None:
+        """Signal :attr:`changed` to release every parked waiter."""
+        with self.changed:
+            self.changed.notify_all()
+
     # -- test helpers ----------------------------------------------------
 
     def advance(self, seconds: float) -> None:
@@ -67,6 +81,7 @@ class FakeClock(Clock):
             raise ValueError("FakeClock cannot go back in time")
         with self._lock:
             self._now += float(seconds)
+        self.wake()
 
     def total_slept(self) -> float:
         """Sum of every duration passed to :meth:`sleep` so far."""
