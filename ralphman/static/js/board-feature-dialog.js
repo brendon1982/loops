@@ -71,6 +71,11 @@ function createFeatureDialogModule(deps) {
     shared.setSelectedFeature(null);
     state.editingFeature = false;
     pipeline.reset();
+    // The ask-agent menu belongs to the dialog's lifecycle: whenever
+    // the dialog hides (Close button, backdrop click, selection lost),
+    // its popover closes too — a reopened dialog must show a closed
+    // menu with a fresh question textarea, not a surviving popover.
+    if (deps.actionMenu) deps.actionMenu.close();
     if (el.featureDialog) setHidden(el.featureDialog, true);
     // Back to the board channel (the feature channel is gone).
     shared.attachStreams();

@@ -152,12 +152,20 @@ function createBoardActionMenuModule(deps) {
     return (inner && inner.length) ? inner[0] : el.dialog;
   }
 
+    // Close the popover and clear every transient piece of state: the
+  // panel leaves the DOM, the in-flight flag resets (a request that
+  // finishes after the dialog closed must not leave the next open with
+  // disabled buttons), and no panel reference survives. The dialog
+  // close paths call this so a reopened dialog always shows a closed
+  // menu. Calling it while closed is a no-op.
   function close() {
+    state.busy = false;
     if (!state.panel) return;
     const panel = state.panel;
     state.panel = null;
     if (panel.parentNode) panel.parentNode.removeChild(panel);
   }
+
 
   // -- choose an option ------------------------------------------------------
 

@@ -337,6 +337,90 @@ it("a failed goal offers remediate (goal kind in the payload)", async () => {
 
 // -- closing --------------------------------------------------------------------
 
+  it("closing the feature dialog closes the menu (reopened dialog shows no popover)", async () => {
+    setup();
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    expect(menuPanel()).toBeTruthy();
+    // Type into the ask-question textarea so any surviving panel
+    // content would be visible in the next open too.
+    menuPanel().querySelector("textarea.board-action-menu-question")
+      .value = "leftover text";
+    dom.getElementById("btn-feature-close").click();
+    expect(menuPanel()).toBeNull();
+    // Reopen: the dialog itself is back, but the menu must be closed.
+    await board.openFeature("f1");
+    expect(menuPanel()).toBeNull();
+    // Opening again builds a fresh panel: empty question textarea.
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    const panel = menuPanel();
+    expect(panel).toBeTruthy();
+    expect(panel.querySelector("textarea.board-action-menu-question").value)
+      .toBe("");
+  });
+
+  it("closing the goal dialog closes the menu (reopened dialog shows no popover)", async () => {
+    setup();
+    await board.refresh();
+    await board.openGoal("g1");
+    dom.getElementById("btn-goal-ask-agent").click();
+    await settle();
+    expect(goalMenuPanel()).toBeTruthy();
+    dom.getElementById("btn-goal-close").click();
+    expect(goalMenuPanel()).toBeNull();
+    await board.openGoal("g1");
+    expect(goalMenuPanel()).toBeNull();
+    dom.getElementById("btn-goal-ask-agent").click();
+    await settle();
+    const panel = goalMenuPanel();
+    expect(panel).toBeTruthy();
+    expect(panel.querySelector("textarea.board-action-menu-question").value)
+      .toBe("");
+  });
+
+  it("an in-flight ask cleared by a dialog close does not stay busy", async () => {
+    // Close the dialog while the ask-agent POST is in flight: the menu
+    // module's busy flag must reset, so the next open is interactive.
+    const gated = [];
+    const gatedRoutes = routes(postBody).map((r) => {
+      if (r.method === "POST" && r.url === "/api/chats/ask-agent") {
+        return { method: "POST", url: r.url,
+          body: (opts) => new Promise((resolve) => {
+            gated.push(() => resolve({ chat_id: "c9" }));
+            opts && opts.body && (postBody.value = opts.body);
+          }) };
+      }
+      return r;
+    });
+    ({ dom, ctx, board, fetchMock, streamStub, navStub } =
+      bootBoard(gatedRoutes));
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    menuPanel().querySelectorAll("button")
+      .find((b) => b.dataset.optionId === "decompose").click();
+    await settle();
+    // The POST is pending; close the dialog mid-flight.
+    dom.getElementById("btn-feature-close").click();
+    // Let the request settle (navigation may fire; the board view is
+    // what the assertions care about).
+    for (const done of gated) done();
+    await settle();
+    // Reopen and use the menu: buttons must be enabled (not stuck busy).
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    const panel = menuPanel();
+    expect(panel).toBeTruthy();
+    for (const button of panel.querySelectorAll("button")) {
+      expect(button.disabled).toBe(false);
+    }
+  });
+
 it("Escape closes the menu", async () => {
   setup();
   await board.refresh();
