@@ -49,6 +49,10 @@ function createBoardActionMenuModule(deps) {
 
   function buildMenu(options) {
     const panel = h("div", { class: "board-action-menu" });
+    panel.appendChild(h("div", {
+      class: "board-action-menu-section",
+      text: "Ask agent to:",
+    }));
     for (const option of options) {
       panel.appendChild(buildOptionRow(panel, option));
     }

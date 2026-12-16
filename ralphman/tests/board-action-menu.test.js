@@ -20,11 +20,11 @@ const OPTION_MAPS = {
       { id: "refine", label: "Refine write-up" },
       { id: "start-work", label: "Start work" },
       { id: "delete", label: "Delete" },
-      { id: "ask-question", label: "Ask a question" },
+      { id: "ask-question", label: "Ask a custom question" },
     ],
     failed: [
       { id: "remediate", label: "Remediate" },
-      { id: "ask-question", label: "Ask a question" },
+      { id: "ask-question", label: "Ask a custom question" },
     ],
   },
   feature: {
@@ -32,11 +32,11 @@ const OPTION_MAPS = {
       { id: "decompose", label: "Decompose into goals" },
       { id: "start-feature", label: "Start feature" },
       { id: "delete", label: "Delete" },
-      { id: "ask-question", label: "Ask a question" },
+      { id: "ask-question", label: "Ask a custom question" },
     ],
     attention: [
       { id: "remediate", label: "Remediate" },
-      { id: "ask-question", label: "Ask a question" },
+      { id: "ask-question", label: "Ask a custom question" },
     ],
   },
 };
@@ -131,6 +131,11 @@ it("clicking Ask agent… opens the menu filtered by the feature's status", asyn
   expect(panel).toBeTruthy();
   expect(optionIds(panel)).toEqual(
     ["decompose", "start-feature", "delete", "ask-question"]);
+  // The subdued section header sits above every option row.
+  const header = panel.querySelectorAll(".board-action-menu-section");
+  expect(header).toHaveLength(1);
+  expect(header[0].textContent).toBe("Ask agent to:");
+  expect(panel.firstChild).toBe(header[0]);
 });
 
 it("the menu shows the attention options on an attention feature", async () => {
@@ -262,6 +267,9 @@ it("the ask-question option collects free text as question_text", async () => {
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   const panel = menuPanel();
+  // The question row's label comes from the server's option maps.
+  expect(panel.querySelector(".board-action-menu-label").textContent)
+    .toBe("Ask a custom question");
   const textarea = panel.querySelector("textarea.board-action-menu-question");
   expect(textarea).toBeTruthy();
   textarea.value = "  Why did this fail?  ";

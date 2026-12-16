@@ -36,7 +36,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
                      "the todo column and begin the implementation."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
     "todo": [
@@ -45,7 +45,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
                      "the wip column and begin the implementation."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
     "wip": [
@@ -54,7 +54,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
         {"id": "steer", "label": "Leave a steering comment",
          "template": "Leave a steering comment on goal {title} ({id}) to "
                      "guide the loop that is working on it."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
     "done": [
@@ -70,7 +70,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
                      "the proposals in this chat for the user to decide "
                      "on — do NOT create the goal or any card and do NOT "
                      "modify the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
     "failed": [
@@ -83,7 +83,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
                      "back to todo and start the work again unchanged."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
 }
@@ -97,7 +97,7 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
          "template": "Start the pipeline for feature {title} ({id})."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
     "running": [
@@ -107,7 +107,7 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
         {"id": "failed-goals", "label": "Ask about failed goals",
          "template": "Summarise the goals that have failed in the pipeline "
                      "for feature {title} ({id}) and why they failed."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
     "reviewing": [
@@ -115,7 +115,7 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
          "template": "What is the review progress for feature {title} "
                      "({id}): which goals have been reviewed and what are "
                      "the findings so far?"},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
     "complete": [
@@ -136,7 +136,7 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
                      "now that it is complete. List the proposals in this "
                      "chat for the user to decide on — do NOT create the "
                      "goals or any card and do NOT modify the board."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
     "attention": [
@@ -148,7 +148,7 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
          "template": "Diagnose why the review round cap was tripped for "
                      "feature {title} ({id}): read the review findings and "
                      "explain what kept failing."},
-        {"id": "ask-question", "label": "Ask a question",
+        {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
 }
