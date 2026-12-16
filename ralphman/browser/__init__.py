@@ -10,22 +10,28 @@ Module layout
 * :mod:`ralphman.browser.types` — the data contracts: :class:`BrowserLease`,
   the uniform :class:`ToolResult` envelope, and the prescribed expired-lease
   and pool-exhaustion error constructors;
-* :mod:`ralphman.browser.tools` — the eight tool signatures and their
-  contracts (implementations land with the session work);
+* :mod:`ralphman.browser.tools` — the eight tool implementations:
+  :class:`~ralphman.browser.tools.BrowserTools` wired to the session
+  layer, plus the module-level wrappers behind the stable names;
 * :mod:`ralphman.browser.pool` — a bounded pool of warm headless
   Chromium processes with idle reaping;
 * :mod:`ralphman.browser.session` — the session/lease manager: chat-owned
   leases with a sliding TTL, fresh per-lease contexts, and a clock-driven
-  reaper.
+  reaper;
+* :mod:`ralphman.browser.summary` — the cheap page-state summary the
+  mutating tools append to their replies;
+* :mod:`ralphman.browser.artifacts` — per-lease artifact directories
+  and PNG capture for screenshots.
 
 Every tool returns a :class:`~ralphman.browser.types.ToolResult` that
 always carries the ``lease_id`` and ``ttl_remaining_seconds`` so the
 agent knows which session a result belongs to and how long it has left.
-
-The tool implementations and the session/context layer still land
-later; the process pool is available independently.
 """
 
+from ralphman.browser.artifacts import (
+    capture_screenshot,
+    default_artifact_base,
+)
 from ralphman.browser.pool import (
     DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
     DEFAULT_IDLE_TTL_SECONDS,
@@ -38,7 +44,9 @@ from ralphman.browser.session import (
     LeaseOwnershipError,
     SessionManager,
 )
+from ralphman.browser.summary import page_state_summary
 from ralphman.browser.tools import (
+    BrowserTools,
     browser_click,
     browser_evaluate,
     browser_navigate,
@@ -47,6 +55,7 @@ from ralphman.browser.tools import (
     browser_screenshot,
     browser_status,
     browser_type,
+    default_tools,
 )
 from ralphman.browser.types import (
     DEFAULT_LEASE_TTL_SECONDS,
@@ -76,6 +85,8 @@ __all__ = [
     "LeaseExpiredError",
     "LeaseOwnershipError",
     # tools
+    "BrowserTools",
+    "default_tools",
     "browser_navigate",
     "browser_click",
     "browser_type",
@@ -84,4 +95,8 @@ __all__ = [
     "browser_screenshot",
     "browser_release",
     "browser_status",
+    # state summary + artifacts
+    "page_state_summary",
+    "capture_screenshot",
+    "default_artifact_base",
 ]

@@ -28,8 +28,10 @@ from ralphman.browser import (  # noqa: E402
     LEASE_EXPIRED_ERROR,
     BrowserLease,
     ToolResult,
+    browser_click,
     browser_navigate,
     browser_release,
+    browser_status,
     lease_expired_error,
     pool_exhausted_error,
 )
@@ -132,16 +134,34 @@ class ReleaseWithoutLeaseTests(unittest.TestCase):
         self.assertIsNone(result.error)
         self.assertEqual(result.ttl_remaining_seconds, 0.0)
 
-    def test_release_without_lease_raises_not_implemented(self):
-        """The implementation is a placeholder: it must not fabricate a
-        session or touch any external resource before the session layer
-        lands."""
-        with self.assertRaises(NotImplementedError):
-            browser_release(lease_id=None)
+    def test_release_without_lease_is_noop_success_envelope(self):
+        """The module-level wrapper reaches the session layer: with no
+        lease held, release is a no-op SUCCESS carrying zero TTL (the
+        contract the skeleton previously encoded as a placeholder error)."""
+        result = browser_release()
+        self.assertTrue(result.ok)
+        self.assertIn("nothing to release", result.content)
+        self.assertIsNone(result.lease_id)
+        self.assertIsNone(result.error)
+        self.assertEqual(result.ttl_remaining_seconds, 0.0)
 
-    def test_navigate_placeholder_does_not_execute(self):
-        with self.assertRaises(NotImplementedError):
-            browser_navigate("https://example.com")
+    def test_tools_no_longer_raise_not_implemented(self):
+        """The tools are implemented: no call may raise the old
+        placeholder error. Read-only tools answer through the envelope;
+        lease-requiring tools answer through the envelope or reach the
+        real session layer -- but never crash with a placeholder."""
+        status = browser_status()
+        self.assertTrue(status.ok)  # read-only: reports "no lease held"
+        self.assertIn("no lease held", status.content)
+        release = browser_release()
+        self.assertTrue(release.ok)  # idempotent no-op success
+        self.assertEqual(release.ttl_remaining_seconds, 0.0)
+        # An action tool with no lease held answers with the prescribed
+        # remedy error rather than crashing; navigating would reach the
+        # real pool, so only the lease-requiring action tool is probed.
+        click = browser_click("#nope")
+        self.assertFalse(click.ok)
+        self.assertIn("browser_navigate", click.error)
 
 
 class BrowserLeaseTests(unittest.TestCase):
