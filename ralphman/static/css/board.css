@@ -300,20 +300,19 @@
   border-radius: 8px;
 }
 
-/* The zero-height anchor sits between the header row and the first
-   content row. The dialog module measures the header
-   (anchor.offsetTop) and writes the offset as an inline `top` when a
-   layout engine is available; without one (the test shim) the fallback
-   docks the popover to the dialog body, where it always reads
-   correctly regardless of whether the header wraps. */
-.board-edit-anchor {
-  height: 0;
+/* The dialog footer: the action cluster (Ask agent… / Edit / Stop /
+   Close) sits at the dialog's bottom-right corner on its own row, so a
+   long title can never push or wrap the buttons. The popovers
+   (.board-action-menu, the inline edit form) float upward from it. */
+.board-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
   flex: none;
-  pointer-events: none;
 }
 
 /* The inline edit forms (feature and goal dialogs): floating popover
-   panels anchored under the dialog's header row, the same technique as
+   panels anchored above the footer's Edit button, the same technique as
    the ask-agent menu (.board-action-menu) — position: absolute against
    the relatively-positioned .board-dialog so opening Edit never
    reflows the dialog content. The `hidden` attribute stays the
@@ -321,9 +320,10 @@
    flex below. */
 .board-edit-form {
   position: absolute;
-  /* Fallback anchor: just below the dialog body's top edge (safe even
-     when the header wraps). The measured inline `top` overrides it. */
-  top: 3.5rem;
+  /* Fallback anchor: above the footer row (the dialog's bottom edge
+     minus the footer's height). The measured inline `bottom` overrides
+     it in environments with a layout engine. */
+  bottom: 3.5rem;
   left: 0.75rem;
   z-index: 10;
   width: 360px;
@@ -358,22 +358,23 @@
   font-size: 0.8rem;
 }
 
-/* The ask-agent action menu: a compact popover anchored directly under
-   the "Ask agent…" trigger button. The panel is appended to the dialog
-   (.board-dialog, position: relative) and floats over the dialog
-   content: the module sets left/top from the trigger button's
-   measured rect, with a CSS fallback just below the dialog for
-   environments without geometry (the test shim). */
+/* The ask-agent action menu: a compact popover anchored above the
+   "Ask agent…" trigger button in the dialog's footer cluster. The
+   panel is appended to the dialog (.board-dialog, position: relative)
+   and floats over the dialog content: the module sets the offsets
+   from the trigger button's measured rect (its bottom edge lands 4px
+   above the button), with a CSS fallback above the dialog's bottom
+   edge for environments without geometry (the test shim). */
 .board-action-menu {
   position: absolute;
-  top: calc(100% + 4px);
+  bottom: 0;
   left: 0;
   z-index: 10;
   width: 300px;
   max-width: calc(100% - 16px);
   /* Edge case: a tall panel (e.g. the ask-question row) can outgrow
-     the space below the trigger; instead of flipping above the button,
-     the panel is bottom-capped and scrolls its own overflow. */
+     the space above the trigger; the panel is height-capped and
+     scrolls its own overflow rather than overflowing the viewport. */
   max-height: 60vh;
   overflow-y: auto;
   display: flex;

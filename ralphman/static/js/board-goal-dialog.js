@@ -631,6 +631,9 @@ function createGoalDialogModule(deps) {
       state.goalDetailComments = [];
       state.goalDetailLoaded = false;
       el.goalDialogTitle.textContent = "Goal";
+      // The Edit button's label belongs to the editing state: reset
+      // it with the flag so a reopened dialog never shows "Cancel".
+      el.btnGoalEdit.textContent = "Edit";
       clear(el.goalDetailTitle);
       clear(el.goalDetailDescription);
       clear(el.goalDetailBody);
@@ -641,7 +644,6 @@ function createGoalDialogModule(deps) {
       // The Edit button is hidden again until a backlog card
       // is opened (renderGoalEditButton owns its visibility/label).
       setHidden(el.btnGoalEdit, true);
-      el.btnGoalEdit.textContent = "Edit";
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;
@@ -716,11 +718,12 @@ function createGoalDialogModule(deps) {
     const editable = card.column === "backlog";
     const open = state.editingGoal && editable;
     setHidden(el.goalEditForm, !open);
-    // The form is a floating popover: seat it under the header while
-    // it is open (the helper falls back to the CSS anchor when no
-    // layout engine is available).
+    // The form is a floating popover: seat it above the footer cluster
+    // while it is open (the helper falls back to the CSS anchor when
+    // no layout engine is available).
     if (open) {
-      anchorEditFormToHeader(editAnchor(), el.goalEditForm);
+      anchorEditFormToFooter(el.goalDialog, el.btnGoalEdit,
+        el.goalEditForm);
     }
     el.goalEditTitle.value = card.title || "";
     el.goalEditDescription.value = card.description || "";
@@ -730,13 +733,6 @@ function createGoalDialogModule(deps) {
     const goal = card.goal || {};
     el.goalEditGoal.value = goal.body || "";
     renderGoalEditButton(card);
-  }
-
-  // The zero-height anchor node after the goal dialog's header.
-  function editAnchor() {
-    if (!el.goalDialog) return null;
-    const anchors = el.goalDialog.querySelectorAll(".board-edit-anchor");
-    return (anchors && anchors.length) ? anchors[0] : null;
   }
 
   // The Edit button: visible only for backlog cards (the

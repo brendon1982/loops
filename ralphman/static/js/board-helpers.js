@@ -152,21 +152,32 @@ function setMessage(text, severity) {
   domSetMessage(byId("board-message"), text, severity);
 }
 
-// anchorEditFormToHeader(anchor, form) — seat the inline edit form's
-// floating popover just under the dialog header. The anchor is the
-// zero-height .board-edit-anchor node placed right after the header
-// row; when a layout engine is available its offsetTop is the header's
-// bottom edge relative to the positioned dialog, and the form gets
-// that offset as an inline `top` (the CSS fallback docks the popover
-// to the dialog body for environments without geometry — the test
-// shim, detached nodes). Geometry is purely presentational: a failed
-// measurement leaves the CSS fallback in place and is reported via
-// logClientError.
-function anchorEditFormToHeader(anchor, form) {
-  if (!anchor || !form) return;
+// anchorEditFormToFooter(dialog, button, form) — seat the inline edit
+// form's floating popover above the dialog's footer cluster, floating
+// upward from the Edit button so the form visually belongs to that
+// button rather than to the dialog header. Anchoring strategy: the
+// button's measured position decides the vertical offset — the form's
+// bottom edge lands 4px above the button's top edge (expressed as an
+// inline `bottom` relative to the positioned dialog, so it is immune
+// to dialog scrolls). The dialog is resolved from its backdrop overlay
+// (the inner .board-dialog is the form's positioned ancestor, matching
+// the ask-agent menu). Geometry is purely presentational: when no
+// layout engine is available (the test shim, detached nodes) or a
+// measurement fails, the CSS fallback (a `bottom` offset clearing the
+// footer row) keeps the form above the cluster, and a failed
+// measurement is reported via logClientError.
+function anchorEditFormToFooter(dialog, button, form) {
+  if (!dialog || !button || !form) return;
   try {
-    if (!anchor.offsetTop) return;
-    if (form.style) form.style.top = anchor.offsetTop + "px";
+    if (!dialog.getBoundingClientRect || !button.getBoundingClientRect) {
+      return;
+    }
+    const hostRect = dialog.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    if (!hostRect || !buttonRect) return;
+    if (form.style) {
+      form.style.bottom = (hostRect.bottom - buttonRect.top + 4) + "px";
+    }
   } catch (err) {
     if (typeof logClientError === "function") {
       logClientError("board edit form anchor", err);

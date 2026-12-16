@@ -176,6 +176,39 @@ it("saving an empty feature title shows a client-side error", async () => {
     .toContain("title must not be empty");
 });
 
+it("clicking Edit on a feature flips the label to Cancel and back", async () => {
+  setup();
+  await board.refresh();
+  await board.openFeature("f1");
+  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Edit");
+  dom.getElementById("btn-feature-edit").click();
+  expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+  // While editing, the button reads "Cancel" (mirrors the goal dialog).
+  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Cancel");
+  // Cancel closes the form and restores the label.
+  dom.getElementById("btn-feature-edit").click();
+  expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
+  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Edit");
+});
+
+it("clicking Edit seats the feature edit form upward from the Edit button", async () => {
+  setup();
+  await board.refresh();
+  await board.openFeature("f1");
+  // The shim DOM has no layout engine; fake measured rects so the
+  // anchoring helper computes its inline bottom offset.
+  dom.getElementById("feature-dialog").getBoundingClientRect =
+    () => ({ left: 100, top: 20, right: 720, bottom: 700 });
+  dom.getElementById("btn-feature-edit").getBoundingClientRect =
+    () => ({ left: 400, top: 660, right: 450, bottom: 688 });
+  dom.getElementById("btn-feature-edit").click();
+  expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+  // Floating upward: the form's bottom edge sits 4px above the button's
+  // top edge, expressed relative to the dialog (host bottom 700 -
+  // button top 660 + 4).
+  expect(dom.getElementById("feature-edit-form").style.bottom).toBe("44px");
+});
+
 it("the feature dialog's pipeline tab lists runs and proposals", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -286,6 +319,25 @@ it("the feature dialog's Stop button shows while the loop is in flight", async (
   dom.getElementById("btn-feature-stop").click();
   await flush();
   expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
+});
+
+it("the feature dialog's action cluster sits in the footer, not the header", async () => {
+  setup();
+  const footer = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
+  expect(footer).toBeTruthy();
+  const cluster = dom.getElementById("feature-dialog-cluster");
+  expect(cluster).toBeTruthy();
+  // The cluster is a direct child of the footer row: the footer holds
+  // nothing but the cluster, right-aligned by CSS.
+  expect(cluster.parentNode).toBe(footer);
+  // The header keeps only the title: no buttons or clusters there.
+  const header = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("panel-header"));
+  expect(header).toBeTruthy();
+  expect(Array.from(header.children).some((c) => c.hasClass("btn-cluster")))
+    .toBe(false);
+  expect(header.querySelectorAll("button")).toHaveLength(0);
 });
 
 it("closing the feature dialog hides it", async () => {

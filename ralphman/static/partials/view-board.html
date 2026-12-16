@@ -45,17 +45,7 @@
                aria-labelledby="feature-dialog-title">
             <div class="panel-header">
               <h2 id="feature-dialog-title">Feature</h2>
-              <div class="btn-cluster board-dialog-cluster" id="feature-dialog-cluster">
-                <button id="btn-feature-ask-agent">Ask agent…</button>
-                <button id="btn-feature-edit">Edit</button>
-                <button id="btn-feature-stop" class="danger" hidden>Stop</button>
-                <button id="btn-feature-close" class="danger">Close</button>
-              </div>
             </div>
-            <!-- Zero-height anchor: the dialog measures the header's
-                 bottom edge (this node's offset) to seat the edit
-                 popover just under it. -->
-            <div class="board-edit-anchor" aria-hidden="true"></div>
             <div id="feature-edit-form" class="board-edit-form" hidden>
               <input id="feature-edit-title" type="text" placeholder="Title">
               <textarea id="feature-edit-description" rows="4" placeholder="Description"></textarea>
@@ -70,6 +60,17 @@
             <div id="feature-goals" class="board-dialog-section"></div>
             <div id="feature-pipeline" class="board-dialog-section" hidden></div>
             <div id="feature-history" class="board-dialog-section" hidden></div>
+            <!-- Footer: the action cluster sits at the dialog's
+                 bottom-right corner; the popovers (.board-action-menu,
+                 the edit form) float upward from it. -->
+            <div class="board-dialog-footer">
+              <div class="btn-cluster board-dialog-cluster" id="feature-dialog-cluster">
+                <button id="btn-feature-ask-agent">Ask agent…</button>
+                <button id="btn-feature-edit">Edit</button>
+                <button id="btn-feature-stop" class="danger" hidden>Stop</button>
+                <button id="btn-feature-close" class="danger">Close</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -82,17 +83,7 @@
                aria-labelledby="goal-dialog-title">
             <div class="panel-header">
               <h2 id="goal-dialog-title">Goal</h2>
-              <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
-                <button id="btn-goal-ask-agent">Ask agent…</button>
-                <button id="btn-goal-edit">Edit</button>
-                <button id="btn-goal-stop" class="danger" hidden>Stop</button>
-                <button id="btn-goal-close" class="danger">Close</button>
-              </div>
             </div>
-            <!-- Zero-height anchor: the dialog measures the header's
-                 bottom edge (this node's offset) to seat the edit
-                 popover just under it. -->
-            <div class="board-edit-anchor" aria-hidden="true"></div>
             <div id="goal-edit-form" class="board-edit-form" hidden>
               <input id="goal-edit-title" type="text" placeholder="Title">
               <input id="goal-edit-description" type="text" placeholder="Description">
@@ -119,6 +110,17 @@
             </div>
             <div id="goal-history" class="board-history" hidden></div>
             <p id="goal-thinking" class="board-thinking" hidden>Thinking...</p>
+            <!-- Footer: the action cluster sits at the dialog's
+                 bottom-right corner; the popovers (.board-action-menu,
+                 the edit form) float upward from it. -->
+            <div class="board-dialog-footer">
+              <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
+                <button id="btn-goal-ask-agent">Ask agent…</button>
+                <button id="btn-goal-edit">Edit</button>
+                <button id="btn-goal-stop" class="danger" hidden>Stop</button>
+                <button id="btn-goal-close" class="danger">Close</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>

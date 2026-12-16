@@ -67,6 +67,43 @@ it("opening a backlog goal shows the read-only view, not the edit form", async (
     .toContain("Do the thing.");
 });
 
+it("the goal dialog's action cluster sits in the footer, not the header", async () => {
+  setup();
+  const footer = dom.getElementById("goal-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
+  expect(footer).toBeTruthy();
+  const cluster = dom.getElementById("goal-dialog-cluster");
+  expect(cluster).toBeTruthy();
+  // The cluster is a direct child of the footer row: the footer holds
+  // nothing but the cluster, right-aligned by CSS.
+  expect(cluster.parentNode).toBe(footer);
+  // The header keeps only the title: no buttons or clusters there.
+  const header = dom.getElementById("goal-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("panel-header"));
+  expect(header).toBeTruthy();
+  expect(Array.from(header.children).some((c) => c.hasClass("btn-cluster")))
+    .toBe(false);
+  expect(header.querySelectorAll("button")).toHaveLength(0);
+});
+
+it("clicking Edit seats the goal edit form upward from the Edit button", async () => {
+  setup();
+  await board.refresh();
+  await board.openGoal("g1");
+  // The shim DOM has no layout engine; fake measured rects so the
+  // anchoring helper computes its inline bottom offset.
+  dom.getElementById("goal-dialog").getBoundingClientRect =
+    () => ({ left: 100, top: 20, right: 720, bottom: 700 });
+  dom.getElementById("btn-goal-edit").getBoundingClientRect =
+    () => ({ left: 400, top: 660, right: 450, bottom: 688 });
+  dom.getElementById("btn-goal-edit").click();
+  expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
+  // Floating upward: the form's bottom edge sits 4px above the button's
+  // top edge, expressed relative to the dialog (host bottom 700 -
+  // button top 660 + 4).
+  expect(dom.getElementById("goal-edit-form").style.bottom).toBe("44px");
+});
+
 it("clicking Edit on a backlog goal shows the populated form; Cancel hides it", async () => {
   setup();
   await board.refresh();

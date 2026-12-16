@@ -70,6 +70,9 @@ function createFeatureDialogModule(deps) {
   function close() {
     shared.setSelectedFeature(null);
     state.editingFeature = false;
+    // The Edit button's label belongs to the editing state: reset it
+    // with the flag so a reopened dialog never shows a stale "Cancel".
+    renderEditButton();
     pipeline.reset();
     // The ask-agent menu belongs to the dialog's lifecycle: whenever
     // the dialog hides (Close button, backdrop click, selection lost),
@@ -91,6 +94,7 @@ function createFeatureDialogModule(deps) {
       && system.running
       && system.currentFeatureId === feature.id;
     setHidden(el.btnFeatureStop, !inFlight);
+    renderEditButton();
     renderDescription(feature);
     renderEditForm(feature);
     renderGoals(feature);
@@ -112,23 +116,25 @@ function createFeatureDialogModule(deps) {
     setHidden(el.featureDescription, false);
   }
 
-  function renderEditForm(feature) {
-    setHidden(el.featureEditForm, !state.editingFeature);
-    // The form is a floating popover: seat it under the header while
-    // it is open (the helper falls back to the CSS anchor when no
-    // layout engine is available).
-    if (state.editingFeature) {
-      anchorEditFormToHeader(editAnchor(), el.featureEditForm);
-    }
-    el.featureEditTitle.value = feature.title || "";
-    el.featureEditDescription.value = feature.description || "";
+  // The Edit button flips its label while the form is open ("Cancel"),
+  // mirroring the goal dialog's Edit/Cancel toggle, so the toggle is
+  // self-explanatory from the footer cluster.
+  function renderEditButton() {
+    el.btnFeatureEdit.textContent = state.editingFeature ? "Cancel" : "Edit";
   }
 
-  // The zero-height anchor node after the feature dialog's header.
-  function editAnchor() {
-    if (!el.featureDialog) return null;
-    const anchors = el.featureDialog.querySelectorAll(".board-edit-anchor");
-    return (anchors && anchors.length) ? anchors[0] : null;
+  function renderEditForm(feature) {
+    setHidden(el.featureEditForm, !state.editingFeature);
+    // The form is a floating popover: seat it above the footer cluster
+    // while it is open (the helper falls back to the CSS anchor when
+    // no layout engine is available).
+    if (state.editingFeature) {
+      anchorEditFormToFooter(el.featureDialog, el.btnFeatureEdit,
+        el.featureEditForm);
+    }
+    renderEditButton();
+    el.featureEditTitle.value = feature.title || "";
+    el.featureEditDescription.value = feature.description || "";
   }
 
   function toggleEdit() {
