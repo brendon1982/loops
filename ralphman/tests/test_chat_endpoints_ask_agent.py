@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Importing the helper first sets up sys.path for the ralphman modules.
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: E402
+from chat_endpoints_helpers import (  # noqa: E402
+    ChatEndpointsTest, _request, stop_and_settle)
 import ask_agent_templates  # noqa: E402
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
@@ -34,6 +35,7 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
         """Swap in a turn that blocks until cancelled by the stop route."""
         def slow_turn(*, store, chat_id, user_text, should_cancel=None,
                       **kwargs):
+            import threading
             store.add_message(chat_id, "user", user_text)
             while should_cancel is None or not should_cancel():
                 time.sleep(0.02)
@@ -154,8 +156,18 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
             goal["title"], goal["id"])
         self.assertEqual(queued[0]["text"], expected)
         # Finish the turn so the shared teardown sees a settled state.
-        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
-        self.assertTrue(self._wait_turn(chat_id))
+        # Stopping once is not enough: the queue dispatches after EVERY
+        # terminal state (deliberate design - the user queued the
+        # message), so a second turn starts from the drained batch, and
+        # dispatch clears the chat's stop flag at dispatch time - the
+        # second turn's cancel check reads only its own cancel flag,
+        # so only a later stop can cancel it. Stop-and-check until the
+        # chat is fully settled (no turn running, empty queue, no
+        # dispatcher in flight); the loop converges whichever
+        # interleaving happens (see ``stop_and_settle`` in
+        # chat_endpoints_helpers.py).
+        ok = stop_and_settle(self.base, chat_id)
+        self.assertTrue(ok)
 
     # -- the options map + question text -----------------------------------------
 

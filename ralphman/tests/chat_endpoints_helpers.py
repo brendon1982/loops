@@ -12,6 +12,7 @@ an ephemeral port; the chat turn is faked by replacing
 """
 
 import json
+import logging
 import os
 import shutil
 import sys
@@ -32,7 +33,7 @@ import events_log  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import server  # noqa: E402,F401
 import chat_engine  # noqa: E402,F401
-from chats import ChatStore  # noqa: E402,F401
+from chats import ChatNotFoundError, ChatStore  # noqa: E402,F401
 
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
@@ -64,6 +65,94 @@ def _request(url, method="GET", body=None):
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+def wait_chat_settled(chat_id, timeout=5.0):
+    """Poll until the chat's turn activity is FULLY settled; True on settle.
+
+    The settle condition (see ``ChatEndpointsTest._wait_turn`` for why
+    every leg matters): no turn running for the chat, the chat's queue
+    empty, and no queue-dispatcher thread in flight. Anchored to the
+    first live turn observed so the wait never reports "settled" while
+    a later turn (a queued dispatch, say) is genuinely in flight.
+    """
+    import queue_dispatch
+    manager = chat_api.turn_manager_module.manager
+    store = paths.get_chat_store()
+    deadline = time.time() + timeout
+    settled = False
+    while True:
+        turn = manager.get_turn(chat_id)
+        anchored_alive = (turn is not None
+                          and turn.thread is not None
+                          and turn.thread.is_alive())
+        dispatchers_alive = any(
+            t.name.startswith("ralphman-queue-dispatch-%s" % chat_id)
+            and t.is_alive() for t in threading.enumerate())
+        with queue_dispatch._dispatch_lock:
+            try:
+                queue_empty = not store.list_queued(chat_id)
+            except ChatNotFoundError:
+                # The chat was deleted mid-wait: no queue can exist,
+                # nothing is pending. A deliberate semantic, not a
+                # swallowed failure - but log it anyway so the
+                # deletion-during-wait path stays diagnosable.
+                logging.getLogger("ralphman.tests.chat-endpoints").debug(
+                    "chat %s vanished while waiting for settle",
+                    chat_id, exc_info=True)
+                queue_empty = True
+            # Re-check liveness inside the lock: a drain that began
+            # before we took it may have spawned its turn by now.
+            settled = (queue_empty and not dispatchers_alive
+                       and not manager.is_running(chat_id)
+                       and not anchored_alive)
+        if settled:
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.02)
+
+
+def stop_and_settle(base, chat_id, timeout=5.0):
+    """POST ``/stop`` repeatedly until the chat is FULLY settled.
+
+    One stop is not enough once a busy send has armed the queue
+    dispatcher: the dispatcher drains the queue after EVERY terminal
+    state and ``clear_stop``s the chat's stop flag at dispatch time,
+    so a message enqueued during the first turn turns into a second
+    turn no stop has cancelled yet. And the second turn's cancel
+    check only reads the turn's own cancel flag (not the durable
+    stop flag), so the ONLY thing that can cancel it is a ``/stop``
+    landing while it runs. This loop therefore interleaves short
+    stops with short settle checks instead of one long wait:
+
+    * a stop landing while a turn runs cancels it (repeat stops on a
+      running turn are harmless no-ops);
+    * a stop landing in the dispatch window (turn ended, dispatched
+      turn not spawned yet) gets a 409 - ignored here: the next cycle
+      catches the dispatched turn once it exists;
+    * once the last turn is cancelled the dispatcher finds an empty
+      queue, does not re-arm, and the chat settles.
+
+    Every cycle is a single non-blocking settle check plus a short
+    sleep, so the loop converges in a handful of cycles however the
+    interleaving falls - and never burns the deadline waiting for a
+    turn that only a future stop can cancel. Returns True when the
+    chat ends settled, False when the deadline passes.
+    """
+    deadline = time.time() + timeout
+    while True:
+        _request(base + "/api/chats/%s/stop" % chat_id, "POST", {})
+        # A zero-timeout settle check: True only when nothing runs,
+        # the queue is empty, and no dispatcher is in flight - a
+        # settle that survives the dispatched-turn window.
+        if wait_chat_settled(chat_id, timeout=0):
+            return True
+        if time.time() >= deadline:
+            # Deadline: one last check in case the final cancellation
+            # landed between the sleep and now.
+            return wait_chat_settled(chat_id, timeout=0)
+        time.sleep(0.02)
 
 
 class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
@@ -168,10 +257,26 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         chat_api.chat_engine.run_chat_turn = fake_turn
 
     def _wait_turn(self, chat_id, timeout=5.0):
-        """Wait until no turn is running for ``chat_id``. True if it ended."""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if not chat_api.turn_manager_module.manager.is_running(chat_id):
-                return True
-            time.sleep(0.02)
-        return False
+        """Wait until the chat's turn activity is FULLY settled.
+
+        Thin wrapper over :func:`wait_chat_settled`. True when no turn
+        is running and nothing is pending: the chat's queue is empty
+        and the queue-dispatcher thread that drains it after a turn
+        ends (``queue_dispatch._wait_and_dispatch``) is gone. Anchored
+        to the first live turn observed for the chat so the wait never
+        reports "settled" while a later turn (a queued dispatch, say)
+        is genuinely in flight — nor while the dispatcher could still
+        drain the queue into one. A test that starts no turn at all
+        keeps the original semantics (returns True when nothing runs
+        and the queue is empty).
+
+        Why the settle condition matters: returning True the moment
+        ``is_running`` flips False races the queue dispatcher — a
+        message enqueued during the turn drains into a NEW turn a few
+        milliseconds after the old one's worker exits. A caller could
+        observe True, proceed to teardown, and close the store under
+        the dispatched turn ("Chat store is closed" on the worker), or
+        the window could stretch past the deadline while a legitimate
+        turn ran. See :func:`wait_chat_settled` for the full rationale.
+        """
+        return wait_chat_settled(chat_id, timeout=timeout)

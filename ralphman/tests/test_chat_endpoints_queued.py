@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Importing the helper first sets up sys.path for the ralphman modules.
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: E402
+from chat_endpoints_helpers import (  # noqa: E402
+    ChatEndpointsTest, _request, stop_and_settle)
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
 import paths  # noqa: E402
@@ -61,8 +62,11 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         self.assertEqual([q["text"] for q in body["queued"]], ["second"])
         self.assertEqual([m["content"] for m in body["messages"]], ["first"])
         # Finish the turn so the shared teardown sees a settled state.
-        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
-        self.assertTrue(self._wait_turn(chat_id))
+        # One stop is not enough once a busy send armed the queue
+        # dispatcher: the drained "second" dispatches as a second
+        # turn, so stop until the chat is fully settled (see
+        # ``stop_and_settle`` in chat_endpoints_helpers.py).
+        self.assertTrue(stop_and_settle(self.base, chat_id))
 
     def test_send_while_busy_with_attachments_enqueues_with_attachments(self):
         # A busy send carrying attachments enqueues like a plain busy
@@ -89,8 +93,10 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         # getChat's ``queued`` field carries the same metadata.
         status, body = _request(self.base + "/api/chats/" + chat_id)
         self.assertEqual(body["queued"][0]["attachments"], attachments)
-        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
-        self.assertTrue(self._wait_turn(chat_id))
+        # The queued dispatch turns into a second turn after the stop
+        # cancels the first: settle fully (see ``stop_and_settle`` in
+        # chat_endpoints_helpers.py).
+        self.assertTrue(stop_and_settle(self.base, chat_id))
 
     def test_delete_queued_item_with_attachments(self):
         # A queued item that carries attachments deletes through the
@@ -124,8 +130,10 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 202)
         self.assertTrue(
             chat_api.turn_manager_module.manager.is_stop_set(chat_id))
-        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
-        self.assertTrue(self._wait_turn(chat_id))
+        # Settle fully: dispatch clears the flag and spawns the
+        # queued "second" as a second turn the first stop never saw
+        # (see ``stop_and_settle`` in chat_endpoints_helpers.py).
+        self.assertTrue(stop_and_settle(self.base, chat_id))
 
     def test_send_while_idle_starts_normal_turn(self):
         self._fake_turn("pong")
@@ -216,8 +224,10 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         self.assertNotIn("one too many",
                          [q["text"] for q in store.list_queued(chat_id)])
         # Finish the turn so the shared teardown sees a settled state.
-        _request(self.base + "/api/chats/%s/stop" % chat_id, "POST", {})
-        self.assertTrue(self._wait_turn(chat_id))
+        # The queue is at cap and dispatches as one batch turn after
+        # the stop cancels the first: settle fully (see
+        # ``stop_and_settle`` in chat_endpoints_helpers.py).
+        self.assertTrue(stop_and_settle(self.base, chat_id))
 
     def test_get_chat_payload_carries_queued(self):
         chat_id = self._create_chat()

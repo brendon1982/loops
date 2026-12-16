@@ -13,6 +13,7 @@ Run with:  python -m unittest ralphman.tests.test_chat_endpoints_messages -v
 import base64
 import os
 import sys
+import threading
 import time
 import unittest
 
@@ -20,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Importing the helper first sets up sys.path for the ralphman modules.
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
+from chat_endpoints_helpers import (  # noqa: F401
+    ChatEndpointsTest, _request, stop_and_settle)
 import chat_api  # noqa: E402,F401
 import chat_engine  # noqa: E402,F401
 
@@ -224,13 +226,34 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         status, body = _request(self.base + "/api/chats/" + chat_id)
         self.assertEqual([q["text"] for q in body["queued"]], ["again"])
         self.assertNotIn("again", [m["content"] for m in body["messages"]])
-        # Stop the turn, then it must finish as cancelled.
+        # Stop the turn, then it must finish as cancelled. One stop
+        # is not enough: the queued "again" dispatches as a second
+        # turn after the first one's stop-cancel, and the manager's
+        # single-slot record replaces the cancelled turn with the
+        # dispatched one. So capture EVERY turn's terminal state
+        # through completion callbacks (fire on the worker threads,
+        # one-shot each; registered directly, no dispatcher arming):
+        # the first turn is the stop-cancelled one, the dispatched
+        # second turn is cancelled by the settle loop's next stop -
+        # so every observed state must be "cancelled" (see
+        # ``stop_and_settle`` in chat_endpoints_helpers.py).
+        states = []
+        states_lock = threading.Lock()
+
+        def capture_state(chat_id_, turn_):
+            with states_lock:
+                states.append(turn_.state)
+
+        turn_manager = chat_api.turn_manager_module.manager
+        turn_manager.on_complete(chat_id, capture_state)
         status, body = _request(self.base + "/api/chats/%s/stop" % chat_id,
                                 "POST", {})
         self.assertEqual(status, 200)
-        self.assertTrue(self._wait_turn(chat_id))
-        turn = chat_api.turn_manager_module.manager.get_turn(chat_id)
-        self.assertEqual(turn.state, "cancelled")
+        self.assertTrue(stop_and_settle(self.base, chat_id))
+        with states_lock:
+            observed = list(states)
+        self.assertTrue(observed)
+        self.assertEqual(observed, ["cancelled"] * len(observed))
 
     def test_stop_without_running_turn_is_409(self):
         _, created = _request(self.base + "/api/chats", "POST",
