@@ -13,7 +13,10 @@ Module layout
 * :mod:`ralphman.browser.tools` — the eight tool signatures and their
   contracts (implementations land with the session work);
 * :mod:`ralphman.browser.pool` — a bounded pool of warm headless
-  Chromium processes with idle reaping.
+  Chromium processes with idle reaping;
+* :mod:`ralphman.browser.session` — the session/lease manager: chat-owned
+  leases with a sliding TTL, fresh per-lease contexts, and a clock-driven
+  reaper.
 
 Every tool returns a :class:`~ralphman.browser.types.ToolResult` that
 always carries the ``lease_id`` and ``ttl_remaining_seconds`` so the
@@ -29,6 +32,11 @@ from ralphman.browser.pool import (
     DEFAULT_MAX_SIZE,
     BrowserPool,
     PoolExhausted,
+)
+from ralphman.browser.session import (
+    LeaseExpiredError,
+    LeaseOwnershipError,
+    SessionManager,
 )
 from ralphman.browser.tools import (
     browser_click,
@@ -63,6 +71,10 @@ __all__ = [
     "DEFAULT_MAX_SIZE",
     "DEFAULT_IDLE_TTL_SECONDS",
     "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
+    # session manager
+    "SessionManager",
+    "LeaseExpiredError",
+    "LeaseOwnershipError",
     # tools
     "browser_navigate",
     "browser_click",
