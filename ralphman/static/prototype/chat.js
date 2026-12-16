@@ -9,7 +9,9 @@
    are all in-memory mock data. Feature coverage otherwise matches the
    live view: Markdown rendering (marked + DOMPurify via the shared
    markdown.js), collapsible tool-call bubbles (daisyUI collapse), a
-   simulated stream with a Stop button, attachment tray + lightbox +
+   simulated turn (generating indicator, then the full reply at once —
+   the live system does not stream tokens either) with a Stop button,
+   per-message token annotations, attachment tray + lightbox +
    drop overlay, a queued-messages strip, a dismissible watch-pending
    banner and status line, header actions with a modal confirm, and
    composer UX (Enter-to-send, auto-scroll, send disabled while
@@ -53,14 +55,14 @@
   // bubbles) lives in its own mock chat.
   function showcaseConversation() {
     return [
-      { role: 'user', text: 'Hi Ralph — what can you do?' },
-      { role: 'assistant', text: 'I run your coding loops, track goals, and keep the board up to date. I can render **Markdown**, like this:\n\n- `inline code`\n- **bold** and *italics*\n\nAsk me about a goal and I will start working on it.' },
-      { role: 'user', text: 'Nice. Show me a short status update.' },
+      { role: 'user', text: 'Hi Ralph — what can you do?', tokens: { in: 240, out: 0 } },
+      { role: 'assistant', text: 'I run your coding loops, track goals, and keep the board up to date. I can render **Markdown**, like this:\n\n- `inline code`\n- **bold** and *italics*\n\nAsk me about a goal and I will start working on it.', tokens: { in: 380, out: 420 } },
+      { role: 'user', text: 'Nice. Show me a short status update.', tokens: { in: 210, out: 0 } },
       { role: 'assistant', text: 'Looking that up now.\n\n[[TOOL]]\n\nDone — both lookups came back clean.\n\n[[TOOL]]', tools: [
         { summary: '\ud83d\udd27 run_command \u2014 pytest tests/ -x', detail: 'tool_call: run_command\n{\n  "command": "pytest tests/ -x"\n}' },
         { summary: '\ud83d\udd27 read_file \u2014 docs/board-flow.md', detail: 'tool_call: read_file\n{\n  "path": "docs/board-flow.md"\n}' }
-      ] },
-      { role: 'assistant', text: 'All goals green: the shell and this mock chat view are the current milestones, and the test suite is passing.' }
+      ], tokens: { in: 640, out: 310 } },
+      { role: 'assistant', text: 'All goals green: the shell and this mock chat view are the current milestones, and the test suite is passing.', tokens: { in: 720, out: 180 } }
     ];
   }
 
@@ -80,22 +82,22 @@
           { id: 'q2', text: 'And schedule a review for Friday.', attachments: 0 }
         ], watchPending: false,
         messages: [
-          { role: 'user', text: 'The event bus feels bloated — where would you start?' },
-          { role: 'assistant', text: 'I scanned the publishers:\n\n[[TOOL]]\n\nThe hotspots are `events_log` (9 callers) and `board` (6). I would extract a small **Publisher** facade first; subscribers are already uniform.' },
-          { role: 'user', text: 'Good. Open a goal for the facade?' },
-          { role: 'assistant', text: 'Noted — a mock goal draft would land on the board here. In this prototype nothing is really created.' }
+          { role: 'user', text: 'The event bus feels bloated — where would you start?', tokens: { in: 280, out: 0 } },
+          { role: 'assistant', text: 'I scanned the publishers:\n\n[[TOOL]]\n\nThe hotspots are `events_log` (9 callers) and `board` (6). I would extract a small **Publisher** facade first; subscribers are already uniform.', tokens: { in: 540, out: 350 } },
+          { role: 'user', text: 'Good. Open a goal for the facade?', tokens: { in: 190, out: 0 } },
+          { role: 'assistant', text: 'Noted — a mock goal draft would land on the board here. In this prototype nothing is really created.', tokens: { in: 610, out: 160 } }
         ] },
       { id: 'c3', title: 'Weekend trip photos', updated: '3 days ago',
         context: 4200, queued: [], watchPending: true,
         messages: [
-          { role: 'user', text: 'Can you watch the weather and remind me if it clears up?' },
-          { role: 'assistant', text: 'Sure — I parked a watch on this chat. [[TOOL]]\n\nThe chat is paused until the watched condition fires, like the live view does with a dangling watch call.' }
+          { role: 'user', text: 'Can you watch the weather and remind me if it clears up?', tokens: { in: 220, out: 0 } },
+          { role: 'assistant', text: 'Sure — I parked a watch on this chat. [[TOOL]]\n\nThe chat is paused until the watched condition fires, like the live view does with a dangling watch call.', tokens: { in: 480, out: 290 } }
         ] },
       { id: 'c4', title: 'Board hygiene sweep', updated: 'Last week',
         context: 7100, queued: [], watchPending: false,
         messages: [
-          { role: 'user', text: 'Sweep the board for stale cards.' },
-          { role: 'assistant', text: 'Looking around.\n\n[[TOOL]]\n\nNothing stale found — the three "In progress" cards all moved this week.' }
+          { role: 'user', text: 'Sweep the board for stale cards.', tokens: { in: 180, out: 0 } },
+          { role: 'assistant', text: 'Looking around.\n\n[[TOOL]]\n\nNothing stale found — the three "In progress" cards all moved this week.', tokens: { in: 560, out: 240 } }
         ] }
     ];
   }
@@ -108,25 +110,29 @@
   function imageConversation() {
     return [
       { role: 'user', text: 'Looking at your screenshot from yesterday — can you check why this panel overflows?',
-        attachments: [{ name: 'screenshot.png', src: SAMPLE_IMG_A }] },
-      { role: 'assistant', text: 'Looking at your screenshot: the panel content is wider than its container, so the table forces an overflow instead of wrapping. Two fixes I would try — `min-w-0` on the flex child, and `overflow-x-auto` on the table wrapper.' },
+        attachments: [{ name: 'screenshot.png', src: SAMPLE_IMG_A }], tokens: { in: 300, out: 0 } },
+      { role: 'assistant', text: 'Looking at your screenshot: the panel content is wider than its container, so the table forces an overflow instead of wrapping. Two fixes I would try — `min-w-0` on the flex child, and `overflow-x-auto` on the table wrapper.', tokens: { in: 460, out: 380 } },
       { role: 'user', text: 'And here is the same screen on a narrow window, plus the CSS panel for context:',
         attachments: [
           { name: 'narrow-window.png', src: SAMPLE_IMG_B },
           { name: 'css-panel.png', src: SAMPLE_IMG_A }
-        ] },
-      { role: 'assistant', text: 'Both screenshots confirm it: at narrow widths the overflow gets worse. The fix above handles both — no changes needed to the markup.' }
+        ], tokens: { in: 260, out: 0 } },
+      { role: 'assistant', text: 'Both screenshots confirm it: at narrow widths the overflow gets worse. The fix above handles both — no changes needed to the markup.', tokens: { in: 520, out: 220 } }
     ];
   }
 
-  var STREAM_REPLY = 'Sure \u2014 here is a *simulated* streaming reply. ' +
-    'Words arrive a few at a time, the **Stop** button halts the ' +
-    'stream mid-reply, and the whole thing is mocked: no API calls, ' +
-    'no SSE. Markdown like `inline code` and lists:\n\n' +
+  // The simulated turn appends ONE complete reply after a short wait —
+  // the live system does not stream tokens either (chat-stream.js adds
+  // the message when the turn completes). Stop cancels the pending
+  // turn, so nothing lands in the thread.
+  var STREAM_REPLY = 'Sure \u2014 here is a *simulated* reply. ' +
+    'The whole turn is mocked: no API calls, no SSE, and like the ' +
+    'live system the full message arrives at once instead of ' +
+    'streaming. Markdown like `inline code` and lists:\n\n' +
     '1. first point\n2. second point\n\n' +
-    'Stop me any time and the partial reply stays in the thread, ' +
-    'just like the live view keeps what arrived before cancellation.';
-  var STREAM_CHUNKS = STREAM_REPLY.match(/[\s\S]{1,14}/g) || [STREAM_REPLY];
+    'Hit **Stop** while Ralph is generating and the turn is ' +
+    'cancelled before it lands, just like the live turn_cancelled ' +
+    'semantics.';
 
   // -- state -----------------------------------------------------------------
 
@@ -142,8 +148,7 @@
     // composer):
     attachments: [],      // {name, src}
     streaming: false,
-    streamTimer: null,
-    streamAbort: null,    // non-null while a stream is being stopped
+    turnTimer: null,      // pending simulated turn (reply not appended yet)
     scrollPinned: true
   };
 
@@ -223,9 +228,21 @@
     var who = msg.role === 'user' ? 'You' : 'Ralph';
     var wrap = document.createElement('div');
     wrap.className = 'chat ' + side;
+    // chat-header is a flex row: the sender name and the muted token
+    // annotation sit side by side (same side of the bubble as the name,
+    // consistent for user and assistant messages).
     var header = document.createElement('div');
     header.className = 'chat-header opacity-60 text-xs';
-    header.textContent = who;
+    var whoSpan = document.createElement('span');
+    whoSpan.textContent = who;
+    header.appendChild(whoSpan);
+    var tokenText = formatMessageTokens(msg.tokens);
+    if (tokenText) {
+      var tokens = document.createElement('span');
+      tokens.className = 'tabular-nums opacity-80 ml-2';
+      tokens.textContent = tokenText;
+      header.appendChild(tokens);
+    }
     wrap.appendChild(header);
     var bubbleEl = document.createElement('div');
     bubbleEl.className = 'chat-bubble ' +
@@ -301,6 +318,21 @@
 
   // -- chats list panel ------------------------------------------------------
 
+  // Per-message token annotation, formatted like the header's context
+  // numbers (e.g. "1.2k in / 340 out").
+  function formatCompactTokens(tokens) {
+    if (tokens >= 10000) return Math.round(tokens / 1000) + 'k';
+    if (tokens >= 1000) return (tokens / 1000).toFixed(1) + 'k';
+    return String(tokens);
+  }
+
+  function formatMessageTokens(tokens) {
+    if (!tokens) return null;
+    var inPart = formatCompactTokens(tokens.in || 0) + ' in';
+    if (!tokens.out) return inPart;
+    return inPart + ' / ' + tokens.out + ' out';
+  }
+
   // Relative-time label from the mock catalogue's `updated` field
   // (free-form strings like "2 hours ago", mirroring the live list's
   // formatDate output).
@@ -308,13 +340,17 @@
     return chat.updated || '';
   }
 
-  // One chat list item: a full-width item button (title line + a
+  // One chat list item: a full-width selection button (title line + a
   // meta line with the relative time and the message count, plus a
   // queued-count badge — the live list shows title, date, and a
-  // queued badge) next to a Delete button.
+  // queued badge) with a daisyUI dropdown kebab pinned to the row's
+  // top-right corner, always visible so the highlight stays clean and
+  // nothing shifts on hover, hosting the Delete item. The dropdown is
+  // absolutely positioned inside the row, so the row layout never
+  // moves when the control or its menu is involved.
   function buildListItem(chat) {
     var li = document.createElement('li');
-    li.className = 'p-0';
+    li.className = 'p-0 relative';
     li.dataset.chatId = chat.id;
 
     var button = document.createElement('button');
@@ -332,24 +368,61 @@
     var queuedBadge = document.createElement('span');
     queuedBadge.className = 'badge badge-sm opacity-70 self-start';
     stack.appendChild(queuedBadge);
+    // Right padding keeps the title clear of the pinned kebab so the
+    // text never runs under it.
+    button.style.paddingRight = '2.75rem';
     button.appendChild(stack);
     button.addEventListener('click', function () { openChat(chat.id); });
 
+    // daisyUI dropdown (checkbox-toggle component): clicks inside the
+    // dropdown (kebab or menu) stop propagation so none of them
+    // reaches the row's chat-selection handler.
+    var dropdown = document.createElement('div');
+    // daisyUI checkbox dropdown: the kebab checkbox opens the menu on
+    // :checked; the menu also stays open while it holds focus
+    // (:focus-within). The kebab is styled as a button and carries a
+    // positive tabindex so tab order visits it before its own menu.
+    dropdown.className = 'dropdown dropdown-end absolute top-1 right-1 z-10';
+    dropdown.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+    var toggle = document.createElement('label');
+    toggle.className = 'btn btn-ghost btn-circle btn-sm';
+    toggle.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"/></svg>';
+    // The kebab IS the checkbox (daisyUI's native toggle): Tab focuses
+    // it (the kebab is styled as a button, focus ring included), Space
+    // toggles :checked and opens the menu, and the menu keeps itself
+    // open while it holds focus (:focus-within).
+    var checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'appearance-none focus-visible:ring-2 focus-visible:ring-primary';
+    checkbox.tabIndex = 0;
+    checkbox.setAttribute('aria-label', 'Chat actions for ' + (chat.title || 'chat'));
+    checkbox.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+    toggle.appendChild(checkbox);
+    var menu = document.createElement('ul');
+    menu.className = 'dropdown-content menu menu-sm bg-base-100 rounded-box z-20 w-36 p-2 shadow-lg';
+    var item = document.createElement('li');
     var del = document.createElement('button');
     del.type = 'button';
-    del.className = 'btn btn-ghost btn-xs text-error opacity-50 hover:opacity-100 self-center';
-    del.title = 'Delete chat';
-    del.setAttribute('aria-label', 'Delete ' + (chat.title || 'chat'));
+    del.className = 'text-error';
     del.textContent = 'Delete';
     del.addEventListener('click', function (event) {
       event.stopPropagation();
+      checkbox.checked = false;
       requestDelete(chat.id);
     });
+    item.appendChild(del);
+    menu.appendChild(item);
+    dropdown.appendChild(toggle);
+    dropdown.appendChild(menu);
 
     li.appendChild(button);
-    li.appendChild(del);
+    li.appendChild(dropdown);
 
-    function update() {
+        function update() {
       var selected = chat.id === state.selected;
       li.classList.toggle('bg-base-300', selected);
       button.classList.toggle('bg-base-200', selected);
@@ -364,6 +437,7 @@
       queuedBadge.title = queued + ' queued message' + (queued === 1 ? '' : 's');
       queuedBadge.hidden = queued <= 0;
     }
+
     update();
     return { node: li, update: update };
   }
@@ -564,7 +638,7 @@
   function openChat(id) {
     var chat = chatById(id);
     if (!chat) return;
-    stopSimulatedStream();
+    stopSimulatedTurn();
     state.selected = id;
     var title = el('prototype-chat-title');
     if (title) title.textContent = chat.title || 'Chat';
@@ -622,7 +696,7 @@
     var id = pendingDeleteId;
     pendingDeleteId = null;
     if (!id) return;
-    if (state.selected === id) stopSimulatedStream();
+    if (state.selected === id) stopSimulatedTurn();
     state.chats = state.chats.filter(function (c) { return c.id !== id; });
     if (state.selected === id) state.selected = null;
     renderList();
@@ -652,80 +726,44 @@
     if (stop) stop.classList.toggle('hidden', !on);
   }
 
-  function startSimulatedStream(scrollBox) {
-    var listEl = el('prototype-chat-messages');
+  // Simulated turn: show the generating indicator, then append the
+  // COMPLETE reply once after a short delay — the live system does not
+  // stream tokens either (chat-stream.js appends the message when the
+  // turn completes). Nothing partial is ever in the thread, so Stop
+  // cancels the pending turn outright (turn_cancelled semantics).
+  var TURN_DELAY_MS = 1400;
+
+  function startSimulatedTurn(scrollBox) {
     var chat = selectedChat();
     if (!chat) return;
     state.streaming = true;
-    state.streamAbort = null;
     setStreamingControls(true);
-    setMessage('Thinking...');
     setGenerating(true);
 
-    var wrap = document.createElement('div');
-    wrap.className = 'chat chat-start';
-    var header = document.createElement('div');
-    header.className = 'chat-header opacity-60 text-xs';
-    header.textContent = 'Ralph';
-    wrap.appendChild(header);
-    var bubbleEl = document.createElement('div');
-    bubbleEl.className = 'chat-bubble';
-    wrap.appendChild(bubbleEl);
-    listEl.appendChild(wrap);
-
-    var chunks = STREAM_CHUNKS.slice();
-    var received = [];
-    var firstTick = true;
-
-    function finish(completed) {
+    state.turnTimer = setTimeout(function () {
+      state.turnTimer = null;
       state.streaming = false;
-      state.streamTimer = null;
-      state.streamAbort = null;
-      setGenerating(false);
       setStreamingControls(false);
-      if (completed) {
-        setMessage('');
-      } else {
-        setMessage('Turn stopped.');
-        setTimeout(function () {
-          if (!state.streaming) setMessage('');
-        }, 3000);
-      }
-    }
-
-    state.streamTimer = setInterval(function () {
-      if (firstTick) {
-        // The first tick clears the "Thinking..." line — the reply has
-        // begun arriving.
-        firstTick = false;
-        setMessage('');
-      }
-      if (state.streamAbort) {
-        // A stop landed between ticks: keep what arrived, end cleanly.
-        finish(false);
-        return;
-      }
-      if (!chunks.length) {
-        finish(true);
-        return;
-      }
-      received.push(chunks.shift());
-      appendMessageText(bubbleEl, received.join(''), []);
-      if (state.scrollPinned) scrollBottom(scrollBox);
-    }, 90);
+      setGenerating(false);
+      var open = selectedChat();
+      if (!open) return; // chat was deleted/closed while generating
+      var msg = { role: 'assistant', text: STREAM_REPLY,
+        tokens: { in: 320, out: 190 } };
+      open.messages.push(msg);
+      var listEl = el('prototype-chat-messages');
+      if (listEl) listEl.appendChild(bubbleNode(msg));
+      renderListSelection();
+      if (state.scrollPinned && scrollBox) scrollBottom(scrollBox);
+    }, TURN_DELAY_MS);
   }
 
-  function stopSimulatedStream() {
+  function stopSimulatedTurn() {
     if (!state.streaming) return;
-    // Halting is immediate: cancel any pending tick and end the turn,
-    // keeping the text that has already arrived in the bubble.
-    if (state.streamTimer) {
-      clearInterval(state.streamTimer);
+    if (state.turnTimer) {
+      clearTimeout(state.turnTimer);
     }
-    if (state.streamAbort) return;
-    state.streamAbort = true;
+    state.turnTimer = null;
     state.streaming = false;
-    state.streamTimer = null;
     setGenerating(false);
     setStreamingControls(false);
     setMessage('Turn stopped.');
@@ -759,7 +797,10 @@
     input.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
-        form.requestSubmit();
+        // Dispatch submit directly: requestSubmit() skips the submit
+        // listener's preventDefault in some contexts, and Enter must
+        // never trigger native form submission / page navigation.
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       }
     });
 
@@ -773,7 +814,10 @@
       // Pending tray attachments ride this message: copy the data URIs
       // onto the message (the bubble renders them), then clear the tray
       // — the live pattern where attachments send with the message.
-      var msg = { role: 'user', text: text };
+      // Rough per-message token estimate for the annotation (~4 chars
+      // per token, the usual heuristic).
+      var msg = { role: 'user', text: text,
+        tokens: { in: Math.max(1, Math.ceil(text.length / 4)), out: 0 } };
       if (state.attachments.length > 0) {
         msg.attachments = state.attachments.map(function (att) {
           return { name: att.name, src: att.src };
@@ -785,10 +829,10 @@
       input.value = '';
       input.focus();
       if (state.scrollPinned) scrollBottom(scrollBox);
-      startSimulatedStream(scrollBox);
+      startSimulatedTurn(scrollBox);
     });
 
-    el('prototype-chat-stop').addEventListener('click', stopSimulatedStream);
+    el('prototype-chat-stop').addEventListener('click', stopSimulatedTurn);
 
     // Attachments: the paperclip opens the file input, but the user can
     // also click the tray's "+ mock image" chip to add sample images

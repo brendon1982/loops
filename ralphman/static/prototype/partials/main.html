@@ -86,16 +86,19 @@
             </div>
 
             <form id="prototype-chat-composer"
-                  class="relative flex items-end gap-2">
+                  class="flex items-end gap-2">
               <input id="prototype-file-input" type="file" accept="image/*" multiple class="hidden">
-              <textarea id="prototype-chat-input" rows="1"
-                        class="textarea textarea-bordered resize-none flex-1 pr-11"
-                        placeholder="Send a message… (Enter to send, Shift+Enter for a new line)"></textarea>
-              <!-- attach button hovers inside the composer, right-aligned
-                   and vertically centered over the textarea -->
-              <button id="prototype-btn-attach" type="button"
-                      class="btn btn-circle btn-ghost btn-sm absolute right-1.5 top-1/2 translate-y-[-50%] z-10"
-                      title="Attach an image" aria-label="Attach an image">&#128206;</button>
+              <!-- textarea wrapper: the attach button is positioned
+                   against THIS wrapper (not the form) so it hovers
+                   inside the message input and never overlaps Send -->
+              <div class="relative flex-1 min-w-0">
+                <textarea id="prototype-chat-input" rows="1"
+                          class="textarea textarea-bordered resize-none w-full pr-11"
+                          placeholder="Send a message… (Enter to send, Shift+Enter for a new line)"></textarea>
+                <button id="prototype-btn-attach" type="button"
+                        class="btn btn-circle btn-ghost btn-sm absolute right-1.5 top-1/2 -translate-y-1/2"
+                        title="Attach an image" aria-label="Attach an image">&#128206;</button>
+              </div>
               <button id="prototype-chat-send" type="submit"
                       class="btn btn-primary">Send</button>
               <button id="prototype-chat-stop" type="button"
