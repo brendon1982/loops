@@ -146,6 +146,21 @@ function buildHistoryRow(row, labels) {
   return { key: row.id, node: div, update };
 }
 
+// Resolves the inner .board-dialog panel inside the fixed backdrop
+// overlay (position: relative) — the popovers' positioned ancestor —
+// falling back to the overlay itself when the inner panel cannot be
+// resolved. Measurement must use this element's rect, not the overlay's:
+// the overlay spans the whole viewport, so its rect is viewport-relative
+// and mixing it with dialog-relative offsets seats the popover in the
+// wrong place.
+function positionedDialogHost(dialog) {
+  if (!dialog) return null;
+  const inner = typeof dialog.querySelectorAll === "function"
+    ? dialog.querySelectorAll(".board-dialog")
+    : null;
+  return (inner && inner.length) ? inner[0] : dialog;
+}
+
 // Thin board wrapper: resolves the #board-message element itself so
 // board.js and the dialog modules keep calling setMessage(text, severity).
 function setMessage(text, severity) {
@@ -156,23 +171,26 @@ function setMessage(text, severity) {
 // form's floating popover above the dialog's footer cluster, floating
 // upward from the Edit button so the form visually belongs to that
 // button rather than to the dialog header. Anchoring strategy: the
-// button's measured position decides the vertical offset — the form's
-// bottom edge lands 4px above the button's top edge (expressed as an
-// inline `bottom` relative to the positioned dialog, so it is immune
-// to dialog scrolls). The dialog is resolved from its backdrop overlay
-// (the inner .board-dialog is the form's positioned ancestor, matching
-// the ask-agent menu). Geometry is purely presentational: when no
-// layout engine is available (the test shim, detached nodes) or a
+// inline `bottom` is resolved against the form's positioned ancestor —
+// the inner .board-dialog — so the measurement must come from that
+// same element: hostRect.bottom (the dialog's bottom edge) minus the
+// button's viewport-relative top, plus the 4px gap. Measuring the
+// backdrop overlay instead (it spans the whole viewport) mixes
+// viewport coordinates into a dialog-relative offset and seats the
+// form far above the dialog. Geometry is purely presentational: when
+// no layout engine is available (the test shim, detached nodes) or a
 // measurement fails, the CSS fallback (a `bottom` offset clearing the
 // footer row) keeps the form above the cluster, and a failed
 // measurement is reported via logClientError.
 function anchorEditFormToFooter(dialog, button, form) {
   if (!dialog || !button || !form) return;
   try {
-    if (!dialog.getBoundingClientRect || !button.getBoundingClientRect) {
+    const host = positionedDialogHost(dialog);
+    if (!host || !host.getBoundingClientRect
+        || !button.getBoundingClientRect) {
       return;
     }
-    const hostRect = dialog.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
     if (!hostRect || !buttonRect) return;
     if (form.style) {

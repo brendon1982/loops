@@ -196,17 +196,27 @@ it("clicking Edit seats the feature edit form upward from the Edit button", asyn
   await board.refresh();
   await board.openFeature("f1");
   // The shim DOM has no layout engine; fake measured rects so the
-  // anchoring helper computes its inline bottom offset.
+  // anchoring helper computes its inline bottom offset. The overlay
+  // spans the whole viewport while the inner .board-dialog (the form's
+  // positioned ancestor) does not, so the two rects differ: the helper
+  // must measure the INNER dialog, matching the ancestor that resolves
+  // the inline `bottom`.
   dom.getElementById("feature-dialog").getBoundingClientRect =
-    () => ({ left: 100, top: 20, right: 720, bottom: 700 });
+    () => ({ left: 0, top: 0, right: 1200, bottom: 900 });
+  const dialogPanel = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog"));
+  dialogPanel.getBoundingClientRect =
+    () => ({ left: 100, top: 200, right: 720, bottom: 700 });
   dom.getElementById("btn-feature-edit").getBoundingClientRect =
-    () => ({ left: 400, top: 660, right: 450, bottom: 688 });
+    () => ({ left: 400, top: 500, right: 450, bottom: 528 });
   dom.getElementById("btn-feature-edit").click();
   expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
   // Floating upward: the form's bottom edge sits 4px above the button's
-  // top edge, expressed relative to the dialog (host bottom 700 -
-  // button top 660 + 4).
-  expect(dom.getElementById("feature-edit-form").style.bottom).toBe("44px");
+  // top edge, with `bottom` resolved against the inner dialog's bottom
+  // edge (host bottom 700 - button top 500 + 4 = 204). Measuring the
+  // viewport-spanning overlay instead would yield 404px and seat the
+  // form far above the dialog.
+  expect(dom.getElementById("feature-edit-form").style.bottom).toBe("204px");
 });
 
 it("the feature dialog's pipeline tab lists runs and proposals", async () => {
