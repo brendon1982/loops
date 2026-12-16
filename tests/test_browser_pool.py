@@ -63,8 +63,12 @@ class FakeProcessFactory:
 class FakePlaywright:
     """Stand-in for the shared Playwright driver instance."""
 
-    def __init__(self) -> None:
+    def __init__(self, connected: bool = True) -> None:
         self.stop_calls = 0
+        self.connected = connected
+
+    def is_connected(self) -> bool:
+        return self.connected
 
     def stop(self) -> None:
         self.stop_calls += 1

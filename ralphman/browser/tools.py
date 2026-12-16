@@ -41,6 +41,7 @@ from ralphman.browser.artifacts import (
     capture_screenshot,
     default_artifact_base,
 )
+from ralphman.browser.connhealth import is_connection_dead_error
 from ralphman.browser.pool import PoolExhausted
 from ralphman.browser.session import (
     LeaseExpiredError,
@@ -51,6 +52,7 @@ from ralphman.browser.summary import page_state_summary
 from ralphman.browser.types import (
     BrowserLease,
     ToolResult,
+    browser_unhealthy_error,
     lease_expired_error,
     pool_exhausted_error,
 )
@@ -168,6 +170,16 @@ class BrowserTools:
             page.goto(url)
             title = page.title()
         except Exception as exc:
+            if is_connection_dead_error(exc):
+                # The pooled process (or the shared driver) died under
+                # the call: report the prescribed retryable envelope
+                # instead of a raw Playwright traceback. The pool
+                # heals on the next acquire; control flow is unchanged.
+                logger.warning(
+                    "browser connection died during navigation to %s "
+                    "for chat %s", url, self._chat_id, exc_info=True,
+                )
+                return _unhealthy_result(lease.lease_id)
             logger.warning(
                 "navigation to %s failed for chat %s", url, self._chat_id,
                 exc_info=True,
@@ -396,6 +408,14 @@ class BrowserTools:
                 retryable=False,
             )
         except Exception as exc:
+            if is_connection_dead_error(exc):
+                # Connection-dead family: the prescribed retryable
+                # envelope, never a raw Playwright traceback.
+                logger.warning(
+                    "browser connection died during action on lease %s",
+                    lease.lease_id, exc_info=True,
+                )
+                return _unhealthy_result(lease.lease_id)
             logger.warning(
                 "browser action failed for lease %s", lease.lease_id,
                 exc_info=True,
@@ -435,6 +455,11 @@ def _serialize_result(value: Any) -> Optional[str]:
     except (TypeError, ValueError):
         logger.debug("evaluate result not JSON-serializable; using str", exc_info=True)
         return str(value)
+
+
+def _unhealthy_result(lease_id: Optional[str]) -> ToolResult:
+    """Build the prescribed retryable browser-unhealthy envelope."""
+    return browser_unhealthy_error(lease_id)
 
 
 def _expired_result(exc: Optional[LeaseExpiredError]) -> ToolResult:

@@ -54,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 from shared.clock import Clock, RealClock
 
+from ralphman.browser.connhealth import is_connection_dead_error
 from ralphman.browser.pool import (
     DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
     BrowserPool,
@@ -147,6 +148,9 @@ class SessionManager:
         self._lock = threading.Lock()
         #: chat_id -> live (or lapsed-but-unreaped) lease.
         self._leases: Dict[str, BrowserLease] = {}
+        # Last reaper tick (clock time), surfaced on the health payload.
+        self._last_reap_at: Optional[float] = None
+        self._reap_total = 0
 
     # -- introspection ---------------------------------------------------
 
@@ -167,6 +171,17 @@ class SessionManager:
         """The chat ids currently holding a (possibly lapsed) lease."""
         with self._lock:
             return list(self._leases.keys())
+
+    def health_payload(self) -> dict:
+        """Cheap lease-side snapshot for the health bus (no side effects)."""
+        with self._lock:
+            leases = len(self._leases)
+        return {
+            "active_leases": leases,
+            "ttl_seconds": self.ttl_seconds,
+            "last_reap_at": self._last_reap_at,
+            "reap_total": self._reap_total,
+        }
 
     # -- acquire ------------------------------------------------------------
 
@@ -195,19 +210,35 @@ class SessionManager:
                     return existing
                 self._discard_locked(existing)
 
-        proc = self._pool.acquire_process(timeout=self._acquire_timeout)
-        try:
-            context = proc.new_context()
-        except Exception:
-            # Context creation failed: hand the process back so the
-            # pool slot is not leaked, then let the failure surface.
-            logger.warning(
-                "failed to create browser context for chat %s",
-                chat_id,
-                exc_info=True,
-            )
-            self._pool.release_process(proc)
-            raise
+        # One bounded heal-and-retry: when a pooled process dies under
+        # new_context (a raw connection-closed family error), the slot
+        # is discarded (never handed back as warm) and the acquire is
+        # retried once against a healed pool. A second failure surfaces
+        # unchanged — the retry bound keeps healing from looping.
+        for attempt in (0, 1):
+            proc = self._pool.acquire_process(timeout=self._acquire_timeout)
+            try:
+                context = proc.new_context()
+                break
+            except Exception as exc:
+                if attempt == 0 and is_connection_dead_error(exc):
+                    logger.warning(
+                        "browser process died under new_context for chat "
+                        "%s; discarding the slot and retrying once",
+                        chat_id,
+                        exc_info=True,
+                    )
+                    self._pool.discard_process(proc)
+                    continue
+                # Context creation failed: hand the process back so the
+                # pool slot is not leaked, then let the failure surface.
+                logger.warning(
+                    "failed to create browser context for chat %s",
+                    chat_id,
+                    exc_info=True,
+                )
+                self._pool.release_process(proc)
+                raise
 
         now = self._clock.now()
         ttl = float(ttl_seconds) if ttl_seconds is not None else self.ttl_seconds
@@ -332,6 +363,8 @@ class SessionManager:
                 del self._leases[self._chat_of(lease)]
             for lease in expired:
                 self._discard_locked(lease)
+            self._last_reap_at = now
+            self._reap_total += len(expired)
         return len(expired)
 
     # -- internals (call under self._lock unless noted) ------------------------

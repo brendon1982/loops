@@ -39,6 +39,8 @@ __all__ = [
     "ToolResult",
     "DEFAULT_LEASE_TTL_SECONDS",
     "LEASE_EXPIRED_ERROR",
+    "BROWSER_UNHEALTHY_ERROR",
+    "browser_unhealthy_error",
     "lease_expired_error",
     "pool_exhausted_error",
 ]
@@ -53,6 +55,16 @@ DEFAULT_LEASE_TTL_SECONDS = 300.0
 #: ``browser_navigate`` rather than trying to resurrect the old one.
 LEASE_EXPIRED_ERROR = (
     "lease expired — call browser_navigate to start a new session"
+)
+
+#: The prescribed remedy text for a dead browser connection (the
+#: shared driver or a pooled process died under an in-flight call).
+#: The exact wording is part of the contract: the pool heals itself on
+#: the next acquire, so the agent is told the failure is transient and
+#: the call can be retried — never shown a raw Playwright traceback.
+BROWSER_UNHEALTHY_ERROR = (
+    "browser pool unhealthy — connection closed; the pool is healing, "
+    "retry shortly"
 )
 
 
@@ -153,6 +165,27 @@ def lease_expired_error(lease_id: Optional[str] = None) -> ToolResult:
         ttl_remaining_seconds=0.0,
         error=message,
         retryable=False,
+    )
+
+
+def browser_unhealthy_error(lease_id: Optional[str] = None) -> ToolResult:
+    """Build the prescribed browser-unhealthy failure envelope.
+
+    The message is the fixed contract string
+    (:data:`BROWSER_UNHEALTHY_ERROR`). This one IS retryable: the
+    pool detects and heals the dead connection by the next acquire, so
+    the agent is told to retry in a moment.
+    """
+    message = BROWSER_UNHEALTHY_ERROR
+    if lease_id:
+        message = "%s (lease %s)" % (message, lease_id)
+    return ToolResult(
+        ok=False,
+        content=message,
+        lease_id=lease_id,
+        ttl_remaining_seconds=None,
+        error=message,
+        retryable=True,
     )
 
 

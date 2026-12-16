@@ -65,8 +65,35 @@ def get_scheduler() -> scheduler_module.Scheduler:
         get_health_aggregator()
         paths.scheduler = scheduler_module.Scheduler(
             store, _run_card_loop, health_bus=paths.health_bus)
+    _wire_browser_maintenance(paths.scheduler)
     _wire_coordinator_hooks(paths.scheduler)
     return paths.scheduler
+
+
+def _wire_browser_maintenance(scheduler) -> None:
+    """Install the browser reaper tick as the scheduler's per-pass hook.
+
+    The hook runs on the scheduler thread inside the existing host
+    loop (no new thread): it rate-limits the pool/manager reaping to
+    the maintenance interval and publishes the browser subsystem's
+    health heartbeat onto the health bus. No browser state is built
+    here — the runtime stays lazy, built on first tool use.
+    """
+    if scheduler.maintenance_hook is not None:
+        return
+    try:
+        from ralphman.browser.maintenance import BrowserHostMaintenance
+    except ImportError:  # running with ralphman/ itself on sys.path
+        try:
+            from browser.maintenance import BrowserHostMaintenance
+        except ImportError:
+            import logging
+            logging.getLogger(__name__).warning(
+                "browser maintenance unavailable; skipping reaper wiring",
+                exc_info=True)
+            return
+    scheduler.maintenance_hook = BrowserHostMaintenance(
+        health_bus=paths.health_bus)
 
 
 def get_coordinator() -> coordinator_module.Coordinator:
