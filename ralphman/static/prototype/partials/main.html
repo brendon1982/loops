@@ -117,7 +117,8 @@
     <!-- lightbox: thumbnail click opens the attachment full-size -->
     <dialog id="prototype-lightbox" class="modal">
       <div class="modal-box max-w-3xl">
-        <img id="prototype-lightbox-img" class="w-full rounded-box" alt="attachment">
+        <!-- object-contain: the image keeps its natural aspect ratio at any size -->
+        <img id="prototype-lightbox-img" class="w-full max-h-[75vh] object-contain rounded-box" alt="attachment">
       </div>
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
     </dialog>

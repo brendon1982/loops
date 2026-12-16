@@ -36,6 +36,19 @@
     '<text x="120" y="86" text-anchor="middle" fill="white" ' +
     'font-family="sans-serif" font-size="20">mock photo.png</text></svg>');
 
+  // Shared geometry for image thumbnails (live pattern: a thumbnail
+  // strip inside the chat bubble; the tray chips use the same sizes).
+  // object-cover crops to a fixed box so mixed aspect ratios stay
+  // uniform; the lightbox shows the image with its natural ratio
+  // (object-contain) so it never distorts.
+  var THUMB_BOX = 'h-14 w-20 rounded-box border border-base-300';
+  var BUBBLE_THUMB = THUMB_BOX +
+    ' object-cover cursor-zoom-in transition duration-150 ' +
+    'hover:opacity-85 hover:ring-2 hover:ring-primary/50';
+  var TRAY_THUMB = THUMB_BOX +
+    ' object-cover cursor-zoom-in transition duration-150 ' +
+    'hover:opacity-85 hover:ring-2 hover:ring-primary/60';
+
   // The original showcase conversation (Markdown + collapsible tool
   // bubbles) lives in its own mock chat.
   function showcaseConversation() {
@@ -58,7 +71,10 @@
       { id: 'c1', title: 'Prototype demo', updated: '2 hours ago',
         context: 12800, queued: [], watchPending: false,
         messages: showcaseConversation() },
-      { id: 'c2', title: 'Refactor the event bus', updated: 'Yesterday',
+      { id: 'c2', title: 'Screenshot overflow check', updated: 'Yesterday',
+        context: 6400, queued: [], watchPending: false,
+        messages: imageConversation() },
+      { id: 'c5', title: 'Refactor the event bus', updated: 'Yesterday',
         context: 9600, queued: [
           { id: 'q1', text: 'Also, ping me when the loop finishes.', attachments: 1 },
           { id: 'q2', text: 'And schedule a review for Friday.', attachments: 0 }
@@ -85,6 +101,24 @@
   }
 
   // Chunked reply used to simulate streaming for a typed message.
+  // Image exchange: one user bubble with a single attachment, one with
+  // two (the multi-thumbnail strip), and an assistant reply that talks
+  // about the image — mirroring the live pattern where a user message's
+  // attachments render as a clickable strip below the bubble body.
+  function imageConversation() {
+    return [
+      { role: 'user', text: 'Looking at your screenshot from yesterday — can you check why this panel overflows?',
+        attachments: [{ name: 'screenshot.png', src: SAMPLE_IMG_A }] },
+      { role: 'assistant', text: 'Looking at your screenshot: the panel content is wider than its container, so the table forces an overflow instead of wrapping. Two fixes I would try — `min-w-0` on the flex child, and `overflow-x-auto` on the table wrapper.' },
+      { role: 'user', text: 'And here is the same screen on a narrow window, plus the CSS panel for context:',
+        attachments: [
+          { name: 'narrow-window.png', src: SAMPLE_IMG_B },
+          { name: 'css-panel.png', src: SAMPLE_IMG_A }
+        ] },
+      { role: 'assistant', text: 'Both screenshots confirm it: at narrow widths the overflow gets worse. The fix above handles both — no changes needed to the markup.' }
+    ];
+  }
+
   var STREAM_REPLY = 'Sure \u2014 here is a *simulated* streaming reply. ' +
     'Words arrive a few at a time, the **Stop** button halts the ' +
     'stream mid-reply, and the whole thing is mocked: no API calls, ' +
@@ -99,7 +133,7 @@
   var state = {
     chats: seedChats(),   // mock catalogue (newest-ish first, like the live list)
     selected: null,       // id of the selected chat (null = "Select a chat" empty state)
-    nextChatId: 5,
+    nextChatId: 6,
     nextQueuedId: 3,
     nextAttachmentId: 1,
     // Per-session UI state of the OPEN chat (not persisted into the
@@ -197,12 +231,56 @@
     bubbleEl.className = 'chat-bubble ' +
       (msg.role === 'user' ? 'chat-bubble-primary' : '');
     if (msg.role === 'user') {
-      bubbleEl.textContent = msg.text;
+      // The user body is a stack, not bare text: the text line (if any)
+      // plus the attachment strip below it. An image-only message (no
+      // text) shows just the strip, per the live pattern.
+      var body = document.createElement('div');
+      body.className = 'flex flex-col gap-1.5';
+      if (msg.text) {
+        var textLine = document.createElement('div');
+        textLine.className = 'whitespace-pre-wrap break-words';
+        textLine.textContent = msg.text;
+        body.appendChild(textLine);
+      }
+      if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+        body.appendChild(attachmentStrip(msg.attachments));
+      }
+      bubbleEl.appendChild(body);
     } else {
       appendMessageText(bubbleEl, msg.text, msg.tools || []);
     }
     wrap.appendChild(bubbleEl);
     return wrap;
+  }
+
+  // One clickable thumbnail strip inside a bubble (the live view's
+  // chat-message-attachments strip): a fixed box per image, hover
+  // affordance, click opens the lightbox. Sizes match the tray chips so
+  // thumbnails keep one geometry across bubble and tray.
+  function attachmentStrip(attachments) {
+    var strip = document.createElement('div');
+    strip.className = 'flex flex-wrap gap-1.5';
+    attachments.forEach(function (att) {
+      var img = document.createElement('img');
+      img.src = att.src;
+      img.alt = att.name || 'attachment';
+      img.title = (att.name || 'attachment') + ' — click to enlarge';
+      img.className = BUBBLE_THUMB;
+      img.addEventListener('click', function () { openLightbox(att.src); });
+      strip.appendChild(img);
+    });
+    return strip;
+  }
+
+  // Shared lightbox opener: one full-size image, natural aspect ratio
+  // (object-contain), closed by the modal backdrop or Escape.
+  function openLightbox(src) {
+    var lightbox = el('prototype-lightbox');
+    var img = el('prototype-lightbox-img');
+    if (img) img.src = src;
+    if (lightbox && typeof lightbox.showModal === 'function') {
+      lightbox.showModal();
+    }
   }
 
   // -- status line ------------------------------------------------------------
@@ -391,14 +469,8 @@
       img.src = att.src;
       img.alt = att.name;
       img.title = att.name + ' — click to enlarge';
-      img.className = 'h-14 w-20 object-cover rounded-box border border-base-300 cursor-zoom-in';
-      img.addEventListener('click', function () {
-        var lightbox = el('prototype-lightbox');
-        el('prototype-lightbox-img').src = att.src;
-        if (lightbox && typeof lightbox.showModal === 'function') {
-          lightbox.showModal();
-        }
-      });
+      img.className = TRAY_THUMB;
+      img.addEventListener('click', function () { openLightbox(att.src); });
       var remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'btn btn-circle btn-xs absolute -top-1 -right-1 btn-error';
@@ -414,7 +486,8 @@
       chip.appendChild(remove);
       chips.appendChild(chip);
     });
-    tray.classList.toggle('hidden', state.attachments.length === 0);
+    // The tray wrapper itself stays visible (it carries the persistent
+    // '+ mock image' shortcut); only the chip row empties out.
   }
 
   function addMockAttachments() {
@@ -495,8 +568,7 @@
     state.selected = id;
     var title = el('prototype-chat-title');
     if (title) title.textContent = chat.title || 'Chat';
-    state.attachments = [];
-    renderAttachmentTray();
+    clearAttachments();
     setWatchBannerVisible(Boolean(chat.watchPending));
     renderQueue();
     renderContextUsage();
@@ -697,10 +769,19 @@
       var chat = selectedChat();
       if (!chat) return; // no chat selected: empty state, nothing to send
       var text = input.value.trim();
-      if (!text) return;
+      if (!text && state.attachments.length === 0) return;
+      // Pending tray attachments ride this message: copy the data URIs
+      // onto the message (the bubble renders them), then clear the tray
+      // — the live pattern where attachments send with the message.
       var msg = { role: 'user', text: text };
+      if (state.attachments.length > 0) {
+        msg.attachments = state.attachments.map(function (att) {
+          return { name: att.name, src: att.src };
+        });
+      }
       chat.messages.push(msg);
       listEl.appendChild(bubbleNode(msg));
+      clearAttachments();
       input.value = '';
       input.focus();
       if (state.scrollPinned) scrollBottom(scrollBox);
