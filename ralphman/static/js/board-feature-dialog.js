@@ -109,8 +109,21 @@ function createFeatureDialogModule(deps) {
 
   function renderEditForm(feature) {
     setHidden(el.featureEditForm, !state.editingFeature);
+    // The form is a floating popover: seat it under the header while
+    // it is open (the helper falls back to the CSS anchor when no
+    // layout engine is available).
+    if (state.editingFeature) {
+      anchorEditFormToHeader(editAnchor(), el.featureEditForm);
+    }
     el.featureEditTitle.value = feature.title || "";
     el.featureEditDescription.value = feature.description || "";
+  }
+
+  // The zero-height anchor node after the feature dialog's header.
+  function editAnchor() {
+    if (!el.featureDialog) return null;
+    const anchors = el.featureDialog.querySelectorAll(".board-edit-anchor");
+    return (anchors && anchors.length) ? anchors[0] : null;
   }
 
   function toggleEdit() {

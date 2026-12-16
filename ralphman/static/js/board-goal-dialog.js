@@ -698,7 +698,14 @@ function createGoalDialogModule(deps) {
 
   function renderGoalEditForm(card) {
     const editable = card.column === "backlog";
-    setHidden(el.goalEditForm, !(state.editingGoal && editable));
+    const open = state.editingGoal && editable;
+    setHidden(el.goalEditForm, !open);
+    // The form is a floating popover: seat it under the header while
+    // it is open (the helper falls back to the CSS anchor when no
+    // layout engine is available).
+    if (open) {
+      anchorEditFormToHeader(editAnchor(), el.goalEditForm);
+    }
     el.goalEditTitle.value = card.title || "";
     el.goalEditDescription.value = card.description || "";
     // One field per DB column: the textarea holds only the
@@ -707,6 +714,13 @@ function createGoalDialogModule(deps) {
     const goal = card.goal || {};
     el.goalEditGoal.value = goal.body || "";
     renderGoalEditButton(card);
+  }
+
+  // The zero-height anchor node after the goal dialog's header.
+  function editAnchor() {
+    if (!el.goalDialog) return null;
+    const anchors = el.goalDialog.querySelectorAll(".board-edit-anchor");
+    return (anchors && anchors.length) ? anchors[0] : null;
   }
 
   // The Edit button: visible only for backlog cards (the

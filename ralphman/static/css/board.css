@@ -271,7 +271,8 @@
 }
 
 .board-dialog {
-  /* Positioned anchor for the ask-agent popover appended inside. */
+  /* Positioned anchor for the popovers appended inside: the
+     ask-agent menu and the inline edit form. */
   position: relative;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -299,12 +300,52 @@
   border-radius: 8px;
 }
 
+/* The zero-height anchor sits between the header row and the first
+   content row. The dialog module measures the header
+   (anchor.offsetTop) and writes the offset as an inline `top` when a
+   layout engine is available; without one (the test shim) the fallback
+   docks the popover to the dialog body, where it always reads
+   correctly regardless of whether the header wraps. */
+.board-edit-anchor {
+  height: 0;
+  flex: none;
+  pointer-events: none;
+}
+
+/* The inline edit forms (feature and goal dialogs): floating popover
+   panels anchored under the dialog's header row, the same technique as
+   the ask-agent menu (.board-action-menu) — position: absolute against
+   the relatively-positioned .board-dialog so opening Edit never
+   reflows the dialog content. The `hidden` attribute stays the
+   open/close mechanism; the native hidden rule must beat the explicit
+   flex below. */
 .board-edit-form {
+  position: absolute;
+  /* Fallback anchor: just below the dialog body's top edge (safe even
+     when the header wraps). The measured inline `top` overrides it. */
+  top: 3.5rem;
+  left: 0.75rem;
+  z-index: 10;
+  width: 360px;
+  max-width: calc(100% - 1.5rem);
+  /* Overflow handling: the form is taller than the ask-agent menu and
+     can outgrow a short dialog, so instead of flipping above the
+     header it is capped and scrolls its own overflow (same strategy
+     as .board-action-menu). */
+  max-height: calc(86vh - 96px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 0.5rem;
+  gap: 6px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
+
+/* The native hidden attribute must win over the explicit flex. */
+.board-edit-form[hidden] { display: none; }
 
 .board-edit-form input,
 .board-edit-form textarea {

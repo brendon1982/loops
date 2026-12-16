@@ -368,3 +368,25 @@ function buildCollapsible(event, summaryText, detailText, expandedSeqs) {
   });
   return div;
 }
+
+// anchorEditFormToHeader(anchor, form) — seat the inline edit form's
+// floating popover just under the dialog header. The anchor is the
+// zero-height .board-edit-anchor node placed right after the header
+// row; when a layout engine is available its offsetTop is the header's
+// bottom edge relative to the positioned dialog, and the form gets
+// that offset as an inline `top` (the CSS fallback docks the popover
+// to the dialog body for environments without geometry — the test
+// shim, detached nodes). Geometry is purely presentational: a failed
+// measurement leaves the CSS fallback in place and is reported via
+// logClientError.
+function anchorEditFormToHeader(anchor, form) {
+  if (!anchor || !form) return;
+  try {
+    if (!anchor.offsetTop) return;
+    if (form.style) form.style.top = anchor.offsetTop + "px";
+  } catch (err) {
+    if (typeof logClientError === "function") {
+      logClientError("board edit form anchor", err);
+    }
+  }
+}

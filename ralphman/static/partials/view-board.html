@@ -52,6 +52,10 @@
                 <button id="btn-feature-close" class="danger">Close</button>
               </div>
             </div>
+            <!-- Zero-height anchor: the dialog measures the header's
+                 bottom edge (this node's offset) to seat the edit
+                 popover just under it. -->
+            <div class="board-edit-anchor" aria-hidden="true"></div>
             <div id="feature-edit-form" class="board-edit-form" hidden>
               <input id="feature-edit-title" type="text" placeholder="Title">
               <textarea id="feature-edit-description" rows="4" placeholder="Description"></textarea>
@@ -85,6 +89,10 @@
                 <button id="btn-goal-close" class="danger">Close</button>
               </div>
             </div>
+            <!-- Zero-height anchor: the dialog measures the header's
+                 bottom edge (this node's offset) to seat the edit
+                 popover just under it. -->
+            <div class="board-edit-anchor" aria-hidden="true"></div>
             <div id="goal-edit-form" class="board-edit-form" hidden>
               <input id="goal-edit-title" type="text" placeholder="Title">
               <input id="goal-edit-description" type="text" placeholder="Description">
