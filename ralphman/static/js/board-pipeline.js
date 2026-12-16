@@ -24,10 +24,11 @@
 //             (the pipeline payload, the per-step transcript state, the
 //             expanded run ids) is private to this module.
 //
-// The shared builders (setMessage, buildEventNode, buildHistoryRow,
-// wireTabs, displayName) live in board-helpers.js and the generic
-// seq-dedupe tracker (createSeqTracker) in dom.js, all read as shared
-// globals. The duration formatter lives in format.js.
+// The shared builders (setMessage, buildHistoryRow, wireTabs,
+// displayName) live in board-helpers.js and the shared log-event
+// renderer (buildLogEventNode) in log-renderer.js; the generic
+// seq-dedupe tracker (createSeqTracker) lives in dom.js, all read as
+// shared globals. The duration formatter lives in format.js.
 
 function createPipelineModule(deps) {
   const { api, el, shared } = deps;
@@ -58,6 +59,17 @@ function createPipelineModule(deps) {
     pipelineSteps: {},
     expandedRuns: new Set(),
     expandedSeqs: deps.expandedSeqs,
+  };
+
+  // The shared renderer's expansion deps: reads and writes the shared
+  // per-seq expansion Set (state.expandedSeqs), so expansion survives
+  // the transcript's full re-renders.
+  const expandDeps = {
+    isExpanded: (seq) => seq !== undefined && seq !== null
+      && state.expandedSeqs.has(seq),
+    rememberExpanded: (seq) => {
+      if (seq !== undefined && seq !== null) state.expandedSeqs.add(seq);
+    },
   };
 
   // Reset the section state for a newly opened (or closed) feature.
@@ -327,14 +339,14 @@ function createPipelineModule(deps) {
   // channel and the paged replay can overlap).
   function appendPipelineEvent(container, stepState, event) {
     if (!stepState.tracker.shouldProcess(event)) return;
-    const div = buildEventNode(event, state.expandedSeqs);
+    const div = buildLogEventNode(event, expandDeps);
     if (!div) return;
     // A builder that returned a non-node on an unexpected payload
     // shape must not throw a DOMException: log and skip this one
     // event so the rest of the transcript still renders.
     if (!isNode(div)) {
       logClientError("pipeline event append", new Error(
-        "buildEventNode returned a non-Node for kind "
+        "buildLogEventNode returned a non-Node for kind "
         + String(event && event.kind)));
       return;
     }

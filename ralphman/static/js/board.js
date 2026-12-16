@@ -137,8 +137,8 @@ function createBoardModule(deps) {
   // expanded run ids; board.js keeps the selection
   // (`selectedFeature`), the tab state, the SSE wiring and the dialog
   // shell, and delegates through this facade. The shared builders it
-  // needs (setMessage, buildEventNode, buildHistoryRow) live in
-  // board-helpers.js and are read as shared globals.
+  // needs (setMessage, buildHistoryRow) live in board-helpers.js and
+  // are read as shared globals.
   const pipeline = createPipelineModule({
     api,
     el,
@@ -248,9 +248,8 @@ function createBoardModule(deps) {
   // The goal dialog: its own module owns the dialog's state
   // and rendering; board.js keeps the selection (`selectedGoal`), the
   // SSE wiring and the Stop button, and delegates through this facade.
-  // The shared builders it needs (setMessage, buildEventNode,
-  // buildHistoryRow) live in board-helpers.js and are read as shared
-  // globals. The ask-agent menu instance (board-action-menu.js) is
+  // The shared builders it needs (setMessage, buildHistoryRow) live in
+  // board-helpers.js and are read as shared globals. The ask-agent menu instance (board-action-menu.js) is
   // handed in for its wire() only.
   const goalDialog = createGoalDialogModule({
     api,

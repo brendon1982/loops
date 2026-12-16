@@ -17,11 +17,14 @@ const SAMPLE_ITERATION = {
   id: "20261207-181619-848154",
   iteration: 1,
   events: [
-    { event: "iteration_start", iteration: 1, model: "test-model", shell: "Git Bash" },
-    { event: "assistant", iteration: 1, step: 1, content: "Let me inspect the workspace." },
-    { event: "tool_result", iteration: 1, step: 1, call_id: "c1",
-      name: "run_command", command: "ls -la", exit_code: 0,
-      result: "exit_code: 0\noutput: file.txt" },
+    { seq: null, iteration: 1, kind: "iteration_start", step: null,
+      payload: { model: "test-model", shell: "Git Bash" }, created: null },
+    { seq: null, iteration: 1, kind: "model_message", step: 1,
+      payload: { content: "Let me inspect the workspace." }, created: null },
+    { seq: null, iteration: 1, kind: "tool_result", step: 1,
+      payload: { name: "run_command", command: "ls -la", exit_code: 0,
+        result: "exit_code: 0\noutput: file.txt" },
+      created: null },
   ],
   system_prompt: "You are Ralph, an autonomous coding agent.",
 };
@@ -262,8 +265,9 @@ describe("Logs panel (loop history)", () => {
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(3);
     expect(events[1].text()).toContain("Let me inspect the workspace.");
-    // The tool result is a <tool-bubble>; its summary/detail live on the
-    // element (fullText crosses the shadow boundary).
+    // The tool result is a collapsible log-event bubble whose detail
+    // body carries the command and exit code.
+    expect(events[2].hasClass("log-event-tool_result")).toBeTruthy();
     expect(events[2].fullText).toContain("$ ls -la");
     expect(events[2].fullText).toContain("exit_code: 0");
   });
@@ -271,10 +275,10 @@ describe("Logs panel (loop history)", () => {
   it("shows assistant tool call details", async () => {
     const iteration = Object.assign({}, SAMPLE_ITERATION, {
       events: [
-        { event: "assistant", iteration: 1, step: 1, content: "",
-          tool_calls: [{ id: "c1", type: "function",
-            function: { name: "run_command",
-              arguments: '{"command": "ls -la"}' } }] },
+        { seq: null, iteration: 1, kind: "model_message", step: 1,
+          payload: { content: "", tool_calls: [
+            { name: "run_command", arguments: '{"command": "ls -la"}' }] },
+          created: null },
       ],
     });
     setup([
@@ -287,19 +291,21 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
+    // One node for the message: the tool call renders exactly once,
+    // inside the model_message node as a collapsed bubble.
     expect(events).toHaveLength(1);
-    // The event is a list item whose chrome wraps a <tool-bubble>.
-    const bubble = events[0].find((c) => c.tagName === "TOOL-BUBBLE");
-    expect(bubble).toBeTruthy();
-    // The detail payload is hydrated lazily on first expansion, so the
-    // collapsed bubble's shadow text carries only the summary; the full
-    // payload is read from the element's detail property.
-    expect(bubble.fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
-    expect(bubble.detail).toContain("tool_call: run_command");
-    expect(bubble.detail).toContain('"command": "ls -la"');
+    expect(events[0].hasClass("log-event-model")).toBeTruthy();
+    const summary = events[0].querySelector(".log-event-summary");
+    expect(summary).toBeTruthy();
+    expect(summary.text()).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+    // The detail body starts hidden; fullText covers it.
+    expect(events[0].fullText).toContain("tool_call: run_command");
+    expect(events[0].fullText).toContain('"command": "ls -la"');
   });
 
   it("renders tool bubbles collapsed by default", async () => {
+    // The shared renderer marks collapsible bubbles with the
+    // log-event-collapsible class and hides the detail body.
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
@@ -310,15 +316,20 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
-    // The tool result is a collapsible bubble: collapsed by default.
+    // The tool result is a collapsible bubble: collapsed by default
+    // (detail body hidden, summary button not aria-expanded).
     const tool = events[2];
-    expect(tool.hasClass("event-collapsible")).toBeTruthy();
-    expect(tool.hasClass("collapsed")).toBeTruthy();
+    expect(tool.hasClass("log-event-collapsible")).toBeTruthy();
+    const detail = tool.querySelector(".log-event-detail");
+    expect(detail).toBeTruthy();
+    expect(detail.hidden).toBeTruthy();
+    expect(tool.querySelector(".log-event-summary")
+      .getAttribute("aria-expanded")).toBe("false");
     // The model message is a plain bubble: never collapsed.
-    expect(events[1].hasClass("event-collapsible")).toBeFalsy();
+    expect(events[1].hasClass("log-event-collapsible")).toBeFalsy();
   });
 
-  it("expands and collapses a tool bubble when its head is clicked", async () => {
+  it("expands and collapses a tool bubble via its summary button", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
@@ -329,32 +340,16 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const li = dom.getElementById("iteration-events").children[2];
-    const head = li.children[0];
-    head.click();
-    expect(li.hasClass("collapsed")).toBeFalsy();
-    head.click();
-    expect(li.hasClass("collapsed")).toBeTruthy();
-  });
-
-  it("expands a tool bubble when its summary button is clicked once", async () => {
-    setup([
-      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
-      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
-      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
-        body: SAMPLE_ITERATION },
-    ]);
-    await runs.refresh();
-    dom.getElementById("run-list").children[0].children[0].click();
-    await flush();
-    const li = dom.getElementById("iteration-events").children[2];
-    const bubble = li.children[1];
-    expect(bubble.tagName).toBe("TOOL-BUBBLE");
-    // The summary button lives inside the element's shadow DOM.
-    const summary = Array.from(bubble.shadowRoot.children).find((c) => c.tagName === "BUTTON");
-    expect(summary).toBeTruthy();
+    const detail = li.querySelector(".log-event-detail");
+    const summary = li.querySelector(".log-event-summary");
+    // One click on the summary button expands the bubble ...
     summary.click();
-    expect(li.hasClass("collapsed")).toBeFalsy();
-    expect(bubble.expanded).toBe(true);
+    expect(detail.hidden).toBeFalsy();
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    // ... a second click collapses it again.
+    summary.click();
+    expect(detail.hidden).toBeTruthy();
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("shows the system prompt for the selected iteration", async () => {
@@ -374,7 +369,8 @@ describe("Logs panel (loop history)", () => {
   it("switches iterations when an iteration is clicked", async () => {
     const iteration2 = Object.assign({}, SAMPLE_ITERATION, {
       iteration: 2,
-      events: [{ event: "iteration_start", iteration: 2, model: "test-model" }],
+      events: [{ seq: null, iteration: 2, kind: "iteration_start",
+        step: null, payload: { model: "test-model" }, created: null }],
       system_prompt: "prompt two",
     });
     setup([
@@ -440,6 +436,44 @@ describe("Logs panel (loop history)", () => {
       .toContain("1 of 3 events");
   });
 
+  it("counts events skipped by the renderer (standalone tool_call)", async () => {
+    // The wire model keeps standalone tool_call rows (event plumbing
+    // keys on them), but the renderer skips them — the filter count
+    // counts rendered events, so they never appear in "N of M".
+    const iteration = Object.assign({}, SAMPLE_ITERATION, {
+      events: SAMPLE_ITERATION.events.concat([
+        // The same call again as the executed standalone row: the wire
+        // model keeps it (event plumbing keys on it), the renderer
+        // skips it (the call already renders inside the message).
+        { seq: null, iteration: 1, kind: "model_message", step: 1,
+          payload: { tool_calls: [
+            { name: "run_command", arguments: '{"command": "ls -la"}' }] },
+          created: null },
+        { seq: null, iteration: 1, kind: "tool_call", step: 1,
+          payload: { name: "run_command", command: "ls -la" },
+          created: null },
+      ]),
+    });
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+        body: iteration },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    runs.setEventFilter("ls");
+    const events = dom.getElementById("iteration-events").children;
+    // model + tool_result match "ls"; the second model_message's call
+    // arguments are JSON-quoted ("command") and do not match the bare
+    // token, and the standalone tool_call row renders nothing (dedupe:
+    // the call already renders inside the model message node).
+    expect(events).toHaveLength(2);
+    expect(dom.getElementById("event-filter-count").text())
+      .toContain("2 of 5 events");
+  });
+
   it("event filter search is case-insensitive", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
@@ -456,8 +490,12 @@ describe("Logs panel (loop history)", () => {
     expect(events[0].text()).toContain("Let me inspect the workspace.");
     runs.setEventFilter("iteration_start");
     expect(dom.getElementById("iteration-events").children).toHaveLength(1);
+    // The kind token is searchable; the rendered text keeps the shared
+    // note phrasing.
+    expect(dom.getElementById("event-filter-count").text())
+      .toContain("1 of 3 events");
     expect(dom.getElementById("iteration-events").children[0].text())
-      .toContain("iteration_start");
+      .toContain("Iteration 1 started");
   });
 
   it("shows an empty state when no event matches the filter", async () => {
@@ -496,7 +534,8 @@ describe("Logs panel (loop history)", () => {
   it("resets the event filter when a different iteration is opened", async () => {
     const iteration2 = Object.assign({}, SAMPLE_ITERATION, {
       iteration: 2,
-      events: [{ event: "iteration_start", iteration: 2, model: "test-model" }],
+      events: [{ seq: null, iteration: 2, kind: "iteration_start",
+        step: null, payload: { model: "test-model" }, created: null }],
       system_prompt: "prompt two",
     });
     setup([
@@ -521,20 +560,25 @@ describe("Logs panel (loop history)", () => {
   it("styles model messages, tool bubbles and severities distinctly", async () => {
     const iteration = Object.assign({}, SAMPLE_ITERATION, {
       events: [
-        { event: "assistant", iteration: 1, step: 1, content: "Checking." },
-        { event: "assistant", iteration: 1, step: 2, content: "",
-          tool_calls: [{ id: "c1", type: "function",
-            function: { name: "run_command",
-              arguments: '{"command": "ls -la"}' } }] },
-        { event: "tool_result", iteration: 1, step: 2, call_id: "c1",
-          name: "run_command", command: "ls -la", exit_code: 0,
-          result: "file.txt" },
-        { event: "duplicate_warning", iteration: 1, step: 3,
-          command: "ls -la", count: 2 },
-        { event: "duplicate_blocked", iteration: 1, step: 4,
-          command: "ls -la" },
-        { event: "complete", iteration: 1, step: 5, content: "All done." },
-        { event: "progress_phase", iteration: 1, step: 6 },
+        { seq: null, iteration: 1, kind: "model_message", step: 1,
+          payload: { content: "Checking." }, created: null },
+        { seq: null, iteration: 1, kind: "model_message", step: 2,
+          payload: { content: "", tool_calls: [
+            { name: "run_command",
+              arguments: '{"command": "ls -la"}' }] },
+          created: null },
+        { seq: null, iteration: 1, kind: "tool_result", step: 2,
+          payload: { name: "run_command", command: "ls -la",
+            exit_code: 0, result: "file.txt" },
+          created: null },
+        { seq: null, iteration: 1, kind: "duplicate_warning", step: 3,
+          payload: { command: "ls -la", count: 2 }, created: null },
+        { seq: null, iteration: 1, kind: "duplicate_blocked", step: 4,
+          payload: { command: "ls -la" }, created: null },
+        { seq: null, iteration: 1, kind: "complete", step: 5,
+          payload: { content: "All done." }, created: null },
+        { seq: null, iteration: 1, kind: "progress_phase", step: 6,
+          payload: {}, created: null },
       ],
     });
     setup([
@@ -547,32 +591,39 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
-    // assistant(content) + assistant(tool call) + tool_result + warning
-    // + blocked + complete + progress note = 7 bubbles.
+    // model(content) + model(tool call, bubble inside) + tool_result
+    // + warning + blocked + complete + progress note = 7 nodes.
     expect(events).toHaveLength(7);
-    expect(events[0].hasClass("event-model")).toBeTruthy();
-    expect(events[1].hasClass("event-collapsible")).toBeTruthy();
-    expect(events[1].hasClass("event-tool")).toBeTruthy();
+    expect(events[0].hasClass("log-event")).toBeTruthy();
+    expect(events[0].hasClass("log-event-model")).toBeTruthy();
+    expect(events[1].hasClass("log-event-model")).toBeTruthy();
+    // The tool call is one collapsed bubble inside the message node.
+    const bubble = events[1].querySelector(".log-event-collapsible");
+    expect(bubble).toBeTruthy();
+    expect(bubble.hasClass("log-event-tool")).toBeTruthy();
     expect(events[1].fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
-    expect(events[2].hasClass("event-collapsible")).toBeTruthy();
+    expect(events[2].hasClass("log-event-collapsible")).toBeTruthy();
     expect(events[2].fullText).toContain("\u2713 $ ls -la");
     expect(events[2].fullText).toContain("\u2192 exit 0");
-    expect(events[3].hasClass("event-warning")).toBeTruthy();
-    expect(events[3].text()).toContain("Repeated tool call: ls -la");
-    expect(events[4].hasClass("event-error")).toBeTruthy();
+    expect(events[3].hasClass("log-event-warning")).toBeTruthy();
+    expect(events[3].text()).toContain("Repeated tool call: ls -la (\u00d72)");
+    expect(events[4].hasClass("log-event-error")).toBeTruthy();
     expect(events[4].text()).toContain("Duplicate tool call blocked: ls -la");
-    expect(events[5].hasClass("event-ok")).toBeTruthy();
+    expect(events[5].hasClass("log-event-ok")).toBeTruthy();
     expect(events[5].text()).toContain("Complete. All done.");
-    expect(events[6].hasClass("event-note")).toBeTruthy();
+    expect(events[6].hasClass("log-event-note")).toBeTruthy();
     expect(events[6].text()).toContain("Progress phase");
   });
 
   it("renders completion, blocked, error and stopped events with severities", async () => {
     const iteration = Object.assign({}, SAMPLE_ITERATION, {
       events: [
-        { event: "blocked", iteration: 1, step: 1, reason: "missing API key" },
-        { event: "error", iteration: 0, error: "ValueError: boom" },
-        { event: "stopped", iteration: 1, reason: "cancel requested" },
+        { seq: null, iteration: 1, kind: "blocked", step: 1,
+          payload: { reason: "missing API key" }, created: null },
+        { seq: null, iteration: 0, kind: "error", step: null,
+          payload: { error: "ValueError: boom" }, created: null },
+        { seq: null, iteration: 1, kind: "stopped", step: null,
+          payload: { reason: "cancel requested" }, created: null },
       ],
     });
     setup([
@@ -586,11 +637,11 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     expect(events).toHaveLength(3);
-    expect(events[0].hasClass("event-error")).toBeTruthy();
+    expect(events[0].hasClass("log-event-error")).toBeTruthy();
     expect(events[0].text()).toContain("Blocked. missing API key");
-    expect(events[1].hasClass("event-error")).toBeTruthy();
+    expect(events[1].hasClass("log-event-error")).toBeTruthy();
     expect(events[1].text()).toContain("ValueError: boom");
-    expect(events[2].hasClass("event-note")).toBeTruthy();
+    expect(events[2].hasClass("log-event-note")).toBeTruthy();
     expect(events[2].text()).toContain("Loop stopped (cancel requested).");
   });
 
@@ -637,11 +688,13 @@ describe("Logs panel (loop history)", () => {
   it("shows per-message usage on assistant bubbles when present", async () => {
     const iteration = Object.assign({}, SAMPLE_ITERATION, {
       events: [
-        { event: "assistant", iteration: 1, step: 1, content: "Inspecting.",
-          usage: { prompt_tokens: 12400, completion_tokens: 512,
-                   total_tokens: 12912 } },
-        { event: "assistant", iteration: 1, step: 2, content: "Done.",
-          usage: null },
+        { seq: null, iteration: 1, kind: "model_message", step: 1,
+          payload: { content: "Inspecting.",
+            usage: { prompt_tokens: 12400, completion_tokens: 512,
+                     total_tokens: 12912 } },
+          created: null },
+        { seq: null, iteration: 1, kind: "model_message", step: 2,
+          payload: { content: "Done.", usage: null }, created: null },
       ],
     });
     setup([
@@ -657,21 +710,21 @@ describe("Logs panel (loop history)", () => {
     // Usage present: the canonical readout string in the bubble head
     // (shared with the chat and goal dialog readouts).
     expect(events[0].text()).toContain("12.4k in / 512 out");
-    expect(events[0].querySelector(".event-usage")).toBeTruthy();
+    expect(events[0].querySelector(".log-event-usage")).toBeTruthy();
     // Usage null (older runs): no usage line at all.
     expect(events[1].text()).not.toContain("tokens");
-    expect(events[1].querySelector(".event-usage")).toBeFalsy();
+    expect(events[1].querySelector(".log-event-usage")).toBeFalsy();
   });
 
   it("shows usage on tool-call-only assistant bubbles", async () => {
     const iteration = Object.assign({}, SAMPLE_ITERATION, {
       events: [
-        { event: "assistant", iteration: 1, step: 1, content: "",
-          tool_calls: [{ id: "c1", type: "function",
-            function: { name: "run_command",
-              arguments: '{"command": "ls -la"}' } }],
-          usage: { prompt_tokens: 900, completion_tokens: 40,
-                   total_tokens: 940 } },
+        { seq: null, iteration: 1, kind: "model_message", step: 1,
+          payload: { content: "", tool_calls: [
+            { name: "run_command", arguments: '{"command": "ls -la"}' }],
+            usage: { prompt_tokens: 900, completion_tokens: 40,
+                     total_tokens: 940 } },
+          created: null },
       ],
     });
     setup([

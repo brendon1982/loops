@@ -78,74 +78,100 @@
   background: var(--hover-bg);
 }
 
-/* Severity styling per event kind, mirroring the board/chat language:
-   model messages get the assistant accent, tool bubbles the muted tool
-   background, and warnings / errors / notes a coloured left border. */
+/* -- the shared log-event family ------------------------------------------
+   One styling language for every log surface (Logs view, goal dialog,
+   pipeline transcripts), emitted by static/js/log-renderer.js: each
+   event is a `log-event` node carrying its raw kind (`log-event-<kind>`)
+   and a severity suffix (`log-event-model|tool|warning|error|ok|note`).
+   Mirrors the chat's visual language: model messages get the assistant
+   accent, tool bubbles the muted tool background, and warnings / errors
+   / notes a coloured left border — while keeping the log-semantic rows
+   visually distinct from chat turns. */
 
-.event-model .event-kind { color: var(--assistant-accent); }
-
-.event-collapsible {
-  background: var(--tool-bg);
-  padding: 5px 9px;
+.log-event {
+  max-width: 85%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--hover-bg);
+  margin-bottom: 0.5rem;
 }
 
-/* The <tool-bubble> element inside the list item (static/js/tool-bubble.js)
-   owns the summary/detail layout; the logs view themes it here. */
-.event-collapsible tool-bubble {
-  --tool-bubble-summary-color: var(--muted);
-  --tool-bubble-summary-hover-color: var(--text);
-}
-
-.event-warning { border-left: 3px solid var(--warn); }
-
-.event-error { border-left: 3px solid var(--danger); }
-
-.event-ok { border-left: 3px solid var(--ok); }
-
-.event-note {
-  background: transparent;
-  border-style: dashed;
-  color: var(--muted);
-}
-
-/* Collapsed tool-call / tool-result bubbles: the summary line and the
-   hidden payload live inside the <tool-bubble> element's shadow DOM;
-   the list item only carries the head chrome and the collapsed state. */
-
-.event-list li.collapsed tool-bubble { display: none; }
-
-.event-list li.collapsed .event-head {
-  margin-bottom: 0;
-}
-
-.event-head {
+/* Flex row so a token readout (when present) can sit flush right of
+   the label text — the chat role line's pattern. */
+.log-event-label {
   display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  cursor: pointer;
-  user-select: none;
-}
-
-.event-toggle {
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.68rem;
   color: var(--muted);
-  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.event-kind {
-  font-weight: 600;
-  font-size: 0.8rem;
-  color: var(--accent);
+/* The per-message token readout on the label line (model_message
+   events), matching the chat readout's styling. */
+.log-event-usage {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.event-meta { color: var(--muted); font-size: 0.75rem; }
-
-.event-body {
+.log-event-body {
   margin: 3px 0 0;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 0.8rem;
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.log-event-model { border-left: 3px solid var(--assistant-accent); }
+
+.log-event-collapsible {
+  background: var(--tool-bg);
+  max-width: 100%;
+  padding: 5px 9px;
+  margin: 3px 0 0;
+}
+
+.log-event-summary {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.log-event-summary:hover { color: var(--text); }
+
+.log-event-detail {
   max-height: 300px;
-  overflow-y: auto;
+  overflow: auto;
+}
+
+.log-event-warning { border-left: 3px solid var(--warn); }
+
+.log-event-error { border-left: 3px solid var(--danger); }
+
+.log-event-ok { border-left: 3px solid var(--ok); }
+
+.log-event-note {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
 }

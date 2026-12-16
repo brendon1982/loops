@@ -57,23 +57,9 @@ const CARD_G1 = Object.assign({}, FEATURES.features[0].cards[0], {
   goal: { title: "Backlog goal", body: "Do the thing." },
 });
 
-const EVENTS = {
-  cardId: "g3", afterSeq: 0, lastSeq: 2,
-  events: [
-    // Production shape: the call is embedded in the model_message AND
-    // carried as a standalone tool_call row (the log keeps both; the
-    // dialog renders only the embedded bubble).
-    { seq: 1, iteration: 1, kind: "model_message", step: 1,
-      payload: { content: "Let me look.", tool_calls: [
-        { id: "call_1_0", type: "function",
-          function: { name: "run_command",
-            arguments: '{"command": "ls"}' } },
-      ] }, created: 100 },
-    { seq: 2, iteration: 1, kind: "tool_call", step: 2,
-      payload: { name: "run_command", arguments: { command: "ls" } },
-      created: 101 },
-  ],
-};
+// The DB-shaped event fixture lives in log-fixtures.js (shared with
+// the log-renderer suite); re-exported here for the board tests.
+const { EVENTS_DB: EVENTS } = require("./log-fixtures.js");
 
 // A paged events route body: the client pages through the event history
 // (api.fetchAllEvents), so a static body would be fetched again at
@@ -255,7 +241,8 @@ function bootBoard(routes) {
 }
 
 module.exports = {
-  INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
+  INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS,
+  EVENTS_DB: EVENTS, HISTORY,
   FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
   createStreamStub, createNavStub, bootBoard,
 };

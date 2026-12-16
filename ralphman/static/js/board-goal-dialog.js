@@ -23,10 +23,11 @@
 //             the iteration rail, the Goal-tab blocks, the edit form)
 //             is private to this module.
 //
-// The shared builders (setMessage, buildEventNode, buildHistoryRow,
-// GOAL_COLUMN_LABELS, wireTabs) live in board-helpers.js and the
-// generic helpers (createSeqTracker, loadGuarded) in dom.js, all read
-// as shared globals. The duration formatter lives in format.js.
+// The shared builders (setMessage, buildHistoryRow, GOAL_COLUMN_LABELS,
+// wireTabs) live in board-helpers.js and the shared log-event renderer
+// (buildLogEventNode) in log-renderer.js; the generic helpers
+// (createSeqTracker, loadGuarded) live in dom.js, all read as shared
+// globals. The duration formatter lives in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -61,6 +62,17 @@ function createGoalDialogModule(deps) {
 
   // -- goal dialog: events ---------------------------------------------------
 
+  // The shared renderer's expansion deps: reads and writes the shared
+  // per-seq expansion Set (state.expandedSeqs), so a collapsed/expanded
+  // bubble survives the full re-renders (reconnect refetch).
+  const expandDeps = {
+    isExpanded: (seq) => seq !== undefined && seq !== null
+      && state.expandedSeqs.has(seq),
+    rememberExpanded: (seq) => {
+      if (seq !== undefined && seq !== null) state.expandedSeqs.add(seq);
+    },
+  };
+
   // Append one goal event to the dialog thread, skipping seqs already
   // seen (the SSE channel and the paged replay can overlap). The event
   // always joins the cached list; it is only added to the DOM when it
@@ -70,14 +82,14 @@ function createGoalDialogModule(deps) {
     if (!state.seqTracker.shouldProcess(event)) return;
     state.goalEvents.push(event);
     if (!eventMatchesSelection(event)) return;
-    const div = buildEventNode(event, state.expandedSeqs);
+    const div = buildLogEventNode(event, expandDeps);
     if (!div) return;
     // A builder that returned a non-node on an unexpected payload
     // shape must not throw a DOMException: log and skip this one
     // event so the rest of the thread still renders.
     if (!isNode(div)) {
       logClientError("goal dialog event append", new Error(
-        "buildEventNode returned a non-Node for kind "
+        "buildLogEventNode returned a non-Node for kind "
         + String(event && event.kind)));
       return;
     }
@@ -86,11 +98,10 @@ function createGoalDialogModule(deps) {
     if (stick) scrollBottom(el.goalEvents);
   }
 
-  // The shared builders (isAtBottom, scrollBottom, textNode,
-  // buildEventNode, buildEventWrapper, noteText, buildToolCallBubble,
-  // buildCollapsible) live in dom.js / board-helpers.js (loaded before
-  // this file). buildCollapsible takes the expansion Set explicitly:
-  // buildCollapsible(event, summary, detail, state.expandedSeqs).
+  // The shared event renderer (buildLogEventNode, log-renderer.js)
+  // takes the board's per-seq expansion Set through this deps object:
+  // isExpanded/rememberExpanded read and mutate state.expandedSeqs in
+  // place, so expansion survives full re-renders (reconnect refetch).
 
   // Full re-render of the events thread (open goal, reconnect refetch).
   // The full list is kept in state so the iteration rail's selection
@@ -115,13 +126,13 @@ function createGoalDialogModule(deps) {
     clear(el.goalEvents);
     for (const event of state.goalEvents) {
       if (!eventMatchesSelection(event)) continue;
-      const div = buildEventNode(event, state.expandedSeqs);
+      const div = buildLogEventNode(event, expandDeps);
       if (!div) continue;
       // Same guard as appendEvent: skip (and log) a non-Node builder
       // result instead of throwing a DOMException mid-render.
       if (!isNode(div)) {
         logClientError("goal dialog event render", new Error(
-          "buildEventNode returned a non-Node for kind "
+          "buildLogEventNode returned a non-Node for kind "
           + String(event && event.kind)));
         continue;
       }

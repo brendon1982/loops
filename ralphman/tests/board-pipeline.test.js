@@ -184,7 +184,7 @@ it("expanding a step line loads the transcript once", async () => {
   // One rendered row: the model_message wrapper (the standalone
   // tool_call row renders no bubble -- its call is embedded above).
   const bubbles = Array.from(transcript.children)
-    .filter((c) => c.hasClass("board-event"));
+    .filter((c) => c.hasClass("log-event"));
   expect(bubbles).toHaveLength(1);
   expect(transcript.textContent).toContain("Reviewing the diff.");
   // A second expand/collapse does not refetch (loaded once).
@@ -204,7 +204,7 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
   const transcript = stepTranscript(11);
   // One rendered row (the standalone tool_call fixture row renders
   // no bubble).
-  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("log-event")))
     .toHaveLength(1);
   streamStub.emit("pipeline_event", {
     featureId: "f3", runId: 2, stepId: 11, seq: 3, iteration: 2,
@@ -218,7 +218,7 @@ it("a live pipeline_event appends to an expanded transcript, deduped by seq", as
     kind: "model_message", step: 3,
     payload: { content: "Live update.", tool_calls: [] }, created: 300,
   });
-  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("log-event")))
     .toHaveLength(2);
 });
 
@@ -236,14 +236,14 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
   const transcript = stepTranscript(11);
   // One rendered row (the standalone tool_call fixture row renders
   // no bubble).
-  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("log-event")))
     .toHaveLength(1);
   // Force the bad shape: the builder returns a plain object instead of
   // a node for this one event.
-  const realBuilder = ctx.buildEventNode;
+  const realBuilder = ctx.buildLogEventNode;
   const errors = [];
   const realError = console.error;
-  ctx.buildEventNode = () => ({ not: "a node" });
+  ctx.buildLogEventNode = () => ({ not: "a node" });
   console.error = (...args) => { errors.push(args); };
   try {
     streamStub.emit("pipeline_event", {
@@ -252,11 +252,11 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
       payload: { content: "Bad shape.", tool_calls: [] }, created: 300,
     });
   } finally {
-    ctx.buildEventNode = realBuilder;
+    ctx.buildLogEventNode = realBuilder;
     console.error = realError;
   }
   // No DOMException, no append, one logged failure naming the context.
-  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("log-event")))
     .toHaveLength(1);
   expect(errors).toHaveLength(1);
   expect(String(errors[0][0])).toContain("[board] pipeline event append");
@@ -267,7 +267,7 @@ it("skips and logs a live pipeline_event whose builder returns a non-Node", asyn
     kind: "model_message", step: 4,
     payload: { content: "Good shape.", tool_calls: [] }, created: 301,
   });
-  expect(Array.from(transcript.children).filter((c) => c.hasClass("board-event")))
+  expect(Array.from(transcript.children).filter((c) => c.hasClass("log-event")))
     .toHaveLength(2);
   expect(transcript.textContent).toContain("Good shape.");
 });
@@ -368,7 +368,7 @@ it("pages through the whole step transcript when the server caps pages", async (
   await flush();
   const transcript = stepTranscript(11);
   const bubbles = Array.from(transcript.children)
-    .filter((c) => c.hasClass("board-event"));
+    .filter((c) => c.hasClass("log-event"));
   expect(bubbles).toHaveLength(432);
   // Four fetches: seq 1-200, 201-400, 401-432, then the empty tail
   // page at after_seq=432 that terminates the loop.

@@ -7,13 +7,17 @@ the paged ``events`` reader over each card's goal database.
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 
 import paths
 
 from ._common import sqlite_conn
+
+try:
+    from ralphman.log_events import canonical_event_row
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from log_events import canonical_event_row
 
 
 def _connect_goal_db(path: str) -> sqlite3.Connection:
@@ -129,18 +133,4 @@ def _read_goal_events(card_id: str, after_seq: int = 0,
                 (after_seq, limit)).fetchall()
     finally:
         conn.close()
-    events = []
-    for row in rows:
-        try:
-            payload = json.loads(row["payload"]) if row["payload"] else {}
-        except ValueError:
-            payload = {"raw": row["payload"]}
-        events.append({
-            "seq": row["seq"],
-            "iteration": row["iteration"],
-            "kind": row["kind"],
-            "step": row["step"],
-            "payload": payload,
-            "created": row["created"],
-        })
-    return events
+    return [canonical_event_row(dict(row)) for row in rows]

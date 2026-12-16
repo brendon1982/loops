@@ -191,14 +191,15 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  // The embedded call bubble lives inside the model_message wrapper:
+  // The embedded call bubble lives inside the model_message node:
   // [label line, content body, collapsible bubble].
-  const bubble = dom.getElementById("goal-events").children[0].children[2];
-  // The bubble is [label, toggle, detail]: buildCollapsible prepends a
-  // stable iter/step label line.
+  const wrapper = dom.getElementById("goal-events").children[0];
+  const bubble = wrapper.children[2];
+  // The bubble is [label, toggle, detail]: the shared renderer
+  // prepends a stable iter/step label line.
   const toggle = bubble.children[1];
   const detail = bubble.children[2];
-  expect(toggle.hasClass("board-event-summary")).toBeTruthy();
+  expect(toggle.hasClass("log-event-summary")).toBeTruthy();
   expect(detail.hidden).toBe(true);
   toggle.click();
   expect(detail.hidden).toBe(false);
@@ -244,7 +245,7 @@ it("renders each tool call exactly once when embedded and standalone rows coexis
   // One wrapper row, and exactly one collapsible bubble per call.
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   const bubbles = dom.getElementById("goal-events")
-    .querySelectorAll(".board-event-collapsible");
+    .querySelectorAll(".log-event-collapsible");
   expect(bubbles).toHaveLength(2);
   expect(bubbles[0].children[1].textContent).toContain("run_command");
   expect(bubbles[1].children[1].textContent).toContain("read_file");
@@ -272,7 +273,7 @@ it("model_message bubbles show a token usage readout when usage is present", asy
   const bubble = dom.getElementById("goal-events").children[0];
   const label = bubble.children[0];
   const usage = Array.from(label.children)
-    .find((c) => c.hasClass("board-event-usage"));
+    .find((c) => c.hasClass("log-event-usage"));
   // The readout joins the iter/step label line, chat-style formatting
   // including the cached suffix.
   expect(usage).toBeTruthy();
@@ -296,7 +297,7 @@ it("model_message bubbles without usage show no token readout", async () => {
   const label = bubble.children[0];
   expect(label.textContent).toBe("iter 1 \u00b7 step 1");
   expect(Array.from(label.children)
-    .find((c) => c.hasClass("board-event-usage"))).toBeFalsy();
+    .find((c) => c.hasClass("log-event-usage"))).toBeFalsy();
 });
 
 it("appends live SSE card events and dedupes by seq", async () => {
@@ -393,17 +394,17 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   // Force the bad shape: the builder returns a plain object instead of
   // a node for this one event.
-  const realBuilder = ctx.buildEventNode;
+  const realBuilder = ctx.buildLogEventNode;
   const errors = [];
   const realError = console.error;
-  ctx.buildEventNode = () => ({ not: "a node" });
+  ctx.buildLogEventNode = () => ({ not: "a node" });
   console.error = (...args) => { errors.push(args); };
   try {
     streamStub.emit("card_event", { seq: 3, iteration: 1,
       kind: "model_message", step: 3,
       payload: { content: "Bad shape.", tool_calls: [] }, created: 102 });
   } finally {
-    ctx.buildEventNode = realBuilder;
+    ctx.buildLogEventNode = realBuilder;
     console.error = realError;
   }
   // No DOMException, no append, one logged failure naming the context.

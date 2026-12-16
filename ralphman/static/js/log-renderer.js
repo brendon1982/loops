@@ -1,0 +1,272 @@
+"use strict";
+
+// Shared renderer for canonical log events — ONE implementation behind
+// both log surfaces (the Logs view's runs.js and the board's goal
+// dialog / pipeline transcripts).
+//
+// Wire model (owned by ralphman/log_events.py on the server):
+//
+//   { seq: int|null, iteration: int, kind: "model_message",
+//     step: int|null, payload: {...}, created: float|null }
+//
+// `kind` uses engine naming and `payload` is a flat dict
+// (content, tool_calls as flat {name, arguments, command?} dicts,
+// usage, name, command, result, exit_code, ...). `seq`/`created` are
+// null for runs-sourced events. The renderer holds NO per-source
+// shape logic: consumers fold their storage format into the canonical
+// model (Python adapters) and feed events in unchanged.
+//
+// Dedupe policy (encoded once, here): a tool call renders exactly
+// once, from the model_message event's embedded tool_calls. A
+// standalone tool_call row is skipped by the renderer — the event
+// plumbing (SSE handling, thinking indicators, seq tracking) still
+// sees it; only the rendering skips it, mirroring the log exporter.
+//
+// Node contract: buildLogEventNode returns ONE <div class="log-event
+// log-event-<kind> log-event-<severity>"> per event (a model_message
+// carries its tool bubbles inside that one node), or null for kinds
+// with nothing to show inline (standalone tool_call, system_prompt,
+// unknown).
+//
+// Expansion tracking is the caller's business: `deps.isExpanded(seq)`
+// / `deps.rememberExpanded(seq)` report and record per-seq expansion
+// state. The Logs view passes no-op deps (every render is fresh);
+// the board passes its per-seq Set (state.expandedSeqs). Styling is
+// NOT a dep — the class family below is the single styling language.
+
+// The "iter N · step M" label shared by every log-event node. The step
+// part is omitted when the event carries no step.
+function logEventLabel(event) {
+  return "iter " + (event.iteration || 0)
+    + (event.step ? " \u00b7 step " + event.step : "");
+}
+
+// The shared note-text mapping: log-only kinds render with identical
+// text in every viewer. (Merged from the runs view's per-kind bodies
+// and board-helpers.js's noteText.)
+function logNoteText(kind, payload) {
+  switch (kind) {
+    case "progress_phase":
+      return "Progress phase: updating PROGRESS.md.";
+    case "reflection":
+      return "Reflecting on blocked command: " + (payload.command || "");
+    case "no_action":
+      return "No action taken.";
+    case "empty_response":
+      return "The model returned an empty response.";
+    case "truncated_tool_call":
+      return "Truncated tool call; retrying.";
+    case "truncated_tool_call_gave_up":
+      return "Truncated tool call gave up.";
+    case "complete_ignored":
+      return "Complete marker ignored (not the final step).";
+    case "blocked_ignored":
+      return "Blocked marker ignored (not the final step).";
+    case "step_limit":
+      return "Step limit reached.";
+    case "max_iterations":
+      return "Maximum iterations reached.";
+    case "stopped":
+      return "Loop stopped (" + (payload.reason || "cancel requested") + ").";
+    default:
+      return kind;
+  }
+}
+
+// One-line summary for a tool result: the command plus exit code, with
+// the first output line when there is room.
+function logToolResultSummary(payload) {
+  const parts = [];
+  if (payload.command) parts.push("$ " + truncate(payload.command, 60));
+  if (payload.exit_code !== undefined && payload.exit_code !== null) {
+    parts.push("\u2192 exit " + payload.exit_code);
+  }
+  const text = String(payload.result || "");
+  const lines = text.split("\n");
+  if (lines[0]) parts.push(truncate(lines[0], 60));
+  if (lines.length > 1) parts.push("(" + lines.length + " lines)");
+  return "\u2713 " + parts.join(" ");
+}
+
+// Full body text for a tool result: command, exit code, raw output.
+function logToolResultBody(payload) {
+  const lines = [];
+  if (payload.command) lines.push("$ " + payload.command);
+  if (payload.exit_code !== undefined && payload.exit_code !== null) {
+    lines.push("exit_code: " + payload.exit_code);
+  }
+  if (payload.result) lines.push(payload.result);
+  return lines.join("\n");
+}
+
+// Body text for filtering/search: model messages carry the content
+// plus every call's pretty-printed arguments; iteration_start carries
+// the model/shell hint; everything else serializes its payload.
+function logEventBody(event) {
+  const kind = event.kind;
+  const payload = event.payload || {};
+  switch (kind) {
+    case "model_message": {
+      const lines = [];
+      if (payload.content) lines.push(payload.content);
+      if (Array.isArray(payload.tool_calls)) {
+        for (const call of payload.tool_calls) {
+          lines.push("tool_call: " + (call.name || "?"));
+          if (call.arguments) {
+            let pretty = call.arguments;
+            try {
+              pretty = JSON.stringify(JSON.parse(call.arguments), null, 2);
+            } catch (err) { /* keep raw */ }
+            lines.push(pretty);
+          }
+        }
+      }
+      return lines.join("\n");
+    }
+    case "tool_result":
+      return logToolResultBody(payload);
+    case "iteration_start":
+      return "model: " + (payload.model || "?")
+        + ", shell: " + (payload.shell || "?");
+    default:
+      return JSON.stringify(payload || {}, null, 2);
+  }
+}
+
+// The per-message token readout for an event that carries usage
+// (model_message payloads). Returns null when usage is absent or
+// malformed (older runs, endpoints that omit usage): never zeros,
+// never garbage. Parses via the shared parseUsage and renders via the
+// shared formatUsageText/usageTooltip helpers (tool-bubble.js), so
+// every surface renders identical readouts.
+function buildLogUsageMeta(payload) {
+  const parsed = parseUsage(payload && payload.usage);
+  if (!parsed) return null;
+  return h("span", { class: "log-event-usage",
+    text: formatUsageText(parsed), title: usageTooltip(parsed) });
+}
+
+// The event node's class list: the family root, the raw kind (CSS
+// hook), and the severity suffix.
+function logEventClasses(event, severity) {
+  return "log-event log-event-" + (event.kind || "unknown")
+    + " log-event-" + severity;
+}
+
+// A collapsed bubble: label line plus a summary button revealing the
+// full body. Expansion state is tracked per event seq through deps so
+// a full re-render (reconnect refetch) restores what the user had
+// open. The board's collapsible pattern, shared by every viewer.
+function buildLogCollapsible(event, deps, summaryText, detailText) {
+  const expanded = deps.isExpanded(event.seq);
+  const toggle = h("button", {
+    type: "button",
+    class: "log-event-summary",
+    text: summaryText,
+  });
+  const body = textNode("log-event-body log-event-detail", detailText);
+  const li = h("div", {
+    class: logEventClasses(event, "tool") + " log-event-collapsible",
+    on: { click: (e) => { if (e.target !== toggle) expand(); } },
+  }, h("div", { class: "log-event-label", text: logEventLabel(event) }),
+      toggle, body);
+  const expand = makeToggle(toggle, body, {
+    expanded,
+    onExpand: () => deps.rememberExpanded(event.seq),
+  });
+  return li;
+}
+
+// A non-collapsible node: label line (+ optional usage readout) and a
+// monospace body. `severity` picks the severity class suffix.
+function buildLogNote(event, deps, severity, text) {
+  const head = h("div", { class: "log-event-label" },
+    logEventLabel(event), buildLogUsageMeta(event.payload));
+  return h("div", { class: logEventClasses(event, severity) },
+    head, textNode("log-event-body", text));
+}
+
+// Render one canonical event as a single node, or null when the kind
+// has nothing to show inline. deps: { isExpanded(seq),
+// rememberExpanded(seq) } — both optional; the no-op default makes
+// every collapsible start collapsed and forget expansion (the Logs
+// view's fresh-render pattern).
+function buildLogEventNode(event, deps) {
+  const d = deps || {};
+  const isExpanded = d.isExpanded || (() => false);
+  const rememberExpanded = d.rememberExpanded || (() => {});
+  const deps2 = { isExpanded, rememberExpanded };
+  const kind = event.kind;
+  const payload = event.payload || {};
+  switch (kind) {
+    case "model_message": {
+      if (!payload.content && !(payload.tool_calls || []).length) return null;
+      const li = h("div", { class: logEventClasses(event, "model") },
+        h("div", { class: "log-event-label" },
+          logEventLabel(event), buildLogUsageMeta(payload)));
+      if (payload.content) {
+        li.appendChild(textNode("log-event-body", payload.content));
+      }
+      for (const call of payload.tool_calls || []) {
+        li.appendChild(buildLogCollapsible(event, deps2,
+          toolCallSummary(call), toolCallDetail(call)));
+      }
+      return li;
+    }
+    case "tool_call":
+      // The executed call also ships inside the model_message's
+      // tool_calls at the same step, and that node already renders one
+      // bubble per call — a standalone bubble would render the same
+      // call twice. Suppressed here (the exporter never emits it on
+      // its own either); event handling is unaffected because it keys
+      // on the event row, not this render.
+      return null;
+    case "tool_result":
+      return buildLogCollapsible(event, deps2,
+        logToolResultSummary(payload), logToolResultBody(payload));
+    case "duplicate_warning":
+      return buildLogNote(event, deps2, "warning",
+        "Repeated tool call: " + (payload.command || "unknown")
+        + (payload.count !== undefined && payload.count !== null
+          ? " (\u00d7" + payload.count + ")" : ""));
+    case "duplicate_blocked":
+    case "stuck":
+      return buildLogNote(event, deps2, "error",
+        (kind === "stuck" ? "Stuck on: " : "Duplicate tool call blocked: ")
+        + (payload.command || "unknown"));
+    case "complete":
+      return buildLogNote(event, deps2, "ok",
+        "Complete. " + (payload.content || ""));
+    case "blocked":
+      return buildLogNote(event, deps2, "error",
+        "Blocked. " + (payload.content || payload.reason || ""));
+    case "error":
+      return buildLogNote(event, deps2, "error",
+        payload.error || "The loop failed.");
+    case "iteration_start":
+      return buildLogNote(event, deps2, "note",
+        "Iteration " + (event.iteration || 0) + " started"
+        + (payload.model ? " (" + payload.model + ")" : "")
+        + (payload.shell ? ", shell: " + payload.shell : "") + ".");
+    case "iteration_end":
+      return buildLogNote(event, deps2, "note",
+        "Iteration " + (event.iteration || 0) + " ended ("
+        + (payload.status || "?") + ").");
+    case "progress_phase":
+    case "reflection":
+    case "no_action":
+    case "empty_response":
+    case "truncated_tool_call":
+    case "truncated_tool_call_gave_up":
+    case "complete_ignored":
+    case "blocked_ignored":
+    case "step_limit":
+    case "max_iterations":
+    case "stopped":
+      return buildLogNote(event, deps2, "note",
+        logNoteText(kind, payload));
+    default:
+      // system_prompt and anything unknown: nothing to render inline.
+      return null;
+  }
+}

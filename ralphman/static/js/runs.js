@@ -220,16 +220,22 @@ function createRunsModule(deps) {
 
   function eventSearchText(event) {
     // Search the formatted body plus the event metadata (kind, step, ...).
-    const parts = [formatEventBody(event)];
-    if (event.event) parts.push(String(event.event));
-    if (event.step !== undefined) parts.push("step " + event.step);
-    if (event.name) parts.push(String(event.name));
-    if (event.command) parts.push(String(event.command));
-    if (Array.isArray(event.tool_calls)) {
-      for (const call of event.tool_calls) {
-        const fn = call.function || {};
-        if (fn.name) parts.push(String(fn.name));
-        if (fn.arguments) parts.push(String(fn.arguments));
+    const parts = [logEventBody(event)];
+    if (event.kind) parts.push(String(event.kind));
+    if (event.step !== undefined && event.step !== null) {
+      parts.push("step " + event.step);
+    }
+    const payload = event.payload || {};
+    if (payload.name) parts.push(String(payload.name));
+    if (payload.command) parts.push(String(payload.command));
+    if (payload.exit_code !== undefined && payload.exit_code !== null) {
+      parts.push("exit " + payload.exit_code);
+      parts.push("exit_code");
+    }
+    if (Array.isArray(payload.tool_calls)) {
+      for (const call of payload.tool_calls) {
+        if (call.name) parts.push(String(call.name));
+        if (call.arguments) parts.push(String(call.arguments));
       }
     }
     return parts.join(String.fromCharCode(10)).toLowerCase();
@@ -243,194 +249,12 @@ function createRunsModule(deps) {
     renderEvents(state.iterationData ? state.iterationData.events : []);
   }
 
-  // -- chat-style event rendering ------------------------------------------
-  // The Logs view borrows the chat's visual language: model messages are
-  // plain bubbles, tool calls and tool results are collapsed one-line
-  // bubbles that expand on click, and warnings / errors / notes carry a
-  // severity class. The filter box still searches the full event record.
-  //
-  // The collapsible bubble itself is a <tool-bubble> custom element
-  // (static/js/tool-bubble.js); the event-list chrome around it (kind
-  // label, step meta, ▸/▾ toggle glyph) stays here. The shared
-  // formatting helpers (toolCallSummary, toolCallDetail) live in
-  // tool-bubble.js; the logs-specific result summary stays here.
-
-  // One-line summary for a tool result: the command plus exit code, with
-  // the first output line when there is room.
-  function toolResultSummary(event) {
-    const parts = [];
-    if (event.command) parts.push("$ " + truncate(event.command, 60));
-    if (event.exit_code !== undefined) parts.push("→ exit " + event.exit_code);
-    const text = String(event.result || "");
-    const lines = text.split("\n");
-    if (lines[0]) parts.push(truncate(lines[0], 60));
-    if (lines.length > 1) parts.push("(" + lines.length + " lines)");
-    return "✓ " + parts.join(" ");
-  }
-
-  // A collapsed bubble: the event-list chrome (kind label, step meta and
-  // a ▸/▾ toggle glyph in a clickable head) around a <tool-bubble>
-  // element. Clicking the head toggles the bubble; the element's own
-  // summary button handles clicks on the bubble itself.
-  function buildCollapsible(event, style, summaryText, detailText) {
-    const li = document.createElement("li");
-    li.className = "event event-collapsible event-" + (event.event || "unknown")
-      + " event-" + style + " collapsed";
-    const head = document.createElement("div");
-    head.className = "event-head";
-    const kind = document.createElement("span");
-    kind.className = "event-kind";
-    kind.textContent = event.event || "event";
-    head.appendChild(kind);
-    if (event.step !== undefined) {
-      const step = document.createElement("span");
-      step.className = "event-meta";
-      step.textContent = "step " + event.step;
-      head.appendChild(step);
-    }
-    const toggle = document.createElement("span");
-    toggle.className = "event-toggle";
-    toggle.textContent = "▸";
-    head.appendChild(toggle);
-    // Append first, then configure via the appendChild return value: the
-    // browser upgrades the element on insertion, and the returned node is
-    // the upgraded one, so the property writes land on the live element.
-    const bubble = li.appendChild(document.createElement("tool-bubble"));
-    bubble.summary = summaryText;
-    bubble.detail = detailText;
-    // The element dispatches "toggle" on every expansion change; mirror
-    // it onto the list item's chrome (collapsed class + glyph).
-    bubble.addEventListener("toggle", () => {
-      const collapsed = li.classList.toggle("collapsed", !bubble.expanded);
-      toggle.textContent = collapsed ? "▸" : "▾";
-    });
-    head.addEventListener("click", () => bubble.toggle());
-    // Head above the bubble, matching the old event-list layout.
-    li.insertBefore(head, bubble);
-    return li;
-  }
-
-  // A non-collapsible bubble: label + body, styled by severity. When the
-  // event carries usage (assistant events), a small usage line joins the
-  // head, rendered with the shared formatUsageText/usageTooltip helpers
-  // (tool-bubble.js) so it matches the chat and goal dialog readouts.
-  // Hidden when usage is null/absent (older runs).
-  function buildEventBubble(event, style, text) {
-    const head = h("div", { class: "event-head" },
-      h("span", { class: "event-kind", text: event.event || "event" }),
-      event.step !== undefined
-        ? h("span", { class: "event-meta", text: "step " + event.step })
-        : null,
-      buildUsageMeta(event));
-    return h("li", {
-      class: "event event-" + (event.event || "unknown")
-        + " event-" + style,
-    }, head, textNode("event-body", text));
-  }
-
-  // The per-message usage readout for an event, or null when the event
-  // carries no usable usage record. Same canonical string as the chat
-  // and goal dialog readouts (formatUsageText in tool-bubble.js).
-  function buildUsageMeta(event) {
-    const parsed = parseUsage(event.usage);
-    if (!parsed) return null;
-    const meta = document.createElement("span");
-    meta.className = "event-meta event-usage";
-    meta.textContent = formatUsageText(parsed);
-    // Exact raw numbers on hover, like the chat readout.
-    meta.title = usageTooltip(parsed);
-    return meta;
-  }
-
-  // Map one exported event to its bubble(s). Returns an array (an
-  // assistant message with tool calls yields one bubble per call).
-  function buildEventNodes(event) {
-    switch (event.event) {
-      case "assistant": {
-        const nodes = [];
-        if (event.content) {
-          nodes.push(buildEventBubble(event, "model", event.content));
-        }
-        for (const call of event.tool_calls || []) {
-          nodes.push(buildCollapsible(event, "tool",
-            toolCallSummary(call), toolCallDetail(call)));
-        }
-        if (nodes.length === 0) {
-          nodes.push(buildEventBubble(event, "model", "(empty response)"));
-        }
-        // Tool-call-only assistant events render as collapsible bubbles
-        // without a usage line; attach the usage readout to the head of
-        // the first bubble so the message's usage is still visible.
-        if (event.tool_calls && event.tool_calls.length > 0
-            && !event.content && nodes.length > 0) {
-          const usage = buildUsageMeta(event);
-          const head = nodes[0].querySelector(".event-head");
-          if (usage && head) head.appendChild(usage);
-        }
-        return nodes;
-      }
-      case "tool_result":
-        return [buildCollapsible(event, "tool", toolResultSummary(event),
-          formatEventBody(event))];
-      case "duplicate_warning":
-        return [buildEventBubble(event, "warning",
-          "Repeated tool call: " + (event.command || "unknown")
-          + (event.count !== undefined ? " (×" + event.count + ")" : ""))];
-      case "duplicate_blocked":
-      case "stuck":
-        return [buildEventBubble(event, "error",
-          (event.event === "stuck" ? "Stuck on: " : "Duplicate tool call blocked: ")
-          + (event.command || "unknown"))];
-      case "complete":
-        return [buildEventBubble(event, "ok",
-          "Complete. " + (event.content || ""))];
-      case "blocked":
-        return [buildEventBubble(event, "error",
-          "Blocked. " + (event.content || event.reason || ""))];
-      case "error":
-        return [buildEventBubble(event, "error",
-          event.error || "The loop failed.")];
-      case "iteration_start":
-        return [buildEventBubble(event, "note",
-          "Iteration " + (event.iteration || 0) + " started"
-          + (event.model ? " (" + event.model + ")" : "")
-          + (event.shell ? ", shell: " + event.shell : "") + ".")];
-      case "iteration_end":
-        return [buildEventBubble(event, "note",
-          "Iteration " + (event.iteration || 0) + " ended ("
-          + (event.status || "?") + ").")];
-      case "progress_phase":
-        return [buildEventBubble(event, "note",
-          "Progress phase: updating PROGRESS.md.")];
-      case "reflection":
-        return [buildEventBubble(event, "note",
-          "Reflecting on blocked command: " + (event.command || ""))];
-      case "no_action":
-        return [buildEventBubble(event, "note", "No action taken.")];
-      case "empty_response":
-        return [buildEventBubble(event, "note",
-          "The model returned an empty response.")];
-      case "truncated_tool_call":
-        return [buildEventBubble(event, "note", "Truncated tool call; retrying.")];
-      case "truncated_tool_call_gave_up":
-        return [buildEventBubble(event, "note", "Truncated tool call gave up.")];
-      case "complete_ignored":
-        return [buildEventBubble(event, "note",
-          "Complete marker ignored (not the final step).")];
-      case "blocked_ignored":
-        return [buildEventBubble(event, "note",
-          "Blocked marker ignored (not the final step).")];
-      case "step_limit":
-        return [buildEventBubble(event, "note", "Step limit reached.")];
-      case "max_iterations":
-        return [buildEventBubble(event, "note", "Maximum iterations reached.")];
-      case "stopped":
-        return [buildEventBubble(event, "note",
-          "Loop stopped (" + (event.reason || "cancel requested") + ").")];
-      default:
-        return [buildEventBubble(event, "note", formatEventBody(event))];
-    }
-  }
+  // -- event rendering ----------------------------------------------------
+  // The Logs view delegates every canonical event to the shared
+  // renderer (static/js/log-renderer.js), which also backs the goal
+  // dialog and pipeline transcripts — one node structure, one class
+  // family, identical text for log-only kinds. The view keeps only the
+  // list chrome (filtering, empty states, the filter count).
 
   function renderEvents(events) {
     clear(el.iterationEvents);
@@ -442,10 +266,10 @@ function createRunsModule(deps) {
     let shown = 0;
     for (const event of events) {
       if (!eventMatchesFilter(event, needle)) continue;
+      const node = buildLogEventNode(event);
+      if (!node) continue;
       shown++;
-      for (const node of buildEventNodes(event)) {
-        el.iterationEvents.appendChild(node);
-      }
+      el.iterationEvents.appendChild(node);
     }
     if (shown === 0) {
       renderEmptyItem(el.iterationEvents, "empty",
@@ -461,40 +285,6 @@ function createRunsModule(deps) {
       return;
     }
     el.eventFilterCount.textContent = shown + " of " + total + " events";
-  }
-
-  function formatEventBody(event) {
-    switch (event.event) {
-      case "assistant": {
-        const lines = [];
-        if (event.content) lines.push(event.content);
-        if (Array.isArray(event.tool_calls)) {
-          for (const call of event.tool_calls) {
-            const fn = call.function || {};
-            lines.push("tool_call: " + (fn.name || "?"));
-            if (fn.arguments) {
-              let pretty = fn.arguments;
-              try { pretty = JSON.stringify(JSON.parse(fn.arguments), null, 2); } catch (_) { /* keep raw */ }
-              lines.push(pretty);
-            }
-          }
-        }
-        return lines.join("\n");
-      }
-      case "tool_result": {
-        const lines = [];
-        if (event.command) lines.push("$ " + event.command);
-        if (event.exit_code !== undefined) lines.push("exit_code: " + event.exit_code);
-        if (event.result) lines.push(event.result);
-        return lines.join("\n");
-      }
-      case "iteration_start":
-        return "model: " + (event.model || "?") + ", shell: " + (event.shell || "?");
-      default: {
-        const { event: _kind, iteration: _it, step: _step, ...rest } = event;
-        return JSON.stringify(rest, null, 2);
-      }
-    }
   }
 
   function closeRun() {

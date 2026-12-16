@@ -137,7 +137,8 @@
 }
 
 /* Dead-letter rows are failures: a coloured left border makes them
-   scannable, mirroring runs.css's .event-error treatment. */
+   scannable, mirroring the shared log-event family's error treatment
+   (runs.css's .log-event-error). */
 #events-dead-letter-list .events-row {
   border-left: 3px solid var(--danger);
 }
