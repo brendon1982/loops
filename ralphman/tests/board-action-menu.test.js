@@ -88,13 +88,15 @@ describe("Board view: ask-agent action menu", () => {
     for (let i = 0; i < 6; i++) await flush();
   }
 
+  // The panel is appended to the dialog (absolutely positioned under
+  // the trigger button), not to the dialog's button cluster.
   function menuPanel() {
-    return dom.getElementById("feature-dialog-cluster")
+    return dom.getElementById("feature-dialog")
       .querySelectorAll(".board-action-menu")[0] || null;
   }
 
   function goalMenuPanel() {
-    return dom.getElementById("goal-dialog-cluster")
+    return dom.getElementById("goal-dialog")
       .querySelectorAll(".board-action-menu")[0] || null;
   }
 
@@ -137,6 +139,32 @@ it("the menu shows the attention options on an attention feature", async () => {
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   expect(optionIds(menuPanel())).toEqual(["remediate", "ask-question"]);
+});
+
+it("the panel is appended to the dialog and anchored under the trigger", async () => {
+  setup();
+  await board.refresh();
+  await board.openFeature("f1");
+  // The shim DOM has no layout engine; fake measured rects so the
+  // module's positioning step computes offsets from button vs dialog.
+  dom.getElementById("btn-feature-ask-agent").getBoundingClientRect =
+    () => ({ left: 120, top: 30, right: 210, bottom: 58 });
+  // The positioned ancestor is the inner .board-dialog panel, not the
+  // fixed backdrop overlay.
+  const dialogPanel = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog"));
+  dialogPanel.getBoundingClientRect =
+    () => ({ left: 100, top: 20, right: 720, bottom: 700 });
+  dom.getElementById("btn-feature-ask-agent").click();
+  await settle();
+  const panel = menuPanel();
+  expect(panel).toBeTruthy();
+  // Appended to the dialog itself, not the button cluster: the dialog
+  // content never flows around the popover.
+  expect(panel.parentNode).toBe(dialogPanel);
+  // Anchored under the button's left edge and bottom edge (+4px gap).
+  expect(panel.style.left).toBe("20px");
+  expect(panel.style.top).toBe("42px");
 });
 
 it("clicking the trigger again closes the menu", async () => {

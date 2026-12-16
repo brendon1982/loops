@@ -267,10 +267,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 90;
+  z-index: 95;
 }
 
 .board-dialog {
+  /* Positioned anchor for the ask-agent popover appended inside. */
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -315,19 +317,32 @@
   font-size: 0.8rem;
 }
 
-/* The ask-agent action menu: a small popover panel appended into the
-   dialog's button cluster (.btn-cluster wraps, so the full-width panel
-   drops to its own line under the buttons). */
+/* The ask-agent action menu: a compact popover anchored directly under
+   the "Ask agent…" trigger button. The panel is appended to the dialog
+   (.board-dialog, position: relative) and floats over the dialog
+   content: the module sets left/top from the trigger button's
+   measured rect, with a CSS fallback just below the dialog for
+   environments without geometry (the test shim). */
 .board-action-menu {
-  flex-basis: 100%;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  width: 300px;
+  max-width: calc(100% - 16px);
+  /* Edge case: a tall panel (e.g. the ask-question row) can outgrow
+     the space below the trigger; instead of flipping above the button,
+     the panel is bottom-capped and scrolls its own overflow. */
+  max-height: 60vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  background: var(--bg);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  margin-top: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 .board-action-menu-option {
@@ -337,6 +352,7 @@
 }
 
 .board-action-menu-item {
+  flex-shrink: 0;
   background: transparent;
   color: var(--text);
   border: 1px solid var(--border);

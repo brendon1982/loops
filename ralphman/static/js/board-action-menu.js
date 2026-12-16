@@ -14,9 +14,9 @@
 // Closure dependencies are explicit (createBoardActionMenuModule(deps)):
 //   api    — the API client (askAgentOptions() / askAgent(...)).
 //   el     — the dialog entries from board.js's element map: the
-//            ask-agent trigger button, its .btn-cluster (the menu is
-//            appended there, so it is positioned under the button),
-//            the dialog overlay (closing it closes the menu) and the
+//            ask-agent trigger button, the dialog backdrop overlay
+//            (the inner .board-dialog panel is resolved from it and is
+//            the menu's positioned ancestor + append target) and the
 //            board message line (errors surface through setMessage).
 //   shared — accessors for the state the menu reads when it opens:
 //            getCardKind() -> "goal" | "feature",
@@ -106,10 +106,50 @@ function createBoardActionMenuModule(deps) {
     }
     const panel = buildMenu(options);
     state.panel = panel;
-    // Clicks inside the panel must not bubble to the trigger button
-    // (which would immediately close the menu again).
+    // Clicks inside the panel must not bubble to the dialog's own
+    // click handler (which treats clicks outside the panel as
+    // dismissals).
     panel.addEventListener("click", (event) => event.stopPropagation());
-    el.btnCluster.appendChild(panel);
+    // The panel is absolutely positioned relative to the inner dialog
+    // panel (position: relative), anchored under the trigger button by
+    // positionPanel()'s measured offsets, with a CSS fallback beneath
+    // the header. Appending it to the dialog rather than the button
+    // cluster keeps the dialog's content from flowing around it.
+    const host = positionedHost();
+    positionPanel(panel);
+    (host || el.dialog).appendChild(panel);
+  }
+
+  // Measure the trigger button against the dialog and express the
+  // popover's anchor as inline offsets, so it floats directly under
+  // the button regardless of where the button sits in the header.
+  //
+  // Edge case: a tall panel (e.g. the ask-question row) can outgrow
+  // the space below the button. Rather than flipping it above the
+  // button, the panel is bottom-capped (.board-action-menu
+  // max-height) and scrolls its own overflow instead.
+  function positionPanel(panel) {
+    const host = positionedHost();
+    if (!host || !host.style) return;
+    // Geometry is optional: environments without a layout engine (the
+    // test shim, detached nodes) report no usable rects, and the CSS
+    // fallback positioning then seats the panel under the header.
+    if (!host.getBoundingClientRect || !el.btnAskAgent.getBoundingClientRect)
+      return;
+    const buttonRect = el.btnAskAgent.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    if (!buttonRect || !hostRect) return;
+    panel.style.left = (buttonRect.left - hostRect.left) + "px";
+    panel.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
+  }
+
+  // The positioned ancestor for the popover: the inner .board-dialog
+  // panel inside the fixed backdrop overlay (el.dialog). Falls back to
+  // the overlay itself when the inner panel cannot be resolved.
+  function positionedHost() {
+    if (!el.dialog) return null;
+    const inner = el.dialog.querySelectorAll(".board-dialog");
+    return (inner && inner.length) ? inner[0] : el.dialog;
   }
 
   function close() {
@@ -144,7 +184,8 @@ function createBoardActionMenuModule(deps) {
 
   function wire() {
     el.btnAskAgent.addEventListener("click", open);
-    // Closing the dialog closes the menu with it.
+    // Closing the dialog closes the menu with it (backdrop click, or
+    // the dialog module's close action while the menu is open).
     el.dialog.addEventListener("click", (event) => {
       if (event.target === el.dialog) close();
     });

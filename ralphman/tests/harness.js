@@ -247,6 +247,10 @@ class FakeElement extends FakeNode {
     this.listeners = {};
     this._text = "";
     this._value = "";
+    // Inline style stand-in: a plain object, like the dom-shim's
+    // ShimElement.style. Code that sets inline geometry (e.g. the
+    // ask-agent popover's measured offsets) writes camelCase keys here.
+    this.style = {};
     this.scrollTop = 0;
     this.scrollHeight = 0;
     this.clientHeight = 0;
@@ -280,6 +284,7 @@ class FakeElement extends FakeNode {
     root.listeners = {};
     root._text = "";
     root._value = "";
+    root.style = {};
     root.scrollTop = 0;
     root.scrollHeight = 0;
     root.clientHeight = 0;
