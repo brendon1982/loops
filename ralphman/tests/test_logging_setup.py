@@ -4,7 +4,8 @@
 Covers:
 * ``setup_logging()`` writes a record to ``paths.SERVER_LOG``.
 * Calling it twice does not duplicate handlers.
-* WARNING+ records also reach stderr.
+* Every record (INFO and above) also reaches stderr: the console
+  mirrors the full log stream, the file is the durable record.
 
 Run with:  python -m unittest ralphman.tests.test_logging_setup -v
 
@@ -109,17 +110,19 @@ class SetupLoggingTest(PathsTemplateMixin, unittest.TestCase):
                 handler.flush()
         self.assertIn("careful", stderr.getvalue())
 
-    def test_info_does_not_reach_stderr(self):
+    def test_info_reaches_stderr_too(self):
+        # The console mirrors the full stream: INFO records go to the
+        # file AND the console, not WARNING+ only.
         stderr = io.StringIO()
         with mock.patch.object(sys, "stderr", stderr):
             logging_setup.setup_logging()
-            logging.getLogger("test.logging_setup.info").info("quiet on console")
+            logging.getLogger("test.logging_setup.info").info("loud on console")
             for handler in logging.getLogger().handlers:
                 handler.flush()
-        self.assertNotIn("quiet on console", stderr.getvalue())
-        # ... but it still reaches the file.
+        self.assertIn("loud on console", stderr.getvalue())
+        # ... and it still reaches the file.
         with open(paths.SERVER_LOG, encoding="utf-8") as fh:
-            self.assertIn("quiet on console", fh.read())
+            self.assertIn("loud on console", fh.read())
 
     def test_server_log_path_follows_configure(self):
         self.assertEqual(

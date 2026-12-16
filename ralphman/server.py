@@ -29,7 +29,8 @@ import json
 import logging
 import os
 import signal
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer as _ThreadingHTTPServer
 from urllib.parse import urlparse
 
 import board_api
@@ -76,6 +77,36 @@ def save_settings(data) -> dict:
 # HTTP handler
 # --------------------------------------------------------------------------
 
+class RalphManServer(_ThreadingHTTPServer):
+    """ThreadingHTTPServer that logs unhandled request errors.
+
+    The stdlib default ``handle_error`` only ``print()``s a traceback
+    to stderr, so an exception escaping a route handler (one the
+    handler does not map to a status code) leaves no record in
+    ``server.log`` once the console window is gone. This override
+    turns the same event into a log record with full traceback — the
+    file carries it, the console mirrors it — including the request
+    line the handler stashed on the server while it was in flight.
+    """
+
+    #: The in-flight request description, set by the handler; None
+    #: when no request is being processed.
+    _current_request = None
+
+    def handle_error(self, request, client_address):
+        logger = logging.getLogger("ralphman.server.request")
+        which = self._current_request or "(unknown request)"
+        logger.error("unhandled exception serving %s from %s",
+                     which, client_address, exc_info=True)
+
+
+# main() instantiates the server through this module-level name so the
+# existing test seam (server.ThreadingHTTPServer = FakeServer, used by
+# test_server_configure / test_logging_isolation to avoid binding a
+# real socket) keeps working. It defaults to RalphManServer.
+ThreadingHTTPServer = RalphManServer
+
+
 class RalphManHandler(BaseHTTPRequestHandler):
     server_version = "RalphMan/1.0"
 
@@ -83,6 +114,36 @@ class RalphManHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # keep console quiet
         pass
+
+    def parse_request(self):
+        """Stash the parsed request line so handle_error can name it.
+
+        ``parse_request`` is where the stdlib sets ``self.command`` and
+        ``self.path`` from the request line; capturing them here (the
+        only point both exist) lets :meth:`RalphManServer.handle_error`
+        report WHICH request crashed. The stash is cleared when the
+        request completes normally (see ``handle_one_request``).
+        """
+        result = super().parse_request()
+        if result and getattr(self, "command", None):
+            self.server._current_request = "%s %s" % (
+                self.command, self.path)
+        return result
+
+    def handle_one_request(self):
+        """Clear the request stash once a request completes normally.
+
+        The stash is reset only on normal completion: on the error
+        path the exception escapes to ThreadingMixIn, which calls
+        ``handle_error`` AFTER this frame unwinds — a finally-clear
+        would wipe the stash before ``handle_error`` reads it, and
+        every failure would report "(unknown request)". A stale stash
+        is harmless: ``parse_request`` overwrites it on the next
+        request.
+        """
+        result = super().handle_one_request()
+        self.server._current_request = None
+        return result
 
     def _send_json(self, obj, status=200):
         body = json.dumps(obj).encode("utf-8")
@@ -370,6 +431,10 @@ def main():
     # /api/health endpoint always has a snapshot to serve (empty until
     # subsystems start publishing).
     scheduler_service.get_health_aggregator()
+    # Resolved through the module-level name so the test seam
+    # (server.ThreadingHTTPServer = FakeServer) keeps working: tests
+    # swap the class main() instantiates to avoid binding a real
+    # socket. The name defaults to RalphManServer (see above).
     ThreadingHTTPServer.daemon_threads = True
     server = ThreadingHTTPServer((args.host, args.port), RalphManHandler)
     install_shutdown_handlers()

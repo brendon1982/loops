@@ -4,8 +4,9 @@
 The server previously had no error logging at all: a background thread
 that crashed left no trace (the 13:09 scheduler-loop death went
 unrecorded). This module installs a single configured logging setup so
-every ``logging.getLogger(...)`` record reaches a rotating log file,
-with WARNING and above mirrored to stderr.
+every ``logging.getLogger(...)`` record reaches a rotating log file
+AND the console (stderr): the file carries the durable record, the
+console mirrors everything so the operator sees the full stream live.
 
 Nothing is configured at import time — only ``main()`` calls
 :func:`setup_logging`, so importing this module (or any module that
@@ -39,7 +40,7 @@ _FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def setup_logging(level=logging.INFO) -> None:
     """Configure the root logger to write timestamped records to
-    ``paths.SERVER_LOG`` (and mirror WARNING+ to stderr).
+    ``paths.SERVER_LOG`` and mirror every record to stderr.
 
     Idempotent: calling it twice does not duplicate handlers. The log
     path is resolved at call time from ``paths.SERVER_LOG`` so
@@ -63,10 +64,12 @@ def setup_logging(level=logging.INFO) -> None:
         # The data directory is unwritable or similar: fall back to
         # stderr-only logging rather than failing startup.
         pass
-    # Mirror WARNING and above to stderr so console output still shows
-    # serious problems even though the file carries everything.
-    console = logging.StreamHandler(sys.stderr)
-    console.setLevel(logging.WARNING)
+    # Mirror every record to stderr so the console shows the full log
+    # stream live; the file remains the durable record. No explicit
+    # stream is passed: logging.StreamHandler then resolves
+    # sys.stderr at emit time, so patching sys.stderr in tests is
+    # honoured.
+    console = logging.StreamHandler()
     console.setFormatter(logging.Formatter(_FORMAT))
     root.addHandler(console)
     root.setLevel(level)
