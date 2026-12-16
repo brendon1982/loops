@@ -1,12 +1,21 @@
-<!-- main.html — drawer content: the main area (placeholder for now). -->
+<!-- main.html — drawer content: the chat view.
+     The message list and composer are rendered by
+     prototype/chat.js from mock data (see partials/foot.html). -->
     <div class="drawer-content flex flex-col">
-      <main class="flex-1 p-6">
-        <div class="card bg-base-100 border border-base-300 shadow-sm">
-          <div class="card-body">
-            <h2 class="card-title">Prototype shell</h2>
-            <p class="opacity-70">Sidebar and layout scaffold — chat
-            content arrives in a later step.</p>
-          </div>
+      <main class="flex-1 flex flex-col">
+        <div class="flex-1 overflow-y-auto p-6">
+          <div id="prototype-chat-messages"
+               class="max-w-3xl mx-auto flex flex-col gap-3"></div>
+        </div>
+        <div class="border-t border-base-300 bg-base-100 p-4">
+          <form id="prototype-chat-composer"
+                class="max-w-3xl mx-auto flex items-end gap-2">
+            <textarea id="prototype-chat-input" rows="1"
+                      class="textarea textarea-bordered resize-none flex-1"
+                      placeholder="Send a message…"></textarea>
+            <button id="prototype-chat-send" type="submit"
+                    class="btn btn-primary">Send</button>
+          </form>
         </div>
       </main>
     </div>

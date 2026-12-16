@@ -233,6 +233,27 @@ class PrototypeShellTest(unittest.TestCase):
             with open(template_path, "w", encoding="utf-8") as fh:
                 fh.write(original)
 
+    def test_prototype_page_renders_chat_view(self):
+        _status, _headers, body = self._get("/prototype")
+        # daisyUI chat components for the message list.
+        self.assertIn('id="prototype-chat-messages"', body)
+        self.assertIn("chat", body)
+        # Composer: textarea + send button.
+        self.assertIn('id="prototype-chat-composer"', body)
+        self.assertIn("textarea", body)
+        self.assertIn("btn", body)
+        # The prototype-scoped script is linked, and the main SPA's
+        # js/ directory is not pulled in.
+        self.assertIn('/prototype/chat.js', body)
+        self.assertNotIn('src="/js/', body.replace('/js/vendor/', ''))
+
+    def test_prototype_chat_js_is_served(self):
+        status, headers, body = self._get("/prototype/chat.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", headers.get("Content-Type", ""))
+        # Mock data lives in the script, not on any API surface.
+        self.assertIn("prototype-chat-messages", body)
+
 
 if __name__ == "__main__":
     unittest.main()
