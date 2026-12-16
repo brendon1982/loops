@@ -445,6 +445,10 @@
   display: flex;
   gap: 4px;
   margin-bottom: 0.5rem;
+  /* A chrome row like the footer: it must never be compressed.
+     Flex children default to shrink: 1, so a tight dialog could squeeze
+     the tab row below its natural height. */
+  flex: none;
 }
 
 .board-tab {
@@ -467,7 +471,12 @@
    events thread used to own. */
 .board-events-wrap {
   flex: 1;
+  /* min-height: 0 lets the wrapper shrink below its content so the
+     events thread inside scrolls instead of pushing the footer off;
+     overflow: hidden stops any descendant (e.g. the wrapping iteration
+     rail) from inflating the wrapper past that bound. */
   min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -536,10 +545,35 @@
   padding-left: 8px;
 }
 
-/* The feature dialog's description block under the title: full text,
-   preserving paragraph breaks and wrapping long lines. */
+/* The feature dialog's description: a card-style section between the
+   tabs and the goals/pipeline/history section (the same visual pattern
+   as .board-dialog-section). Bounded share of the dialog: capped so a
+   long description can never consume the whole dialog — the section
+   below keeps flex: 1 and the footer stays pinned. The long text
+   scrolls INSIDE the card instead of growing the dialog. */
 .board-feature-description {
+  flex: 0 1 auto;
+  max-height: 35vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   margin: 4px 0 8px;
+}
+
+/* An empty description collapses completely: renderDescription()
+   empties the block AND sets `hidden`, and the shared `[hidden]`
+   rule (display: none !important) kills the card box — no stray
+   bordered card, no margin gap. The explicit rule is a belt-and-
+   suspenders guard so the collapse can never depend on rule order. */
+.board-feature-description[hidden] {
+  display: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .board-feature-description-text {

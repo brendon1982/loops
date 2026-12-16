@@ -36,6 +36,117 @@ describe("Board view: feature dialog", () => {
     return dom.getElementById("feature-pipeline");
   }
 
+// -- dialog overflow bounds (CSS audit) ------------------------------------
+//
+// Every scrollable region of both dialogs must be BOUNDED (flex sizing
+// plus overflow) so long content scrolls inside its card instead of
+// growing the dialog and pushing the footer off-screen. The fake DOM
+// has no layout engine, so these assert on the stylesheets and the
+// markup directly (the same approach as css.test.js).
+
+const fs = require("fs");
+const path = require("path");
+
+function readBoardCss() {
+  return fs.readFileSync(
+    path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+}
+
+function ruleBody(css, selector) {
+  const re = new RegExp(
+    "(?:^|[},])\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+    "\\s*\\{([^}]*)\\}", "m");
+  const m = re.exec(css);
+  return m ? m[1] : null;
+}
+
+function expectBounded(css, selector) {
+  const body = ruleBody(css, selector);
+  expect(body).toBeTruthy();
+  // Grows into the dialog's leftover height but shrinks below its
+  // content, so it never forces the dialog taller than max-height.
+  expect(body).toMatch(/flex: (1|0 1)/);
+  // min-height: 0 is what lets a flex child actually shrink below
+  // its content box (the default min-height: auto would not).
+  expect(body).toContain("min-height: 0");
+  expect(body).toContain("overflow-y: auto");
+}
+
+it("the feature dialog's tab sections are bounded, scrollable cards", () => {
+  const css = readBoardCss();
+  // Goals, pipeline and history all share .board-dialog-section.
+  expectBounded(css, ".board-dialog-section");
+  // The markup: each tab section carries the class.
+  const html = fs.readFileSync(
+    path.join(__dirname, "..", "static", "partials", "view-board.html"),
+    "utf-8");
+  for (const id of ["feature-goals", "feature-pipeline", "feature-history"]) {
+    const sectionRe = new RegExp(
+      'id="' + id + '"[^>]*class="[^"]*board-dialog-section');
+    expect(sectionRe.test(html)).toBe(true);
+  }
+});
+
+it("the feature description is a bounded card under the tabs", () => {
+  const css = readBoardCss();
+  const body = ruleBody(css, ".board-feature-description");
+  expect(body).toBeTruthy();
+  // Card look, same pattern as .board-dialog-section.
+  expect(body).toContain("background: var(--bg)");
+  expect(body).toContain("border: 1px solid var(--border)");
+  expect(body).toContain("border-radius: 8px");
+  // Bounded: capped height + internal scrolling, never the whole dialog.
+  expect(body).toMatch(/max-height: /);
+  expect(body).toContain("overflow-y: auto");
+  // The section below it keeps flex: 1 and absorbs the rest.
+  expectBounded(css, ".board-dialog-section");
+});
+
+it("the hidden description collapses fully, with no card or gap", () => {
+  const css = readBoardCss();
+  const collapsed = ruleBody(css, ".board-feature-description[hidden]");
+  expect(collapsed).toBeTruthy();
+  expect(collapsed).toContain("display: none");
+  // No stray margin/padding/border when the block is hidden.
+  expect(collapsed).toContain("margin: 0");
+  expect(collapsed).toContain("padding: 0");
+  expect(collapsed).toContain("border: 0");
+  // And the shared [hidden] rule (base.css) is what actually wins.
+  const base = fs.readFileSync(
+    path.join(__dirname, "..", "static", "css", "base.css"), "utf-8");
+  const hiddenRule = ruleBody(base, "[hidden]");
+  expect(hiddenRule).toContain("display: none !important");
+});
+
+it("the goal dialog's tab sections are bounded, scrollable cards", () => {
+  const css = readBoardCss();
+  // Goal tab: the detail card.
+  expectBounded(css, ".board-dialog-section");
+  // Events tab: the wrapper is bounded so the thread inside scrolls
+  // and the footer stays pinned.
+  const wrap = ruleBody(css, ".board-events-wrap");
+  expect(wrap).toBeTruthy();
+  expect(wrap).toMatch(/flex: 1/);
+  expect(wrap).toContain("min-height: 0");
+  expect(wrap).toContain("overflow: hidden");
+  expectBounded(css, ".board-events");
+  // History tab.
+  expectBounded(css, ".board-history");
+});
+
+it("the dialog chrome rows cannot be squeezed by a tall dialog", () => {
+  const css = readBoardCss();
+  // Tabs and footer are flex rows: default shrink would compress them
+  // when the content overflows, so both are pinned with flex: none.
+  for (const selector of [".board-tabs", ".board-dialog-footer"]) {
+    const body = ruleBody(css, selector);
+    expect(body).toBeTruthy();
+    expect(body).toContain("flex: none");
+  }
+  // The footer keeps flex: none (already pinned) — regression guard
+  // for the footer-cluster work.
+});
+
 // -- feature dialog ---------------------------------------------------------
 
 it("clicking a feature card opens the feature dialog", async () => {
