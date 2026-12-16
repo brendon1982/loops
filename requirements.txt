@@ -5,3 +5,4 @@ tree-sitter-go==0.25.0
 tree-sitter-bash==0.25.1
 tree-sitter-powershell==0.26.4
 mypy==2.4.1
+playwright==1.66.0
