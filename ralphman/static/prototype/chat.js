@@ -59,8 +59,8 @@
       { role: 'assistant', text: 'I run your coding loops, track goals, and keep the board up to date. I can render **Markdown**, like this:\n\n- `inline code`\n- **bold** and *italics*\n\nAsk me about a goal and I will start working on it.', tokens: { in: 380, out: 420 } },
       { role: 'user', text: 'Nice. Show me a short status update.', tokens: { in: 210, out: 0 } },
       { role: 'assistant', text: 'Looking that up now.\n\n[[TOOL]]\n\nDone — both lookups came back clean.\n\n[[TOOL]]', tools: [
-        { summary: '\ud83d\udd27 run_command \u2014 pytest tests/ -x', detail: 'tool_call: run_command\n{\n  "command": "pytest tests/ -x"\n}' },
-        { summary: '\ud83d\udd27 read_file \u2014 docs/board-flow.md', detail: 'tool_call: read_file\n{\n  "path": "docs/board-flow.md"\n}' }
+        { summary: 'run_command \u2014 pytest tests/ -x', detail: 'tool_call: run_command\n{\n  "command": "pytest tests/ -x"\n}' },
+        { summary: 'read_file \u2014 docs/board-flow.md', detail: 'tool_call: read_file\n{\n  "path": "docs/board-flow.md"\n}' }
       ], tokens: { in: 640, out: 310 } },
       { role: 'assistant', text: 'All goals green: the shell and this mock chat view are the current milestones, and the test suite is passing.', tokens: { in: 720, out: 180 } }
     ];
@@ -390,7 +390,9 @@
     });
     var toggle = document.createElement('label');
     toggle.className = 'btn btn-ghost btn-circle btn-sm';
-    toggle.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"/></svg>';
+    toggle.setAttribute('aria-label', 'Chat actions');
+    toggle.title = 'Chat actions';
+    toggle.innerHTML = protoIcon('ellipsis-vertical', 'h-4 w-4');
     // The kebab IS the checkbox (daisyUI's native toggle): Tab focuses
     // it (the kebab is styled as a button, focus ring included), Space
     // toggles :checked and opens the menu, and the menu keeps itself
@@ -553,7 +555,7 @@
       remove.className = 'btn btn-circle btn-xs absolute -top-1 -right-1 btn-error';
       remove.setAttribute('aria-label', 'Remove attachment');
       remove.title = 'Remove attachment';
-      remove.innerHTML = protoIcon('x-mark', 'h-4 w-4');
+      remove.innerHTML = protoIcon('x-mark', 'h-3.5 w-3.5');
       remove.addEventListener('click', function () {
         state.attachments = state.attachments.filter(function (a) {
           return a.id !== att.id;
@@ -606,7 +608,7 @@
         chip.className = 'badge badge-sm opacity-70 inline-flex items-center gap-1';
         chip.title = item.attachments + ' attachment'
           + (item.attachments === 1 ? '' : 's') + ' ride this queued message';
-        chip.innerHTML = protoIcon('paper-clip', 'h-4 w-4') + item.attachments;
+        chip.innerHTML = protoIcon('paper-clip', 'h-3.5 w-3.5') + item.attachments;
         row.appendChild(chip);
       }
       var remove = document.createElement('button');
@@ -614,7 +616,7 @@
       remove.className = 'btn btn-circle btn-xs btn-ghost';
       remove.setAttribute('aria-label', 'Remove queued message');
       remove.title = 'Remove from queue';
-      remove.innerHTML = protoIcon('x-mark', 'h-4 w-4');
+      remove.innerHTML = protoIcon('x-mark', 'h-3.5 w-3.5');
       remove.addEventListener('click', function () {
         var open = selectedChat();
         if (!open) return;
