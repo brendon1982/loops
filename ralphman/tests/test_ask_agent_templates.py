@@ -67,7 +67,8 @@ class AskAgentTemplatesTest(unittest.TestCase):
                  "stop-loop", "steer", "verify", "follow-up",
                  "remediate", "retry", "decompose", "start-feature",
                  "stop", "failed-goals", "review-progress",
-                 "retrospective", "follow-ups", "diagnose-round-cap"}
+                 "retrospective", "follow-ups", "diagnose-round-cap",
+                 "review"}
         for name, options_by_state in ask_agent_templates.OPTION_MAPS.items():
             for state, options in options_by_state.items():
                 for option in options:
@@ -109,6 +110,20 @@ class AskAgentTemplatesTest(unittest.TestCase):
                     self.assertIn("Some Title", filled)
                     self.assertIn("abc123", filled)
                     self.assertNotIn("{", filled)
+
+    def test_complete_feature_has_review_option(self):
+        # A completed feature must offer a review option that asks for
+        # code-review-style feedback in chat, explicitly without board
+        # mutation.
+        ids = [option["id"] for option in
+               ask_agent_templates.FEATURE_OPTIONS["complete"]]
+        self.assertIn("review", ids)
+        review = next(option for option in
+                      ask_agent_templates.FEATURE_OPTIONS["complete"]
+                      if option["id"] == "review")
+        template = review["template"]
+        self.assertIn("code-review", template)
+        self.assertIn("do NOT modify the board", template)
 
     def test_get_options_maps_by_kind(self):
         self.assertEqual(

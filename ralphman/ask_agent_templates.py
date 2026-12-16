@@ -61,10 +61,15 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
         {"id": "verify", "label": "Verify the work",
          "template": "Verify the work done on goal {title} ({id}): check "
                      "the result against the description and its acceptance "
-                     "criteria."},
+                     "criteria, then report your findings in this chat. "
+                     "This is verification only — do NOT create any cards "
+                     "or goals and do NOT modify the board."},
         {"id": "follow-up", "label": "Propose a follow-up goal",
          "template": "Propose a follow-up goal for goal {title} ({id}): "
-                     "what should happen next, now that it is done?"},
+                     "what should happen next, now that it is done? List "
+                     "the proposals in this chat for the user to decide "
+                     "on — do NOT create the goal or any card and do NOT "
+                     "modify the board."},
         {"id": "ask-question", "label": "Ask a question",
          "template": "I have a question about goal {title} ({id})."},
     ],
@@ -114,13 +119,23 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
          "template": "I have a question about feature {title} ({id})."},
     ],
     "complete": [
+        {"id": "review", "label": "Review this feature",
+         "template": "Review the work done on feature {title} ({id}): "
+                     "read its goals, their iterations/events, and the "
+                     "resulting code changes, then give code-review "
+                     "feedback in this chat. Do NOT create any features or "
+                     "goals and do NOT modify the board — feedback only."},
         {"id": "retrospective", "label": "Retrospective",
          "template": "Hold a retrospective on feature {title} ({id}): what "
                      "went well, what did not, and what would be done "
-                     "differently."},
+                     "differently. Discuss and give feedback in this chat "
+                     "only — do NOT create any cards or goals and do NOT "
+                     "modify the board."},
         {"id": "follow-ups", "label": "Propose follow-up goals",
          "template": "Propose follow-up goals for feature {title} ({id}) "
-                     "now that it is complete."},
+                     "now that it is complete. List the proposals in this "
+                     "chat for the user to decide on — do NOT create the "
+                     "goals or any card and do NOT modify the board."},
         {"id": "ask-question", "label": "Ask a question",
          "template": "I have a question about feature {title} ({id})."},
     ],
