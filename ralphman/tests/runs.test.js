@@ -292,15 +292,23 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     // One node for the message: the tool call renders exactly once,
-    // inside the model_message node as a collapsed bubble.
+    // inside the model_message node as a collapsed bubble. The node
+    // sits in a step-group wrapper (spacing rhythm).
     expect(events).toHaveLength(1);
-    expect(events[0].hasClass("log-event-model")).toBeTruthy();
-    const summary = events[0].querySelector(".log-event-summary");
+    // One top-level node: the step-group wrapper. Its single child is
+    // the model_message node (the fake DOM querySelector matches
+    // descendants only, never the element itself).
+    const wrapper = events[0];
+    expect(wrapper.hasClass("log-event-group")).toBeTruthy();
+    const row = wrapper.children[0];
+    expect(row.hasClass("log-event")).toBeTruthy();
+    expect(row.hasClass("log-event-model")).toBeTruthy();
+    const summary = row.querySelector(".log-event-summary");
     expect(summary).toBeTruthy();
     expect(summary.text()).toContain("\ud83d\udd27 run_command \u2014 ls -la");
     // The detail body starts hidden; fullText covers it.
-    expect(events[0].fullText).toContain("tool_call: run_command");
-    expect(events[0].fullText).toContain('"command": "ls -la"');
+    expect(row.fullText).toContain("tool_call: run_command");
+    expect(row.fullText).toContain('"command": "ls -la"');
   });
 
   it("renders tool bubbles collapsed by default", async () => {
@@ -592,27 +600,38 @@ describe("Logs panel (loop history)", () => {
     await flush();
     const events = dom.getElementById("iteration-events").children;
     // model(content) + model(tool call, bubble inside) + tool_result
-    // + warning + blocked + complete + progress note = 7 nodes.
+    // + warning + blocked + complete + progress note = 7 rows. Steps
+    // 1,2,3,4,5,6 each get a step-group wrapper; the tool_result
+    // shares step 2 with the preceding model message, so its row sits
+    // bare right after the wrapper (tight spacing within the step).
     expect(events).toHaveLength(7);
-    expect(events[0].hasClass("log-event")).toBeTruthy();
-    expect(events[0].hasClass("log-event-model")).toBeTruthy();
-    expect(events[1].hasClass("log-event-model")).toBeTruthy();
+    const wrapperCount = Array.from(events)
+      .filter((c) => c.hasClass("log-event-group")).length;
+    expect(wrapperCount).toBe(6);
+    // Each row is either the wrapper (whose single child is the event
+    // node) or the bare event node itself (the fake DOM querySelector
+    // matches descendants only, never the element itself).
+    const rows = Array.from(events).map((c) => (
+      c.hasClass("log-event-group") ? c.children[0] : c));
+    expect(rows[0].hasClass("log-event")).toBeTruthy();
+    expect(rows[0].hasClass("log-event-model")).toBeTruthy();
+    expect(rows[1].hasClass("log-event-model")).toBeTruthy();
     // The tool call is one collapsed bubble inside the message node.
-    const bubble = events[1].querySelector(".log-event-collapsible");
+    const bubble = rows[1].querySelector(".log-event-collapsible");
     expect(bubble).toBeTruthy();
     expect(bubble.hasClass("log-event-tool")).toBeTruthy();
-    expect(events[1].fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
-    expect(events[2].hasClass("log-event-collapsible")).toBeTruthy();
-    expect(events[2].fullText).toContain("\u2713 $ ls -la");
-    expect(events[2].fullText).toContain("\u2192 exit 0");
-    expect(events[3].hasClass("log-event-warning")).toBeTruthy();
-    expect(events[3].text()).toContain("Repeated tool call: ls -la (\u00d72)");
-    expect(events[4].hasClass("log-event-error")).toBeTruthy();
-    expect(events[4].text()).toContain("Duplicate tool call blocked: ls -la");
-    expect(events[5].hasClass("log-event-ok")).toBeTruthy();
-    expect(events[5].text()).toContain("Complete. All done.");
-    expect(events[6].hasClass("log-event-note")).toBeTruthy();
-    expect(events[6].text()).toContain("Progress phase");
+    expect(rows[1].fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+    expect(rows[2].hasClass("log-event-collapsible")).toBeTruthy();
+    expect(rows[2].fullText).toContain("\u2713 $ ls -la");
+    expect(rows[2].fullText).toContain("\u2192 exit 0");
+    expect(rows[3].hasClass("log-event-warning")).toBeTruthy();
+    expect(rows[3].text()).toContain("Repeated tool call: ls -la (\u00d72)");
+    expect(rows[4].hasClass("log-event-error")).toBeTruthy();
+    expect(rows[4].text()).toContain("Duplicate tool call blocked: ls -la");
+    expect(rows[5].hasClass("log-event-ok")).toBeTruthy();
+    expect(rows[5].text()).toContain("Complete. All done.");
+    expect(rows[6].hasClass("log-event-note")).toBeTruthy();
+    expect(rows[6].text()).toContain("Progress phase");
   });
 
   it("renders completion, blocked, error and stopped events with severities", async () => {
@@ -636,13 +655,17 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     const events = dom.getElementById("iteration-events").children;
+    // Three rows, each wrapped in its step-group container: the
+    // error carries a step, the stopped event has none (null step
+    // never groups) and renders unwrapped.
     expect(events).toHaveLength(3);
-    expect(events[0].hasClass("log-event-error")).toBeTruthy();
-    expect(events[0].text()).toContain("Blocked. missing API key");
-    expect(events[1].hasClass("log-event-error")).toBeTruthy();
-    expect(events[1].text()).toContain("ValueError: boom");
-    expect(events[2].hasClass("log-event-note")).toBeTruthy();
-    expect(events[2].text()).toContain("Loop stopped (cancel requested).");
+    const rows = Array.from(events).map((c) => c.querySelector(".log-event") || c);
+    expect(rows[0].hasClass("log-event-error")).toBeTruthy();
+    expect(rows[0].text()).toContain("Blocked. missing API key");
+    expect(rows[1].hasClass("log-event-error")).toBeTruthy();
+    expect(rows[1].text()).toContain("ValueError: boom");
+    expect(rows[2].hasClass("log-event-note")).toBeTruthy();
+    expect(rows[2].text()).toContain("Loop stopped (cancel requested).");
   });
 
   it("shows the iteration token total when the run detail records usage", async () => {

@@ -26,7 +26,9 @@
 // log-event-<kind> log-event-<severity>"> per event (a model_message
 // carries its tool bubbles inside that one node), or null for kinds
 // with nothing to show inline (standalone tool_call, system_prompt,
-// unknown).
+// unknown). Every node carries `data-group="<iteration>:<step>"`: the
+// container CSS hangs the spacing rhythm on it — tight between bubbles
+// of one step, clear between step groups (see runs.css).
 //
 // Expansion tracking is the caller's business: `deps.isExpanded(seq)`
 // / `deps.rememberExpanded(seq)` report and record per-seq expansion
@@ -158,6 +160,11 @@ function logEventClasses(event, severity) {
 // a full re-render (reconnect refetch) restores what the user had
 // open. The board's collapsible pattern, shared by every viewer.
 function buildLogCollapsible(event, deps, summaryText, detailText) {
+  const props = {
+    class: logEventClasses(event, "tool") + " log-event-collapsible",
+  };
+  const group = logEventGroup(event);
+  if (group !== null) props.dataset = { group };
   const expanded = deps.isExpanded(event.seq);
   const toggle = h("button", {
     type: "button",
@@ -165,10 +172,9 @@ function buildLogCollapsible(event, deps, summaryText, detailText) {
     text: summaryText,
   });
   const body = textNode("log-event-body log-event-detail", detailText);
-  const li = h("div", {
-    class: logEventClasses(event, "tool") + " log-event-collapsible",
-    on: { click: (e) => { if (e.target !== toggle) expand(); } },
-  }, h("div", { class: "log-event-label", text: logEventLabel(event) }),
+  props.on = { click: (e) => { if (e.target !== toggle) expand(); } };
+  const li = h("div", props,
+      h("div", { class: "log-event-label", text: logEventLabel(event) }),
       toggle, body);
   const expand = makeToggle(toggle, body, {
     expanded,
@@ -182,15 +188,46 @@ function buildLogCollapsible(event, deps, summaryText, detailText) {
 function buildLogNote(event, deps, severity, text) {
   const head = h("div", { class: "log-event-label" },
     logEventLabel(event), buildLogUsageMeta(event.payload));
-  return h("div", { class: logEventClasses(event, severity) },
-    head, textNode("log-event-body", text));
+  const props = { class: logEventClasses(event, severity) };
+  const group = logEventGroup(event);
+  if (group !== null) props.dataset = { group };
+  return h("div", props, head, textNode("log-event-body", text));
+}
+
+// The step-group key a node carries as `data-group`: nodes sharing it
+// belong to one step (the model message, its call bubbles, and their
+// result rows) and render tight together; different keys mark a group
+// boundary. `null` when the event carries no step at all (the rhythm
+// falls back to plain adjacency spacing).
+function logEventGroup(event) {
+  if (event.step === undefined || event.step === null) return null;
+  return (event.iteration || 0) + ":" + event.step;
+}
+
+// Wrap a node carrying a step key in a `log-event-group` wrapper when
+// it differs from the previous node's key (tracked through the caller's
+// one-cell group dep). CSS cannot compare attribute values between
+// adjacent siblings, so DOM adjacency inside a wrapper is what encodes
+// "same step" for the spacing rhythm (runs.css). Returns the wrapper
+// when one was created, the node itself otherwise.
+function applyLogEventGroup(node, groupDep) {
+  if (!groupDep || !node.dataset || node.dataset.group === undefined) {
+    return node;
+  }
+  const group = node.dataset.group;
+  if (group === groupDep.value) return node;
+  groupDep.value = group;
+  return h("div", { class: "log-event-group", dataset: { group } }, node);
 }
 
 // Render one canonical event as a single node, or null when the kind
 // has nothing to show inline. deps: { isExpanded(seq),
-// rememberExpanded(seq) } — both optional; the no-op default makes
-// every collapsible start collapsed and forget expansion (the Logs
-// view's fresh-render pattern).
+// rememberExpanded(seq), group: { value } } — isExpanded/rememberExpanded
+// are optional; the no-op default makes every collapsible start
+// collapsed and forget expansion (the Logs view's fresh-render
+// pattern). `group` is a one-cell tracking object shared across
+// consecutive build calls for the same container (applyLogEventGroup);
+// without it every node renders unwrapped.
 function buildLogEventNode(event, deps) {
   const d = deps || {};
   const isExpanded = d.isExpanded || (() => false);
@@ -198,10 +235,19 @@ function buildLogEventNode(event, deps) {
   const deps2 = { isExpanded, rememberExpanded };
   const kind = event.kind;
   const payload = event.payload || {};
+  const wrapped = (node) => {
+    if (!node) return null;
+    return applyLogEventGroup(node, d.group);
+  };
+  const note = (severity, text) =>
+    wrapped(buildLogNote(event, deps2, severity, text));
   switch (kind) {
     case "model_message": {
       if (!payload.content && !(payload.tool_calls || []).length) return null;
-      const li = h("div", { class: logEventClasses(event, "model") },
+      const props = { class: logEventClasses(event, "model") };
+      const group = logEventGroup(event);
+      if (group !== null) props.dataset = { group };
+      const li = h("div", props,
         h("div", { class: "log-event-label" },
           logEventLabel(event), buildLogUsageMeta(payload)));
       if (payload.content) {
@@ -211,7 +257,7 @@ function buildLogEventNode(event, deps) {
         li.appendChild(buildLogCollapsible(event, deps2,
           toolCallSummary(call), toolCallDetail(call)));
       }
-      return li;
+      return wrapped(li);
     }
     case "tool_call":
       // The executed call also ships inside the model_message's
@@ -222,34 +268,32 @@ function buildLogEventNode(event, deps) {
       // on the event row, not this render.
       return null;
     case "tool_result":
-      return buildLogCollapsible(event, deps2,
-        logToolResultSummary(payload), logToolResultBody(payload));
+      return wrapped(buildLogCollapsible(event, deps2,
+        logToolResultSummary(payload), logToolResultBody(payload)));
     case "duplicate_warning":
-      return buildLogNote(event, deps2, "warning",
+      return note("warning",
         "Repeated tool call: " + (payload.command || "unknown")
         + (payload.count !== undefined && payload.count !== null
           ? " (\u00d7" + payload.count + ")" : ""));
     case "duplicate_blocked":
     case "stuck":
-      return buildLogNote(event, deps2, "error",
+      return note("error",
         (kind === "stuck" ? "Stuck on: " : "Duplicate tool call blocked: ")
         + (payload.command || "unknown"));
     case "complete":
-      return buildLogNote(event, deps2, "ok",
-        "Complete. " + (payload.content || ""));
+      return note("ok", "Complete. " + (payload.content || ""));
     case "blocked":
-      return buildLogNote(event, deps2, "error",
+      return note("error",
         "Blocked. " + (payload.content || payload.reason || ""));
     case "error":
-      return buildLogNote(event, deps2, "error",
-        payload.error || "The loop failed.");
+      return note("error", payload.error || "The loop failed.");
     case "iteration_start":
-      return buildLogNote(event, deps2, "note",
+      return note("note",
         "Iteration " + (event.iteration || 0) + " started"
         + (payload.model ? " (" + payload.model + ")" : "")
         + (payload.shell ? ", shell: " + payload.shell : "") + ".");
     case "iteration_end":
-      return buildLogNote(event, deps2, "note",
+      return note("note",
         "Iteration " + (event.iteration || 0) + " ended ("
         + (payload.status || "?") + ").");
     case "progress_phase":
@@ -263,8 +307,7 @@ function buildLogEventNode(event, deps) {
     case "step_limit":
     case "max_iterations":
     case "stopped":
-      return buildLogNote(event, deps2, "note",
-        logNoteText(kind, payload));
+      return note("note", logNoteText(kind, payload));
     default:
       // system_prompt and anything unknown: nothing to render inline.
       return null;

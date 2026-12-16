@@ -36,7 +36,9 @@ function pageStylesheets() {
   return hrefs.map((href) => readCss(path.basename(href)));
 }
 
-// Finds the body of a simple selector rule, e.g. ruleBody(css, ".view").
+// Finds the body of a selector rule, e.g. ruleBody(css, ".view"). For a
+// grouped selector ("A, B { ... }") pass the last member: the body
+// belongs to the selector immediately before the brace.
 function ruleBody(css, selector) {
   const re = new RegExp(
     "(?:^|[},])\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
@@ -44,6 +46,84 @@ function ruleBody(css, selector) {
   const m = re.exec(css);
   return m ? m[1] : null;
 }
+
+describe("log-event spacing rhythm", () => {
+  // The shared log-event family (runs.css + log-renderer.js) inverts
+  // the old uniform spacing: bubbles within one step group stay tight,
+  // the clear separation sits between groups. Grouping is structural:
+  // the renderer wraps nodes in `log-event-group` only when the step
+  // key changes, so plain sibling selectors decide the rhythm on
+  // every surface (the fake DOM ignores CSS — assert on rules).
+
+  const runs = readCss("runs.css");
+  const board = readCss("board.css");
+
+  it("gives a group boundary the clear separation", () => {
+    // A wrapper sibling is always a new group (the renderer wraps only
+    // on group change): `X + wrapper` is the boundary pattern.
+    // ruleBody matches the selector immediately before the brace: the
+    // LAST member of the grouped rule (its earlier members share the body).
+    const boundary = ruleBody(runs, ".log-event + .log-event-group");
+    expect(boundary).toBeTruthy();
+    expect(boundary).toContain("margin-top: 0.5rem");
+  });
+
+  it("keeps same-group siblings tight, overriding the boundary rule", () => {
+    // Bare adjacency after a boundary wrapper: a bare node only
+    // follows a wrapper when it continues the SAME step (a new step
+    // would have gotten its own wrapper), so the data-group check
+    // pins the intent. Both rules carry 3px.
+    // Bare-bare continuation, a continuation after its group's
+    // wrapper, and inside-wrapper siblings share the tight rule; the
+    // first two members are covered by the last member's body.
+    const tight = ruleBody(runs,
+      ".log-event-group > .log-event + .log-event");
+    expect(tight).toBeTruthy();
+    expect(tight).toContain("margin-top: 3px");
+  });
+
+  it("stops wrapper children leaking margins through the wrapper", () => {
+    // A node inside a wrapper must not collapse its blanket bottom
+    // margin onto the wrapper's bottom, or every gap below the group
+    // inflates by the family's 0.5rem.
+    const body = ruleBody(runs, ".log-event-group > .log-event");
+    expect(body).toBeTruthy();
+    expect(body).toContain("margin-bottom: 0");
+  });
+
+  it("neutralizes the blanket bottom margin inside flex-gap containers", () => {
+    // The rhythm is driven from each node's top margin; a trailing
+    // 0.5rem would double every gap inside containers that also set a
+    // flex gap (the goal dialog's events thread, pipeline transcripts,
+    // the Logs view's list).
+    // ruleBody queries the last member of the grouped rule; the earlier
+    // members (.board-events > .log-event, .board-events > .log-event-group,
+    // .board-pipeline-transcript > .log-event) share its body.
+    const body = ruleBody(runs, ".board-pipeline-transcript > .log-event-group");
+    expect(body).toBeTruthy();
+    expect(body).toContain("margin-bottom: 0");
+    const listBody = ruleBody(runs, ".event-list > .log-event-group");
+    expect(listBody).toBeTruthy();
+    expect(listBody).toContain("margin-bottom: 0");
+  });
+
+  it("keeps call bubbles tight to the model message that owns them", () => {
+    const nested = ruleBody(runs, ".log-event .log-event-collapsible");
+    expect(nested).toBeTruthy();
+    expect(nested).toContain("margin-bottom: 0");
+  });
+
+  it("containers use a tight base gap so the family rhythm survives", () => {
+    // A large flex gap would flatten the rhythm into uniformity on
+    // every surface: the goal dialog's events thread and the pipeline
+    // transcripts both sit at a tight base gap.
+    for (const selector of [".board-events", ".board-pipeline-transcript"]) {
+      const body = ruleBody(board, selector);
+      expect(body).toBeTruthy();
+      expect(body).toMatch(/gap: [0-4]px/);
+    }
+  });
+});
 
 describe("hidden attribute CSS", () => {
   it("defines a [hidden] rule that hides elements with display: none", () => {

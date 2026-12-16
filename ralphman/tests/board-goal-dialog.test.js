@@ -239,8 +239,10 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   await board.refresh();
   await board.openGoal("g3");
   // The embedded call bubble lives inside the model_message node:
-  // [label line, content body, collapsible bubble].
-  const wrapper = dom.getElementById("goal-events").children[0];
+  // [label line, content body, collapsible bubble]. The thread's first
+  // row is the step-group wrapper; the event node sits inside it.
+  const wrapper = dom.getElementById("goal-events")
+    .querySelector(".log-event-group").children[0];
   const bubble = wrapper.children[2];
   // The bubble is [label, toggle, detail]: the shared renderer
   // prepends a stable iter/step label line.
@@ -317,7 +319,8 @@ it("model_message bubbles show a token usage readout when usage is present", asy
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  const bubble = dom.getElementById("goal-events").children[0];
+  const bubble = dom.getElementById("goal-events")
+    .querySelector(".log-event-group").children[0];
   const label = bubble.children[0];
   const usage = Array.from(label.children)
     .find((c) => c.hasClass("log-event-usage"));
@@ -340,7 +343,8 @@ it("model_message bubbles without usage show no token readout", async () => {
   await board.openGoal("g3");
   // The EVENTS fixture's model_message carries no usage key (older
   // runs): the label line renders as before, no readout.
-  const bubble = dom.getElementById("goal-events").children[0];
+  const bubble = dom.getElementById("goal-events")
+    .querySelector(".log-event-group").children[0];
   const label = bubble.children[0];
   expect(label.textContent).toBe("iter 1 \u00b7 step 1");
   expect(Array.from(label.children)

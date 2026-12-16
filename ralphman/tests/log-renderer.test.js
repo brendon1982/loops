@@ -154,6 +154,115 @@ describe("Shared log-event renderer", () => {
     expect(node.textContent).toContain("Step limit reached.");
   });
 
+  it("tags every node with its step-group key for the spacing rhythm", async () => {
+    setup();
+    // The model_message wrapper carries its group key ...
+    const message = ctx.buildLogEventNode({
+      seq: 1, iteration: 2, kind: "model_message", step: 1,
+      payload: { content: "Two calls.", tool_calls: [
+        { name: "run_command", arguments: '{"command": "ls"}' },
+        { name: "read_file", arguments: '{"path": "a.py"}' }] },
+      created: 100,
+    });
+    expect(message.dataset.group).toBe("2:1");
+    // ... and so does every nested call bubble: the container CSS hangs
+    // the tight-within-group / clear-between-groups rhythm on these.
+    const bubbles = message.querySelectorAll(".log-event-collapsible");
+    expect(bubbles).toHaveLength(2);
+    for (const bubble of bubbles) {
+      expect(bubble.dataset.group).toBe("2:1");
+    }
+    // A result row from the same step joins the same group ...
+    const result = ctx.buildLogEventNode({
+      seq: 3, iteration: 2, kind: "tool_result", step: 1,
+      payload: { command: "ls", exit_code: 0, result: "ok" },
+      created: 102,
+    });
+    expect(result.dataset.group).toBe("2:1");
+    // ... while a row from a later step marks the group boundary.
+    const nextStep = ctx.buildLogEventNode({
+      seq: 4, iteration: 2, kind: "tool_result", step: 2,
+      payload: { command: "cat a.py", exit_code: 0, result: "ok" },
+      created: 103,
+    });
+    expect(nextStep.dataset.group).toBe("2:2");
+    // An event with no step carries no group key (the container CSS
+    // falls back to the uniform spacing).
+    const noStep = ctx.buildLogEventNode({
+      seq: 5, iteration: 1, kind: "iteration_start", step: null,
+      payload: { model: "m", shell: "s" }, created: 104,
+    });
+    expect(noStep.dataset.group).toBeUndefined();
+  });
+
+  it("wraps nodes in a group wrapper only when the step key changes",
+    async () => {
+      setup();
+      // The callers share a one-cell group dep across consecutive
+      // build calls for the same container; the wrapper appears only
+      // on a group CHANGE (the first node of the stream also counts).
+      const group = { value: undefined };
+      const deps = { group };
+      const model1 = { seq: 1, iteration: 2, kind: "model_message",
+        step: 1, payload: { content: "Let me look." }, created: 100 };
+      const result1 = { seq: 2, iteration: 2, kind: "tool_result",
+        step: 1, payload: { command: "ls", exit_code: 0, result: "ok" },
+        created: 101 };
+      const model2 = { seq: 3, iteration: 2, kind: "model_message",
+        step: 2, payload: { content: "Done." }, created: 102 };
+      // First event of step 1: wrapped (the stream starts a new group).
+      const first = ctx.buildLogEventNode(model1, deps);
+      expect(first.classList.contains("log-event-group")).toBeTruthy();
+      expect(first.dataset.group).toBe("2:1");
+      expect(first.children).toHaveLength(1);
+      expect(first.children[0].classList.contains("log-event")).toBeTruthy();
+      // A later event of the SAME step: bare, no wrapper (same-group
+      // adjacency is what the tight spacing rule hangs on).
+      const second = ctx.buildLogEventNode(result1, deps);
+      expect(second.classList.contains("log-event-group")).toBeFalsy();
+      expect(second.classList.contains("log-event")).toBeTruthy();
+      expect(second.dataset.group).toBe("2:1");
+      // The first event of the NEXT step: wrapped again — the wrapper
+      // adjacency is what the boundary spacing rule hangs on.
+      const third = ctx.buildLogEventNode(model2, deps);
+      expect(third.classList.contains("log-event-group")).toBeTruthy();
+      expect(third.dataset.group).toBe("2:2");
+      expect(third.children).toHaveLength(1);
+      expect(third.children[0].classList.contains("log-event")).toBeTruthy();
+    });
+
+  it("wraps note kinds too, and stays unwrapped without a group dep",
+    async () => {
+      setup();
+      // Note kinds (iteration_start etc.) carry a step key like every
+      // other kind, so they follow the same wrap-on-change rule.
+      const group = { value: undefined };
+      const note1 = ctx.buildLogEventNode(
+        { seq: 1, iteration: 1, kind: "iteration_start", step: 1,
+          payload: { model: "m" }, created: 10 },
+        { group });
+      expect(note1.classList.contains("log-event-group")).toBeTruthy();
+      expect(note1.children[0].classList.contains("log-event-note")).toBeTruthy();
+      const note2 = ctx.buildLogEventNode(
+        { seq: 2, iteration: 1, kind: "progress_phase", step: 1,
+          payload: { phase: "coding" }, created: 11 },
+        { group });
+      expect(note2.classList.contains("log-event-group")).toBeFalsy();
+      // Without a group dep every node renders unwrapped (the pattern
+      // for callers that do not track groups).
+      const bare = ctx.buildLogEventNode(
+        { seq: 3, iteration: 1, kind: "iteration_start", step: 1,
+          payload: { model: "m" }, created: 12 });
+      expect(bare.classList.contains("log-event-group")).toBeFalsy();
+      expect(bare.classList.contains("log-event")).toBeTruthy();
+      // An event with no step never gets a wrapper even with a dep.
+      const noStep = ctx.buildLogEventNode(
+        { seq: 4, iteration: 1, kind: "iteration_start", step: null,
+          payload: { model: "m" }, created: 13 },
+        { group: { value: undefined } });
+      expect(noStep.classList.contains("log-event-group")).toBeFalsy();
+    });
+
   it("tracks expansion through deps, keyed by seq", async () => {
     setup();
     const remembered = new Set([7]);

@@ -264,9 +264,16 @@ function createRunsModule(deps) {
     }
     const needle = state.eventFilter;
     let shown = 0;
+    // One-cell group tracker shared across consecutive build calls: the
+    // renderer wraps a row in a `log-event-group` wrapper when its step
+    // key differs from the last WRAPPED row's key (tight spacing within
+    // a step, clear boundary between steps). Filtered-out rows never
+    // reach the renderer, so surviving rows of one step stay grouped
+    // even when the list shows them interleaved with other steps.
+    const groupCell = { value: undefined };
     for (const event of events) {
       if (!eventMatchesFilter(event, needle)) continue;
-      const node = buildLogEventNode(event);
+      const node = buildLogEventNode(event, { group: groupCell });
       if (!node) continue;
       shown++;
       el.iterationEvents.appendChild(node);

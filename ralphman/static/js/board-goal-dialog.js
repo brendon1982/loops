@@ -73,6 +73,10 @@ function createGoalDialogModule(deps) {
     },
   };
 
+  // One-cell tracker of the last appended node's step key: lets the
+  // renderer group consecutive same-step events (spacing rhythm).
+  let eventGroupCell = { value: undefined };
+
   // Append one goal event to the dialog thread, skipping seqs already
   // seen (the SSE channel and the paged replay can overlap). The event
   // always joins the cached list; it is only added to the DOM when it
@@ -82,7 +86,11 @@ function createGoalDialogModule(deps) {
     if (!state.seqTracker.shouldProcess(event)) return;
     state.goalEvents.push(event);
     if (!eventMatchesSelection(event)) return;
-    const div = buildLogEventNode(event, expandDeps);
+    // The shared one-cell group tracker carries the previous node's
+    // step key, so consecutive events of one step join the same
+    // log-event-group wrapper (spacing rhythm, runs.css).
+    const div = buildLogEventNode(event,
+      Object.assign({ group: eventGroupCell }, expandDeps));
     if (!div) return;
     // A builder that returned a non-node on an unexpected payload
     // shape must not throw a DOMException: log and skip this one
@@ -124,9 +132,12 @@ function createGoalDialogModule(deps) {
   // (state.expandedSeqs), so it survives the re-render as-is.
   function renderFilteredEvents() {
     clear(el.goalEvents);
+    eventGroupCell = { value: undefined };
     for (const event of state.goalEvents) {
       if (!eventMatchesSelection(event)) continue;
-      const div = buildLogEventNode(event, expandDeps);
+      // Fresh tracker per render: each new thread restarts grouping.
+      const div = buildLogEventNode(event, Object.assign({ group: eventGroupCell },
+        expandDeps));
       if (!div) continue;
       // Same guard as appendEvent: skip (and log) a non-Node builder
       // result instead of throwing a DOMException mid-render.

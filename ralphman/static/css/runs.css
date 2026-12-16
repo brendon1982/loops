@@ -68,6 +68,27 @@
   padding: 0;
   max-height: 40vh;
   overflow-y: auto;
+  /* The shared log-event family's data-group rhythm (runs.css)
+     drives the spacing between rows; a small flex gap keeps the
+     rhythm's margin-top the sole contributor to each gap. */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* The rhythm is driven from each node's / group's top margin; the
+   blanket bottom margins would double every gap inside these
+   containers (and the uniform li margin would fight the rhythm). */
+.event-list > .log-event,
+.event-list > .log-event-group {
+  margin-bottom: 0;
+}
+
+/* Step-group wrapper: pure spacing container. A plain block wrapper
+   collapses margins with its children (a trailing bottom margin would
+   double the gap below), so no box of its own. */
+.log-event-group {
+  min-width: 0;
 }
 
 .event-list li {
@@ -95,6 +116,52 @@
   padding: 6px 10px;
   background: var(--hover-bg);
   margin-bottom: 0.5rem;
+}
+
+/* Spacing rhythm: TIGHT within one step group, CLEAR between groups.
+   The renderer's grouping makes plain sibling selectors safe here:
+   a wrapper is only ever created when the step key CHANGES, so a
+   wrapper sibling is always a boundary (`X + wrapper`), while bare
+   adjacency (`bare + bare`, `wrapper + bare`) is always same-step.
+   No container prefixes needed — every surface gets the rhythm. */
+
+/* Between step groups: clear separation. */
+.log-event-group + .log-event-group,
+.log-event + .log-event-group {
+  margin-top: 0.5rem;
+}
+
+/* Within one group: tight. Adjacent rows of the same step sit 3px
+   apart — bare-bare continuations, a continuation after its group's
+   wrapper, and siblings inside a wrapper. */
+.log-event + .log-event[data-group],
+.log-event-group + .log-event[data-group],
+.log-event-group > .log-event + .log-event {
+  margin-top: 3px;
+}
+
+/* A node inside a wrapper must not leak its blanket margin-bottom
+   through the wrapper (it would collapse onto the wrapper's bottom
+   and inflate every gap below the group). */
+.log-event-group > .log-event {
+  margin-bottom: 0;
+}
+
+/* Call bubbles nested inside their owning model message stay tight:
+   the shorthand on .log-event-collapsible (3px all round) would
+   otherwise double every gap between the wrapper and its children. */
+.log-event .log-event-collapsible {
+  margin-bottom: 0;
+}
+
+/* Neutralize the blanket margin-bottom inside the rhythm containers:
+   the rhythm is driven from each node's top margin, so a trailing
+   margin would double every gap there. */
+.board-events > .log-event,
+.board-events > .log-event-group,
+.board-pipeline-transcript > .log-event,
+.board-pipeline-transcript > .log-event-group {
+  margin-bottom: 0;
 }
 
 /* Flex row so a token readout (when present) can sit flush right of

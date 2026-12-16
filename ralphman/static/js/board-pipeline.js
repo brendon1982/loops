@@ -339,7 +339,11 @@ function createPipelineModule(deps) {
   // channel and the paged replay can overlap).
   function appendPipelineEvent(container, stepState, event) {
     if (!stepState.tracker.shouldProcess(event)) return;
-    const div = buildLogEventNode(event, expandDeps);
+    // One-cell tracker of the last appended node's step key: lets the
+    // renderer group consecutive same-step events (spacing rhythm).
+    if (!stepState.groupCell) stepState.groupCell = { value: undefined };
+    const div = buildLogEventNode(event,
+      Object.assign({ group: stepState.groupCell }, expandDeps));
     if (!div) return;
     // A builder that returned a non-node on an unexpected payload
     // shape must not throw a DOMException: log and skip this one
