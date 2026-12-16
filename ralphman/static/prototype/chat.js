@@ -3,7 +3,7 @@
    Prototype-scoped script: it only touches elements inside the
    prototype shell (ids prefixed `prototype-`). There are no API calls
    and no SSE; the conversation, streaming reply, attachments, queue,
-   watch banner, and context meter are all driven from hardcoded mock
+   watch banner, and context usage readout are all driven from hardcoded mock
    data. Feature coverage mirrors the live chat view: Markdown
    rendering (marked + DOMPurify via the shared markdown.js),
    collapsible tool-call bubbles (daisyUI collapse), a simulated
@@ -112,16 +112,22 @@
   // summary; clicking the toggle reveals the full payload.
   function toolCollapse(tool) {
     var wrap = document.createElement('div');
-    wrap.className = 'collapse collapse-arrow bg-base-200 text-xs font-mono max-w-full';
+    // The checkbox input carries the collapsed geometry (padding,
+    // min-height); the title is pointer-only. Override both so the
+    // collapsed pill hugs its one-line text with no bottom gap.
+    wrap.className = 'collapse collapse-arrow bg-base-200 text-xs font-mono '
+      + 'max-w-full [&>input]:p-1.5 [&>input]:min-h-0 [&>input]:pe-8'
+      + ' [&>.collapse-title]:ps-1.5 [&>.collapse-title]:py-1.5'
+      + ' [&>.collapse-title]:min-h-0 [&>.collapse-title]:pe-9';
     var input = document.createElement('input');
     input.type = 'checkbox';
     wrap.appendChild(input);
     var title = document.createElement('div');
-    title.className = 'collapse-title py-2 min-h-0 opacity-70';
+    title.className = 'collapse-title opacity-70';
     title.textContent = tool.summary;
     wrap.appendChild(title);
     var content = document.createElement('div');
-    content.className = 'collapse-content px-4 pb-3';
+    content.className = 'collapse-content px-3 pb-2.5';
     var pre = document.createElement('pre');
     pre.className = 'whitespace-pre-wrap break-all';
     pre.textContent = tool.detail;
@@ -356,30 +362,23 @@
     strip.classList.toggle('hidden', state.queue.length === 0);
   }
 
-  // -- context meter -----------------------------------------------------------
+  // -- context usage display ---------------------------------------------------
 
-  var CONTEXT_PROMPT = 48213;
+  // Mock token counts: a plausible mid-conversation prompt size inside
+  // a 128k context window.
+  var CONTEXT_PROMPT = 12800;
   var CONTEXT_WINDOW = 128000;
 
-  function renderContextMeter() {
-    var meter = el('prototype-context-meter');
-    if (!meter) return;
+  function formatTokenCount(tokens) {
+    return Math.round(tokens / 1000) + 'k';
+  }
+
+  function renderContextUsage() {
+    var usage = el('prototype-context-usage');
+    if (!usage) return;
     var percent = Math.round(CONTEXT_PROMPT * 100 / CONTEXT_WINDOW);
-    var color = percent >= 80 ? 'text-error'
-      : percent >= 50 ? 'text-warning' : 'text-primary';
-    meter.innerHTML = '';
-    var ring = document.createElement('span');
-    ring.className = 'radial-progress radial-progress-xs ' + color;
-    ring.setAttribute('style',
-      '--value:' + percent + ';--size:2rem;--thickness:4px;');
-    ring.setAttribute('role', 'progressbar');
-    ring.setAttribute('aria-valuenow', String(percent));
-    ring.textContent = percent + '%';
-    var label = document.createElement('span');
-    label.className = 'text-xs opacity-60 hidden sm:inline';
-    label.textContent = 'context';
-    meter.appendChild(ring);
-    meter.appendChild(label);
+    usage.textContent = formatTokenCount(CONTEXT_PROMPT) + ' / '
+      + formatTokenCount(CONTEXT_WINDOW) + ' (' + percent + '%)';
   }
 
   // -- conversation actions -------------------------------------------------------
@@ -411,7 +410,7 @@
 
     renderAll(scrollBox);
     renderQueue();
-    renderContextMeter();
+    renderContextUsage();
 
     // Keep auto-scroll pinned while the user stays at the bottom.
     scrollBox.addEventListener('scroll', function () {
