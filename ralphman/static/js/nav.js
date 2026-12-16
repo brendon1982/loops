@@ -49,9 +49,20 @@ function createNavModule(deps) {
     return current === view;
   }
 
+  // The prototype link is not a view: it opens in a new browser tab and
+  // must not touch the active-view machinery (data-open, not data-view).
+  const PROTOTYPE_URL = "/prototype/index.html";
+
   function wire() {
     for (const button of el.navButtons) {
-      button.addEventListener("click", () => show(button.dataset.view));
+      if (button.dataset.open) {
+        button.addEventListener("click", () =>
+          window.open(button.dataset.open === "prototype"
+            ? PROTOTYPE_URL
+            : button.dataset.open, "_blank"));
+      } else {
+        button.addEventListener("click", () => show(button.dataset.view));
+      }
     }
   }
 

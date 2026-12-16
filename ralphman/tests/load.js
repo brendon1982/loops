@@ -41,6 +41,12 @@ function loadClientModules() {
       addEventListener(type, handler) {
         (this.listeners[type] = this.listeners[type] || []).push(handler);
       },
+      // Records window.open(url, target) calls; tests assert on `opened`.
+      opened: [],
+      open(url, target) {
+        this.opened.push({ url, target });
+        return null;
+      },
     },
     // Tests install their own fake EventSource before booting main.js;
     // the default throws so a stray stream creation is loud, not silent.
