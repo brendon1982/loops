@@ -165,12 +165,61 @@ function createBoardModule(deps) {
     chatModule.open(chatId);
   }
 
+  // One popover at a time across the board: the popovers (each
+  // dialog's ask-agent menu and inline edit form) register here, and
+  // opening one closes any other open popover first (board-helpers.js
+  // owns the registry factory). The menu instances pass their key at
+  // open time via onBeforeOpen; the dialogs register their edit form
+  // (under the shared "edit" key — only one dialog is open at a time,
+  // so re-registering replaces the other dialog's close entry) when
+  // their edit form opens via onEditOpened.
+  const popoverRegistry = createBoardPopoverRegistry();
+  // Deregistration handles for the menu instances: each menu registers
+  // itself in the registry on open (onBeforeOpen) and hands its close
+  // entry back here; onAfterClose (fired by close()) calls it so the
+  // registry never carries a closed menu. Identity-guarded by the
+  // registry, so a stale handle is a no-op.
+  const menuClose = {};
+  // Deregistration handle + generation token for the dialogs' edit
+  // form: the dialog hands the form's close closure in via onEditOpened
+  // (keyed — both dialogs share the edit key). Each open takes a fresh
+  // token; onEditClosed only clears the handle when it still belongs
+  // to the caller's generation. Without the token, a close re-entering
+  // during a re-registration (the previous close closure runs inside
+  // register() and re-renders the dialog) would clear — or worse,
+  // re-run — the NEW handle the re-registering call is about to store.
+  // The registry's own identity guard makes a stale handle a no-op,
+  // but the token is what keeps the generation bookkeeping correct.
+  let editClose = null;
+  let editToken = null;
+  const onEditOpened = (key, closeFn) => {
+    editToken = {};
+    editClose = popoverRegistry.register(key, closeFn);
+    // One popover at a time: registering replaces any prior edit-form
+    // entry, and closing any other open popover (an ask-agent menu in
+    // any dialog) enforces the exclusivity when edit opens.
+    popoverRegistry.closeOthers(key);
+  };
+  const onEditClosed = (key, token) => {
+    if (token && token !== editToken) return;
+    if (editClose) editClose();
+    editClose = null;
+  };
+
   const featureActionMenu = createBoardActionMenuModule({
     api,
     el: {
       btnAskAgent: el.btnFeatureAskAgent,
       btnCluster: el.featureDialogCluster,
       dialog: el.featureDialog,
+    },
+    onBeforeOpen: () => {
+      menuClose["feature-ask"] = popoverRegistry.register(
+        "feature-ask", () => featureActionMenu.close());
+      popoverRegistry.closeOthers("feature-ask");
+    },
+    onAfterClose: () => {
+      if (menuClose["feature-ask"]) menuClose["feature-ask"]();
     },
     shared: {
       getCardKind: () => "feature",
@@ -190,6 +239,14 @@ function createBoardModule(deps) {
       btnCluster: el.goalDialogCluster,
       dialog: el.goalDialog,
     },
+    onBeforeOpen: () => {
+      menuClose["goal-ask"] = popoverRegistry.register(
+        "goal-ask", () => goalActionMenu.close());
+      popoverRegistry.closeOthers("goal-ask");
+    },
+    onAfterClose: () => {
+      if (menuClose["goal-ask"]) menuClose["goal-ask"]();
+    },
     shared: {
       getCardKind: () => "goal",
       getCardId: () => state.selectedGoal,
@@ -208,10 +265,18 @@ function createBoardModule(deps) {
   // action, and delegates through this facade. The shared builders it
   // needs (setMessage) live in board-helpers.js. The ask-agent menu
   // instance (board-action-menu.js) is handed in for its wire() only.
+  // The edit forms register their close in the shared registry when
+  // they open (via the onEditOpened/onEditClosed deps below), so an
+  // ask-agent menu opening elsewhere can close them — one-open-at-a-time
+  // bookkeeping only; the edit form's own content and save path are
+  // untouched.
+
   const featureDialog = createFeatureDialogModule({
     api,
     el,
     actionMenu: featureActionMenu,
+    onEditOpened,
+    onEditClosed,
     shared: {
       getSelectedFeature: () => state.selectedFeature,
       setSelectedFeature: (id) => { state.selectedFeature = id; },
@@ -235,6 +300,8 @@ function createBoardModule(deps) {
     el,
     actionMenu: goalActionMenu,
     expandedSeqs: state.expandedSeqs,
+    onEditOpened,
+    onEditClosed,
     shared: {
       getSelectedGoal: () => state.selectedGoal,
       setSelectedGoal: (id) => { state.selectedGoal = id; },

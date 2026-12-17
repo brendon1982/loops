@@ -348,6 +348,56 @@ it("a failed goal offers remediate (goal kind in the payload)", async () => {
   });
 });
 
+// -- exclusivity (one popover open at a time) --------------------------------
+
+  it("opening ask-agent closes an open edit popover", async () => {
+    setup();
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-edit").click();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+    // Opening the ask-agent menu must close the edit popover: only one
+    // board popover is open at a time.
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    expect(menuPanel()).toBeTruthy();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
+    // The Edit button's label reset with the editing state: no stale
+    // "Cancel" after the external close.
+    expect(dom.getElementById("btn-feature-edit").title)
+      .toBe("Edit this feature");
+  });
+
+  it("opening the edit popover closes an open ask-agent menu", async () => {
+    setup();
+    await board.refresh();
+    await board.openGoal("g1");
+    dom.getElementById("btn-goal-ask-agent").click();
+    await settle();
+    expect(goalMenuPanel()).toBeTruthy();
+    // Opening Edit while the ask-agent menu is open: the menu closes
+    // and the edit popover opens.
+    dom.getElementById("btn-goal-edit").click();
+    expect(goalMenuPanel()).toBeFalsy();
+    expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
+  });
+
+  it("opening one dialog's ask-agent menu closes the other dialog's edit popover", async () => {
+    setup();
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-edit").click();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+    // The exclusivity scope spans dialogs (the popovers are created
+    // once per page): opening the goal dialog's ask-agent menu closes
+    // the feature dialog's edit popover.
+    await board.openGoal("g1");
+    dom.getElementById("btn-goal-ask-agent").click();
+    await settle();
+    expect(goalMenuPanel()).toBeTruthy();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
+  });
+
 // -- closing --------------------------------------------------------------------
 
   it("closing the feature dialog closes the menu (reopened dialog shows no popover)", async () => {

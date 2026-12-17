@@ -157,16 +157,55 @@ function setMessage(text, severity) {
   domSetMessage(byId("board-message"), text, severity);
 }
 
+// createBoardPopoverRegistry() — the board's single active-popover
+// bookkeeping. The board's popovers (each dialog's ask-agent menu and
+// inline edit form) are created once per page, so a board-scoped
+// registry enforces one-open-at-a-time globally: opening ask-agent
+// closes an open edit popover and vice versa, in any dialog. The scope
+// matches the ask-agent menu's own behavior (its instance state lives
+// per menu, not per open); only the exclusivity link is shared.
+//
+// Each registrant is { key, close }. register(key, closeFn) installs
+// the NEW entry before closing the previous one for the same key:
+// the previous close closure re-renders its popover state, which can
+// re-enter register() with a replacement entry — the replacement
+// becomes the current entry, and the install-first ordering guarantees
+// the freshly installed entry (not the stale one being replaced) is
+// what later closes reach. Both calls return unregister closures that
+// only act when the registry still holds that exact entry, so a stale
+// handle (from a replaced or already-closed registrant) is a no-op.
+function createBoardPopoverRegistry() {
+  const active = new Map();
+  return {
+    register(key, closeFn) {
+      const previous = active.get(key);
+      const entry = { key, close: closeFn };
+      active.set(key, entry);
+      if (previous && previous !== entry) previous.close();
+      return () => {
+        if (active.get(key) === entry) active.delete(key);
+      };
+    },
+    closeOthers(openKey) {
+      for (const [key, entry] of active) {
+        if (key !== openKey) entry.close();
+      }
+    },
+  };
+}
+
 // anchorEditFormToHeader(dialog, button, form) — seat the inline edit
-// form's floating popover below the dialog's header cluster, hanging
-// from the Edit button so the form visually belongs to that button.
-// Anchoring strategy: the inline `top` is resolved against the form's
-// positioned ancestor — the inner .board-dialog — so the measurement
-// must come from that same element: the button's viewport-relative
-// bottom edge plus the 4px gap, minus the dialog's viewport-relative
-// top edge. Measuring the backdrop overlay instead (it spans the whole
-// viewport) mixes viewport coordinates into a dialog-relative offset
-// and seats the form far below the dialog. Geometry is purely
+// form's floating popover directly against its Edit button, using the
+// same anchoring convention as the ask-agent menu: both inline offsets
+// are resolved against the form's positioned ancestor (the inner
+// .board-dialog), so the form's top edge lands 4px below the button's
+// bottom edge and its left edge aligns with the button's left edge
+// (left = button.left - host.left, top = button.bottom - host.top + 4).
+// Measuring the backdrop overlay instead (it spans the whole viewport)
+// mixes viewport coordinates into a dialog-relative offset and seats
+// the form far below the dialog (or detached at the far left). The
+// ask-agent menu module (board-action-menu.js) measures the same way;
+// the two popovers must stay anchored identically. Geometry is purely
 // presentational: when no layout engine is available (the test shim,
 // detached nodes) or a measurement fails, the CSS fallback (a `top`
 // offset clearing the header row) keeps the form below the cluster,
@@ -183,6 +222,7 @@ function anchorEditFormToHeader(dialog, button, form) {
     const buttonRect = button.getBoundingClientRect();
     if (!hostRect || !buttonRect) return;
     if (form.style) {
+      form.style.left = (buttonRect.left - hostRect.left) + "px";
       form.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
     }
   } catch (err) {

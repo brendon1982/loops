@@ -38,11 +38,21 @@ function createFeatureDialogModule(deps) {
     complete: "Complete", attention: "Attention",
   };
 
+  // The popover registry key this dialog's edit form registers under
+  // (board.js owns the registry; the key is shared by both dialogs'
+  // edit forms — only one dialog is open at a time).
+  const EDIT_POPOVER_KEY = "edit";
+
   // Dialog-local state: the edit-form flag and the selected tab
   // (goals / history). `selectedFeature` stays shared with board.js
   // and is read through the `shared` accessor.
   const state = {
     editingFeature: false,
+    // Generation token for the edit popover's registration in the
+    // shared board registry (board.js): each open takes a fresh token
+    // and passes it back on close, so a close that re-enters during a
+    // re-registration cannot clobber the newer registration.
+    editCloseToken: null,
     featureTab: "goals",
   };
 
@@ -67,6 +77,7 @@ function createFeatureDialogModule(deps) {
   }
 
   function close() {
+    if (el.featureDialog) setHidden(el.featureDialog, true);
     shared.setSelectedFeature(null);
     state.editingFeature = false;
     // The Edit button's label belongs to the editing state: reset it
@@ -77,7 +88,11 @@ function createFeatureDialogModule(deps) {
     // its popover closes too — a reopened dialog must show a closed
     // menu with a fresh question textarea, not a surviving popover.
     if (deps.actionMenu) deps.actionMenu.close();
-    if (el.featureDialog) setHidden(el.featureDialog, true);
+    // Same for an open edit form: drop the popover registry's close
+    // entry so a stale one can never reach this dialog's closed form.
+    if (deps.onEditClosed) {
+      deps.onEditClosed(EDIT_POPOVER_KEY, state.editCloseToken);
+    }
     // Back to the board channel (the feature channel is gone).
     shared.attachStreams();
   }
@@ -255,9 +270,17 @@ function createFeatureDialogModule(deps) {
 
   function renderEditForm(feature) {
     setHidden(el.featureEditForm, !state.editingFeature);
-    // The form is a floating popover: seat it below the header cluster
-    // while it is open (the helper falls back to the CSS anchor when
-    // no layout engine is available).
+    // One popover at a time: when the form is open, close any other
+    // board popover (an ask-agent menu in any dialog) via the shared
+    // registry's close-others callback (board.js wires it).
+    if (state.editingFeature && deps.onEditOpened) {
+      const token = {};
+      state.editCloseToken = token;
+      deps.onEditOpened(EDIT_POPOVER_KEY, () => closeEditPopover(token));
+    }
+    // The form is a floating popover: anchor it directly against the
+    // Edit button while it is open (the helper falls back to the CSS
+    // anchor when no layout engine is available).
     if (state.editingFeature) {
       anchorEditFormToHeader(el.featureDialog, el.btnFeatureEdit,
         el.featureEditForm);
@@ -358,8 +381,36 @@ function createFeatureDialogModule(deps) {
     if (deps.actionMenu) deps.actionMenu.wire();
   }
 
+  // Close the edit popover from the outside: the shared popover
+  // registry's close entry (board.js) calls this when another board
+  // popover opens, so only one popover is open at a time. It is a no-op
+  // while the form is closed.
+  function closeEditPopover(token) {
+    if (!state.editingFeature) return;
+    // Stale-generation guard: the registry's re-registration closes
+    // the PREVIOUS close entry while the NEW registration (with a
+    // fresh token) is already in flight. A close carrying a token
+    // older than the current one must not touch the editing state —
+    // the fresh registration owns it from here on.
+    if (token && token !== state.editCloseToken) return;
+    state.editingFeature = false;
+    // Drop the popover registry's close entry: this form just closed
+    // through its own close entry (or an ask-agent open), so the
+    // registry must not carry a stale one. The token guards the
+    // generation: when this close runs re-entrantly inside a
+    // re-registration (board.js's registry closes the previous entry
+    // while installing the new one), the newer registration's token
+    // already replaced this one's, so the stale call is ignored and
+    // the fresh handle survives.
+    if (deps.onEditClosed) {
+      deps.onEditClosed(EDIT_POPOVER_KEY, token || state.editCloseToken);
+    }
+    renderEditForm(shared.findFeature(shared.getSelectedFeature()));
+    renderEditButton();
+  }
+
   return {
     open, close, render, renderGoals, moveGoal, wire,
-    setFeatureTab, resolveAttention,
+    setFeatureTab, resolveAttention, closeEditPopover,
   };
 }

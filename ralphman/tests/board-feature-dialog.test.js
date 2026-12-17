@@ -367,12 +367,15 @@ it("clicking Edit seats the feature edit form below the Edit button", async () =
     () => ({ left: 400, top: 210, right: 450, bottom: 238 });
   dom.getElementById("btn-feature-edit").click();
   expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-  // Hanging below the button: the form's top edge sits 4px below the
-  // button's bottom edge, with `top` resolved against the inner
-  // dialog's top edge (button bottom 238 - host top 200 + 4 = 42).
-  // Measuring the viewport-spanning overlay instead would yield -158px
-  // and seat the form above the dialog.
+  // Hanging against the button, with the same anchoring convention as
+  // the ask-agent menu: the top edge sits 4px below the button's
+  // bottom edge (button bottom 238 - host top 200 + 4 = 42) and the
+  // left edge aligns with the button's left edge (button left 400 -
+  // host left 100 = 300), both resolved against the inner dialog's
+  // rect. Measuring the viewport-spanning overlay instead would seat
+  // the form far below the dialog or detached at the left edge.
   expect(dom.getElementById("feature-edit-form").style.top).toBe("42px");
+  expect(dom.getElementById("feature-edit-form").style.left).toBe("300px");
 });
 
 it("the attention block explains why and Resolve moves the feature back", async () => {

@@ -27,12 +27,20 @@
 //   onAsk  — the navigation callback handed the chat id the ask-agent
 //            endpoint returned (board.js wires this; navigation to the
 //            chat is its own concern).
+//   onBeforeOpen — optional callback invoked right before the panel is
+//            shown: board.js wires the shared popover registry so an
+//            open edit popover (in any dialog) closes first — only one
+//            board popover is open at a time.
+//   onAfterClose — optional callback invoked after the panel leaves
+//            the DOM (close()): board.js wires the registry's
+//            deregistration, so a closed menu is never in the
+//            registry's active set.
 //
 // The "ask-question" option collects free text in an inline textarea
 // and sends it as the request's optional question_text.
 
 function createBoardActionMenuModule(deps) {
-  const { api, el, shared, onAsk } = deps;
+  const { api, el, shared, onAsk, onBeforeOpen, onAfterClose } = deps;
 
   const state = {
     // The lazily fetched option maps ({ goal: {...}, feature: {...} }),
@@ -94,6 +102,10 @@ function createBoardActionMenuModule(deps) {
 
   async function open() {
     if (state.panel) { close(); return; }
+    // One popover at a time: an open edit form (in any dialog) closes
+    // before this menu opens. The registry call is board.js's shared
+    // exclusivity bookkeeping; without the seam the menu just opens.
+    if (onBeforeOpen) onBeforeOpen();
     try {
       if (!state.optionMaps) {
         state.optionMaps = await api.askAgentOptions();
@@ -176,6 +188,10 @@ function createBoardActionMenuModule(deps) {
     const panel = state.panel;
     state.panel = null;
     if (panel.parentNode) panel.parentNode.removeChild(panel);
+    // Registry bookkeeping (board.js wires it): a closed menu must
+    // leave the active set so the registry's close entries stay
+    // truthful.
+    if (onAfterClose) onAfterClose();
   }
 
 
