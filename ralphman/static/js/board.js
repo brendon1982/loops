@@ -465,7 +465,13 @@ function createBoardModule(deps) {
   function renderSystem() {
     const running = Boolean(state.system.running);
     if (el.btnSystemStart) el.btnSystemStart.disabled = running;
-    if (el.btnSystemStop) el.btnSystemStop.disabled = !running;
+    // Show/hide contract: the Stop button only exists in the cluster
+    // while the system runs (the partial ships it hidden). Disabled
+    // alone is not enough — a greyed square still paints.
+    if (el.btnSystemStop) {
+      el.btnSystemStop.disabled = !running;
+      setHidden(el.btnSystemStop, !running);
+    }
     if (el.systemStatus) {
       // Line precedence: Stopped > Halted > Working. A halt (any
       // feature needs attention) blocks NEW picks queue-wide; even if

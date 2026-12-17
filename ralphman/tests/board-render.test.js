@@ -281,8 +281,22 @@ it("start/stop buttons reflect the system status", async () => {
   await board.refreshSystem();
   expect(dom.getElementById("btn-system-start").disabled).toBe(false);
   expect(dom.getElementById("btn-system-stop").disabled).toBe(true);
+  // Show/hide contract: the Stop button is hidden while stopped ...
+  expect(dom.getElementById("btn-system-stop").hidden).toBe(true);
   expect(dom.getElementById("system-status").textContent)
     .toContain("Stopped");
+});
+
+it("the stop button is visible (not hidden) while the system runs", async () => {
+  setup([
+    { method: "GET", url: "/api/scheduler/status", body: SYSTEM_RUNNING },
+  ]);
+  await board.refreshSystem();
+  // ... and visible + enabled while running. Regression: the partial
+  // ships the button with the `hidden` attribute and no render path
+  // ever cleared it, so the square stop icon never appeared.
+  expect(dom.getElementById("btn-system-stop").hidden).toBe(false);
+  expect(dom.getElementById("btn-system-stop").disabled).toBe(false);
 });
 
 it("the start button calls POST /api/system/start", async () => {
