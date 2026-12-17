@@ -79,12 +79,16 @@ in this section applies regardless of which one you invoke.
   covering your change) to get fast feedback.
 - Run the **full suite before completing** the goal; a narrow test
   passing is not sufficient evidence on its own. Run it through the
-  repo's parallel runner — `python run_tests.py --python-only` (~20s
-  wall) — never raw `python -m pytest` for the full suite. Raw pytest
-  is sequential (~2.5 minutes), exceeds the tool timeout, and runs
-  modules in-process, defeating the runner's per-module isolation.
+  repo's parallel runner — `python run_tests.py` (~30s wall including
+  the client-side JS suite) — never raw `python -m pytest` for the full
+  suite. Raw pytest is sequential (~2.5 minutes), exceeds the tool
+  timeout, and runs modules in-process, defeating the runner's
+  per-module isolation; it also never runs the JS client suite at all.
   Raw pytest is acceptable only for a single narrow module during
-  diagnosis (e.g. `python -m pytest tests/test_foo.py`).
+  diagnosis (e.g. `python -m pytest tests/test_foo.py`). The JS suite
+  runs via node automatically and is skipped on machines without node;
+  do not pass `--python-only` unless you are deliberately isolating a
+  Python-only regression.
 - **Never weaken an assertion to make a test pass** — never delete,
   skip, loosen, or rewrite a test's expectations just to get green. If a
   test fails, diagnose whether the code or the test is wrong and fix
