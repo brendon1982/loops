@@ -6,8 +6,11 @@
           <div class="panel-header">
             <h2>Health</h2>
             <div class="btn-cluster">
-              <span id="health-verdict" class="health-verdict"></span>
+              <!-- Time-since first, verdict second: mirrors the health
+                   cards below, where the ago time precedes the status
+                   badge on the heading row's right side. -->
               <span id="health-generated" class="meta"></span>
+              <span id="health-verdict" class="health-verdict"></span>
               <!-- The refresh icon is painted by health-view.js. -->
               <button id="btn-refresh-health" class="icon-only"
                         title="Refresh the health snapshot"

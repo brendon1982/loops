@@ -188,6 +188,15 @@ describe("Health screen", () => {
 
   // -- aggregate verdict ------------------------------------------------------
 
+  it("the header order matches the card order: time-since, then verdict", async () => {
+    setup();
+    // The cards place the ago time before the status badge on the
+    // heading row's right side; the header cluster must mirror that.
+    const cluster = dom.getElementById("btn-refresh-health").parentNode;
+    const ids = Array.from(cluster.children).map((c) => c.attributes.id);
+    expect(ids).toEqual(["health-generated", "health-verdict", "btn-refresh-health"]);
+  });
+
   it("renders the aggregate verdict at the top", async () => {
     setup(healthFixture({ status: "degraded" }));
     await mod.refresh();
