@@ -455,8 +455,8 @@ function createChatModule(deps) {
   // in the partial; the svg itself is aria-hidden. paintButtonIcons
   // applies the table (guarded so a re-wire never duplicates an icon).
   const ICON_BUTTONS = [
-    // New Chat: plus icon before the label.
-    [el.btnNewChat, icon("plus") + " New Chat", "afterbegin"],
+    // New Chat: plus icon before the label (the partial owns the text).
+    [el.btnNewChat, icon("plus"), "afterbegin"],
     // Send: paper-airplane icon after the label.
     [el.btnSendChat, icon("paper-airplane"), "beforeend"],
     // Stop: stop icon after the label.
@@ -466,7 +466,7 @@ function createChatModule(deps) {
     [el.btnDeleteChat, icon("trash"), "afterbegin"],
     // Attach: paperclip inside the input area (the partial owns the
     // positioning; only the glyph is markup).
-    [el.btnAttachFile, icon("paperclip"), "afterbegin"],
+    [el.btnAttachFile, icon("paper-clip"), "afterbegin"],
     // Message-line dismiss: x-mark icon in place of the × character.
     [el.btnDismissMessage, icon("x-mark", { size: "sm" }), "afterbegin"],
   ];
