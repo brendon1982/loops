@@ -2,6 +2,26 @@
 
 // Logs panel: browse Ralph loop history from the .ralph folder.
 // Each run folder contains config.json, iter-NN.system.txt and iter-NN.jsonl.
+//
+// The run list is a classic infinite-scroll list: the newest runs render
+// first (newest at the TOP, the API's own order) and scrolling near the
+// bottom of the loaded window appends the next older chunk — the shared
+// lazy windowing (window-list.js, "append" mode), the same helper the
+// chat transcript and the Events panels use. A transient inline
+// "Loading older runs..." row marks the bottom of the list while a
+// chunk is being appended.
+
+// How many runs the initial render (and each appended chunk) covers.
+const RUNS_WINDOW_SIZE = 100;
+// How close to the bottom of the loaded window (px) the scroll position
+// must get before the next older chunk is appended. Mirrors
+// EVENTS_PREPEND_MARGIN_PX (events-view.js).
+const RUNS_APPEND_MARGIN_PX = 600;
+// A scroll-preserving refetch re-anchors at the top of the catalogue
+// when the viewport sits this close to the top: runs that arrived above
+// the user's window join the render then, instead of waiting for the
+// next manual refresh.
+const RUNS_NEAR_TOP_PX = 80;
 
 function createRunsModule(deps) {
   const { api, stream } = deps;
@@ -21,47 +41,133 @@ function createRunsModule(deps) {
   };
 
   const state = {
+    // The full catalogue, newest first (the API's order), index 0 =
+    // newest. The rendered window is the contiguous run
+    // [state.renderedStart, state.renderedStart + state.renderedCount)
+    // of this array, laid out newest-at-top.
     runs: [],
+    renderedStart: 0,
+    renderedCount: 0,
     selectedRun: null,
     selectedIteration: null,
     iterationData: null,
     eventFilter: "",
   };
 
+  // -- windowed run list ---------------------------------------------------
+  // The shared windowing logic (window-list.js, append mode) over the
+  // run list: the scroll handler arms when the viewport nears the
+  // bottom of the loaded window, and the next older chunk is appended
+  // after the last rendered row. The transient loading indicator marks
+  // the bottom of the list while a chunk load is in flight.
+  const runWindow = createWindowListModule({
+    container: el.runList,
+    state,
+    // window-list wants a raw node builder (chat/events contract);
+    // buildRunItem returns the keyed-render record, so unwrap it.
+    buildItem: (run) => buildRunItem(run).node,
+    windowSize: RUNS_WINDOW_SIZE,
+    appendMarginPx: RUNS_APPEND_MARGIN_PX,
+    itemsKey: "runs",
+    mode: "append",
+    onLoadStart: showLoadingRow,
+    onLoadEnd: hideLoadingRow,
+  });
+
+  // The transient "Loading older runs..." row (the list's sentinel):
+  // shown when a chunk append starts, removed when it completes. Rows
+  // appended by the chunk land after it and the row is removed at the
+  // end of the same frame, so the final list order is plain rows.
+  function showLoadingRow() {
+    if (el.runList.querySelector("li.run-sentinel")) return;
+    el.runList.appendChild(h("li", {
+      class: "run-sentinel",
+      text: "Loading older runs...",
+    }));
+  }
+
+  function hideLoadingRow() {
+    const row = el.runList.querySelector("li.run-sentinel");
+    if (row && row.parentNode) row.parentNode.removeChild(row);
+  }
+
   async function refresh(preserveScroll) {
     // Live refetches (a runs_updated signal) pass preserveScroll: the
     // user may be mid-read, and the refetch happens without user action,
     // so the viewport must not move.
     const savedTop = preserveScroll ? el.runList.scrollTop : 0;
+    const savedCount = state.renderedCount;
+    const savedStart = state.renderedStart;
+    const savedFirstId = savedCount > 0
+      ? (state.runs[savedStart] || {}).id || null
+      : null;
     try {
       const data = await api.listRuns();
       state.runs = data.runs;
-      renderRunList();
+      if (preserveScroll && savedCount > 0) {
+        // Scroll-preserving refetch (the live path): keep the user's
+        // window anchored to the rows it already shows.
+        //   - The anchor is the first (newest) rendered row. Runs that
+        //     arrived above it (newest-first prepend) stay OUT of the
+        //     render, so the DOM — and the viewport — do not move.
+        //   - A viewport near the top re-anchors at index 0 instead, so
+        //     fresh runs join the list immediately.
+        //   - The anchor row itself was deleted: re-anchor at the top
+        //     (the window slides to the newest rows; the viewport may
+        //     shift, a rarer edge than a plain arrival).
+        let start = savedFirstId
+          ? state.runs.findIndex((r) => r.id === savedFirstId) : 0;
+        if (start < 0 || savedTop <= RUNS_NEAR_TOP_PX) start = 0;
+        state.renderedStart = start;
+        // The window keeps its rendered LENGTH (the rows the user has
+        // already paged through), re-anchored at `start`; deletions
+        // outside the window shrink the catalogue, so clamp the end.
+        state.renderedCount = Math.min(
+          savedCount, state.runs.length - start);
+        renderRunList();
+      } else {
+        // Plain refresh (onShow, the Refresh button, or a live refetch
+        // before any window render): reset the window to the newest
+        // RUNS_WINDOW_SIZE runs and rebuild the rows from scratch.
+        state.renderedStart = 0;
+        state.renderedCount = Math.min(state.runs.length, RUNS_WINDOW_SIZE);
+        // No clear(): the keyed reconcile (renderList) reuses the rows
+        // the new window still covers (node identity survives a plain
+        // refresh) and drops the stale ones itself.
+        renderRunList();
+      }
     } catch (err) {
+      clear(el.runList);
       renderRunListError(err.message);
     }
+    runWindow.attach();
     if (preserveScroll) {
-      // Absolute scroll-offset preservation. The list is newest-first
-      // (list_runs sorts by id descending), so a new run PREPENDS and
-      // shifts existing content down by one row height. The keyed
-      // reconcile never detaches surviving nodes, so no mid-render clamp
-      // fires, but the offset alone would still show stale content
-      // below. Restoring savedTop AFTER the render makes the user's
-      // viewport show exactly the rows it showed before (each shifted
-      // row now sits one row lower, and the offset moves up with it).
+      // Absolute scroll-offset restoration. The anchored path above
+      // leaves the content above the viewport untouched, so the same
+      // offset shows exactly the same rows. The reset path can only
+      // run before a window existed (a live refetch with nothing
+      // rendered yet), where the pre-windowing discipline applies: the
+      // list is newest-first, a new run prepends and shifts content
+      // down; restoring savedTop keeps the viewport on the rows the
+      // user was reading.
       el.runList.scrollTop = savedTop;
     }
   }
 
-  // Keyed rendering (dom.js renderList): the run list is reconciled by
-  // run id, so a re-render (refresh, selecting a run) updates the
-  // existing items in place instead of rebuilding them.
+  // Keyed rendering (dom.js renderList) of the CURRENT window: the run
+  // slice [renderedStart, renderedStart + renderedCount), newest first.
+  // The reconcile is by run id, so a re-render (refresh, selecting a
+  // run) updates the existing items in place instead of rebuilding
+  // them — surviving nodes are never detached, which is what keeps a
+  // scrolled list's scroll position stable across re-renders.
   function renderRunList() {
     if (state.runs.length === 0) {
       renderEmptyItem(el.runList, "empty", "No runs found in .ralph.");
       return;
     }
-    renderList(el.runList, state.runs, (run) => run.id,
+    const end = state.renderedStart + state.renderedCount;
+    const rows = state.runs.slice(state.renderedStart, end);
+    renderList(el.runList, rows, (run) => run.id,
       (run) => buildRunItem(run));
   }
 
@@ -78,7 +184,12 @@ function createRunsModule(deps) {
       class: "item-button",
       on: { click: () => openRun(li.dataset.runId) },
     }, name, meta);
+    // Stamp the keyed-render bookkeeping on the node: chunk-appended
+    // rows bypass renderList, but a later re-render (refresh, selecting
+    // a run) must still recognize them by key and reuse them.
     const li = h("li", { dataset: { runId: run.id } }, button);
+    li._domKey = String(run.id);
+    li._domUpdate = update;
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selectedRun);
@@ -88,6 +199,7 @@ function createRunsModule(deps) {
     }
 
     update(run);
+    li._domData = run;
     return { key: run.id, node: li, update };
   }
 

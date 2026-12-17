@@ -393,8 +393,9 @@ class FakeElement extends FakeNode {
   appendChild(child) {
     // A DocumentFragment appends its children (in order) and ends up
     // empty, like a real browser — the mirror of the insertBefore path.
+    // (The constructor uppercases the tag, so compare that form.)
     if (child.tagName === "#FRAGMENT") {
-      for (const kid of child.children.slice()) this.appendChild(kid);
+      for (const kid of child._children.slice()) this.appendChild(kid);
       return child;
     }
     child.parentNode = this;

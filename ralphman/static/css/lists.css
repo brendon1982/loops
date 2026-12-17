@@ -62,6 +62,16 @@
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
 
+/* The Logs run list's infinite-scroll sentinel: a transient muted
+   "Loading older runs..." row at the bottom of the list while a chunk
+   appends (runs.js toggles it; hidden by default). */
+.item-list li.run-sentinel {
+  color: var(--muted);
+  font-size: 0.75rem;
+  cursor: default;
+  justify-content: center;
+}
+
 /* Events screen rows: card-styled items matching the logs view's
    .event-list cards (border, radius, hover background), with a
    click-toggled <pre> payload detail capped at a scrollable height.
