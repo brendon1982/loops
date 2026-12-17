@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Execution of one assistant tool-call batch inside a chat turn.
+
+Extracted from :mod:`ralphman.chat_engine.turn` (the turn module had
+outgrown the file-size guardrail): the whole tool-batch loop —
+duplicate-ladder evaluation, watch parking, compaction rebuilds, and
+tool-result persistence — lives here so the turn loop reads as
+model call -> batch execution -> injection boundary -> repeat.
+
+The factory returns a per-turn runner closing over the turn's mutable
+state (duplicate ladder, compaction list, the API-view / history
+rebuild). All side effects (persistence via ``add_message``, bus
+events via ``emit``) go through the injected callables, so the
+execution path itself never touches the store or the turn loop.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+
+# The workspace root must be importable (the tools registries live at
+# the repo root, one level above ``ralphman/``); the turn module
+# already performs the same sys.path setup, this mirrors it so the
+# module also works standalone.
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from shared.duplicates import (
+    ACTION_BLOCK,
+    ACTION_STOP,
+    ACTION_WARN,
+    DuplicateState,
+    command_key,
+    evaluate_call,
+)
+from shared.normalization import normalize_tool_result
+
+from .context import (
+    STOPPED_DUPLICATE_REPLY,
+    TurnCancelled as _TurnCancelled,
+    is_watch_tool,
+)
+from .tools_fn import _load_compactions
+
+from tools.chat_registry import (
+    execute_tool as _execute_tool,
+    tool_metadata as _tool_metadata,
+)
+
+# Logger name kept at the turn module's: the drop-debug log site
+# moved here but its log identity is part of the observable behavior
+# (tests assert against this logger name).
+logger = logging.getLogger("ralphman.chat_engine.turn")
+
+
+def make_batch_executor(*, store, chat_id, settings, messages, workspace,
+                        shell, shell_kind, command_timeout, max_output,
+                        add_message, emit, tool_kwargs_fn, thresholds,
+                        duplicate_states, tool_result_images,
+                        should_cancel, refresh_history,
+                        rebuild_messages, state_box):
+    """Build ``run_batch`` for one chat turn.
+
+    ``run_batch`` executes one assistant message's complete tool-call
+    batch and returns one of four outcomes (the turn loop decides
+    what each means):
+
+    * ``{"stopped": True, "reply": ...}`` — the duplicate ladder hit
+      the stop threshold; the reply message is already persisted.
+    * ``{"parked": True}`` — a watch call in the batch parked the
+      turn; no result was appended for it.
+    * ``{"reflection": (name, target)}`` — calls were blocked; the
+      loop appends the reflection user message before continuing.
+    * ``{}`` — the batch ran to completion; every result is
+      persisted, ready for the injection boundary.
+
+    The API-view list is mutated in place (appended tool results,
+    rebuilt after a compact call through ``rebuild_messages``);
+    ``state_box`` is the turn loop's compaction cell (``{"compactions":
+    list}``) — a successful compact call refreshes it in place so the
+    loop's next API-view rebuild sees the stripped conversation. The injected
+    callables are all turn-scoped: ``emit(event_type, payload)``
+    publishes lifecycle events, ``add_message(role, content,
+    **kwargs)`` persists one message, ``should_cancel()`` is the
+    between-calls cancel check, ``refresh_history()`` re-reads the
+    turn's history after each persisted result, and ``rebuild_messages(
+    history)`` returns a fresh API view over the given history.
+    """
+    def run_batch(tool_calls):
+        blocked_commands: list = []
+        blocked_targets: list = []
+        stop_requested = False
+        # Watch parking: when the assistant message carries watch tool
+        # calls, the turn parks after this message: the watch calls are
+        # executed (the subscription is registered) but their results
+        # are NOT appended and no further model call runs. The turn
+        # completes normally; the waiting state is the dangling watch
+        # call in the persisted history. The dispatcher appends the
+        # real tool result against the original call_id when the watch
+        # fires, then starts the resume turn.
+        parked = False
+        for call in tool_calls:
+            if should_cancel():
+                emit("turn_cancelled", {"chatId": chat_id})
+                raise _TurnCancelled("Turn cancelled.")
+            call_id = call.get("id")
+            name = call.get("function", {}).get("name", "")
+            # The image payloads for this call's outcome (reset per
+            # call: the append/persist below consumes them).
+            images = None
+            if is_watch_tool(name):
+                parked = True
+            raw_arguments = call.get("function", {}).get("arguments") or "{}"
+            try:
+                arguments = json.loads(raw_arguments)
+                if not isinstance(arguments, dict):
+                    raise ValueError("arguments must be a JSON object")
+            except (json.JSONDecodeError, ValueError) as exc:
+                result = "error: tool arguments are not valid JSON: %s" % exc
+            else:
+                try:
+                    metadata = _tool_metadata(name, arguments)
+                except Exception:  # noqa: BLE001 - label is cosmetic
+                    metadata = {}
+                label = metadata.get("label", name)
+                key = command_key(name, arguments, shell_kind=shell_kind)
+                state = duplicate_states.get(key)
+                decision = evaluate_call(state, thresholds=thresholds)
+                if decision.action in (ACTION_BLOCK, ACTION_STOP):
+                    # Do not execute the tool; mirror the loop's wording.
+                    result = decision.block_text + (
+                        f"intent: {key}\n"
+                        f"command: {label}"
+                    )
+                    emit("duplicate_blocked", {
+                        "chatId": chat_id,
+                        "command": label,
+                        "intent": key,
+                        "count": decision.count,
+                    })
+                    if decision.action == ACTION_STOP:
+                        stop_requested = True
+                    else:
+                        state.blocked_count += 1
+                        duplicate_states[key] = state
+                        blocked_commands.append(label)
+                        # The ladder knows the target file from the
+                        # call arguments; carry it into the
+                        # reflection so it can name the concrete
+                        # better action (goal: tool-aware
+                        # reflection).
+                        blocked_targets.append(
+                            str(metadata.get("path") or "") or None)
+                else:
+                    outcome = _execute_tool(
+                        name, arguments,
+                        workspace=workspace, shell=shell,
+                        shell_kind=shell_kind,
+                        timeout=command_timeout,
+                        max_output=max_output,
+                        cancel_check=should_cancel,
+                        **tool_kwargs_fn(call_id),
+                    )
+                    result = outcome.result
+                    # The tool's image payloads (currently only
+                    # ``read_image`` produces them) ride alongside
+                    # the text result — when this provider's dialect
+                    # accepts tool-result images. Otherwise the
+                    # images are dropped from both the API view and
+                    # the persisted message (debug-logged: the drop
+                    # is deliberate, never silent).
+                    images = outcome.images
+                    if images and not tool_result_images:
+                        logger.debug(
+                            "provider %r does not accept tool-result "
+                            "images; dropping %d image(s) from the "
+                            "result of %s",
+                            settings.get("provider"), len(images), name)
+                        images = None
+                    normalized = normalize_tool_result(result)
+                    if state is None or normalized != state.last_result:
+                        state = DuplicateState(last_result=normalized)
+                    else:
+                        state.same_count += 1
+                        state.blocked_count = 0
+                    duplicate_states[key] = state
+                    if decision.action == ACTION_WARN:
+                        result += decision.warning
+                        emit("duplicate_warning", {
+                            "chatId": chat_id,
+                            "command": label,
+                            "intent": key,
+                            "count": state.same_count,
+                        })
+            # A successful compact tool call records a compaction;
+            # refresh the turn's compaction list and rebuild the API
+            # message list from the store so the next model call sees
+            # the stripped conversation with the summary anchored.
+            # The stored transcript is untouched - only the in-memory
+            # API view changes.
+            if name == "compact" and not result.startswith("error:"):
+                state_box["compactions"] = _load_compactions(store, chat_id)
+                history = store.list_messages(chat_id)
+                messages[:] = rebuild_messages(history)
+            elif is_watch_tool(name):
+                # Watch parking: park — the watch call stays dangling
+                # in the persisted history; no tool result is appended
+                # (neither to the API view nor to the store). The real
+                # result arrives from the dispatcher against this same
+                # call_id when the watch fires.
+                pass
+            else:
+                tool_message = {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": result,
+                }
+                if images:
+                    tool_message["attachments"] = images
+                messages.append(tool_message)
+            # The compact result is a normal tool result and is
+            # persisted like any other; the API view rebuild above
+            # reads the store before the result lands, so the compact
+            # call's own result is never stripped.
+            if not is_watch_tool(name):
+                if images:
+                    add_message("tool", result, tool_call_id=call_id,
+                                attachments=images)
+                else:
+                    add_message("tool", result, tool_call_id=call_id)
+            # Refresh the turn's history after every tool result is
+            # persisted so the loop's next nudge check sees the
+            # freshly stored tool result (the turn-start history
+            # would miss it and wrongly report nothing compactable).
+            # Cheap: the compact branch above already does the same.
+            refresh_history()
+        if stop_requested:
+            # The ladder hit the chat stop threshold: end the turn
+            # with an explanatory message instead of looping forever.
+            reply = STOPPED_DUPLICATE_REPLY
+            add_message("assistant", reply)
+            return {"stopped": True, "reply": reply}
+        if parked:
+            return {"parked": True}
+        if blocked_commands:
+            return {"reflection": (
+                blocked_commands[0],
+                next((t for t in blocked_targets if t), None))}
+        return {}
+
+    return run_batch

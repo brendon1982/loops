@@ -79,6 +79,18 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         should_cancel=lambda: (turn.cancel.is_set()
                                or turn_manager_module.shutdown_event.is_set()),
     )
+    # Mid-turn injection seams: messages queued while this turn runs
+    # are picked up at the engine's injection boundaries (loop top,
+    # after each complete tool batch) instead of waiting for the
+    # end-of-turn dispatch. The drain is the store's shared delivery
+    # helper (same one the end-of-turn dispatcher uses); the engine
+    # receives it injected — it cannot import the queue side directly.
+    # The injection counts as "the user has spoken": the stop flag is
+    # cleared once per injected batch, the same rule the dispatch-time
+    # clear follows.
+    kwargs["drain_queued"] = lambda: store.drain_queued(chat_id)
+    kwargs["clear_stop_flag"] = (
+        lambda: turn_manager_module.manager.clear_stop(chat_id))
     if batch:
         # The batch seam supersedes the single-text channel: the
         # batch's messages are persisted in order before the model
