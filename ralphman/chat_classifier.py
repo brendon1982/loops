@@ -38,8 +38,8 @@ Design notes
 * **Rename path**: on success the rename goes through the shared
   ``chat_api.rename_chat`` helper so the store update and the
   ``chat_updated`` SSE event cannot drift from the manual rename path.
-* Stdlib + existing shared modules only; the review pipeline's
-  ``run_agent`` loop is deliberately NOT reused.
+* Stdlib + existing shared modules only; the agent-runner loop is
+  deliberately NOT reused.
 """
 
 from __future__ import annotations

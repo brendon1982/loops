@@ -13,8 +13,7 @@ immediately —
 * ``until``      — ``complete``, ``attention``, or ``any`` (alias for
   ``left_running``, the default; the feature leaves ``running`` for any
   terminal-ish status — ``complete``, ``attention``, or back to
-  ``draft``/``reviewing`` — so one watch catches both success and
-  failure).
+  ``draft`` — so one watch catches both success and failure).
 
 The result arrives later as an injected tool result: the dispatcher
 evaluates pending subscriptions when the feature transitions and
@@ -57,7 +56,7 @@ from tools.watch_support import (
 
 #: The statuses a feature leaves ``running`` for (the ``left_running``
 #: condition's terminal-ish set; mirrors the dispatcher's predicate).
-LEFT_RUNNING_STATUSES = ("complete", "attention", "draft", "reviewing")
+LEFT_RUNNING_STATUSES = ("complete", "attention", "draft")
 
 TOOL_SPEC_WATCH = {
     "type": "function",

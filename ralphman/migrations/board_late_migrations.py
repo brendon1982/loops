@@ -7,7 +7,9 @@ module owns the later board migrations:
 
 * 9-10: the ``features`` table and ``cards.feature_id``;
 * 11: the review pipeline tables (``pipeline_runs``, ``pipeline_steps``,
-  ``pipeline_events``, ``goal_proposals``);
+  ``pipeline_events``, ``goal_proposals``) — legacy/unused since the
+  pipeline was removed, but the tables stay so existing databases
+  migrate cleanly;
 * 12: the durable event queue (``events_log`` / ``event_cursors``);
 * 13-16: ``watch_subscriptions`` and its status/delivery columns;
 * 14: ``events_log.type`` and the ``dead_letter`` table;

@@ -1,10 +1,14 @@
 # Review-pipeline removal — decisions and decomposition
 
-This document is the authoritative plan for removing the review pipeline
-from the system. **No code has been deleted yet**; every removal goal
-below must follow the plan here. It records the settled decisions, maps
-each remaining goal to its concrete modules, and defines the
-test-deletion inventory discipline required by `AGENTS.md`.
+> **Status: the removal has landed.** All goals below (A–F) are
+> implemented; this document is kept as the historical plan. Note that
+> the stranded-``reviewing`` startup remap resolves to
+> ``complete``/``running`` (per D2), not ``attention``.
+
+This document was the authoritative plan for removing the review
+pipeline from the system. It records the settled decisions, maps each
+removal goal to its concrete modules, and defines the test-deletion
+inventory discipline required by `AGENTS.md`.
 
 The review pipeline today: when a feature's cards are all done, the
 coordinator rolls the feature up `running -> reviewing` and publishes a

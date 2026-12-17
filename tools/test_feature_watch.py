@@ -165,8 +165,8 @@ class FeatureWatchConditionTests(FeatureWatchTestCase):
         if normalised == "attention":
             return current == "attention"
         # left_running: the feature left 'running' for a terminal-ish
-        # status (complete, attention, draft, reviewing).
-        return current in ("complete", "attention", "draft", "reviewing")
+        # status (complete, attention, draft).
+        return current in ("complete", "attention", "draft")
 
     def test_complete_condition_matches_complete_status(self):
         self.assertTrue(self._condition_of("complete", "complete"))
@@ -174,8 +174,9 @@ class FeatureWatchConditionTests(FeatureWatchTestCase):
         self.assertFalse(self._condition_of("complete", "running"))
 
     def test_attention_condition_matches_attention_status(self):
-        # A failed pipeline lands the feature in 'attention':
-        # watching 'attention' is how a chat learns its review failed.
+        # A failed goal sets the attention flag and may land the
+        # feature in 'attention': watching 'attention' is how a chat
+        # learns its feature needs attention.
         self.assertTrue(self._condition_of("attention", "attention"))
         self.assertFalse(self._condition_of("attention", "complete"))
         self.assertFalse(self._condition_of("attention", "running"))

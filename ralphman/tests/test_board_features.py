@@ -126,13 +126,13 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
     def test_status_change_records_history(self):
         feature = self.store.create_feature("Flow")
         self.store.update_feature(feature["id"], status="running")
-        self.store.update_feature(feature["id"], status="reviewing")
+        self.store.update_feature(feature["id"], status="attention")
         history = self.store.feature_history(feature["id"])
         self.assertEqual([(h["from_column"], h["to_column"], h["reason"])
                           for h in history],
                          [(None, "draft", "create"),
                           ("draft", "running", "status"),
-                          ("running", "reviewing", "status")])
+                          ("running", "attention", "status")])
 
     def test_text_update_does_not_record_history(self):
         feature = self.store.create_feature("Flow")

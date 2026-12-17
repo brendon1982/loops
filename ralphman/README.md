@@ -12,8 +12,8 @@ A side menu switches between six views:
 * **Board** - a Kanban board (backlog, to-do, wip, done, failed) backed by
   SQLite. Cards are draggable between columns and reorderable within to-do;
   backlog cards are editable (title, description, goal text) while wip/done/
-  failed cards are read-only. Features group cards and drive a review
-  pipeline. The card detail panel renders the goal's events chat-style
+  failed cards are read-only. Features group cards and track them through
+  their lifecycle (draft, running, complete). The card detail panel renders the goal's events chat-style
   (collapsible tool bubbles, live SSE append) plus a movement-history tab.
   **Scheduler controls** (start/stop) drive the in-server scheduler thread,
   which pulls the lowest-position to-do card, runs the loop engine in a
@@ -89,11 +89,11 @@ The automated test suite already redirects everything into temp dirs via
 * `migrations/` - all SQLite schema migrations (see below).
 * `scheduler.py` / `scheduler_service/` - the in-server scheduler thread
   and its lifecycle controls.
-* `coordinator/` - the feature lifecycle coordinator ("brain" of the
-  review pipeline).
-* `pipeline_consumer.py` / `consumer_loop.py` / `consumer_watchdog.py` -
-  the durable-queue consumers that drive the pipeline and the watch
-  dispatcher.
+* `coordinator/` - the feature lifecycle coordinator: eligibility
+  promotion, attention detection, and the watch sweep.
+* `consumer_loop.py` / `consumer_watchdog.py` -
+  the durable-queue consumers that drive the watch
+  dispatcher and the chat turn.
 * `chat_api*.py` / `chat_engine/` / `chat_consumer.py` - the chat view's
   HTTP surface, engine and turn consumer.
 * `events.py` / `events_log/` / `events_api.py` - the durable event
@@ -168,7 +168,7 @@ python -m unittest discover -s ralphman/tests -t tests -p "test_migrations*.py"
 | GET    | /api/board/cards/<id>/history | Card movement history |
 | GET    | /api/board/history   | Board-wide movement history (paged) |
 | GET    | /api/board/features  | List features                    |
-| GET    | /api/board/features/<id> | Read a feature (+ history, pipeline) |
+| GET    | /api/board/features/<id> | Read a feature (+ history)        |
 | PUT    | /api/board/features/<id> | Edit a feature             |
 | DELETE | /api/board/features/<id> | Delete a feature          |
 | GET    | /api/settings        | Current loop settings            |
@@ -196,4 +196,4 @@ python -m unittest discover -s ralphman/tests -t tests -p "test_migrations*.py"
 SSE (`GET /api/events`) serves the chat stream (`?chatId=<id>`), chat-list
 events (`?channel=chats`), and board-scoped channels (`?channel=board` /
 `?channel=card-<id>` / `?channel=feature-<id>`) for live card moves,
-scheduler status, goal events and feature pipeline events.
+scheduler status, goal events and feature status-transition events.

@@ -245,8 +245,8 @@ def configure(root=None, instance=None, data_dir=None,
         scheduler.stop()
     scheduler = None
     # Stop the coordinator before repointing the board store: it reads
-    # the store to watch feature state, and its cancel event stops any
-    # in-flight pipeline run (no agent subprocess is orphaned).
+    # the store to watch feature state, and its cancel event halts its
+    # housekeeping passes cleanly.
     if coordinator is not None:
         coordinator.stop()
     coordinator = None

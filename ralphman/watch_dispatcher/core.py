@@ -11,7 +11,7 @@ Design (settled per the goal)
 
 * **Dedicated consumer thread** fed by the durable queue
   (:mod:`events_log`): the thread reads the durable topics
-  (``goal.transition``, ``feature.transition``, ``pipeline.finished``
+  (``goal.transition``, ``feature.transition``
   and the durable ``board`` channel) and evaluates the pending
   subscriptions the event touches. The coordinator's housekeeping
   sweep (:meth:`WatchDispatcher.sweep`, called from the coordinator's

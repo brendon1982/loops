@@ -433,9 +433,9 @@ def main():
     # Crash recovery: wip cards are classified against liveness
     # evidence; only dead ones fail, the rest get a deferred re-check.
     scheduler_service.get_scheduler().recover()
-    # Coordinator crash recovery: a feature left in ``reviewing``
-    # died with the previous server process; stranded features are
-    # remapped (back to running, or complete if all cards are done).
+    # Coordinator crash recovery: features stranded in retired
+    # statuses died stranded with the previous server process; they
+    # are remapped (back to running, or complete if all cards are done).
     scheduler_service.get_coordinator().recover()
     # Start the log exporter alongside the scheduler: it mirrors goal
     # database events out to the .ralph tree in the background.

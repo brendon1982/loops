@@ -6,7 +6,7 @@ One map per card kind, keyed by state:
 * :data:`GOAL_OPTIONS` keyed by board column (``backlog``, ``todo``,
   ``wip``, ``done``, ``failed``).
 * :data:`FEATURE_OPTIONS` keyed by feature status (``draft``,
-  ``running``, ``reviewing``, ``complete``, ``attention``).
+  ``running``, ``complete``, ``attention``).
 
 Each option is one dict — ``{id, label, template}`` — and each
 template is a pure string carrying ONLY the ``{title}`` and ``{id}``
@@ -94,7 +94,9 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
          "template": "Decompose feature {title} ({id}) into concrete "
                      "goal cards on the board."},
         {"id": "start-feature", "label": "Start feature",
-         "template": "Start the pipeline for feature {title} ({id})."},
+         "template": "Start work on feature {title} ({id}): move the "
+                     "feature to running and begin working through its "
+                     "goals."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
@@ -102,19 +104,10 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
     ],
     "running": [
         {"id": "stop", "label": "Stop",
-         "template": "Stop the feature pipeline running on feature {title} "
-                     "({id})."},
+         "template": "Stop the work running on feature {title} ({id})."},
         {"id": "failed-goals", "label": "Ask about failed goals",
-         "template": "Summarise the goals that have failed in the pipeline "
-                     "for feature {title} ({id}) and why they failed."},
-        {"id": "ask-question", "label": "Ask a custom question",
-         "template": "I have a question about feature {title} ({id})."},
-    ],
-    "reviewing": [
-        {"id": "review-progress", "label": "Ask about review progress",
-         "template": "What is the review progress for feature {title} "
-                     "({id}): which goals have been reviewed and what are "
-                     "the findings so far?"},
+         "template": "Summarise the goals that have failed for feature "
+                     "{title} ({id}) and why they failed."},
         {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
@@ -142,12 +135,12 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
     "attention": [
         {"id": "remediate", "label": "Remediate",
          "template": "Feature {title} ({id}) needs attention. Remediate "
-                     "it: rerun the pipeline and resolve whatever put it "
-                     "into the attention state."},
-        {"id": "diagnose-round-cap", "label": "Diagnose round-cap trip",
-         "template": "Diagnose why the review round cap was tripped for "
-                     "feature {title} ({id}): read the review findings and "
-                     "explain what kept failing."},
+                     "it: find out what went wrong and fix whatever put "
+                     "it into the attention state."},
+        {"id": "failed-goals", "label": "Ask about failed goals",
+         "template": "Diagnose what failed for feature {title} ({id}): "
+                     "read the failed goals and explain what went wrong "
+                     "and what to fix before retrying."},
         {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],

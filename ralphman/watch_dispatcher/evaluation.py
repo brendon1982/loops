@@ -90,7 +90,7 @@ class EvaluationMixin:
         # 'left_running': any terminal-ish move out of 'running',
         # or the attention flag set (a failed goal under a running
         # feature).
-        return (status in ("complete", "attention", "draft", "reviewing")
+        return (status in ("complete", "attention", "draft")
                 or flagged)
 
     # -- the fire (idempotent) ------------------------------------------------

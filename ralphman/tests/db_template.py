@@ -285,8 +285,8 @@ class PathsTemplateMixin:
     """``paths.configure()`` per test, board store built from a template.
 
     For the ``paths``-based API modules (``test_board_api.py``,
-    ``test_features_api.py``, ``test_pipeline_api.py``,
-    ``test_board_sse.py``): each test still runs the full
+    ``test_features_api.py``, ``test_board_sse.py``): each test still
+    runs the full
     ``paths.configure()`` into its own temp dir (settings store, chat
     store, path constants — all unchanged). ``configure()`` no longer
     builds a board store at all (the real module constructs it lazily),

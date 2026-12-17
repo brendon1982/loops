@@ -82,11 +82,15 @@ class DbMixin:
 
     @staticmethod
     def _validate_feature_status(status: str) -> str:
-        if status not in FEATURE_STATUSES:
-            raise ValueError(
-                "Invalid feature status: %r (allowed: %s)"
-                % (status, ", ".join(FEATURE_STATUSES)))
-        return status
+        if status in FEATURE_STATUSES:
+            return status
+        # Legacy statuses (see LEGACY_FEATURE_STATUSES) are never a
+        # valid write target: the startup stranded-status remap is the
+        # only sanctioned path, and it writes the replacement status
+        # directly (see BoardStore._rewrite_feature_status).
+        raise ValueError(
+            "Invalid feature status: %r (allowed: %s)"
+            % (status, ", ".join(FEATURE_STATUSES)))
 
     def _next_position(self, column: str) -> float:
         """Return a position after the last card in ``column``."""

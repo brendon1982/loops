@@ -87,8 +87,15 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
 
     def make_feature(self, title="Feature", status="running",
                      position=None) -> dict:
-        return self.store.create_feature(title, status=status,
-                                         position=position)
+        # A retired status (e.g. ``reviewing``) cannot be created
+        # through the validating path; seed it as ``running`` and
+        # rewrite via the recovery escape hatch, the way a pre-
+        # removal database would hold a stranded row.
+        if status in ("draft", "running", "complete", "attention"):
+            return self.store.create_feature(title, status=status,
+                                             position=position)
+        feature = self.store.create_feature(title, position=position)
+        return self.store.rewrite_feature_status(feature["id"], status)
 
     def make_card(self, feature_id=None, title="Card",
                   column="todo") -> dict:

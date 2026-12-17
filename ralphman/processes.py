@@ -19,8 +19,8 @@ _shutdown_lock = threading.Lock()
 _shutdown_done = False
 
 #: Bounded consumer-drain budget (seconds): every background
-#: consumer (pipeline consumer, watch dispatcher, chat consumer,
-#: coordinator housekeeping) gets a bounded join; a consumer still
+#: consumer (watch dispatcher, chat consumer, coordinator
+#: housekeeping) gets a bounded join; a consumer still
 #: alive after the budget is abandoned (logged by its own ``stop()``)
 #: instead of blocking shutdown forever.
 CONSUMER_DRAIN_TIMEOUT = 5.0
@@ -70,12 +70,8 @@ def _shutdown_all_once() -> None:
     # a bounded join BEFORE the stores close, so no consumer is
     # mid-transaction on board.db or a chat db when the connections
     # close. The coordinator is stopped FIRST: its ``stop()`` sets the
-    # cancel event (an in-flight pipeline run is cancelled through the
-    # runner's cancel machinery) and the ``shutting_down`` flag (the
-    # interrupted run is left ``running`` for the startup
-    # recovery). The pipeline consumer is stopped next — its
-    # thread calls the coordinator's run_pipeline, so it must not
-    # outlive the coordinator it drives — then the watch dispatcher
+    # cancel event and the ``shutting_down`` flag so its in-flight
+    # housekeeping pass ends cleanly, then the watch dispatcher
     # (writes notification pairs into the chat store) and the
     # chat consumer (writes classification renames into the
     # chat store). A consumer that ignores its stop event is abandoned

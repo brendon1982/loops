@@ -253,10 +253,9 @@ class ProgressStore:
         """Delete one round's row outright.
 
         The progress record is a working ledger, not an audit log —
-        the pipeline runs table (``pipeline_runs`` / ``pipeline_steps``)
-        is the audit trail — so the coordinator's condensation
-        condensation may delete old round rows to bound the stored
-        record. Deleting a round that has no row is a no-op.
+        so the coordinator's condensation may delete old round rows to
+        bound the stored record. Deleting a round that has no row is a
+        no-op.
         """
         self._mutate(lambda _current: None, round=round_number,
                      delete=True)

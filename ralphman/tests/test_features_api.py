@@ -334,9 +334,9 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
 
     def test_move_feature_status_writes_history(self):
         feature = self._create_feature()
-        status, body = self._move_feature(feature["id"], status="reviewing")
+        status, body = self._move_feature(feature["id"], status="attention")
         self.assertEqual(status, 200)
-        self.assertEqual(body["status"], "reviewing")
+        self.assertEqual(body["status"], "attention")
         status, body = _request(
             self.base + "/api/board/features/%s/history" % feature["id"])
         self.assertEqual(status, 200)
@@ -381,7 +381,7 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
         try:
             self._start_fake_scheduler()
             status, body = self._move_feature(feature["id"],
-                                              status="reviewing")
+                                              status="complete")
             self.assertEqual(status, 409)
             self.assertIn("stop", body["error"].lower())
         finally:
@@ -392,9 +392,9 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
         feature = self._create_feature()
         store = paths.get_board_store()
         store.update_feature(feature["id"], status="running")
-        status, body = self._move_feature(feature["id"], status="reviewing")
+        status, body = self._move_feature(feature["id"], status="complete")
         self.assertEqual(status, 200)
-        self.assertEqual(body["status"], "reviewing")
+        self.assertEqual(body["status"], "complete")
 
     # -- POST /api/board/features/<id>/stop -----------------------------------
 

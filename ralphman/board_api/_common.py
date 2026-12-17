@@ -136,24 +136,6 @@ def _publish_feature_transition(feature_id: str) -> None:
                      feature_id, exc_info=True)
 
 
-def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
-    """Publish one pipeline event on the feature's SSE channel.
-
-    The board channel also gets the event (wrapped as ``{type, data}``,
-    the ``scheduler_status`` convention) so the board view reconciles
-    without a second subscription.
-
-    The pipeline execution engine has been removed; this helper is
-    retained for the read-only pipeline views and their event streams
-    until the pipeline API surface is retired with it.
-    """
-    events_log.publish(_feature_channel(feature_id), event_type, payload)
-    # The board mirror's {type, data} shape comes from the
-    # contract module.
-    _publish_board(event_type,
-                   contract.make_board_mirror(event_type, payload))
-
-
 def _query_params(query: str) -> dict:
     """Parse a URL query string into a dict (last value wins)."""
     params = {}

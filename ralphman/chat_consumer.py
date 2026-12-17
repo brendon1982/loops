@@ -12,9 +12,8 @@ leaving the chat unclassified forever.
 Design (settled per the goal)
 -----------------------------
 
-* **Dedicated consumer thread** — not the pipeline consumer
-  or the watch dispatcher: classification is a model call and
-  must never block pipeline runs or notification delivery. The consumer
+* **Dedicated consumer thread** — not the watch dispatcher: a model
+  call must never block notification delivery or other consumers. The consumer
   has its own cursor (``chat-consumer``) on the durable log.
 * **Idempotency: the claim, not the queue.** The producer never claims;
   the consumer claims with the atomic conditional UPDATE

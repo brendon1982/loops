@@ -69,8 +69,8 @@ def coordinator_start() -> tuple[bool, str]:
     """Start the coordinator thread. Returns (ok, message).
 
     The coordinator resumes watching feature state: rollup detection
-    and the attention-flag refresh. Crash recovery of stale
-    ``reviewing`` features runs first (the same contract as the
+    and the attention-flag refresh. Startup recovery of features
+    stranded in retired statuses runs first (the same contract as the
     scheduler's recovery).
     """
     import board_api

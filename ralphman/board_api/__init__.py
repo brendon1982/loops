@@ -17,7 +17,6 @@ package's mixin layout:
 * :mod:`~ralphman.board_api.tags` — card tags, links, and comments;
 * :mod:`~ralphman.board_api.features` — feature CRUD/move/stop/history
   and the board-wide history paging endpoint;
-* :mod:`~ralphman.board_api.pipeline` — the read-only pipeline views;
 * :mod:`~ralphman.board_api.routes` — the ``handle_*`` HTTP route
   bodies the router in ``server.py`` delegates to.
 
@@ -37,7 +36,6 @@ from ._common import (  # noqa: F401  (re-exported public names)
     _publish_board,
     _publish_feature_transition,
     _publish_goal_transition,
-    _publish_pipeline,
     _query_params,
     validate_card_id,
     validate_feature_id,
@@ -69,8 +67,6 @@ from .cards import (  # noqa: F401  (re-exported public names)
 from .features import (  # noqa: F401  (re-exported public names)
     _feature_cards_payload,
     _feature_in_flight,
-    _feature_pipeline_payload,
-    _guard_completion,
     _set_feature_position,
     board_history,
     create_feature,
@@ -89,12 +85,6 @@ from .goal_db import (  # noqa: F401  (re-exported helpers)
     _read_goal_progress,
     _read_goal_text,
     _write_goal_text,
-)
-from .pipeline import (  # noqa: F401  (re-exported public names)
-    _pipeline_proposal_payload,
-    _pipeline_step_payload,
-    feature_pipeline,
-    pipeline_step_events,
 )
 from .routes import (  # noqa: F401  (re-exported public names)
     handle_board_delete,
@@ -133,7 +123,6 @@ __all__ = [
     "delete_board_card",
     "delete_feature",
     "feature_history",
-    "feature_pipeline",
     "get_board_card",
     "get_feature",
     "handle_board_delete",
@@ -146,7 +135,6 @@ __all__ = [
     "list_features",
     "move_board_card",
     "move_feature",
-    "pipeline_step_events",
     "stop_board_card",
     "stop_feature",
     "update_board_card",

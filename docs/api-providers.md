@@ -3,7 +3,7 @@
 How the system talks to a chat model, and how the provider is selected.
 
 Every surface that needs a model — the chat engine, the v2 loop,
-pipeline agents, and the chat classifier — goes through one resolver,
+and the chat classifier — goes through one resolver,
 `shared/api_router.py`. The resolver picks between two clients that
 implement the same contract, so call sites never learn which API
 dialect answered.
@@ -77,8 +77,6 @@ to every surface:
 - v2 loop (`ralphman/loop/api.py` + `loop/engine.py`) — the loop
   `Settings` dataclass carries `provider`, built by
   `coordinator/defaults.py` and `scheduler_service/loop_runner.py`;
-- pipeline agents (`ralphman/agent/runner.py`) pass
-  `provider=settings.provider`;
 - chat classifier (`ralphman/chat_classifier.py`) binds
   `provider=settings.get("provider")` into its default `chat_fn`.
 

@@ -32,8 +32,14 @@ REASONS = ("create", "user", "scheduler", "recovery", "stop")
 LINK_KINDS = ("depends_on", "related_to", "blocks")
 
 #: The allowed feature statuses recorded in features.status.
-FEATURE_STATUSES = ("draft", "running", "reviewing", "complete",
-                    "attention")
+FEATURE_STATUSES = ("draft", "running", "complete", "attention")
+
+#: Statuses retired from FEATURE_STATUSES that existing databases may
+#: still hold until the coordinator's startup remap rewrites them.
+#: No code path produces them; they are recognised only so recovery
+#: can read and rewrite stranded rows (see
+#: ``Coordinator.recover``).
+LEGACY_FEATURE_STATUSES = ("reviewing",)
 
 #: The allowed feature history reasons recorded in card_history for
 #: feature rows (the feature id in ``card_id``).

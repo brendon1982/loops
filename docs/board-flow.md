@@ -1,7 +1,7 @@
 # Board Flow: Scheduler & Coordinator
 
-How work moves through the board, based on `ralphman/scheduler.py`,
-`ralphman/coordinator/`, and `ralphman/pipeline_consumer.py`.
+How work moves through the board, based on `ralphman/scheduler.py`
+and `ralphman/coordinator/`.
 
 ```
                         ┌─────────────────────────────────────────────────────┐
@@ -9,13 +9,13 @@ How work moves through the board, based on `ralphman/scheduler.py`,
                         │                                                     │
                         │   backlog ──► todo ──► wip ──► done                 │
                         │                        └───► failed                │
-                        │   Features: draft → running → reviewing → complete  │
+                        │   Features: draft → running → complete              │
                         │                              └──► attention         │
                         └─────────────────────────────────────────────────────┘
                             ▲ read/write            ▲ read/write
         ┌───────────────────┴───────────┐   ┌───────┴──────────────────────┐
         │  SCHEDULER (daemon thread)    │   │  COORDINATOR (daemon thread) │
-        │  one goal loop at a time      │   │  feature lifecycle "brain"   │
+        │  one goal loop at a time      │   │  feature status + attention  │
         └───────────────────────────────┘   └──────────────────────────────┘
 
  SCHEDULER LOOP (every ~1s poll)
@@ -37,33 +37,17 @@ How work moves through the board, based on `ralphman/scheduler.py`,
  ─────────────────────────────────────────────────────────────────
    on_card_done:
      • all of the feature's cards done?
-         yes ──► feature running ──► reviewing
-                publish `feature.reviewable` on the DURABLE QUEUE ──► (returns fast)
+         yes ──► feature running ──► complete
    on_card_failed:
      • set feature `needs_attention` flag (feature stays running)
        flag auto-clears when no `failed` cards remain
-
- PIPELINE CONSUMER (separate daemon thread)
- ──────────────────────────────────────────
-   reads `feature.reviewable` events from the durable queue, one at a time
-        │
-        ▼
-   Coordinator.run_pipeline(feature)          ◄── never on the scheduler thread
-        │
-        ├─ run each configured review step in order (agent runner)
-        ├─ run consolidation agent (review registry + propose_goal)
-        └─ materialize results:
-             proposals exist ──► each becomes a goal card in `todo`
-                                 feature reviewing ──► running   (loop continues!)
-             zero proposals  ──► feature reviewing ──► complete  (clean round)
-             round cap hit   ──► feature ──► attention (halt)
 
  COORDINATOR HOUSEKEEPING THREAD (periodic, cheap only)
  ─────────────────────────────────────────────────────
    • refresh attention flag (clear when no failed cards remain)
    • watch-dispatcher sweep (backstop for manual DB moves)
-   • startup: recover() — stale `wip` cards → failed (scheduler),
-     stale `reviewing` features → attention + `pipeline.interrupted` event
+   • startup: recover() — stale `wip` cards → failed (scheduler);
+     stranded legacy `reviewing` features → complete/running remap
 
  THE BIG PICTURE — how work flows:
  ─────────────────────────────────
@@ -71,33 +55,29 @@ How work moves through the board, based on `ralphman/scheduler.py`,
                                                   │
                                     all cards done? (coordinator rollup)
                                                   │
-                                     feature.reviewable event (durable queue)
-                                                  │
-                                     pipeline consumer runs review
-                                                  │
-                                     proposals ──► NEW todo cards ──┐
-                                                  ▲                 │
-                                                  └── back to the ──┘
-                                                      scheduler loop
+                                     feature running ──► complete
+
+   A goal card that the work calls for is written by a human or a
+   chat decomposition — the coordinator never creates cards.
 ```
 
 ## Key design points
 
-- **The scheduler never runs a pipeline.** The `on_card_done` hook only
-  flips the feature to `reviewing` and publishes an event; the heavy
-  review work happens on the dedicated **pipeline-consumer thread**
-  (`ralphman/pipeline_consumer.py`), so the scheduler stays free to pick
+- **The coordinator's inline hooks stay cheap.** `on_card_done` only
+  runs the rollup check (all of the feature's cards done?) and flips the
+  feature to `complete` when it holds; `on_card_failed` only sets the
+  `needs_attention` flag. The heavier attention refresh and watch sweep
+  live on the housekeeping thread, so the scheduler stays free to pick
   up the next goal.
 - **The coordinator gates the scheduler** via injected hooks
-  (`eligibility`, `order_key`) — a feature in `attention`/`reviewing`, or
-  with the `needs_attention` flag, blocks the whole queue (everything
-  shares one repo/branch).
-- **It's a loop**: pipeline proposals materialize as new `todo` cards,
-  which the scheduler picks up again — until a round comes back clean
-  (feature `complete`) or the round cap trips (feature `attention`).
+  (`eligibility`, `order_key`) — a feature in `attention`, or with the
+  `needs_attention` flag, blocks the whole queue (everything shares one
+  repo/branch).
 - **Crash safety**: startup recovery moves stranded `wip` cards to
-  `failed` and stale `reviewing` features to `attention`; the durable
-  queue is at-least-once with per-consumer cursors.
+  `failed` and remaps stranded legacy `reviewing` features (stranded
+  by a version predating the pipeline removal) to `complete` (all
+  cards done) or `running` (work remains); the durable queue is
+  at-least-once with per-consumer cursors.
 
 ## Feature watches and the needs-attention flag
 
@@ -133,7 +113,7 @@ A chat that gets board tools also gets a short usage note in every
 system message. The chat registry is the only registry that offers the
 board tools today, so only chat turns carry the note. It summarizes
 the contract behind the flow above — which columns the scheduler owns,
-how features wrap goals and trigger the review pipeline, and how
+how features wrap goals and complete when their goals are done, and how
 watches park a turn — so the model can compose and steer board work
 without seeing the engine internals.
 

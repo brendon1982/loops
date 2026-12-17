@@ -113,8 +113,7 @@ feeder status endpoints in `server.py`.
 
 ## Where goals come from
 
-Goals are board cards under a feature, proposed by the consolidation
-agent via the review pipeline — `propose_goal` takes `title`, `body`
-(the goal text), and `rationale` (why the review found it necessary).
-Proposal bodies should carry the same objective/scope/tests content
-as the formula above.
+Goals are board cards under a feature, created by a human or by a
+chat decomposition of a larger request (the chat's board tools include
+goal/card creation). Goal bodies should carry the same
+objective/scope/tests content as the formula above.

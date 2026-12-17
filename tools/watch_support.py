@@ -44,7 +44,7 @@ status condition (a flagged feature is not complete).
   failed);
 * ``left_running`` — fires when the feature leaves ``'running'``
   (any terminal-ish move: ``complete``, ``attention``, or back to
-  ``draft``/``reviewing``) or the flag is set.
+  ``draft``) or the flag is set.
 
 The module is store-agnostic: it only needs a ``BoardStore``-shaped
 object exposing ``_board()`` (the connection context manager),

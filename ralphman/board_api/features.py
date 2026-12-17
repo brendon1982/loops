@@ -29,44 +29,13 @@ def _feature_cards_payload(store, feature_id: str) -> list[dict]:
     ]
 
 
-def _feature_pipeline_payload(store, feature_id: str) -> dict:
-    """The feature's pipeline runs and proposals (board view).
-
-    Read-only summary data for the feature dialog: runs (round, status,
-    timestamps, outcome) and proposals (title, status, materialized card
-    id). The rich per-step rendering reads the dedicated
-    ``/pipeline`` endpoint; this summary stays cheap so the board list
-    does not pay for step data.
-    """
-    runs = [
-        {"id": run["id"], "round": run["round"], "status": run["status"],
-         "started": run["started"], "finished": run["finished"],
-         "outcome": run["outcome"]}
-        for run in store.list_pipeline_runs(feature_id)
-    ]
-    proposals = [
-        {"id": proposal["id"], "run_id": proposal["run_id"],
-         "title": proposal["title"], "status": proposal["status"],
-         "materialized_card_id": proposal["materialized_card_id"]}
-        for proposal in store.list_proposals(feature_id)
-    ]
-    return {"runs": runs, "proposals": proposals}
-
-
 def list_features() -> list[dict]:
-    """All features with status, position, needs_attention, and their cards.
-
-    Each entry also carries a ``pipeline`` summary (runs + proposals) so
-    the features-first board can render the goal-count summary, the
-    round counter, and the feature dialog's pipeline section without a
-    second round trip.
-    """
+    """All features with status, position, needs_attention, and their cards."""
     store = paths.get_board_store()
     features = []
     for feature in store.list_features():
         entry = dict(feature)
         entry["cards"] = _feature_cards_payload(store, feature["id"])
-        entry["pipeline"] = _feature_pipeline_payload(store, feature["id"])
         features.append(entry)
     return features
 
@@ -88,12 +57,11 @@ def create_feature(title: str, description: str = "",
 
 
 def get_feature(feature_id: str) -> dict:
-    """The feature record plus its cards and pipeline summary."""
+    """The feature record plus its cards."""
     validate_feature_id(feature_id)
     store = paths.get_board_store()
     feature = store.get_feature(feature_id)  # FeatureNotFoundError -> 404
     feature["cards"] = _feature_cards_payload(store, feature_id)
-    feature["pipeline"] = _feature_pipeline_payload(store, feature_id)
     return feature
 
 
@@ -107,8 +75,6 @@ def update_feature(feature_id: str, title: str = None,
     """
     validate_feature_id(feature_id)
     store = paths.get_board_store()
-    if status == "complete":
-        _guard_completion(store, feature_id)
     feature = store.update_feature(feature_id, title=title,
                                    description=description, status=status)
     if status is not None:
@@ -158,8 +124,6 @@ def move_feature(feature_id: str, status: str = None,
         raise ValueError(
             "Cannot move a feature out of running while one of its goal "
             "loops is in flight; stop the feature first.")
-    if status == "complete":
-        _guard_completion(store, feature_id)
     if status != feature["status"]:
         feature = store.update_feature(feature_id, status=status)
     if position is not None:
@@ -170,26 +134,6 @@ def move_feature(feature_id: str, status: str = None,
     # path for feature status transitions (user-driven moves).
     _publish_feature_transition(feature_id)
     return feature
-
-
-def _guard_completion(store, feature_id: str) -> None:
-    """Refuse to complete a feature whose latest pipeline run is bad.
-
-    A feature may only move to ``complete`` when its latest
-    pipeline run finished with status ``complete``. A latest run that
-    is ``failed`` or ``stopped`` (or still ``running``) blocks the
-    transition — a failed pipeline must never be papered over by a
-    completion, whether the move comes from the coordinator, a rollup
-    re-evaluation, or a manual status change.
-    """
-    runs = store.list_pipeline_runs(feature_id)
-    if not runs:
-        return
-    latest = runs[-1]
-    if latest["status"] in ("failed", "stopped", "running"):
-        raise ValueError(
-            "Cannot complete feature %s: its latest pipeline run is %s."
-            % (feature_id, latest["status"]))
 
 
 def _set_feature_position(store, feature_id: str, position: float) -> None:

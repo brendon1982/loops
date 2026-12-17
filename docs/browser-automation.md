@@ -3,8 +3,8 @@
 Eight browser tools (`browser_navigate`, `browser_click`, `browser_type`,
 `browser_press_key`, `browser_evaluate`, `browser_screenshot`,
 `browser_release`, `browser_status`) are registered in every agent
-registry — chat, loop, review, and consolidation — so any running agent
-can drive a headless Chromium page. This document describes how the
+registry — chat and loop — so any running agent can drive a headless
+Chromium page. This document describes how the
 system works and why; the code is the source of truth
 (`ralphman/browser/`, `tools/browser_tools.py`, `tools/core/host_dispatch.py`).
 
@@ -14,7 +14,7 @@ The browser package's primary noun is the **session**. A session is
 identified by an opaque `session_id` string handed to the tool layer by
 whichever host engine dispatches the call. The browser package knows
 nothing about what kind of work unit produced that id — it neither
-imports nor references the chat, loop, or pipeline modules.
+imports nor references the chat or loop modules.
 
 **A session holds one lease.** A *lease* is a bounded claim on one
 dedicated browser context for a window of time, created by
@@ -30,21 +30,15 @@ Each host maps its natural stable id onto the session id:
 |------|------------------|------------|
 | Chat engine (`ralphman/chat_engine/turn.py`) | `run_chat_turn`'s `chat_id` argument | the chat id |
 | Loop engine (`ralphman/loop/engine.py`) | the scheduler passes the goal id from `loop_runner` | the goal id |
-| Review pipeline (`ralphman/coordinator/pipeline.py` → `ralphman/agent/runner.py`) | the coordinator's current feature id and run id | composite: `feature:<id>:run:<n>` |
-| Consolidation stage | same composite as the review pipeline | composite: `feature:<id>:run:<n>` |
-
-The composite form exists so that concurrent review steps against the
-same feature never collide on one lease: each pipeline run gets its own
-session id, and therefore its own lease and browser context.
 
 Conventions stated below are written against the contract and read the
-same for every host: a chat agent's "turn", a loop agent's "iteration",
-and a review agent's "review step" are all simply *work the session did*.
+same for every host: a chat agent's "turn" and a loop agent's
+"iteration" are simply *work the session did*.
 
 ## Architecture
 
 ```
- host engine (chat / loop / review)                browser package
+ host engine (chat / loop)                         browser package
  ┌──────────────────────────────┐        ┌───────────────────────────────┐
  │ maps its stable id to a      │        │  BrowserTools (per session_id)│
  │ session_id, passes it to     │──call──▶   │  owns the lease lookup        │
@@ -182,8 +176,7 @@ A session's lease persists across the host's work units:
 
 ## Dispatch plumbing (host side)
 
-The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`,
-`tools/review_registry.py` — consolidation inherits the review set)
+The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`)
 append the eight browser specs from `tools/browser_tools.py`. The
 dispatcher branch in `tools/core/host_dispatch.py` accepts a
 `session_id` keyword (falling back to `chat_id` for the chat engine's

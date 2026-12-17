@@ -35,7 +35,7 @@ def serve_sse(handler) -> None:
     changes), ``card-<id>`` (new event rows for that card's goal
     DB, published by the server-side poll-and-publish thread - see
     :func:`board_api._ensure_card_poller`), ``feature-<id>`` (the
-    feature's pipeline run/step/proposal events), or ``chats``
+    feature's status-transition events), or ``chats``
     (chat-list-level events such as ``chat_reordered``).
     ``card-<id>`` and ``feature-<id>`` connections also carry the board
     base layer merged into the same stream: each board event is wrapped
@@ -86,8 +86,8 @@ def serve_sse(handler) -> None:
     # additional always-on channel merged into the same stream. The board
     # base layer is multiplexed onto ``card-<id>`` and ``feature-<id>``
     # connections (board-view SSE): the overlay carries the card's event
-    # rows / the feature's pipeline events, the base carries board-channel
-    # events (card_moved, scheduler_status, mirrored pipeline events).
+    # rows / the feature's transition events, the base carries
+    # board-channel events (card_moved, scheduler_status).
     # Chat connections (``chatId=...``) have no base: no board bleed.
     overlay = None
     base = None
@@ -117,8 +117,8 @@ def serve_sse(handler) -> None:
             event, wrapped = pulled
             if wrapped:
                 # Board base layer: the bus event's payload is already the
-                # ``{type, data}`` envelope (the ``scheduler_status`` /
-                # mirrored-pipeline convention); re-wrap it so the client
+                # ``{type, data}`` envelope (the ``scheduler_status``
+                # convention); re-wrap it so the client
                 # can tell which logical channel the event came from.
                 payload = {"channel": board_api.BOARD_CHANNEL,
                            "type": event["type"],

@@ -87,8 +87,7 @@ class Coordinator(FeatureStateMixin):
     """The feature lifecycle coordinator over a :class:`BoardStore`.
 
     ``settings_provider`` is a zero-argument callable returning the
-    current settings dict (a test seam; the coordinator no longer
-    reads pipeline configuration from it).
+    current settings dict (a test seam).
     """
 
     def __init__(self, store, *, settings_provider=None,

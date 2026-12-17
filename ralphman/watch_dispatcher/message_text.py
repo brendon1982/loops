@@ -18,7 +18,7 @@ from ._common import HISTORY_ROWS
 #: ``left_running`` terminal-ish set; mirrors the dispatcher's
 #: predicate). A fire with a status outside this set plus the
 #: needs-attention flag was triggered by the flag.
-TERMINALISH_STATUSES = ("complete", "attention", "draft", "reviewing")
+TERMINALISH_STATUSES = ("complete", "attention", "draft")
 
 
 def fmt_ts(value) -> str:

@@ -39,7 +39,6 @@ from .features import (
     stop_feature,
     update_feature,
 )
-from .pipeline import feature_pipeline, pipeline_step_events
 from .tags import (
     add_card_comment,
     card_comments,
@@ -121,7 +120,7 @@ def handle_board_get(handler, path: str, parsed) -> None:
 
 
 def handle_feature_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/board/features/<id>, .../history and .../pipeline."""
+    """Serve GET /api/board/features/<id> and .../history."""
     parts = [p for p in unquote(
         path[len("/api/board/features/"):]).split("/") if p]
     try:
@@ -131,31 +130,6 @@ def handle_feature_get(handler, path: str, parsed) -> None:
         if len(parts) == 2 and parts[1] == "history":
             return handler._send_json(
                 {"history": feature_history(feature_id)})
-        if len(parts) == 2 and parts[1] == "pipeline":
-            return handler._send_json(feature_pipeline(feature_id))
-        if len(parts) == 7 and parts[1] == "pipeline" \
-                and parts[2] == "runs" and parts[4] == "steps" \
-                and parts[6] == "events":
-            try:
-                run_id = int(parts[3])
-                step_id = int(parts[5])
-            except ValueError:
-                raise ValueError("Pipeline run not found: %s" % parts[3])
-            after_seq = 0
-            limit = 200
-            params = _query_params(parsed.query)
-            try:
-                if "after_seq" in params:
-                    after_seq = int(params["after_seq"])
-                if "limit" in params:
-                    limit = int(params["limit"])
-            except ValueError:
-                raise ValueError("after_seq and limit must be integers.")
-            if after_seq < 0 or limit < 0:
-                raise ValueError("after_seq and limit must be >= 0.")
-            return handler._send_json(
-                pipeline_step_events(run_id, step_id,
-                                     after_seq=after_seq, limit=limit))
         raise ValueError("Not found.")
     except board_module.FeatureNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)
@@ -164,9 +138,6 @@ def handle_feature_get(handler, path: str, parsed) -> None:
         if message == "Not found.":
             return handler._send_error_json(message, 404)
         if message.startswith("Feature not found"):
-            return handler._send_error_json(message, 404)
-        if message.startswith("Pipeline run not found") \
-                or message.startswith("Pipeline step not found"):
             return handler._send_error_json(message, 404)
         return handler._send_error_json(message, 400)
 

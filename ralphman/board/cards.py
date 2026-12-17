@@ -351,7 +351,7 @@ class CardsMixin:
         * ``blocked_ids`` — todo cards whose ``depends_on`` links are
           not all in ``done`` (same rule as :meth:`blocked_cards`).
         * ``queue_blocked`` — True when any feature is in
-          ``attention``/``reviewing`` or has ``needs_attention`` set:
+          ``attention`` or has ``needs_attention`` set:
           the whole queue is halted regardless of the individual
           cards.
         """
@@ -375,8 +375,8 @@ class CardsMixin:
                 tuple(row["id"] for row in rows),
             ).fetchall()
             blocker = conn.execute(
-                "SELECT 1 FROM features WHERE status IN "
-                "('attention', 'reviewing') OR needs_attention = 1 "
+                "SELECT 1 FROM features WHERE status = "
+                "'attention' OR needs_attention = 1 "
                 "LIMIT 1").fetchone()
         cards = []
         for row in rows:

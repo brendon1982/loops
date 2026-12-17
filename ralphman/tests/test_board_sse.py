@@ -353,7 +353,7 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
     def test_card_channel_merges_board_base_layer(self):
         # Board-view multiplexing: a card-<id> connection carries the
         # card's polled event rows AND the board base layer (card_moved,
-        # scheduler_status, mirrored pipeline events) in one stream.
+        # scheduler_status) in one stream.
         card = self._create_card("Merged")
         channel = "card-%s" % card["id"]
         wfile = FakeWFile()

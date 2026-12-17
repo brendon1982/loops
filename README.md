@@ -150,7 +150,8 @@ switches between six views:
   `ralphman/data/chats/` and turns stream live over SSE.
 * **Board** - a Kanban board (backlog, to-do, wip, done, failed) backed by
   SQLite (`ralphman/data/board.db` plus one goal database per card in
-  `ralphman/data/goals/`), with features grouping cards and a pipeline.
+  `ralphman/data/goals/`), with features grouping cards and tracking
+  them through their lifecycle (draft, running, complete).
   The scheduler runs loops from the to-do column and moves cards to
   done/failed per the loop's exit status. Card details render the goal's
   events chat-style with live SSE.
@@ -364,7 +365,7 @@ The client code is split into small modules under `ralphman/static/js/`
 Cross-cutting design documents live in `docs/`:
 
 * [docs/board-flow.md](docs/board-flow.md) — how work moves through the
-  board: scheduler, coordinator, and the pipeline consumer.
+  board: scheduler and coordinator.
 * [docs/writing-goals.md](docs/writing-goals.md) — how to write a good
   goal card (the formula, anti-patterns, reference example).
 * [docs/api-providers.md](docs/api-providers.md) — the model client

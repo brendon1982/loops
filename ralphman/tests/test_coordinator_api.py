@@ -182,7 +182,11 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
         # The flag is set explicitly: ``reviewing`` remap no longer
         # flags the feature (the failed-card pipeline degradation is
         # retired), and the flag blocks the queue until the user acts.
-        feature = store.create_feature("F", status="reviewing")
+        # Seed the stranded status through the recovery escape hatch:
+        # ``reviewing`` is retired, so the ordinary create path no
+        # longer writes it (a pre-removal database would hold it).
+        feature = store.create_feature("F")
+        feature = store.rewrite_feature_status(feature["id"], "reviewing")
         store.update_feature(feature["id"], needs_attention=1)
         # A card that is not ``done`` keeps the remap at ``running``
         # (work remains for the scheduler).

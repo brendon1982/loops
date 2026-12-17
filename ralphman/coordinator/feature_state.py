@@ -47,14 +47,16 @@ class FeatureStateMixin:
         """
         self._reset_lagging_cursors()
         remapped = []
-        for feature in self.store.features_by_status().get("reviewing", []):
+        stranded = [f for f in self.store.list_features()
+                    if f["status"] == "reviewing"]
+        for feature in stranded:
             feature_id = feature["id"]
             rollup = self.store.feature_rollup(feature_id)
             status = ("complete"
                       if rollup["total"] > 0
                       and rollup["done"] == rollup["total"]
                       else "running")
-            self.set_feature_status(feature_id, status)
+            self.store.rewrite_feature_status(feature_id, status)
             remapped.append({"featureId": feature_id, "status": status})
         return remapped
 
