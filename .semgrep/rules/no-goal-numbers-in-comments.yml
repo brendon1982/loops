@@ -1,0 +1,17 @@
+rules:
+  - id: no-goal-numbers-in-comments
+    languages: [generic]
+    severity: WARNING
+    message: >
+      Do not reference goal numbers, file numbers, or other ephemeral
+      work-item identifiers in code comments or docstrings. Describe the
+      change or the behavior instead ("extracted from the server
+      monolith", not "refactor for work item 11"). Historical provenance
+      that carries meaning must be expressed without a number.
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - "*/tests/*"
+        - "tests/*"
+    pattern-regex: (?i)#.*\b(goal|work)\s*(item|card|number|#)?\s*\d+\b

@@ -115,10 +115,16 @@ def connect(path: str, mode: str = "writer", timeout: float = 30,
         raise ValueError("Invalid mode: %r (allowed: %s)"
                          % (mode, ", ".join(MODES)))
     if mode == "readonly":
-        conn = sqlite3.connect(_readonly_uri(path), uri=True,
+        # nosemgrep: no-raw-sqlite-connect -- this module is the sanctioned
+        # connection seam; production call sites route through here, and
+        # the store layers migrations on top.
+        conn = sqlite3.connect(_readonly_uri(path), uri=True,  # nosemgrep: no-raw-sqlite-connect
                                timeout=timeout, **kwargs)
     else:
-        conn = sqlite3.connect(path, timeout=timeout, **kwargs)
+        # nosemgrep: no-raw-sqlite-connect -- sanctioned connection seam
+        # (see module docstring).
+        conn = sqlite3.connect(path, timeout=timeout,  # nosemgrep: no-raw-sqlite-connect
+                               **kwargs)
     if row_factory:
         conn.row_factory = sqlite3.Row
     if mode == "writer":

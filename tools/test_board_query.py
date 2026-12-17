@@ -262,7 +262,10 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
                 # Bypass the tool's statement check: connect read-only
                 # directly and attempt the write.
                 uri = "file:%s?mode=ro" % self.board_path.replace("\\", "/")
-                conn = sqlite3.connect(uri, uri=True)
+                # Deliberately raw read-only connect: the test proves the
+                # RO URI refuses writes, which only a raw connection can
+                # demonstrate.
+                conn = sqlite3.connect(uri, uri=True)  # nosemgrep: no-raw-sqlite-connect
                 try:
                     with self.assertRaises(sqlite3.OperationalError):
                         conn.execute(sql)
@@ -275,7 +278,9 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
         missing = os.path.join(str(self.workspace), "nope", "gone.db")
         uri = "file:%s?mode=ro" % missing.replace("\\", "/")
         with self.assertRaises(sqlite3.OperationalError):
-            conn = sqlite3.connect(uri, uri=True)
+            # Deliberately raw: the test proves mode=ro never creates a
+            # missing database.
+            conn = sqlite3.connect(uri, uri=True)  # nosemgrep: no-raw-sqlite-connect
             conn.close()
         self.assertFalse(os.path.exists(missing))
 

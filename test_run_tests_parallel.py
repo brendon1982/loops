@@ -238,6 +238,22 @@ class WriteFailureLogsTest(unittest.TestCase):
         with open(os.path.join(run_dir, "summary.txt")) as fh:
             self.assertIn("ruff:   skipped (--no-ruff)", fh.read())
 
+    def test_semgrep_failure_writes_summary_verdict(self):
+        # Same guarantee for the semgrep gate: a rule-finding-only failure
+        # must persist a run folder whose summary carries the FAIL verdict
+        # and the semgrep line.
+        log_dir = os.path.join(self._tmp, "runs")
+        run_dir = rtp.write_failure_logs([], [], None, True, "skipped",
+                                         1.0, 0, log_dir=log_dir,
+                                         ruff_ok=True,
+                                         semgrep_ok=False,
+                                         semgrep_summary="FAIL")
+        self.assertIsNotNone(run_dir)
+        with open(os.path.join(run_dir, "summary.txt")) as fh:
+            summary = fh.read()
+        self.assertIn("VERDICT: FAIL", summary)
+        self.assertIn("semgrep: FAIL", summary)
+
 
 class MainExitCodeTest(unittest.TestCase):
     def setUp(self):

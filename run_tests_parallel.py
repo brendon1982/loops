@@ -208,7 +208,8 @@ def prune_old_failure_logs(log_dir=FAILURE_LOG_DIR,
 
 def write_failure_logs(results, failed, js_output, js_ok, js_summary,
                        wall, py_total, log_dir=FAILURE_LOG_DIR,
-                       ruff_ok=True, ruff_summary="PASS"):
+                       ruff_ok=True, ruff_summary="PASS",
+                       semgrep_ok=True, semgrep_summary="PASS"):
     """Persist the failed run's output under ``log_dir/<timestamp>/``.
 
     Writes one ``<label>.log`` per failed Python module (the captured
@@ -218,7 +219,7 @@ def write_failure_logs(results, failed, js_output, js_ok, js_summary,
     (no failures). Old folders are pruned separately by
     ``prune_old_failure_logs`` at the start of each run.
     """
-    if not failed and js_ok and ruff_ok:
+    if not failed and js_ok and ruff_ok and semgrep_ok:
         return None
     stamp = datetime.datetime.now(datetime.UTC).strftime(
         "%Y%m%dT%H%M%SZ")
@@ -238,11 +239,12 @@ def write_failure_logs(results, failed, js_output, js_ok, js_summary,
 
     summary_lines = [
         "VERDICT: %s" % ("PASS" if not failed and js_ok and ruff_ok
-                         else "FAIL"),
+                         and semgrep_ok else "FAIL"),
         "python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
         % (len(results), py_total, len(failed), wall),
         "js:     %s" % js_summary,
         "ruff:   %s" % ruff_summary,
+        "semgrep: %s" % semgrep_summary,
         "failed: %s" % (", ".join(failed) if failed else "none"),
         "",
     ]
@@ -320,19 +322,22 @@ def main():
     # they cannot pile up. Best-effort; never blocks the run.
     prune_old_failure_logs()
 
-    # Static-analysis gate: ruff checks the whole repo before any test
-    # module runs. Findings are real failures of the same contract the
-    # tests enforce (the codebase's conventions are mechanically
-    # enforced, not just documented), so they fail the verdict.
+    # Static-analysis gates: ruff and semgrep check the whole repo before
+    # any test module runs. Findings are real failures of the same
+    # contract the tests enforce (the codebase's conventions are
+    # mechanically enforced, not just documented), so they fail the
+    # verdict.
     ruff_ok = True
     ruff_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
+    semgrep_ok = True
+    semgrep_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
     if not args.no_ruff:
         ruff_argv = [sys.executable, "-m", "ruff", "check", "."]
         try:
             ruff_proc = subprocess.run(ruff_argv, cwd=ROOT,
                                        capture_output=True, text=True)
         except OSError as exc:
-            # Ruff missing is a setup problem, not a code problem:
+            # A missing tool is a setup problem, not a code problem:
             # report it and fail loudly rather than silently skipping
             # the gate (a silently-skipped gate rots).
             print("[ruff] could not run: %s" % exc, flush=True)
@@ -347,6 +352,31 @@ def main():
                 print(ruff_out, flush=True)
             else:
                 print("[ruff] clean", flush=True)
+
+        # Semgrep: the repo's convention rules (.semgrep/rules) plus the
+        # rule-fixture tests (.semgrep/tests), so a broken rule cannot
+        # pass silently. The wrapper calls semgrep's CLI in-process
+        # because the package removed its `python -m semgrep` entry
+        # point in 1.38.0 and the console script is not on PATH.
+        semgrep_argv = [sys.executable,
+                        os.path.join("tools", "semgrep_run.py")]
+        try:
+            semgrep_proc = subprocess.run(semgrep_argv, cwd=ROOT,
+                                          capture_output=True, text=True)
+        except OSError as exc:
+            print("[semgrep] could not run: %s" % exc, flush=True)
+            semgrep_ok = False
+            semgrep_summary = "FAIL (semgrep not runnable)"
+        else:
+            semgrep_out = ((semgrep_proc.stdout or "")
+                           + (semgrep_proc.stderr or ""))
+            if semgrep_proc.returncode != 0:
+                semgrep_ok = False
+                semgrep_summary = "FAIL"
+                print("\n=== FAIL: semgrep ===", flush=True)
+                print(semgrep_out, flush=True)
+            else:
+                print("[semgrep] clean", flush=True)
 
     n = args.jobs if args.jobs else (os.cpu_count() or 1)
     print("running %d modules on %d workers" % (len(tasks), n), flush=True)
@@ -408,7 +438,9 @@ def main():
     try:
         log_dir = write_failure_logs(results, failed, js_output, js_ok,
                                      js_summary, wall, py_total,
-                                     ruff_ok=ruff_ok, ruff_summary=ruff_summary)
+                                     ruff_ok=ruff_ok, ruff_summary=ruff_summary,
+                                     semgrep_ok=semgrep_ok,
+                                     semgrep_summary=semgrep_summary)
     except OSError as exc:
         print("could not write failure logs: %s" % exc, flush=True)
 
@@ -418,14 +450,15 @@ def main():
     # printed, so a single tail window captures the whole verdict.
     print("\n" + "=" * 60)
     print("VERDICT: %s" % ("PASS" if not failed and js_ok and ruff_ok
-                           else "FAIL"))
+                           and semgrep_ok else "FAIL"))
     print("python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
           % (len(results), py_total, len(failed), wall))
     if js_summary == "skipped":
         print("js:     skipped (node not on PATH)")
     else:
         print("js:     %d files, %d failed" % (js_files, js_failed))
-    print("ruff:   %s" % ruff_summary)
+    print("ruff:    %s" % ruff_summary)
+    print("semgrep: %s" % semgrep_summary)
     if failed:
         print("failed: %s" % ", ".join(failed))
         print("        (per-module output above, under '=== FAIL: ...')")
@@ -438,7 +471,7 @@ def main():
             print("        re-run just the failed module(s) with:")
             print("          python run_tests_parallel.py -k %s" % failed[0])
     print("=" * 60)
-    return 0 if not failed and js_ok and ruff_ok else 1
+    return 0 if not failed and js_ok and ruff_ok and semgrep_ok else 1
 
 
 if __name__ == "__main__":

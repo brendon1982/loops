@@ -1,0 +1,22 @@
+rules:
+  - id: no-raw-sqlite-connect
+    languages: [python]
+    severity: ERROR
+    message: >
+      Raw sqlite3.connect() skips the store's lazy schema migrations and
+      will crash with "no such table" against databases that predate a
+      schema change. Use the store's own connect path (e.g.
+      ChatStore._connect_chat / _catalogue) so migrations run on first
+      connect. A fast path that skips the DB entirely (file does not
+      exist yet) is fine; one that skips the migration step is not.
+      The migrations machinery itself is the one legitimate exception.
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - "ralphman/migrations/*"
+        - "*/tests/*"
+        - "tests/*"
+        - "scratch/*"
+        - "investigations/*"
+    pattern: sqlite3.connect(...)

@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Run the repo's semgrep rules and report findings.
+
+Semgrep's ``python -m semgrep`` entry point was removed in 1.38.0
+(it now exits with a deprecation notice), and on this machine the
+``semgrep`` console script is not on PATH. This thin wrapper calls
+the package's real CLI entry point in-process, so the gate works
+everywhere the test runner works:
+
+    python tools/semgrep_run.py            # scan the repo with local rules
+    python tools/semgrep_run.py --test     # verify rules against fixtures
+
+Exit code 0 means no findings (or all rule tests passed); non-zero
+means findings or a rule-test failure, so it can serve as a gate.
+"""
+
+import argparse
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+#: Local rule set (each rule file documents its convention).
+RULES_DIR = os.path.join(ROOT, ".semgrep", "rules")
+
+#: Fixture tree the rule tests run against.
+FIXTURES_DIR = os.path.join(ROOT, ".semgrep", "tests")
+
+
+def run_semgrep(argv):
+    """Invoke semgrep's CLI entry point in-process; return its exit code."""
+    from semgrep.console_scripts.entrypoint import main
+    old_argv = sys.argv
+    sys.argv = ["semgrep"] + argv
+    try:
+        main()
+    except SystemExit as exc:
+        code = exc.code
+        return 0 if code is None else int(code)
+    finally:
+        sys.argv = old_argv
+    return 0
+
+
+def build_scan_args(extra):
+    return (["scan",
+             "--config", RULES_DIR,
+             "--metrics=off",
+             "--quiet",
+             ROOT] + extra)
+
+
+
+def format_findings(raw):
+    """Turn semgrep's JSON output into a short, readable report.
+
+    The raw JSON includes the full scanned-file list and timing
+    telemetry, which drowns the findings when printed on a gate
+    failure. This keeps one block per finding: rule, file, line, and
+    the offending source line.
+    """
+    import json
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return raw or ""
+    results = data.get("results", [])
+    if not results:
+        return ""
+    lines = ["%d semgrep finding(s):" % len(results)]
+    for r in results:
+        rule = r.get("check_id", "?").split(".")[-1]
+        path = r.get("path", "?").replace(ROOT + os.sep, "")
+        start = r.get("start", {}).get("line", "?")
+        message = (r.get("extra", {}).get("message", "") or "").strip()
+        code = (r.get("extra", {}).get("lines", "") or "").strip()
+        lines.append("")
+        lines.append("%s  %s:%s" % (rule, path, start))
+        if code and code != "requires login":
+            lines.append("    %s" % code)
+        if message:
+            # The rule message is the fix instruction; keep it but
+            # wrap to a readable width.
+            import textwrap
+            lines.extend(textwrap.wrap(message, width=88,
+                                       initial_indent="    ",
+                                       subsequent_indent="    "))
+    return "\n".join(lines)
+
+
+
+def build_test_args(extra):
+    return (["scan",
+             "--config", RULES_DIR,
+             "--test", FIXTURES_DIR,
+             "--metrics=off",
+             "--quiet"] + extra)
+
+
+def run_scan():
+    """Scan the repo; print a readable report; return the exit code.
+
+    The JSON report goes to a temp file via semgrep's own
+    ``--json-output`` flag (the entry point holds a reference to the
+    original stdout, so redirecting sys.stdout does not capture its
+    JSON), then is reformatted by ``format_findings`` so a gate
+    failure shows the findings, not the telemetry. The exit code is
+    derived from the finding count: 0 when clean, 1 when any finding
+    exists.
+    """
+    import json
+    import tempfile
+    fd, json_path = tempfile.mkstemp(suffix=".json", prefix="semgrep-")
+    os.close(fd)
+    try:
+        rc = run_semgrep(build_scan_args(["--json-output=" + json_path]))
+        with open(json_path, encoding="utf-8") as fh:
+            raw = fh.read()
+    finally:
+        try:
+            os.unlink(json_path)
+        except OSError:
+            pass
+    report = format_findings(raw)
+    if report:
+        print(report, flush=True)
+        return 1
+    if rc != 0:
+        # Non-zero exit with no findings means semgrep itself errored;
+        # surface whatever it printed rather than hiding it.
+        print(raw, flush=True)
+    return rc
+
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--test", action="store_true",
+                        help="run only the rule fixtures through "
+                             "semgrep --test")
+    parser.add_argument("--scan-only", action="store_true",
+                        help="scan the repo without the fixture tests")
+    args = parser.parse_args()
+    if args.test:
+        return run_semgrep(build_test_args([]))
+    if args.scan_only:
+        return run_scan()
+    # Default: verify the rules against their fixtures first (a broken
+    # rule is a silent failure -- it finds nothing and looks clean),
+    # then scan the repo. Both must pass.
+    test_rc = run_semgrep(build_test_args([]))
+    if test_rc != 0:
+        print("rule fixture tests failed; repo scan not run", flush=True)
+        return test_rc
+    return run_scan()
+
+
+
+if __name__ == "__main__":
+    sys.exit(main())

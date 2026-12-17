@@ -1,0 +1,20 @@
+rules:
+  - id: icon-not-direct-h-child
+    languages: [generic]
+    severity: ERROR
+    message: >
+      Never pass icon() output as a direct h() child: h() turns string
+      children into text nodes, so the raw <svg> markup renders as
+      visible text. Render it via the html: prop instead --
+      h("span", { html: icon("name", { size: "sm" }) }) -- or the
+      button-innerHTML pattern. Icon-only buttons need aria-label +
+      title; the svg is aria-hidden. See docs/icons.md.
+    paths:
+      include:
+        - "ralphman/static/js/*.js"
+    # Matches icon( passed as the direct second argument (h("tag", icon(...))
+    # or inside the children array (h("tag", [icon(...)). Does NOT match the
+    # sanctioned html:-prop form (h("tag", { html: icon(...) })) because the
+    # { intervenes. Limitation: icon() buried deeper in a children array
+    # (h("tag", [a, icon(...)])) is not caught; the two common forms are.
+    pattern-regex: h\(\s*("[^"]*"\s*,\s*)?\[?\s*icon\(
