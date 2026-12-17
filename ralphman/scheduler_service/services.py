@@ -10,10 +10,72 @@ from __future__ import annotations
 
 import paths
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman import events as event_bus_module
-except ImportError:  # running with ralphman/ itself on sys.path
-    import events as event_bus_module
+import os as _os
+import sys as _sys
+
+# The process-wide SSE bus lives in one ``events`` module object, but
+# ``events`` can be imported under two names in one process: bare
+# (``import events`` — the server puts ``ralphman/`` itself on
+# ``sys.path``) and package-qualified (``from ralphman import events``
+# — the test harnesses, which carry BOTH the repo root and ``ralphman/``
+# on ``sys.path``). Each name can fork its own module object and with
+# it its own ``bus``, silently splitting publishers (e.g. the health
+# bridge) from subscribers (e.g. ``sse.py``).
+def _install_events_alias():
+    """Force one module object for ``events`` under both import styles.
+
+    The bus can fork when BOTH the repo root and ``ralphman/`` are on
+    ``sys.path`` and one style has not imported yet: ``import events``
+    and ``from ralphman import events`` each exec their own module
+    object, splitting publishers from subscribers. This picks the
+    already-loaded module (if any) as canonical, adopts any pre-existing
+    fork's bus onto it, and aliases both names to it in ``sys.modules``
+    so every later import of either style resolves to one object.
+    """
+    pkg_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    if pkg_root not in _sys.path:
+        _sys.path.insert(0, pkg_root)
+    try:
+        from ralphman import events as pkg_events
+    except ImportError:
+        pkg_events = None
+    try:
+        import events as bare_events
+    except ImportError:
+        bare_events = None
+
+    # Prefer whichever name was already loaded before this ran; the
+    # other style has no prior claim. Fall back to either, else the
+    # package style (both names are importable here).
+    canonical = None
+    for candidate in (_sys.modules.get("events"),
+                      _sys.modules.get("ralphman.events")):
+        if candidate is not None:
+            canonical = candidate
+            break
+    if canonical is None:
+        canonical = pkg_events if pkg_events is not None else bare_events
+    if canonical is None:  # pragma: no cover - events.py is next to us
+        raise ImportError("cannot import the events bus module")
+
+    # A fork that got loaded before this ran owns the bus the rest of
+    # the process may already publish through; adopt it so late
+    # subscribers still receive those publishes.
+    for other in (pkg_events, bare_events):
+        if other is not None and other is not canonical:
+            other_bus = getattr(other, "bus", None)
+            if other_bus is not None:
+                canonical.bus = other_bus
+
+    _sys.modules["events"] = canonical
+    _sys.modules["ralphman.events"] = canonical
+    pkg = _sys.modules.get("ralphman")
+    if pkg is not None:
+        setattr(pkg, "events", canonical)
+    return canonical
+
+
+event_bus_module = _install_events_alias()
 
 # The card runner lives in the loop_runner submodule; imported lazily
 # inside ``get_scheduler`` below would also work, but a direct import is

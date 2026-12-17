@@ -207,6 +207,132 @@ iteration-rail reload).
      `--data-dir` server, mutate via API, assert the DOM changed
      without a reload.
 
+## Worked examples: the three screen-open views
+
+The health, events, and logs/runs views were migrated from refresh
+buttons (plus, for logs, a 10s poll) using the recipe above. They
+share one client shape — the **subscribe-when-screen-open** model —
+and each demonstrates a different publish-point pattern, so together
+they template the remaining migrations.
+
+The shared client shape, identical in `health-view.js`,
+`events-view.js`, and `runs.js`:
+
+```
+  onShow():   stream.attachChannel("health"|"events"|"runs")
+  onLeave():  stream.closeKey("channel:<same>")   // per-key only;
+              never touches board/chats/overlay streams
+  onShow also refetches the view's data (the view registration's
+  onShow hook calls mod.onShow() then the module's refresh) — this
+  refetch is what covers anything that happened while the screen
+  was hidden (no reconnect special-case needed)
+  Refresh button kept as the manual fallback (manual refetch stays
+  correct whether or not the stream is attached)
+```
+
+Why screen-open instead of the board's permanent attach: these views
+are full-screen destinations, not always-visible surfaces. Attaching
+only while shown keeps the steady-state connection count at the
+HTTP/1.1 cap's comfort zone (see Known boundaries), and the onShow
+refetch makes the hidden window harmless — an event missed while
+detached cannot leave stale UI, because showing the view always
+refetches.
+
+### Health — bridge an existing in-memory bus
+
+- **Publish point:** `ralphman/health/bridge.py`. The health
+  aggregator has its own in-process bus (`health/bus.py`); the bridge
+  registers one aggregator observer (`install_sse_bridge`, wired from
+  `scheduler_service.get_health_aggregator`) that re-publishes every
+  report onto the SSE bus's `health` channel. The aggregator's
+  observer hook is the seam rather than a second bus subscription:
+  the aggregator stores the report *before* notifying observers, so
+  the snapshot behind the refetch is always current, and a failing
+  bridge cannot disturb the aggregator.
+- **Event / payload:** `health_updated` with
+  `{subsystem, status}` — deliberately small. The arbitrary report
+  `data` blobs never cross the wire.
+- **Client:** `health-view.js` subscribes `health_updated` →
+  `refresh()` (full `/api/health` refetch). The server is the
+  authority; the payload is a trigger only.
+- **Tested:** `ralphman/tests/test_health_sse_bridge.py` (server-side:
+  report → bus publish, observer ordering, failure isolation) and
+  `ralphman/tests/health-view.test.js` (client-side: attach on show,
+  refetch on event, per-key close on leave).
+
+### Events — publish on durable write in the store
+
+- **Publish point:** `ralphman/events_log/store.py`.
+  `EventLog.publish()` commits the durable row first, then fans the
+  raw event out on its own channel, then calls
+  `events_log/views.py::publish_notify` — which rides a *second*
+  lightweight notify onto the `events` SSE channel. Board-channel
+  rows are skipped (`_NON_NOTIFY_CHANNELS`): they already ride the
+  `board` channel, and double-delivery would double the refetches.
+  Dead-letter writes publish the same way (`dead_letter_event`).
+- **Event / payload:** `queue_event` /
+  `dead_letter_event` with `{list: "queue"|"deadLetter", seq}` plus
+  `channel`/`type` for diagnosis — a lightweight notify naming which
+  list changed, never the row payload (the queue can hold a lot of
+  data).
+- **Client:** `events-view.js` subscribes each event to refetch
+  exactly the list it names (`refreshList("queue")` /
+  `refreshList("deadLetter")`) — not both, so a queue write never
+  refetches the dead-letter panel.
+- **Tested:** `ralphman/tests/test_events_sse_notify.py` (notify shape,
+  board-channel skip, best-effort failure) and
+  `ralphman/tests/events-view.test.js` (per-list refetch, attach on
+  show, per-key close).
+
+### Logs/runs — publish on file-append in the exporter
+
+- **Publish point:** `ralphman/log_exporter.py`. The exporter is a
+  background daemon that appends goal-loop events into the `.ralph`
+  run tree — files this view reads, with no mutation hook in a store
+  to piggyback on. `flush_once()` publishes `runs_updated` **once per
+  pass that actually appended rows** (`exported > 0`), never per
+  event, so a busy loop stays quiet on the wire. The file writes are
+  the durable operation; the publish is best-effort alongside them.
+- **Event / payload:** `runs_updated` with
+  `{runId: None, lastSeq}` — a pure signal; the client refetches the
+  list.
+- **Client:** `runs.js` subscribes `runs_updated` →
+  `refresh(preserveScroll)` — the scroll-preserving refetch, because
+  a flush can land while the user is reading a run. The subscription
+  is attached/detached per view-show like the other two; the old 10s
+  poll was replaced, not kept.
+- **Tested:** `ralphman/tests/test_log_exporter_publish.py` (one publish per
+  non-empty pass, none on empty passes, failure isolation) and
+  `ralphman/tests/runs.test.js` (attach on show, scroll-preserving
+  refetch, per-key close).
+
+### The three publish-point patterns, as templates
+
+```
+ (a) bridge an existing in-memory bus      — health
+     a background component already publishes on its own bus;
+     register an observer that re-publishes a lightweight signal
+     on the SSE channel. Best when the source has an in-process
+     hook and the data is too rich to put on the wire.
+
+ (b) publish on durable write in the store  — events
+     the mutation already commits a row; fan a notify out right
+     after the commit, skipping channels that already have a live
+     path. Best when durability and the live signal share one
+     write path.
+
+ (c) publish on file-append in the exporter — runs
+     the source is a file the view reads and there is no store
+     hook; publish once per writer pass that actually appended.
+     Best for background writers with no natural event site.
+```
+
+All three keep the same contract: durable state first, notify second,
+notify is best-effort (failure logged at debug, never propagated),
+and the payload is a signal — the client refetches the authoritative
+state. In all three, the Refresh button was kept as the manual
+fallback.
+
 ## Known boundaries
 
 - **Multi-tab works by construction.** Every tab holds its own
