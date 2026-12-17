@@ -16,20 +16,11 @@
             <button id="btn-close-run" class="icon-only"
                         title="Close the run detail" aria-label="Close the run detail"></button>
           </div>
-          <div class="run-detail-body">
-            <div class="run-config-section">
-              <h3>Config</h3>
-              <pre id="run-config" class="run-config"></pre>
-            </div>
-            <div class="run-iterations">
-              <h3>Iterations</h3>
-              <ul id="iteration-list" class="item-list"></ul>
-            </div>
-          </div>
-          <div id="iteration-detail">
-            <h3 id="iteration-title">Iteration</h3>
-            <div class="iteration-detail-body">
-              <div class="iteration-events">
+          <div class="run-detail-columns">
+            <div class="run-iter-col">
+              <!-- One pill per iteration; runs.js renders the buttons. -->
+              <div id="iteration-rail" class="iter-rail"></div>
+              <div class="events-wrap">
                 <div class="events-header">
                   <h4>Events</h4>
                   <input id="event-filter" class="event-filter" type="search"
@@ -38,10 +29,12 @@
                 </div>
                 <ul id="iteration-events" class="event-list"></ul>
               </div>
-              <div class="iteration-system">
-                <h4>System Prompt</h4>
-                <pre id="system-prompt" class="system-prompt"></pre>
-              </div>
+            </div>
+            <div class="run-side-col">
+              <h3>Config</h3>
+              <pre id="run-config" class="run-config"></pre>
+              <h4>System Prompt</h4>
+              <pre id="system-prompt" class="system-prompt"></pre>
             </div>
           </div>
         </div>

@@ -296,14 +296,23 @@
 
 .health-data-value { margin: 0; overflow-wrap: anywhere; flex: 1; min-width: 0; }
 
-.run-detail-body {
+/* The run-detail card is two columns: the left column carries the
+   iteration rail over the events thread, the right column stacks the
+   run config over the system prompt. Both columns fill the panel's
+   height; each scrolling block inside flexes internally (runs.css). */
+.run-detail-columns {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
 }
 
-.iteration-detail-body {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
+.run-iter-col,
+.run-side-col {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }

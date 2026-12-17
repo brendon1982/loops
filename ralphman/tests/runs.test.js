@@ -42,9 +42,7 @@ describe("Logs panel (loop history)", () => {
       runDetail: dom.getElementById("run-detail"),
       runTitle: dom.getElementById("run-title"),
       runConfig: dom.getElementById("run-config"),
-      iterationList: dom.getElementById("iteration-list"),
-      iterationDetail: dom.getElementById("iteration-detail"),
-      iterationTitle: dom.getElementById("iteration-title"),
+      iterationRail: dom.getElementById("iteration-rail"),
       iterationEvents: dom.getElementById("iteration-events"),
       eventFilter: dom.getElementById("event-filter"),
       eventFilterCount: dom.getElementById("event-filter-count"),
@@ -181,21 +179,21 @@ describe("Logs panel (loop history)", () => {
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    const before = [...dom.getElementById("iteration-list").children];
+    const before = [...dom.getElementById("iteration-rail").children];
     expect(before).toHaveLength(2);
-    // Re-rendering the same iteration list: the keyed render must reuse
-    // the existing li nodes (identity preserved), not rebuild them.
-    // (openRun() clears the list before re-fetching, so the re-render is
-    // driven through the module's own render path with the same data.)
+    // Re-rendering the same rail: the keyed render must reuse the
+    // existing pill nodes (identity preserved), not rebuild them.
+    // (The re-render is driven through the module's own render path
+    // with the same data.)
     runs.openRun(SAMPLE_RUN.id);
     await flush();
-    const after = [...dom.getElementById("iteration-list").children];
+    const after = [...dom.getElementById("iteration-rail").children];
     expect(after).toHaveLength(2);
     expect(after[0]).toBe(before[0]);
     expect(after[1]).toBe(before[1]);
   });
 
-  it("adding and removing iterations reconciles the list by number", async () => {
+  it("adding and removing iterations reconciles the rail by number", async () => {
     // The run detail route returns the shrinking/growing iteration list
     // in order: first [1, 2], then [1], then [1, 2, 3].
     let runCalls = 0;
@@ -212,17 +210,17 @@ describe("Logs panel (loop history)", () => {
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    const [first, second] = dom.getElementById("iteration-list").children;
-    // Removing iteration 2: its li is dropped, iteration 1's li survives.
+    const [first, second] = dom.getElementById("iteration-rail").children;
+    // Removing iteration 2: its pill is dropped, iteration 1's pill survives.
     await runs.openRun(SAMPLE_RUN.id);
     await flush();
-    let items = dom.getElementById("iteration-list").children;
+    let items = dom.getElementById("iteration-rail").children;
     expect(items).toHaveLength(1);
     expect(items[0]).toBe(first);
-    // Adding iteration 3: the new li is appended, the existing one is kept.
+    // Adding iteration 3: the new pill is appended, the existing one is kept.
     await runs.openRun(SAMPLE_RUN.id);
     await flush();
-    items = dom.getElementById("iteration-list").children;
+    items = dom.getElementById("iteration-rail").children;
     expect(items).toHaveLength(3);
     expect(items[0]).toBe(first);
     expect(items[2].dataset.iteration).toBe("3");
@@ -236,7 +234,7 @@ describe("Logs panel (loop history)", () => {
       .toContain("No runs found");
   });
 
-  it("opens a run showing its config and iteration list", async () => {
+  it("opens a run showing its config and iteration rail", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
@@ -249,7 +247,7 @@ describe("Logs panel (loop history)", () => {
     expect(dom.getElementById("run-detail").hidden).toBeFalsy();
     expect(dom.getElementById("run-title").text()).toContain("2026-12-07 18:16:19");
     expect(dom.getElementById("run-config").text()).toContain("test-model");
-    expect(dom.getElementById("iteration-list").children).toHaveLength(2);
+    expect(dom.getElementById("iteration-rail").children).toHaveLength(2);
   });
 
   it("renders iteration events with command and exit code", async () => {
@@ -392,9 +390,9 @@ describe("Logs panel (loop history)", () => {
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    dom.getElementById("iteration-list").children[1].children[0].click();
+    dom.getElementById("iteration-rail").children[1].click();
     await flush();
-    expect(dom.getElementById("iteration-title").text()).toBe("Iteration 2");
+    expect(runs.state.selectedIteration).toBe(2);
     expect(dom.getElementById("system-prompt").text()).toContain("prompt two");
   });
 
@@ -558,7 +556,7 @@ describe("Logs panel (loop history)", () => {
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
     runs.setEventFilter("ls -la");
-    dom.getElementById("iteration-list").children[1].children[0].click();
+    dom.getElementById("iteration-rail").children[1].click();
     await flush();
     expect(runs.state.eventFilter).toBe("");
     expect(dom.getElementById("event-filter").value).toBe("");
@@ -668,7 +666,10 @@ describe("Logs panel (loop history)", () => {
     expect(rows[2].text()).toContain("Loop stopped (cancel requested).");
   });
 
-  it("shows the iteration token total when the run detail records usage", async () => {
+  it("renders the rail as one number-only pill per iteration", async () => {
+    // The pill label is deliberately number-only (product decision):
+    // token totals, duration and step counts are never rendered on the
+    // pills — even when the run detail records usage.
     const runWithTokens = Object.assign({}, SAMPLE_RUN, {
       iteration_tokens: { "1": 48200, "2": null },
     });
@@ -681,31 +682,55 @@ describe("Logs panel (loop history)", () => {
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    const items = dom.getElementById("iteration-list").children;
-    // Iteration 1 has a recorded total: compact k formatting, labelled
-    // as completion ("out") tokens since goal T3.
-    expect(items[0].text()).toContain("Iteration 1");
-    expect(items[0].text()).toContain("48.2k out tokens");
-    // Iteration 2's total is NULL (older run): the tokens part is hidden.
-    expect(items[1].text()).not.toContain("tokens");
-    const tokens = items[1].querySelector(".iteration-tokens");
-    expect(tokens.hidden).toBeTruthy();
+    const pills = dom.getElementById("iteration-rail").children;
+    expect(pills).toHaveLength(2);
+    expect(pills[0].tagName).toBe("BUTTON");
+    expect(pills[0].hasClass("iter-pill")).toBeTruthy();
+    expect(pills[0].text()).toBe("1");
+    expect(pills[1].text()).toBe("2");
+    expect(dom.getElementById("iteration-rail").text()).not.toContain("tokens");
   });
 
-  it("hides the iteration tokens when the run detail has no usage data", async () => {
-    // SAMPLE_RUN carries no iteration_tokens map at all (older runs).
+  it("marks the active pill with the selected class and aria-pressed", async () => {
     setup([
       { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
       { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
-      { method: "GET", url: /\/iterations\/1$/,
-        body: SAMPLE_ITERATION },
+      { method: "GET", url: /\/iterations\/1$/, body: SAMPLE_ITERATION },
+      { method: "GET", url: /\/iterations\/2$/,
+        body: Object.assign({}, SAMPLE_ITERATION, { iteration: 2 }) },
     ]);
     await runs.refresh();
     dom.getElementById("run-list").children[0].children[0].click();
     await flush();
-    const items = dom.getElementById("iteration-list").children;
-    expect(items[0].text()).toContain("Iteration 1");
-    expect(items[0].text()).not.toContain("tokens");
+    const pills = dom.getElementById("iteration-rail").children;
+    // Auto-open selects the first iteration: its pill is pressed and
+    // marked; the other pill is not.
+    expect(pills[0].hasClass("selected")).toBeTruthy();
+    expect(pills[0].getAttribute("aria-pressed")).toBe("true");
+    expect(pills[1].hasClass("selected")).toBeFalsy();
+    expect(pills[1].getAttribute("aria-pressed")).toBe("false");
+    // Selecting the second pill moves the selection.
+    pills[1].click();
+    await flush();
+    expect(pills[0].hasClass("selected")).toBeFalsy();
+    expect(pills[0].getAttribute("aria-pressed")).toBe("false");
+    expect(pills[1].hasClass("selected")).toBeTruthy();
+    expect(pills[1].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("auto-opens the first iteration when a run is opened", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+      { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/, body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    dom.getElementById("run-list").children[0].children[0].click();
+    await flush();
+    // The module state tracks the auto-opened iteration and its events
+    // are rendered without any pill click.
+    expect(runs.state.selectedIteration).toBe(1);
+    expect(dom.getElementById("iteration-events").children.length).toBe(3);
   });
 
   it("shows per-message usage on assistant bubbles when present", async () => {

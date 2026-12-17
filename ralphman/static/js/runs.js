@@ -13,9 +13,7 @@ function createRunsModule(deps) {
     runDetail: byId("run-detail"),
     runTitle: byId("run-title"),
     runConfig: byId("run-config"),
-    iterationList: byId("iteration-list"),
-    iterationDetail: byId("iteration-detail"),
-    iterationTitle: byId("iteration-title"),
+    iterationRail: byId("iteration-rail"),
     iterationEvents: byId("iteration-events"),
     eventFilter: byId("event-filter"),
     eventFilterCount: byId("event-filter-count"),
@@ -27,7 +25,6 @@ function createRunsModule(deps) {
     selectedRun: null,
     selectedIteration: null,
     iterationData: null,
-    iterationTokens: {},
     eventFilter: "",
   };
 
@@ -94,13 +91,11 @@ function createRunsModule(deps) {
     state.selectedRun = id;
     state.selectedIteration = null;
     state.iterationData = null;
-    state.iterationTokens = {};
     setHidden(el.runDetail, false);
     el.runTitle.textContent = "Run " + formatRunId(id);
-    // The iteration list is reconciled by iteration number in
-    // renderIterationList (dom.js renderList), so stale items from a
-    // previously opened run are removed there; no manual wipe needed.
-    setHidden(el.iterationDetail, true);
+    // The rail is reconciled by iteration number in renderIterationRail
+    // (dom.js renderList), so stale pills from a previously opened run
+    // are removed there; no manual wipe needed.
     renderRunList();
     // Fetch → stale-check (the user may have selected another run while
     // the request was in flight) → apply, via dom.js loadGuarded. The
@@ -110,12 +105,7 @@ function createRunsModule(deps) {
       () => api.getRun(id),
       (run) => {
         el.runConfig.textContent = JSON.stringify(run.config, null, 2);
-        // Per-iteration token totals: the run detail carries an
-        // optional iteration_tokens map (number -> summed completion
-        // tokens, or null for runs recorded before usage existed). Kept
-        // in state so the iteration list items can render it.
-        state.iterationTokens = run.iteration_tokens || {};
-        renderIterationList(run.iterations);
+        renderIterationRail(run.iterations);
         if (run.iterations.length > 0) {
           // Fire-and-forget: the apply callback is synchronous, so the
           // iteration fetch cannot be awaited from inside it. The stale
@@ -128,53 +118,43 @@ function createRunsModule(deps) {
     return applied;
   }
 
-  // Keyed rendering (dom.js renderList): the iteration list is
-  // reconciled by iteration number, so a re-render updates the existing
-  // items in place instead of rebuilding them.
-  function renderIterationList(iterations) {
-    renderList(el.iterationList, iterations, (it) => it,
-      (it) => buildIterationItem(it));
+  // Keyed rendering (dom.js renderList): the rail is reconciled by
+  // iteration number, so a re-render updates the existing pills in
+  // place instead of rebuilding them (same pattern as the board goal
+  // dialog's iteration rail, slimmed to number-only labels).
+  function renderIterationRail(iterations) {
+    renderList(el.iterationRail, iterations, (it) => it,
+      (it) => buildIterationPill(it));
+    markSelectedIteration(state.selectedIteration);
   }
 
-  // One iteration list item. Built once per iteration number; later
-  // renders call `update` to mutate the node in place. The label carries
-  // the iteration's summed completion tokens when the run detail
-  // recorded usage (completion-only); the tokens
-  // part is hidden for NULL/absent values (older runs).
-  function buildIterationItem(it) {
-    // A real <button> inside the <li> keeps the item keyboard-focusable
-    // and activatable with Enter/Space (native button behavior).
-    const name = h("span", { class: "iteration-name" });
-    const tokens = h("span", { class: "meta iteration-tokens" });
-    const button = h("button", {
+  // One rail pill: a real <button> labeled with just the iteration
+  // number. The compact number-only label is a deliberate product
+  // decision: the run data carries no per-iteration duration or step
+  // counts, and token totals are not rendered on the pills.
+  function buildIterationPill(it) {
+    const pill = h("button", {
       type: "button",
-      class: "item-button",
-      on: { click: () => openIteration(Number(li.dataset.iteration)) },
-    }, name, tokens);
-    const li = h("li", { dataset: { iteration: String(it) } }, button);
+      class: "iter-pill",
+      text: String(it),
+      on: { click: () => openIteration(Number(pill.dataset.iteration)) },
+    });
+    pill.dataset.iteration = String(it);
 
     function update(next) {
-      li.dataset.iteration = String(next);
-      name.textContent = "Iteration " + next;
-      const total = state.iterationTokens[String(next)];
-      if (typeof total === "number" && total > 0) {
-        // Completion-only label (goal T3): the number is the sum of
-        // generated tokens, not the prompt-inclusive total.
-        tokens.textContent = formatTokens(total) + " out tokens";
-        setHidden(tokens, false);
-      } else {
-        tokens.textContent = "";
-        setHidden(tokens, true);
-      }
+      pill.dataset.iteration = String(next);
+      pill.textContent = String(next);
     }
 
     update(it);
-    return { key: it, node: li, update };
+    return { key: it, node: pill, update };
   }
 
   function markSelectedIteration(iteration) {
-    for (const li of el.iterationList.children) {
-      li.classList.toggle("selected", li.dataset.iteration === String(iteration));
+    for (const pill of el.iterationRail.children) {
+      const selected = pill.dataset.iteration === String(iteration);
+      pill.classList.toggle("selected", selected);
+      pill.setAttribute("aria-pressed", selected ? "true" : "false");
     }
   }
 
@@ -182,8 +162,6 @@ function createRunsModule(deps) {
     if (!state.selectedRun) return;
     state.selectedIteration = iteration;
     markSelectedIteration(iteration);
-    setHidden(el.iterationDetail, false);
-    el.iterationTitle.textContent = "Iteration " + iteration;
     setEventFilter("");
     // Fetch → stale-check (the user may have selected another run while
     // the request was in flight) → apply, via dom.js loadGuarded. The

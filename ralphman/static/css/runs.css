@@ -17,6 +17,9 @@
   word-break: break-word;
 }
 
+/* The two big text blocks share one box treatment; each fills its
+   share of the column height and scrolls internally (the flex sizing
+   comes from the column wrapper in lists.css). */
 .run-config, .system-prompt {
   margin: 0;
   background: var(--bg);
@@ -27,8 +30,51 @@
   font-size: 0.78rem;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 40vh;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* The iteration rail: a slim horizontal row of number-only pills,
+   styled after the board goal dialog's iteration rail. */
+.iter-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.iter-pill {
+  background: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.iter-pill:hover { background: #262b34; }
+.iter-pill.selected {
+  background: #2b3342;
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* The events block: the rail sits above the events thread inside this
+   wrapper; the wrapper takes the flex sizing so the thread scrolls
+   internally instead of pushing the column past its bounds. */
+.events-wrap {
+  flex: 1;
+  /* min-height: 0 lets the wrapper shrink below its content so the
+     events thread inside scrolls instead of overflowing; overflow:
+     hidden stops any descendant (e.g. the wrapping iteration rail)
+     from inflating the wrapper past that bound. */
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .events-header {
@@ -66,7 +112,8 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 40vh;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   /* The shared log-event family's data-group rhythm (runs.css)
      drives the spacing between rows; a small flex gap keeps the
