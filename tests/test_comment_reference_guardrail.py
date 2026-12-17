@@ -3,8 +3,10 @@
 This test scans every tracked ``.py``, ``.js``, and ``.md`` file in the
 repository (excluding ``goals/``, ``.ralph/``, ``.git/``,
 ``__pycache__/``, and this test file itself) for references to
-historical goal numbers — the pattern ``goal[- _]?[0-9]{1,3}``
-(case-insensitive) — and fails if any are found.
+historical goal numbers — the pattern ``goal[- _]?[a-z]?[0-9]{1,3}``
+(case-insensitive), covering numeric ids ("goal 12") and
+single-letter-prefixed ids ("goal F1" from the chat-compaction
+feature) — and fails if any are found.
 
 Why
 ---
@@ -19,8 +21,8 @@ Scope decisions
 ---------------
 * A plain regex over file contents is used; no AST-based comment
   extractor. The pattern is specific enough ("goal" immediately followed
-  by an optional separator and 1-3 digits) that false positives in code
-  are negligible.
+  by an optional separator, an optional single letter, and 1-3 digits)
+  that false positives in code are negligible.
 * ``goals/`` and ``.ralph/`` are excluded wholesale: goal files are
   historical records whose whole purpose is to carry goal numbers.
 * No allowlist. If a legitimate non-reference use of the pattern ever
@@ -34,9 +36,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# goal, optionally followed by one separator (-, space, or _) and 1-3
+# goal, optionally followed by one separator (-, space, or _), an
+# optional single letter (letter-prefixed ids like "goal F1"), and 1-3
 # digits, ending at a word boundary. Case-insensitive.
-PATTERN = re.compile(r"goal[- _]?[0-9]{1,3}\b", re.IGNORECASE)
+PATTERN = re.compile(r"goal[- _]?[a-z]?[0-9]{1,3}\b", re.IGNORECASE)
 
 # File extensions scanned.
 SCANNED_SUFFIXES = {".py", ".js", ".md"}

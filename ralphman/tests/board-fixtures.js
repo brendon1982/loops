@@ -49,7 +49,7 @@ const FEATURES = {
 };
 
 const CARD_G1 = Object.assign({}, FEATURES.features[0].cards[0], {
-  description: "", goal_db: "goal-g1.db",
+  description: "", goal_db: "goal-gdb.db",
   goal: { title: "Backlog goal", body: "Do the thing." },
 });
 

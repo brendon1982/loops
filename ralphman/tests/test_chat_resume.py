@@ -148,7 +148,7 @@ class EngineResumeTest(unittest.TestCase):
         self.store.add_message(self.chat["id"], "assistant", "",
                                tool_calls=tool_calls)
         self.store.add_message(self.chat["id"], "tool",
-                               "Watch fired: goal g1 reached 'done'.",
+                               "Watch fired: goal reached 'done'.",
                                tool_call_id=call_id)
 
         chat_fn, calls = fake_chat_fn([{"content": "The goal is done."}])
