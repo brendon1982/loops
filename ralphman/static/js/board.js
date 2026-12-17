@@ -259,9 +259,9 @@ function createBoardModule(deps) {
   // objects survive, so scroll position, hover state and in-flight drags
   // are not destroyed by the churn.
   //
-  // The five columns are reconciled as ONE keyed list, not five separate
-  // renderList calls: a feature that moves between columns must keep its
-  // node, and per-column renderList calls would each only see their own
+  // The board's columns are reconciled as ONE keyed list, not one
+  // renderList call per column: a feature that moves between columns must
+  // keep its node, and per-column renderList calls would each only see their own
   // container's children (the draft column would drop the moved card
   // before the running column ever saw it). Instead we build one flat
   // item list in column order and hand it to dom.js renderListInto, which

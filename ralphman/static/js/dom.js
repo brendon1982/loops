@@ -117,7 +117,7 @@ function renderList(container, items, keyFn, buildItem) {
 // renderListInto(containers, items, keyFn, buildItem, containerOf) — the
 // multi-container sibling of renderList. Same keyed reconcile, but the
 // items live in SEVERAL containers and `containerOf(item)` says which one
-// each item belongs in (e.g. board.js's five columns).
+// each item belongs in (e.g. board.js's status columns).
 //
 // Design note (goal H4): this is a variant, not a `containerOf` option on
 // renderList, because the pool semantics differ — renderList's pool is
