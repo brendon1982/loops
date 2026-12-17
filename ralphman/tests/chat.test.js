@@ -1107,6 +1107,34 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-input").disabled).toBeFalsy();
   });
 
+  it("watch_parked shows the waiting banner without a refetch", async () => {
+    await setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const fetchCallsBefore = fetchMock.calls.length;
+    // The engine parked the turn on a watch call and published
+    // `watch_parked` on the chat's channel: the banner, composer lock,
+    // and Cancel watch button follow from setWatchPending — no fetch.
+    streamStub.emit("watch_parked", {
+      chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+    });
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+    // Events for OTHER chats never touch the selection.
+    streamStub.emit("watch_parked", {
+      chatId: "c2", name: "goal_watch", target: "g1", until: "done",
+    });
+    streamStub.emit("watch_parked", { chatId: "c3", name: "watch" });
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    // The banner appeared without any refetch of the chat record.
+    expect(fetchMock.calls.length).toBe(fetchCallsBefore);
+  });
+
   it("renders messages as stream events arrive, deduped by seq", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },

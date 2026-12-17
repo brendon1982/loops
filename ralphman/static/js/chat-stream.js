@@ -91,6 +91,19 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
     });
+    // Watch parking, push-driven: the engine parks the turn on a watch
+    // call and publishes `watch_parked` on the chat's own channel, so
+    // the waiting banner, composer lock, and Cancel watch button appear
+    // without a refetch. The structured payload (name/target/until)
+    // stays available for a richer banner later; setWatchPending owns
+    // all of the UI state — the handler does not duplicate it. A MISSED
+    // event (the bus drops slow subscribers) is a deliberately accepted
+    // gap: the banner then appears on the next open / reconnect refetch,
+    // and a send attempt still gets the server's 409.
+    stream.subscribe("watch_parked", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (callbacks.setWatchPending) callbacks.setWatchPending(true);
+    });
     // Duplicate-ladder events: show a system-style line so the user can
     // see why the turn stalled on repeated tool calls.
     stream.subscribe("duplicate_warning", (payload) => {

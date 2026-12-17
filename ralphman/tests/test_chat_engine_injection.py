@@ -46,6 +46,29 @@ from chat_engine_helpers import (  # noqa: E402
 )
 
 
+def _feature_watch_call(tmpdir, call_id="watch_evt"):
+    """A parked-shape ``feature_watch`` call against a real board store.
+
+    The watch tool resolves the board store under the test workspace,
+    so the feature is created there — never in the live data dir.
+    """
+    from tools.board_support import get_board_store
+    board = get_board_store(
+        os.path.join(tmpdir, "ralphman", "data", "board.db"), tmpdir)
+    assert not (isinstance(board, str) and board.startswith("error:")), \
+        "board store helper failed: %s" % (board,)
+    card = board.create_feature("Ship the widget")
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {
+            "name": "feature_watch",
+            "arguments": '{"feature_id": "%s", "until": "done"}'
+            % card["id"],
+        },
+    }
+
+
 def _write_call(call_id, path=None):
     """One ``write_file`` tool call with content unique per call id."""
     return {
@@ -331,5 +354,53 @@ class InjectionBoundaryTest(ChatEngineTestCase):
                  for m in self.store.list_messages(self.chat["id"])]
         self.assertEqual(roles, ["user", "assistant", "tool"])
         self.assertEqual(cleared, [])
+
+    def test_watch_parked_turn_publishes_watch_parked(self):
+        # The park path emits `watch_parked` on the chat's channel
+        # alongside turn_completed, carrying the structured fields the
+        # client's waiting banner renders: chatId, the watch tool name,
+        # the target id, and the condition.
+        watch_call = _feature_watch_call(self.tmpdir)
+        chat_fn, _calls = fake_chat_fn([
+            {"content": "watching", "tool_calls": [watch_call]}])
+        events = []
+        result = self._turn(chat_fn, emit=lambda t, p: events.append((t, p)))
+
+        self.assertTrue(result.get("parked"))
+        types = [t for t, _ in events]
+        self.assertIn("watch_parked", types)
+        self.assertIn("turn_completed", types)
+        # The park notification precedes the terminal event.
+        self.assertLess(types.index("watch_parked"),
+                        types.index("turn_completed"))
+        payload = dict(events[types.index("watch_parked")][1])
+        self.assertEqual(payload.pop("chatId"), self.chat["id"])
+        self.assertEqual(payload["name"], "feature_watch")
+        self.assertEqual(payload["target"],
+                         watch_call["function"]["arguments"]
+                         .split('"')[3])
+        self.assertEqual(payload["until"], "done")
+
+    def test_watch_parked_failed_emit_does_not_break_the_turn(self):
+        # The bus publish can fail (chat_api_turns wires the emit seam
+        # straight to the bus with no guard); the park notification is
+        # a hint — a raising emit must never break the parked turn.
+        watch_call = _feature_watch_call(self.tmpdir)
+        chat_fn, _calls = fake_chat_fn([
+            {"content": "watching", "tool_calls": [watch_call]}])
+
+        def emit(event_type, payload):
+            if event_type == "watch_parked":
+                raise RuntimeError("bus exploded")
+
+        result = self._turn(chat_fn, emit=emit)
+
+        self.assertTrue(result.get("parked"))
+        self.assertEqual(result["reply"], "")
+        # The turn still parked cleanly: exactly one model call and the
+        # dangling watch call persisted without a tool result.
+        stored = [m["role"]
+                  for m in self.store.list_messages(self.chat["id"])]
+        self.assertEqual(stored, ["user", "assistant"])
 
 

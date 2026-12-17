@@ -390,7 +390,7 @@ describe("Event stream", () => {
                         "turn_cancelled", "turn_error",
                         "duplicate_warning", "duplicate_blocked",
                         "chat_updated", "context_usage",
-                        "compaction_recorded",
+                        "compaction_recorded", "watch_parked",
                         "queued", "queue_removed", "queue_drained"]) {
       expect(source.listeners[type]).toBeTruthy();
       expect(source.listeners[type].length > 0).toBeTruthy();

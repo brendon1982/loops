@@ -13,6 +13,7 @@ compaction helpers live in :mod:`ralphman.chat_engine.tools_fn`.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -52,6 +53,40 @@ from shared.context_pressure import NudgeDecision
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
 logger = logging.getLogger("ralphman.chat_engine.turn")
+
+
+def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
+    """The ``watch_parked`` payload: what the parked turn is waiting for.
+
+    Reads the dangling watch call from the persisted history (the same
+    shape :mod:`chat_api_watch`'s pending guard uses) and parses its
+    arguments into structured fields the client can render. Degrades
+    gracefully: an unreadable history or unparseable arguments yield
+    placeholder values — the park itself already happened, and the
+    banner must not lose the event over metadata.
+    """
+    payload = {"chatId": chat_id, "name": "watch", "target": "?",
+               "until": "?"}
+    try:
+        dangling = _dangling_watch_calls(history)
+    except Exception:  # noqa: BLE001 - metadata must never break the park
+        logger.debug("watch-parked inspection failed for chat %s",
+                     chat_id, exc_info=True)
+        return payload
+    if not dangling:
+        return payload
+    call = dangling[0]
+    function = call.get("function") or {}
+    payload["name"] = function.get("name", "watch")
+    try:
+        arguments = json.loads(function.get("arguments") or "{}")
+    except (TypeError, ValueError):
+        arguments = {}
+    if isinstance(arguments, dict):
+        payload["target"] = (arguments.get("goal_id")
+                             or arguments.get("feature_id") or "?")
+        payload["until"] = arguments.get("until") or "?"
+    return payload
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
@@ -389,7 +424,23 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 # it without another model call. The waiting state is
                 # detectable from the history shape (the dangling
                 # watch call); the dispatcher resumes the chat when
-                # the watch fires.
+                # the watch fires. ``watch_parked`` goes out on the
+                # chat's channel first so the client shows the waiting
+                # banner without a refetch. The bus may drop slow
+                # subscribers (queue overflow); a missed event is a
+                # DELIBERATELY accepted gap — the banner then returns
+                # on the next chat open / reconnect refetch, and a send
+                # attempt still gets the server's 409. Do not "fix" it
+                # with a backstop refetch without a deliberate decision.
+                # A failed publish must never break the turn: the
+                # banner is a hint (the reconnect/open refetch is the
+                # recovery path), so the park continues regardless.
+                try:
+                    emit("watch_parked", _watch_parked_payload(
+                        chat_id, history))
+                except Exception:  # noqa: BLE001 - a hint is not the turn
+                    logger.debug("watch_parked publish failed for chat %s",
+                                 chat_id, exc_info=True)
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": "", "parked": True}
             # The second mid-turn injection boundary: the whole batch's
