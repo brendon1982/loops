@@ -34,11 +34,9 @@ every tool call) off the request path while bounding total memory use:
 
 Testability
 -----------
-Every external boundary is injectable: ``process_factory`` (process
-launch), ``playwright_factory`` (driver start), ``clock`` (the shared
-clock seam; tests drive reaping with ``FakeClock``), ``waiter`` (the
-blocking primitive acquire waits on), and ``health_probe`` (driver
-liveness).
+Every external boundary is injectable via constructor parameters:
+process launch, driver start, the shared clock seam, the blocking
+wait primitive, and the driver-liveness probe.
 """
 
 from __future__ import annotations
@@ -58,13 +56,18 @@ from ralphman.browser.connhealth import (
     is_connection_dead_error,
     process_alive,
 )
+from ralphman.browser.heallog import driver_pid, format_heal_context
+from ralphman.browser.poolwait import Waiter
 
+# ``Waiter`` is re-exported here: the blocking primitive moved to
+# ``poolwait.py`` but lives conceptually in the pool module.
 __all__ = [
     "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
     "DEFAULT_IDLE_TTL_SECONDS",
     "DEFAULT_MAX_SIZE",
     "BrowserPool",
     "PoolExhausted",
+    "Waiter",
 ]
 
 #: Default pool cap: the memory guard. Small on purpose -- every entry
@@ -79,50 +82,10 @@ DEFAULT_IDLE_TTL_SECONDS = 120.0
 #: process before declaring exhaustion. Never unbounded.
 DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 12.0
 
-#: Upper bound on a single ``Waiter.wait`` round; the deadline loop
-#: re-checks the bound after each round, so a missed or empty wake
-#: costs at most one slice.
-_WAIT_SLICE_SECONDS = 0.25
-
 #: Process-factory protocol: ``factory(playwright)`` returns a warm
 #: process handle. Production launches headless Chromium through the
 #: shared Playwright driver; tests inject a fake.
 ProcessFactory = Callable[[Any], Any]
-
-
-class Waiter:
-    """Bounded blocking wait for the pool's acquire/release handshake.
-
-    Wraps a private condition over the pool's lock; rounds park
-    WITHOUT holding it and wait at most ``_WAIT_SLICE_SECONDS``, so
-    the caller's deadline loop stays authoritative. Tests inject a
-    ``wake`` callable (typically ``FakeClock.wake``) so ``advance()``
-    releases parked rounds deterministically.
-    """
-
-    def __init__(
-        self,
-        wake: Callable[[], None] | None = None,
-        lock: threading.Lock | None = None,
-    ) -> None:
-        self._wake = wake
-        self._cond = threading.Condition(lock)
-
-    def wait(self, seconds: float) -> None:
-        if seconds <= 0:
-            return
-        slice_seconds = min(float(seconds), _WAIT_SLICE_SECONDS)
-        with self._cond:
-            self._cond.wait(slice_seconds)
-        if self._wake is not None:
-            self._wake()
-
-    def notify_waiters(self) -> None:
-        """Wake every parked wait round. Idempotent; safe from any thread."""
-        with self._cond:
-            self._cond.notify_all()
-
-
 
 
 
@@ -198,15 +161,17 @@ class BrowserPool:
         self._state_lock = threading.Lock()
         self._lock = threading.Condition(self._state_lock)
         #: Test seam: the blocking primitive acquire waits on. The
-        #: default waiter shares the pool's lock, so releases and
-        #: shutdown wake parked rounds directly; waits are sliced in
-        #: real time so the deadline loop stays authoritative even if
-        #: a wake is missed.
+        #: default waiter shares the pool's lock; waits are sliced in
+        #: real time so a missed wake costs at most one slice.
         self._waiter = waiter or Waiter(lock=self._state_lock)
         self._health_probe = health_probe or default_health_probe
         self._slots: list[_Slot] = []
         self._active_leases = 0
         self._playwright: Any = None
+        #: Monotonic timestamp of the driver's last successful
+        #: round-trip (last driver (re)start). Pure observability:
+        #: feeds the heal log's idle-since field. None until first use.
+        self._driver_last_roundtrip: float | None = None
         self._closed = False
         # Heal/reap counters surfaced on the health payload.
         self._heal_count = 0
@@ -241,7 +206,7 @@ class BrowserPool:
         """Cheap, side-effect-free snapshot for the health bus.
 
         ``degraded`` flips true while the shared driver is known-dead
-        (a heal on the next acquire will rebuild it).
+        (the next acquire heals it).
         """
         with self._lock:
             driver_alive = (
@@ -265,8 +230,7 @@ class BrowserPool:
         """Acquire a warm process, spawning one if the pool can grow.
 
         Waits up to ``timeout`` seconds for a release when everything
-        is leased; raises :class:`PoolExhausted` (retryable) when the
-        wait expires. Never blocks unboundedly.
+        is leased; raises :class:`PoolExhausted` when the wait expires.
         """
         with self._lock:
             if self._closed:
@@ -298,9 +262,8 @@ class BrowserPool:
     def release_process(self, proc: Any) -> None:
         """Return a leased process to the pool as available for reuse.
 
-        Releasing an unknown or already-available process is a
-        no-op: callers may release defensively. A successful release
-        also wakes parked wait rounds.
+        Releasing an unknown or already-available process is a no-op.
+        A successful release wakes parked wait rounds.
         """
         with self._lock:
             released = False
@@ -315,15 +278,13 @@ class BrowserPool:
             self._wake_waiters()
 
     def _wake_waiters(self) -> None:
-        """Wake every parked wait round."""
         self._waiter.notify_waiters()
 
     def discard_process(self, proc: Any) -> None:
         """Permanently remove a leased process (it died under its lease).
 
         Unlike :meth:`release_process`, the slot is dropped and never
-        handed out again; freeing it wakes parked waiters. Unknown
-        processes are a no-op.
+        handed out again; freeing it wakes parked waiters.
         """
         with self._lock:
             slot = None
@@ -349,9 +310,8 @@ class BrowserPool:
         """Close processes idle longer than ``idle_ttl_seconds``.
 
         Called by whatever periodic loop the host runs; returns how
-        many processes were closed. Idle time is measured via the
-        injected clock, so reaping is deterministic under
-        :class:`~shared.testing.FakeClock`.
+        many processes were closed. Idle time comes from the injected
+        clock, so reaping is deterministic under ``FakeClock``.
         """
         now = self._clock.now()
         reaped: list[_Slot] = []
@@ -397,8 +357,7 @@ class BrowserPool:
         """Rebuild the shared driver when the health probe says it died.
 
         No-op while no driver exists yet (lazy build) or while it is
-        connected. A dead driver is stopped best-effort and cleared so
-        the next spawn starts a fresh one.
+        connected. A dead driver is stopped best-effort and cleared.
         """
         if self._playwright is None:
             return
@@ -415,8 +374,8 @@ class BrowserPool:
 
         A process without a liveness hook is assumed alive; the hook is
         advisory. Leased slots are never touched here — a dying under a
-        lease surfaces as a tool-level connection error, is healed by
-        the next acquire, and is reaped when released.
+        lease surfaces as a tool-level connection error and is healed
+        on the next acquire.
         """
         dead = [
             slot for slot in self._slots
@@ -450,7 +409,7 @@ class BrowserPool:
         of failing every later acquire.
         """
         if self._playwright is None:
-            self._playwright = self._playwright_factory()
+            self._build_driver_locked()
         try:
             proc = self._process_factory(self._playwright)
         except Exception as exc:
@@ -459,13 +418,17 @@ class BrowserPool:
                     "failed to launch pooled browser process", exc_info=True
                 )
                 raise
+            # Diagnostics BEFORE the driver is stopped: pid liveness
+            # and idle-since answer -- was the driver process killed,
+            # or did the connection die inside a live process?
+            detail = self._describe_heal_context_locked()
             self._clear_driver_locked()
             self._heal_count += 1
             logger.warning(
                 "browser pool: driver connection dead during spawn; "
-                "rebuilt and retrying once", exc_info=True,
+                "rebuilt and retrying once (%s)", detail, exc_info=True,
             )
-            self._playwright = self._playwright_factory()
+            self._build_driver_locked()
             try:
                 proc = self._process_factory(self._playwright)
             except Exception:
@@ -479,6 +442,41 @@ class BrowserPool:
         self._slots.append(slot)
         self._active_leases += 1
         return proc
+
+    def _build_driver_locked(self) -> None:
+        """Start the shared driver via the injected factory.
+
+        Records the roundtrip clock and logs the driver's pid at debug
+        (or says "not observable" -- Playwright exposes neither the
+        Node subprocess pid nor its exit code).
+        """
+        self._playwright = self._playwright_factory()
+        self._driver_last_roundtrip = self._clock.monotonic()
+        pid = driver_pid(self._playwright)
+        logger.debug(
+            "browser pool: driver started; driver process pid %s",
+            pid if pid is not None else "not observable on this driver type",
+        )
+
+    def _describe_heal_context_locked(self) -> str:
+        """One-line heal diagnostics; formatting lives in ``heallog``.
+
+        Called while the dying driver is still assigned (the pid
+        liveness check needs it). Only free slots' contexts are
+        counted; leased slots' contexts belong to the session layer.
+        """
+        contexts = sum(
+            len(getattr(slot.proc, "contexts", ()) or ())
+            for slot in self._slots
+            if not slot.leased
+        )
+        return format_heal_context(
+            self._playwright,
+            last_roundtrip=self._driver_last_roundtrip,
+            now=self._clock.monotonic(),
+            active_leases=self._active_leases,
+            free_slot_contexts=contexts,
+        )
 
     def _clear_driver_locked(self) -> None:
         """Drop and best-effort-stop the current driver, if any."""
