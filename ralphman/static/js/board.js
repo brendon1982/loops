@@ -395,7 +395,7 @@ function createBoardModule(deps) {
         event.stopPropagation();
         stopFeature(div.dataset.featureId);
       } },
-    }, h("span", { html: icon("stop-circle", { size: "sm" }) }));
+    }, h("span", { html: icon("stop", { size: "sm" }) }));
     header.appendChild(title);
     header.appendChild(stop);
     const div = h("div", {
@@ -810,9 +810,9 @@ function createBoardModule(deps) {
     // Ask agent: question-mark-circle before the (empty) icon-only label.
     [el.btnFeatureAskAgent, icon("question-mark-circle"), true],
     [el.btnGoalAskAgent, icon("question-mark-circle"), true],
-    // Stop: stop-circle before the label (dialog + system variants).
-    [el.btnFeatureStop, icon("stop-circle"), true],
-    [el.btnGoalStop, icon("stop-circle"), true],
+    // Stop: plain square stop before the label (dialog + system variants).
+    [el.btnFeatureStop, icon("stop"), true],
+    [el.btnGoalStop, icon("stop"), true],
     // Close: icon-only compact buttons (the partial owns the
     // aria-label, title and empty content).
     [el.btnFeatureClose, icon("x-mark"), true],
