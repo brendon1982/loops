@@ -469,16 +469,22 @@
 }
 
 /* The textarea's wrapper: the anchoring box for the absolutely
-   positioned attach button; the textarea fills the wrapper. */
+   positioned attach button. It is a flex container and the textarea
+   stretches to fill it, so the wrapper's height equals the textarea's
+   own height: a plain block wrapper would carry the textarea's
+   baseline-descent gap (~4px) below the border, which would sit the
+   bottom-aligned composer column below the input's bottom edge. */
 .chat-input-wrap {
   flex: 1;
   min-width: 0;
   position: relative;
+  display: flex;
 }
 
 .chat-input-wrap textarea {
   width: 100%;
   resize: none;
+  align-self: stretch;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
