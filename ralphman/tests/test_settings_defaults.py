@@ -52,21 +52,6 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertNotIn("Tree-sitter code tools", prompt)
         self.assertNotIn("2-3 searches", prompt)
 
-    def test_review_pipeline_defaults_carry_role_text_only(self):
-        # The default review step prompts keep their role text only;
-        # the tool-precedence nudge (generated from the review
-        # registry's read-only tool specs) carries the tool guidance.
-        pipeline = loop_settings.default_settings()["reviewPipeline"]
-        for step in pipeline:
-            prompt = step["systemPrompt"]
-            self.assertNotIn("Prefer the file tools over shell equivalents",
-                             prompt)
-            self.assertNotIn("Tree-sitter code tools", prompt)
-            self.assertNotIn("2-3 searches", prompt)
-        by_name = {step["name"]: step["systemPrompt"] for step in pipeline}
-        self.assertIn("architecture reviewer", by_name["architecture"])
-        self.assertIn("code reviewer", by_name["code"])
-
     def test_no_prompt_source_carries_the_old_tool_guidance(self):
         # The registry-driven tool-precedence nudge is the single
         # source of tool guidance: no prompt source may still carry
@@ -85,8 +70,6 @@ class DefaultSettingsTest(unittest.TestCase):
             "chatSystemPrompt": defaults["chatSystemPrompt"],
             "loopPrompt": defaults["loopPrompt"],
         }
-        for step in defaults["reviewPipeline"]:
-            sources["reviewPipeline:%s" % step["name"]] = step["systemPrompt"]
         settings_file = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "data", "settings.json")
@@ -96,10 +79,6 @@ class DefaultSettingsTest(unittest.TestCase):
             for key in ("chatSystemPrompt", "loopPrompt"):
                 if isinstance(live.get(key), str):
                     sources["settings.json:%s" % key] = live[key]
-            for step in live.get("reviewPipeline", []):
-                if isinstance(step.get("systemPrompt"), str):
-                    sources["settings.json:reviewPipeline:%s"
-                             % step.get("name")] = step["systemPrompt"]
         for name, text in sources.items():
             for marker in markers:
                 self.assertNotIn(
@@ -180,26 +159,13 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["searchMaxMatches"], 20)
         self.assertEqual(defaults["searchLineMaxChars"], 500)
 
-    def test_review_pipeline_defaults(self):
-        defaults = loop_settings.default_settings()
-        self.assertEqual(defaults["maxPipelineRounds"], 5)
-        pipeline = defaults["reviewPipeline"]
-        self.assertIsInstance(pipeline, list)
-        self.assertGreaterEqual(len(pipeline), 2)
-        names = [step["name"] for step in pipeline]
-        self.assertIn("architecture", names)
-        self.assertIn("code", names)
-        for step in pipeline:
-            self.assertTrue(step["systemPrompt"].strip())
-            self.assertEqual(step["progressSteps"], 5)
-
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()
         a["maxSteps"] = 1
         self.assertEqual(loop_settings.default_settings()["maxSteps"], 250)
-        a["reviewPipeline"].append({"name": "x"})
-        self.assertNotIn("x", [s["name"]
-                               for s in loop_settings.default_settings()["reviewPipeline"]])
+        a["searchSkipDirs"].append("build")
+        self.assertNotIn(
+            "build", loop_settings.default_settings()["searchSkipDirs"])
 
 
 if __name__ == "__main__":

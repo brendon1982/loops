@@ -32,10 +32,8 @@ import copy
 import os
 
 try:  # package-qualified import (tests, server)
-    from shared.constants import DEFAULT_PROGRESS_STEPS
     from .stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 except ImportError:  # running with ralphman/ itself on sys.path
-    from constants import DEFAULT_PROGRESS_STEPS
     from stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 
 #: Directory holding per-instance settings files (``ralphman/data``).
@@ -150,48 +148,6 @@ DEFAULTS = {
     # counterpart; see ChannelParityTest in ralphman/tests/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
-    # Review pipeline (server-side only: consumed by the review
-    # coordinator, never passed to the loop CLI — see ChannelParityTest
-    # in ralphman/tests/test_settings_parity.py). ``reviewPipeline`` is an
-    # ordered list of review steps; each step has a required ``name``
-    # and ``systemPrompt``, an optional ``model``, optional
-    # ``maxIterations``/``maxSteps`` caps, and an optional
-    # ``progressSteps`` reservation (steps at the end of each iteration
-    # reserved for updating the progress record instead of doing work;
-    # defaults to the loop's ``DEFAULT_PROGRESS_STEPS``). The reviewer
-    # record's prompt cap reuses the loop's ``progressPromptLimit``
-    # (no separate setting). ``maxPipelineRounds`` bounds how many
-    # times the whole pipeline may run per review.
-    "reviewPipeline": [
-        {
-            "name": "architecture",
-            "systemPrompt": (
-                "You are an architecture reviewer. Check the change "
-                "against the project's structure and boundaries: module "
-                "ownership, layering, and public interfaces. Report "
-                "concrete problems with file references; do not restate "
-                "what the change does."
-            ),
-            "model": "",
-            "maxIterations": 20,
-            "maxSteps": 50,
-            "progressSteps": DEFAULT_PROGRESS_STEPS,
-        },
-        {
-            "name": "code",
-            "systemPrompt": (
-                "You are a code reviewer. Check the change for bugs, "
-                "missing tests, and rule violations (never claim work "
-                "you did not run, keep changes inside the workspace). "
-                "Report concrete problems with file references."
-            ),
-            "model": "",
-            "maxIterations": 20,
-            "maxSteps": 50,
-            "progressSteps": DEFAULT_PROGRESS_STEPS,
-        },
-    ],
-    "maxPipelineRounds": 5,
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (
@@ -259,7 +215,7 @@ def default_settings() -> dict:
     """Return a deep copy of the built-in default settings.
 
     The copy is deep so callers can freely mutate nested structures
-    (e.g. ``reviewPipeline`` step dicts) without corrupting DEFAULTS.
+    without corrupting DEFAULTS.
     """
     return copy.deepcopy(DEFAULTS)
 

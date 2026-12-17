@@ -122,26 +122,21 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(beta.load(), loop_settings.default_settings())
         self.assertEqual(alpha.load()["maxSteps"], 3)
 
-    def test_review_pipeline_roundtrip(self):
+    def test_legacy_pipeline_keys_load_without_error(self):
+        # settings.json files written by older versions may still carry
+        # the removed review-pipeline keys; validation ignores unknown
+        # keys, so the load must succeed and the keys must not surface
+        # as live settings.
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"maxSteps": 9,
+                       "reviewPipeline": [{"name": "x",
+                                           "systemPrompt": "y"}],
+                       "maxPipelineRounds": 2}, fh)
         store = loop_settings.SettingsStore(path=self.path)
-        pipeline = [{"name": "code", "systemPrompt": "be terse",
-                     "model": "m1", "maxIterations": 3}]
-        saved = store.save({"reviewPipeline": pipeline,
-                            "maxPipelineRounds": 2})
-        self.assertEqual(saved["reviewPipeline"], pipeline)
-        self.assertEqual(saved["maxPipelineRounds"], 2)
-        self.assertEqual(store.load(), saved)
-
-    def test_save_rejects_bad_pipeline_and_leaves_file_untouched(self):
-        store = loop_settings.SettingsStore(path=self.path)
-        store.save({"maxPipelineRounds": 3})
-        with self.assertRaises(ValueError):
-            store.save({"reviewPipeline": [{"name": "x"}],
-                        "maxPipelineRounds": 9})
         loaded = store.load()
-        self.assertEqual(loaded["maxPipelineRounds"], 3)
-        self.assertEqual(loaded["reviewPipeline"],
-                         loop_settings.default_settings()["reviewPipeline"])
+        self.assertEqual(loaded["maxSteps"], 9)
+        self.assertNotIn("reviewPipeline", loaded)
+        self.assertEqual(loaded, loop_settings.validate_settings({"maxSteps": 9}))
 
     def test_save_creates_missing_directories(self):
         nested = os.path.join(self.tmp.name, "sub", "dir", "settings.json")
