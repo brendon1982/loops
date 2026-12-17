@@ -1,8 +1,9 @@
 "use strict";
 
 // Tests for the Events screen: the nav button, the
-// load-once + Refresh data flow, row rendering, the bounded lazy
-// windowing over a large row set, the live events-channel flow
+// load-once + Refresh data flow, row rendering (newest at the top),
+// the bounded lazy infinite-scroll windowing over a large row set
+// (older chunks append at the bottom), the live events-channel flow
 // (attach on show / per-key close on leave / queue_event and
 // dead_letter_event notifies refetch only the named list / Refresh
 // button fallback), and the explicit no-polling contract.
@@ -216,12 +217,13 @@ describe("Events screen", () => {
   it("queue rows show seq, channel, type and created", async () => {
     setup();
     await mod.refresh();
+    // Newest at the top: the last fixture row (seq 3) renders first.
     const text = queueRows()[0].textContent;
-    expect(text).toContain("#1");
+    expect(text).toContain("#3");
     expect(text).toContain("board");
     expect(text).toContain("card_created");
     // formatDate(1001) — the shared format.js helper.
-    expect(text).toContain(ctx.formatDate(1001));
+    expect(text).toContain(ctx.formatDate(1003));
   });
 
   it("clicking a queue row toggles the payload detail", async () => {
@@ -230,7 +232,7 @@ describe("Events screen", () => {
     const row = queueRows()[0];
     const detail = row.children[1];
     expect(detail.hidden).toBeTruthy();
-    expect(detail.textContent).toContain('"n": 1');
+    expect(detail.textContent).toContain('"n": 3');
     row.click();
     expect(detail.hidden).toBeFalsy();
     row.click();
@@ -265,57 +267,90 @@ describe("Events screen", () => {
     expect(cursors).toContain("chat-consumer @ 3");
   });
 
-  // -- bounded lazy windowing --------------------------------------------------
+  // -- bounded lazy windowing (newest at top, older appended at bottom) ---
 
-  it("renders only the newest window of a large queue", async () => {
+  it("renders only the newest window of a large queue, newest at top", async () => {
     setup([
       { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
       { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
     ]);
     await mod.refresh();
     // Only the newest EVENTS_WINDOW_SIZE (100) rows are in the DOM; the
-    // full set is retained in state for the prepend path.
+    // full set is retained in state for the append path.
     expect(queueRows()).toHaveLength(100);
     expect(mod.state.queue.allItems).toHaveLength(250);
-    expect(mod.state.queue.renderedFrom).toBe(150);
-    // Oldest-to-newest within the window: seq 151..250.
-    expect(queueRows()[0].textContent).toContain("#151");
-    expect(queueRows()[99].textContent).toContain("#250");
+    expect(mod.state.queue.renderedStart).toBe(0);
+    expect(mod.state.queue.renderedCount).toBe(100);
+    // Newest-first: seq 250..151 from the top of the list.
+    expect(queueRows()[0].textContent).toContain("#250");
+    expect(queueRows()[99].textContent).toContain("#151");
   });
 
-  it("prepends the previous chunk on scroll-up without moving the view", async () => {
+  it("scrolling near the bottom appends the older chunk below", async () => {
     setup([
       { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
       { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
     ]);
     await mod.refresh();
     const list = dom.getElementById("events-queue-list");
-    // Simulate a scrollable list: each row is 60px tall.
+    // Simulate a scrollable list: each row is 60px tall, viewport 100px.
     list._childHeight = 60;
     list.clientHeight = 100;
-    // The user scrolled up near the top of the loaded window (inside
-    // the 600px prepend margin).
-    list.scrollTop = 300;
-    const prevHeight = list.scrollHeight;
+    // The user scrolled down near the bottom of the loaded window
+    // (inside the 600px append margin).
+    const before = list.scrollHeight;
+    list.scrollTop = list.scrollHeight - 100 - 300;
     await scrollList(list);
-    // The previous 100-row chunk was prepended in order.
+    // The chunk append is one frame after the trigger; give it the tick.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The older 100-row chunk was appended after the last rendered row.
     expect(queueRows()).toHaveLength(200);
-    expect(queueRows()[0].textContent).toContain("#51");
-    expect(mod.state.queue.renderedFrom).toBe(50);
-    // The scroll position was restored by delta.
-    expect(list.scrollHeight).toBe(prevHeight + 100 * 60);
-    expect(list.scrollTop).toBe(300 + 100 * 60);
+    expect(queueRows()[0].textContent).toContain("#250");
+    expect(queueRows()[100].textContent).toContain("#150");
+    expect(queueRows()[199].textContent).toContain("#51");
+    expect(mod.state.queue.renderedCount).toBe(200);
+    // Appending grows the content below the viewport: scrollTop and
+    // the rows above it are untouched.
+    expect(list.scrollHeight).toBe(before + 100 * 60);
+    expect(list.scrollTop).toBe(before - 100 - 300);
   });
 
-  it("dead-letter rows are windowed too", async () => {
+  it("the append trigger disarms once the history is exhausted", async () => {
+    setup([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(150) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    await mod.refresh();
+    const list = dom.getElementById("events-queue-list");
+    list._childHeight = 60;
+    list.clientHeight = 100;
+    // Append the final older chunk (50 rows: seq 100..1, oldest last).
+    list.scrollTop = list.scrollHeight - 100 - 300;
+    await scrollList(list);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queueRows()).toHaveLength(150);
+    expect(queueRows()[149].textContent).toContain("#1");
+    // History exhausted: the listener was detached, so a further scroll
+    // at the bottom triggers nothing.
+    const before = list.scrollHeight;
+    list.scrollTop = list.scrollHeight - 100 - 300;
+    await scrollList(list);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queueRows()).toHaveLength(150);
+    expect(list.scrollHeight).toBe(before);
+  });
+
+  it("dead-letter rows are windowed newest-at-top too", async () => {
     setup([
       { method: "GET", url: "/api/events/queue", body: queueFixture(0) },
       { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(150) },
     ]);
     await mod.refresh();
     expect(deadLetterRows()).toHaveLength(100);
-    expect(mod.state.deadLetter.renderedFrom).toBe(50);
-    expect(deadLetterRows()[0].textContent).toContain("#51");
+    expect(mod.state.deadLetter.renderedStart).toBe(0);
+    expect(mod.state.deadLetter.renderedCount).toBe(100);
+    expect(deadLetterRows()[0].textContent).toContain("#150");
+    expect(deadLetterRows()[99].textContent).toContain("#51");
   });
 
   it("a refresh re-windows the lists from scratch", async () => {
@@ -326,19 +361,22 @@ describe("Events screen", () => {
     await mod.refresh();
     const list = dom.getElementById("events-queue-list");
     list._childHeight = 60;
-    list.scrollTop = 100;
+    list.clientHeight = 100;
+    list.scrollTop = list.scrollHeight - 100 - 300;
     await scrollList(list);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queueRows()).toHaveLength(200);
-    // Refresh: the window resets to the newest 100 rows.
+    // Refresh: the window resets to the newest 100 rows, newest first.
     await mod.refresh();
     expect(queueRows()).toHaveLength(100);
-    expect(mod.state.queue.renderedFrom).toBe(150);
-    expect(queueRows()[0].textContent).toContain("#151");
+    expect(mod.state.queue.renderedStart).toBe(0);
+    expect(mod.state.queue.renderedCount).toBe(100);
+    expect(queueRows()[0].textContent).toContain("#250");
   });
 
-  // -- tail-follow -----------------------------------------------------------
+  // -- no tail-follow ---------------------------------------------------------
 
-  it("a full render pins both lists to the newest end", async () => {
+  it("a full render leaves the scroll position alone (no pinning)", async () => {
     setup([
       { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
       { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
@@ -347,25 +385,28 @@ describe("Events screen", () => {
       dom.getElementById(id)._childHeight = 60;
     }
     await mod.refresh();
-    // The windowed render appends its rows then pins: scrollTop lands
-    // at scrollHeight (the newest end), not at the top of the window.
+    // Newest events render at the TOP of the window, so there is no
+    // tail-follow pin: scrollTop stays wherever it was.
     const queue = dom.getElementById("events-queue-list");
     expect(queue.scrollHeight).toBe(100 * 60);
-    expect(queue.scrollTop).toBe(queue.scrollHeight);
+    expect(queue.scrollTop).toBe(0);
   });
 
-  it("prepend chunks still preserve the scroll position (no re-pin)", async () => {
+  it("appending an older chunk preserves the scroll position", async () => {
     setup([
       { method: "GET", url: "/api/events/queue", body: queueFixture(250) },
       { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
     ]);
     await mod.refresh();
     const list = dom.getElementById("events-queue-list");
-    list.scrollTop = 300; // the user scrolls up to read history
+    list._childHeight = 60;
+    list.clientHeight = 100;
+    list.scrollTop = list.scrollHeight - 100 - 300;
     await scrollList(list);
-    // The prepend restored the position by delta, not pinned to bottom.
-    expect(list.scrollTop).toBe(300 + 100 * 60);
-    expect(list.scrollTop).not.toBe(list.scrollHeight);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The append grew the content below the viewport; the position is
+    // untouched (no re-pin, no delta restore).
+    expect(list.scrollTop).toBe(100 * 60 - 100 - 300);
   });
 
   // -- client-side filters ---------------------------------------------------
@@ -563,7 +604,8 @@ describe("Events screen", () => {
     expect(fetchCalls.calls.filter((c) => c.url === "/api/events/dead-letter"))
       .toHaveLength(1);
     expect(queueRows()).toHaveLength(4);
-    expect(queueRows()[3].textContent).toContain("#4");
+    // Newest at the top: the freshly notified event renders first.
+    expect(queueRows()[0].textContent).toContain("#4");
   });
 
   it("a dead_letter_event notify refetches only the dead-letter list", async () => {
@@ -587,7 +629,8 @@ describe("Events screen", () => {
     expect(fetchCalls.calls.filter((c) => c.url === "/api/events/queue"))
       .toHaveLength(1);
     expect(deadLetterRows()).toHaveLength(2);
-    expect(deadLetterRows()[1].textContent).toContain("#2");
+    // Newest at the top: the freshly parked dead letter renders first.
+    expect(deadLetterRows()[0].textContent).toContain("#2");
   });
 
   it("the queue filter never refetches while the stream is attached", async () => {

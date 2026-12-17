@@ -24,19 +24,21 @@
 // whole row record, applied to the in-memory row set — filtering
 // never refetches. The count beside each box shows "N of M events".
 //
-// Both lists use the shared lazy windowing (window-list.js, extracted
-// from the chat's chat-window.js): the full row set stays in
-// memory, only the newest EVENTS_WINDOW_SIZE rows render initially, and
-// older chunks are prepended on scroll-up.
+// Both lists are classic infinite-scroll lists using the shared lazy
+// windowing (window-list.js, "append" mode — the same helper the runs
+// list uses): the full row set stays in memory newest-first, only the
+// newest EVENTS_WINDOW_SIZE rows render initially at the TOP, and
+// scrolling down near the bottom of the loaded window appends the next
+// older chunk.
 
-// How many rows the initial render (and each prepend chunk) covers per
-// list. Mirrors CHAT_WINDOW_SIZE (chat-window.js).
+// How many rows the initial render (and each appended chunk) covers per
+// list. Mirrors RUNS_WINDOW_SIZE (runs.js).
 const EVENTS_WINDOW_SIZE = 100;
 
-// How close to the top of the loaded window (px) the scroll position
-// must get before the previous chunk is prepended. Mirrors
-// CHAT_PREPEND_MARGIN_PX (chat-window.js).
-const EVENTS_PREPEND_MARGIN_PX = 600;
+// How close to the BOTTOM of the loaded window (px) the scroll position
+// must get before the next older chunk is appended. Mirrors
+// RUNS_APPEND_MARGIN_PX (runs.js).
+const EVENTS_APPEND_MARGIN_PX = 600;
 
 function createEventsViewModule(deps) {
   const { api, stream } = deps;
@@ -54,13 +56,14 @@ function createEventsViewModule(deps) {
     deadLetterFilterCount: byId("events-dead-letter-filter-count"),
   };
 
-  // One state object per list: window-list.js reads state.allItems /
-  // state.renderedFrom from it. The raw (unfiltered) row set lives in
+  // One state object per list: window-list.js (append mode) reads
+  // state.allItems / state.renderedStart / state.renderedCount from it
+  // (allItems is newest-first). The raw (unfiltered) row set lives in
   // state.<name>.raw so filtering re-renders from memory without a
   // refetch.
   const state = {
-    queue: { allItems: [], renderedFrom: 0, raw: [] },
-    deadLetter: { allItems: [], renderedFrom: 0, raw: [] },
+    queue: { allItems: [], renderedStart: 0, renderedCount: 0, raw: [] },
+    deadLetter: { allItems: [], renderedStart: 0, renderedCount: 0, raw: [] },
     queueFilter: "",
     deadLetterFilter: "",
     loaded: false,
@@ -71,16 +74,18 @@ function createEventsViewModule(deps) {
     state: state.queue,
     buildItem: buildQueueRow,
     windowSize: EVENTS_WINDOW_SIZE,
-    prependMarginPx: EVENTS_PREPEND_MARGIN_PX,
+    appendMarginPx: EVENTS_APPEND_MARGIN_PX,
     itemsKey: "allItems",
+    mode: "append",
   });
   const deadLetterWindow = createWindowListModule({
     container: el.deadLetterList,
     state: state.deadLetter,
     buildItem: buildDeadLetterRow,
     windowSize: EVENTS_WINDOW_SIZE,
-    prependMarginPx: EVENTS_PREPEND_MARGIN_PX,
+    appendMarginPx: EVENTS_APPEND_MARGIN_PX,
     itemsKey: "allItems",
+    mode: "append",
   });
 
   // Fetch one list's endpoint and render it. listName is "queue" or
@@ -189,8 +194,8 @@ function createEventsViewModule(deps) {
   }
 
   // One shared windowed render for both lists: window rows from the
-  // newest chunk of the (already filtered) set. listName picks the
-  // state slot, row builder, window and empty message per list.
+  // newest-first (already filtered) set. listName picks the state slot,
+  // row builder, window and empty message per list.
   const LIST_TARGETS = {
     queue: {
       state: "queue",
@@ -220,8 +225,12 @@ function createEventsViewModule(deps) {
     const needle = target.filter();
     updateFilterCount(target.count(), needle, total, rows.length);
 
-    listState.allItems = rows;
-    listState.renderedFrom = Math.max(0, rows.length - EVENTS_WINDOW_SIZE);
+    // The API serves rows oldest-first; the list displays newest at the
+    // top, so the in-memory set is reversed (allItems[0] = newest) and
+    // the rendered window is rows [0, EVENTS_WINDOW_SIZE).
+    listState.allItems = rows.slice().reverse();
+    listState.renderedStart = 0;
+    listState.renderedCount = Math.min(rows.length, EVENTS_WINDOW_SIZE);
     clear(listEl);
     if (rows.length === 0) {
       windowMod.detach();
@@ -234,17 +243,14 @@ function createEventsViewModule(deps) {
     // Plain appendChild per row (no fragment): the fake DOM in the test
     // harness only moves fragment children on insertBefore, and the
     // initial window render appends.
-    for (let i = listState.renderedFrom; i < rows.length; i++) {
-      listEl.appendChild(target.build(rows[i]));
+    for (let i = 0; i < listState.renderedCount; i++) {
+      listEl.appendChild(target.build(listState.allItems[i]));
     }
     windowMod.attach();
-    // Tail-follow (the chat's landing behaviour): a full windowed
-    // render — initial load, Refresh or a filter change — pins the
-    // view to the newest end, so the screen opens on the latest
-    // event instead of the top of the window. Prepend chunks never
-    // reach here (the shared window-list preserves scroll position),
-    // so scrolling up to read history is never disturbed.
-    scrollBottom(listEl);
+    // No tail-follow: newest events render at the top, so a live event
+    // arriving while the user reads history simply lands at the top of
+    // the window and the scroll position is left alone. Chunk appends
+    // grow the content below the viewport, so they never move it either.
   }
 
   // One queue row: a compact summary line (seq, channel, type, created)
