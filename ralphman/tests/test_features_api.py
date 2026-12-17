@@ -7,7 +7,8 @@ an ephemeral port with ``paths.configure()`` pointed at a temp dir.
 Covers: GET/POST /api/board/features, GET/PUT/DELETE
 /api/board/features/<id>, .../move (including the in-flight policy),
 .../stop (scheduler cancel scoped to the feature's wip card),
-.../history, and the optional ``feature_id`` on card creation.
+.../history. (Card-creation tests with an explicit ``feature_id``
+live with the card endpoints in ``test_board_api_cards.py``.)
 
 Run with:  python -m unittest ralphman.tests.test_features_api -v
 """
@@ -206,6 +207,19 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(body["history"][0]["reason"], "create")
         self.assertIsNone(body["history"][0]["from_column"])
         self.assertEqual(body["history"][0]["to_column"], "draft")
+
+    def test_create_feature_publishes_exactly_one_durable_event(self):
+        # The store is the single publisher: the HTTP create path must
+        # emit exactly one feature_created row (no duplicate publish).
+        feature = self._create_feature("Only once")
+        rows = [row for row in events_log.read_events(
+            "create-event-test", channel="board")
+            if row["type"] == "feature_created"]
+        self.assertEqual(len(rows), 1)
+        payload = rows[0]["payload"]
+        self.assertEqual(payload["type"], "feature_created")
+        self.assertEqual(payload["feature"]["id"], feature["id"])
+        self.assertNotIn("chatId", payload)
 
     def test_create_feature_empty_title_is_400(self):
         status, body = _request(self.base + "/api/board/features", "POST",
@@ -468,23 +482,6 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
             self.base + "/api/board/features/%s/history" % UNKNOWN_ID)
         self.assertEqual(status, 200)
         self.assertEqual(body["history"], [])
-
-    # -- feature_id on card creation ------------------------------------------
-
-    def test_create_card_with_feature_id(self):
-        feature = self._create_feature()
-        card = self._create_card("Goal", feature_id=feature["id"])
-        self.assertEqual(card["feature_id"], feature["id"])
-
-    def test_create_card_unknown_feature_id_is_404(self):
-        status, body = _request(self.base + "/api/board/cards", "POST",
-                                {"title": "C", "feature_id": UNKNOWN_ID})
-        self.assertEqual(status, 404)
-
-    def test_create_card_non_string_feature_id_is_400(self):
-        status, _ = _request(self.base + "/api/board/cards", "POST",
-                             {"title": "C", "feature_id": 42})
-        self.assertEqual(status, 400)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # delivery replay re-delivers it once the flag is cleared.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         call_id = self.park_watch_call(chat_id, sub_id, "goal",
                                        card["id"], "done")
@@ -98,6 +99,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # the queue (no resume turn). The subscription stays ``fired``.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
 
@@ -127,6 +129,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # on a later sweep once the flag is cleared.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
         self.store.move_card(card["id"], "done", reason="scheduler")
@@ -158,6 +161,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # scan finds the result answering it.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         # No call_id on the subscription: the legacy shape.
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         call_id = self.park_watch_call(chat_id, sub_id, "goal",
@@ -184,6 +188,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # call_id scan and does not re-deliver.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         call_id = "watch_%08x" % 1
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done",
                                 call_id=call_id)
@@ -213,6 +218,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # pending forever and fire into a deleted chat.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.chat_store.delete_chat(chat_id)
 
@@ -257,6 +263,7 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # only a confirmed ChatNotFoundError counts as gone.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
 
         original = self.dispatcher.chat_store.get_chat

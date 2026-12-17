@@ -102,6 +102,7 @@ from ._common import (  # noqa: F401  (re-exported public names)
     CardNotFoundError,
     FeatureNotFoundError,
     goal_db_path,
+    publish_created,
 )
 from .cards import CardsMixin
 from .comments import CommentsMixin
@@ -124,6 +125,7 @@ __all__ = [
     "LINK_KINDS",
     "REASONS",
     "goal_db_path",
+    "publish_created",
 ]
 
 

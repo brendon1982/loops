@@ -7,6 +7,7 @@ module depends on the rest of the package.
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 
@@ -106,6 +107,41 @@ def goal_db_path(card_id: str, directory: str = None) -> str:
     """
     directory = directory or os.path.join(DATA_DIR, "goals")
     return os.path.join(directory, "goal-%s.db" % card_id)
+
+
+_logger = logging.getLogger("ralphman.board")
+
+
+def publish_created(event_type: str, payload: dict, chat_id: str = None) -> None:
+    """Publish a durable board-channel creation event (store-side).
+
+    The board store is the single publisher of ``card_created`` /
+    ``feature_created`` events: the row is committed before the publish,
+    and ``events_log.publish`` writes the durable row and fans the event
+    out on the process-wide in-memory bus in one step (no second
+    fan-out). ``chatId`` is added to the payload when ``chat_id`` is
+    given; the ``type`` stamp is added otherwise (the shape the watch
+    dispatcher matches on).
+
+    The events module is imported defensively: the board package must
+    stay importable and functional even if it is broken — a failed
+    publish degrades to a debug log record, never an exception.
+    """
+    stamped = dict(payload or {})
+    stamped.setdefault("type", event_type)
+    if chat_id is not None:
+        stamped["chatId"] = chat_id
+    try:
+        try:
+            import events_log
+        except ImportError:
+            from ralphman import events_log
+        events_log.publish("board", event_type, stamped)
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        # Creation still succeeded; the durable publish failed, so log
+        # at debug (findable, not noisy) instead of swallowing silently.
+        _logger.debug("board store: %s publish failed", event_type,
+                      exc_info=True)
 
 
 class CardNotFoundError(Exception):

@@ -67,6 +67,7 @@ class WatchDispatcherTimestampsTest(WatchDispatcherFixtureMixin, unittest.TestCa
         fixed_moved = 1700000300.0
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
         # Deterministic stored timestamps: the registration time and
@@ -116,6 +117,7 @@ class WatchDispatcherTimestampsTest(WatchDispatcherFixtureMixin, unittest.TestCa
         # record and the history ``at=`` times.
         chat_id = self.make_chat()
         feature = self.make_feature()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "feature", feature["id"],
                                 "complete")
         self.park_watch_call(chat_id, sub_id, "feature", feature["id"],

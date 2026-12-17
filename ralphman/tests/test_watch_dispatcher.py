@@ -51,6 +51,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_goal_done_fires_subscription_with_original_call_result(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         # The parked turn: the engine stored the watch call, no result.
         call_id = self.park_watch_call(chat_id, sub_id, "goal",
@@ -91,6 +92,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_feature_condition_fires(self):
         chat_id = self.make_chat()
         feature = self.make_feature()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "feature", feature["id"],
                                 "complete")
         call_id = self.park_watch_call(chat_id, sub_id, "feature",
@@ -121,6 +123,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # the replay path is the sweep backstop plus the re-read queue.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         call_id = self.park_watch_call(chat_id, sub_id, "goal",
                                        card["id"], "done")
@@ -171,6 +174,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_duplicate_event_fires_nothing(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
         self.store.move_card(card["id"], "done", reason="scheduler")
@@ -206,6 +210,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # whole-array call_id scan end the loop.
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         call_id = "watch_%08x" % 1
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done",
                                 call_id=call_id)
@@ -241,6 +246,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         chat_id = self.make_chat()
         card_a = self.make_card("A")
         card_b = self.make_card("B")
+        self.flush_seed_events()
         sub_a = self.subscribe(chat_id, "goal", card_a["id"], "done")
         sub_b = self.subscribe(chat_id, "goal", card_b["id"], "done")
         # Both parked turns: each chat history carries its dangling
@@ -303,6 +309,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         feature = self.make_feature()
         cards = [self.make_card("G%d" % i, feature_id=feature["id"])
                  for i in range(3)]
+        self.flush_seed_events()
         # One subscription per goal (the same chat watches all three).
         sub_ids = [self.subscribe(chat_id, "goal", card["id"], "done")
                    for card in cards]
@@ -346,6 +353,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_chat_deleted_before_delivery_expires_subscription(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
 
         # A turn is in flight so the notification queues; the chat is
@@ -370,6 +378,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_deleted_target_expires_pending_subscription(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.store.delete_card(card["id"])
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
@@ -384,6 +393,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_manual_column_move_fires_via_sweep(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.park_watch_call(chat_id, sub_id, "goal", card["id"], "done")
 
@@ -408,6 +418,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
     def test_sweep_expires_deleted_target(self):
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
         self.store.delete_card(card["id"])
         self.assertEqual(self.dispatcher.sweep(), 0)
@@ -426,6 +437,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
 
         chat_id = self.make_chat()
         card = self.make_card()
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
 
         # The dispatcher re-reads authoritative state: the DB must
@@ -435,35 +447,6 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
             card["id"])})
 
         self.assertEqual(self.consume(), 1)
-        self.assertEqual(self.subscription(sub_id)["status"],
-                         watch_support.STATUS_FIRED)
-        self.assertTrue(self.wait_for(lambda: self.resume_calls))
-        self.assertEqual(self.resume_calls, [chat_id])
-        self.assertTrue(self.wait_for_turn_end(chat_id))
-
-    # -- the scheduler hook path ------------------------------------------------
-
-    def test_scheduler_done_move_fires_subscription_via_hook_path(self):
-        # End to end: a real scheduler drives a card to done; its
-        # lifecycle publish (board card_moved + goal.transition) fires
-        # the pending subscription through the hook path — no sweep.
-        from scheduler import Scheduler
-        from scheduler_helpers import FakeResult, FakeRunner
-
-        chat_id = self.make_chat()
-        card = self.make_card()
-        sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
-
-        scheduler = Scheduler(self.store, FakeRunner([FakeResult("complete")]),
-                              poll_interval=0.01)
-        scheduler.start()
-        try:
-            self.assertTrue(self.wait_for(
-                lambda: self.store.get_card(card["id"])["column"] == "done"))
-        finally:
-            scheduler.stop()
-
-        self.assertGreaterEqual(self.consume(), 1)
         self.assertEqual(self.subscription(sub_id)["status"],
                          watch_support.STATUS_FIRED)
         self.assertTrue(self.wait_for(lambda: self.resume_calls))

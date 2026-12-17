@@ -62,6 +62,20 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertIsNone(body["history"][0]["from_column"])
         self.assertEqual(body["history"][0]["to_column"], "backlog")
 
+    def test_create_card_publishes_exactly_one_durable_event(self):
+        # The store is the single publisher: the HTTP create path must
+        # emit exactly one card_created row (no duplicate publish).
+        import events_log
+        card = self._create_card("Only once")
+        rows = [row for row in events_log.read_events(
+            "create-event-test", channel="board")
+            if row["type"] == "card_created"]
+        self.assertEqual(len(rows), 1)
+        payload = rows[0]["payload"]
+        self.assertEqual(payload["type"], "card_created")
+        self.assertEqual(payload["card"]["id"], card["id"])
+        self.assertNotIn("chatId", payload)
+
     def test_create_card_empty_title_is_400(self):
         status, body = _request(self.base + "/api/board/cards", "POST",
                                 {"title": "   "})
@@ -92,6 +106,16 @@ class BoardApiCardsTest(BoardApiTestCase):
                                 {"title": "Orphan", "feature_id": UNKNOWN_ID})
         self.assertEqual(status, 404)
         self.assertIn("feature", body["error"].lower())
+
+    def test_create_card_with_feature_id(self):
+        feature = self._create_feature()
+        card = self._create_card("Goal", feature_id=feature["id"])
+        self.assertEqual(card["feature_id"], feature["id"])
+
+    def test_create_card_non_string_feature_id_is_400(self):
+        status, _ = _request(self.base + "/api/board/cards", "POST",
+                             {"title": "C", "feature_id": 42})
+        self.assertEqual(status, 400)
 
     # -- GET /api/board/cards/<id> -----------------------------------------
 

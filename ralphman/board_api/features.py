@@ -3,9 +3,10 @@
 Extracted from the original ``board_api.py`` monolith:
 feature CRUD + move + stop + history, plus the board-wide history
 paging endpoint. Features mirror the card endpoints, with SSE
-publishes on the shared ``board`` channel (``feature_created``,
-``feature_updated``, ``feature_moved``, ``feature_deleted``,
-``feature_stop_requested``) so the board view re-renders live.
+publishes on the shared ``board`` channel (``feature_updated``,
+``feature_moved``, ``feature_deleted``, ``feature_stop_requested``;
+``feature_created`` is published by the store itself) so the board view
+re-renders live.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ def list_features() -> list[dict]:
 
 def create_feature(title: str, description: str = "",
                    status: str = None) -> dict:
-    """Create a feature (default status ``draft``) and publish the event."""
+    """Create a feature (default status ``draft``)."""
     title = (title or "").strip()
     if not title:
         raise ValueError("Feature title must not be empty.")
@@ -52,7 +53,9 @@ def create_feature(title: str, description: str = "",
         kwargs["status"] = status
     feature = store.create_feature(title, description=description or "",
                                    **kwargs)
-    _publish_board("feature_created", {"feature": feature})
+    # The feature_created event is published by the store itself
+    # (BoardStore.create_feature) — the HTTP layer must not publish it
+    # again or every create would emit two events.
     return feature
 
 

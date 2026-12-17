@@ -147,14 +147,16 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(status, 201, body)
         return body
 
-    def _create_card(self, title="Card", description="", goal=""):
+    def _create_card(self, title="Card", description="", goal="",
+                     feature_id=None):
         # Cards must be scoped to a feature; create a fresh one each
-        # time so the card is always eligible for the board APIs.
-        feature = self._create_feature("Feature %s" % title)
+        # time so the card is always eligible for the board APIs, unless
+        # the caller supplies an explicit feature_id.
+        if feature_id is None:
+            feature_id = self._create_feature("Feature %s" % title)["id"]
         status, body = _request(self.base + "/api/board/cards", "POST",
                                 {"title": title, "description": description,
-                                 "goal": goal,
-                                 "feature_id": feature["id"]})
+                                 "goal": goal, "feature_id": feature_id})
         self.assertEqual(status, 201, body)
         return body
 

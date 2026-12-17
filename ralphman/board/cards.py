@@ -13,6 +13,7 @@ from ._common import (
     _CARD_FIELDS,
     CardNotFoundError,
     goal_db_path,
+    publish_created,
 )
 
 
@@ -122,7 +123,8 @@ class CardsMixin:
     def create_card(self, title: str, description: str = "",
                     column: str = "backlog", position: float = None,
                     workspace: str = None, instance: str = None,
-                    feature_id: str = None) -> dict:
+                    feature_id: str = None, *,
+                    chat_id: str = None) -> dict:
         """Create a new card, its per-goal database, and a history row.
 
         When ``position`` is None the card is appended to the end of the
@@ -134,6 +136,11 @@ class CardsMixin:
         and must name an existing feature. A missing or blank
         ``feature_id`` raises ``ValueError``; an unknown id raises
         ``FeatureNotFoundError``.
+
+        After the card row is committed, the durable ``card_created``
+        event is published on the board channel (the store is the
+        single publisher of card-creation events); ``chatId`` is added
+        to the payload when ``chat_id`` is given.
         """
         column = self._validate_column(column)
         title = (title or "").strip()
@@ -166,7 +173,9 @@ class CardsMixin:
         # Create and migrate the per-goal database eagerly so the file
         # exists right after card creation, as the goal_db path promises.
         self._migrate_goal_db(goal_db)
-        return self.get_card(card_id)
+        card = self.get_card(card_id)
+        publish_created("card_created", {"card": card}, chat_id=chat_id)
+        return card
 
     def get_card(self, card_id: str) -> dict:
         """Return the catalogue record for a card or raise CardNotFoundError."""

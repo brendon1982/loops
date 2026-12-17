@@ -13,6 +13,7 @@ from ._common import (
     _FEATURE_FIELDS,
     _HISTORY_FIELDS,
     FeatureNotFoundError,
+    publish_created,
 )
 
 
@@ -20,13 +21,19 @@ class FeaturesMixin:
     """Feature CRUD, card scoping, and rollup."""
 
     def create_feature(self, title: str, description: str = "",
-                       status: str = "draft", position: float = None) -> dict:
+                       status: str = "draft", position: float = None, *,
+                       chat_id: str = None) -> dict:
         """Create a new feature and a history row (reason ``create``).
 
         The id is generated like card ids (``uuid4().hex``); when
         ``position`` is None the feature is appended after the last
         feature (same midpoint scheme as cards). ``status`` must be one
         of :data:`FEATURE_STATUSES`.
+
+        After the feature row is committed, the durable
+        ``feature_created`` event is published on the board channel (the
+        store is the single publisher of feature-creation events);
+        ``chatId`` is added to the payload when ``chat_id`` is given.
         """
         status = self._validate_feature_status(status)
         title = (title or "").strip()
@@ -50,7 +57,10 @@ class FeaturesMixin:
                                          "create", when=now)
             self._index_feature(conn, {"id": feature_id, "title": title,
                                        "description": description or ""})
-        return self.get_feature(feature_id)
+        feature = self.get_feature(feature_id)
+        publish_created("feature_created", {"feature": feature},
+                        chat_id=chat_id)
+        return feature
 
     def get_feature(self, feature_id: str) -> dict:
         """Return the feature record or raise FeatureNotFoundError."""

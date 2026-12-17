@@ -74,6 +74,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # summary does not exist on the delivered path.
         chat_id = self.make_chat()
         feature = self.make_feature(title="Alpha", status="running")
+        self.flush_seed_events()
         self.park_subscription(chat_id, feature["id"])
         self.store.update_feature(feature["id"], status="complete",
                                   needs_attention=1)
@@ -102,6 +103,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # so the notification names the failed-goal trigger.
         chat_id = self.make_chat()
         feature = self.make_feature(title="Alpha", status="running")
+        self.flush_seed_events()
         self.park_subscription(chat_id, feature["id"])
         self.store.update_feature(feature["id"], needs_attention=1)
         # 'attention' condition: the flag satisfies it (status stays
@@ -127,6 +129,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # trigger line — only the flag-triggered running case does.
         chat_id = self.make_chat()
         feature = self.make_feature(title="Alpha", status="running")
+        self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "feature", feature["id"],
                                 "attention")
         self.park_watch_call(chat_id, sub_id, "feature", feature["id"],
@@ -145,6 +148,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # Scenario 2: only the last HISTORY_ROWS history rows render.
         chat_id = self.make_chat()
         feature = self.make_feature(title="Alpha", status="running")
+        self.flush_seed_events()
         self.park_subscription(chat_id, feature["id"])
         for _ in range(8):
             self.store.update_feature(feature["id"], status="running")
@@ -168,6 +172,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # The creation history row is removed so the record truly has
         # no history (the delivered path renders no placeholder).
         feature = self.make_feature(status="complete")
+        self.flush_seed_events()
         with self.store._board() as conn:  # noqa: SLF001
             conn.execute("DELETE FROM card_history WHERE card_id = ?",
                          (feature["id"],))
@@ -184,6 +189,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # the result still carries the record and is never an error.
         chat_id = self.make_chat()
         feature = self.make_feature(title="Alpha", status="running")
+        self.flush_seed_events()
         self.park_subscription(chat_id, feature["id"])
         self.store.update_feature(feature["id"], status="complete")
         with mock.patch.object(
@@ -206,6 +212,7 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # delivered for it, and no error escapes.
         chat_id = self.make_chat()
         feature = self.make_feature()
+        self.flush_seed_events()
         sub_id = self.park_subscription(chat_id, feature["id"])
         self.store.delete_feature(feature["id"])
         # The pending subscription expires on the next evaluation

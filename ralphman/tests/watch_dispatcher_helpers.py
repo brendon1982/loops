@@ -158,6 +158,18 @@ class WatchDispatcherFixtureMixin(BoardTemplateMixin):
         """Run one consumer pass synchronously (the hook path)."""
         return self.dispatcher.consume_once()
 
+    def flush_seed_events(self) -> None:
+        """Ack the seed rows a test's ``make_card``/``make_feature`` left.
+
+        The store publishes a ``card_created`` / ``feature_created``
+        row for every create, so seeding a card in a test leaves a
+        pending row behind. Tests that count consumed rows per pass
+        call this right after seeding so the counted pass only sees
+        the events the test itself produces. Synchronous, before any
+        test action — it cannot race the dispatcher's thread.
+        """
+        self.dispatcher.consume_once()
+
     def start_blocking_turn(self, chat_id, gate: threading.Event):
         """Start a turn for ``chat_id`` that blocks until ``gate`` is set."""
         def run(turn):

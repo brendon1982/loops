@@ -88,6 +88,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         goal_sub = self.subscribe(chat_id, "goal", card["id"], "failed")
         feature_sub = self.subscribe(chat_id, "feature", feature["id"],
                                      "attention")
@@ -122,6 +123,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         feature_sub = self.subscribe(chat_id, "feature", feature["id"],
                                      "attention")
         self.park_watch_call(chat_id, feature_sub, "feature",
@@ -144,6 +146,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         goal_sub = self.subscribe(chat_id, "goal", card["id"], "done",
                                   call_id="watch_done_goal")
         # 'complete' must NOT fire on a running feature: if the done
@@ -187,6 +190,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         card_id = card["id"]
         self.store.delete_card(card_id)
         # An event referencing the vanished card (payload carries the
@@ -206,6 +210,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         with self.store._board() as conn:  # noqa: SLF001
             conn.execute("UPDATE cards SET feature_id = NULL WHERE id = ?",
                          (card["id"],))
@@ -223,6 +228,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         chat_id = self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
+        self.flush_seed_events()
         feature_sub = self.subscribe(chat_id, "feature", feature["id"],
                                      "attention")
         self.park_watch_call(chat_id, feature_sub, "feature",

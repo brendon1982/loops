@@ -164,7 +164,9 @@ def create_board_card(title: str, description: str = "",
                              feature_id=feature_id)
     _write_goal_text(card["goal_db"], title, goal_text or "",
                      card_id=card["id"])
-    _publish_board("card_created", {"card": card})
+    # The card_created event is published by the store itself
+    # (BoardStore.create_card) — the HTTP layer must not publish it
+    # again or every create would emit two events.
     return card
 
 
