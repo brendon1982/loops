@@ -245,7 +245,7 @@ function createFeatureDialogModule(deps) {
   // Edit/Cancel state is carried by the tooltip and accessible name:
   // the label flips while the form is open, mirroring the goal
   // dialog's toggle, so the toggle is self-explanatory from the
-  // footer cluster.
+  // header cluster.
   function renderEditButton() {
     const editing = state.editingFeature;
     const label = editing ? "Cancel editing this feature" : "Edit this feature";
@@ -255,11 +255,11 @@ function createFeatureDialogModule(deps) {
 
   function renderEditForm(feature) {
     setHidden(el.featureEditForm, !state.editingFeature);
-    // The form is a floating popover: seat it above the footer cluster
+    // The form is a floating popover: seat it below the header cluster
     // while it is open (the helper falls back to the CSS anchor when
     // no layout engine is available).
     if (state.editingFeature) {
-      anchorEditFormToFooter(el.featureDialog, el.btnFeatureEdit,
+      anchorEditFormToHeader(el.featureDialog, el.btnFeatureEdit,
         el.featureEditForm);
     }
     renderEditButton();

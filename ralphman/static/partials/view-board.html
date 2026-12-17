@@ -44,25 +44,13 @@
         <div id="feature-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="feature-dialog-title">
-            <div class="panel-header">
-              <h2 id="feature-dialog-title">Feature</h2>
-            </div>
-            <div id="feature-edit-form" class="board-edit-form" hidden>
-              <input id="feature-edit-title" type="text" placeholder="Title">
-              <textarea id="feature-edit-description" rows="4" placeholder="Description"></textarea>
-              <button id="btn-feature-save">Save</button>
-            </div>
-            <div class="board-tabs">
-              <button id="feature-tab-goals" class="board-tab active">Goals</button>
-              <button id="feature-tab-history" class="board-tab">History</button>
-            </div>
-            <div id="feature-description" class="board-feature-description" hidden></div>
-            <div id="feature-goals" class="board-dialog-section"></div>
-            <div id="feature-history" class="board-dialog-section" hidden></div>
-            <!-- Footer: the action cluster sits at the dialog's
-                 bottom-right corner; the popovers (.board-action-menu,
-                 the edit form) float upward from it. -->
-            <div class="board-dialog-footer">
+            <div class="panel-header board-dialog-header">
+              <h2 id="feature-dialog-title" class="board-dialog-title">Feature</h2>
+              <!-- Header: the action cluster is pinned to the row's
+                   right edge (the title loses space first; see
+                   .board-dialog-header), so it can never wrap below
+                   a long title. The popovers (.board-action-menu,
+                   the edit form) float downward from it. -->
               <div class="btn-cluster board-dialog-cluster" id="feature-dialog-cluster">
                 <!-- Icons painted by board.js; all of these are
                      icon-only (title + aria-label live here, the
@@ -81,6 +69,18 @@
                         aria-label="Close the feature dialog"></button>
               </div>
             </div>
+            <div id="feature-edit-form" class="board-edit-form" hidden>
+              <input id="feature-edit-title" type="text" placeholder="Title">
+              <textarea id="feature-edit-description" rows="4" placeholder="Description"></textarea>
+              <button id="btn-feature-save">Save</button>
+            </div>
+            <div class="board-tabs">
+              <button id="feature-tab-goals" class="board-tab active">Goals</button>
+              <button id="feature-tab-history" class="board-tab">History</button>
+            </div>
+            <div id="feature-description" class="board-feature-description" hidden></div>
+            <div id="feature-goals" class="board-dialog-section"></div>
+            <div id="feature-history" class="board-dialog-section" hidden></div>
           </div>
         </div>
 
@@ -91,8 +91,30 @@
         <div id="goal-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="goal-dialog-title">
-            <div class="panel-header">
-              <h2 id="goal-dialog-title">Goal</h2>
+            <div class="panel-header board-dialog-header">
+              <h2 id="goal-dialog-title" class="board-dialog-title">Goal</h2>
+              <!-- Header: the action cluster is pinned to the row's
+                   right edge (the title loses space first; see
+                   .board-dialog-header), so it can never wrap below
+                   a long title. The popovers (.board-action-menu,
+                   the edit form) float downward from it. -->
+              <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
+                <!-- Icons painted by board.js; all of these are
+                     icon-only (title + aria-label live here, the
+                     partial's job). -->
+                <button id="btn-goal-ask-agent" class="icon-only"
+                        title="Ask agent about this goal"
+                        aria-label="Ask agent about this goal"></button>
+                <button id="btn-goal-edit" class="icon-only"
+                        title="Edit this goal"
+                        aria-label="Edit this goal"></button>
+                <button id="btn-goal-stop" class="danger icon-only" hidden
+                        title="Stop this goal's running loop"
+                        aria-label="Stop this goal's running loop"></button>
+                <button id="btn-goal-close" class="icon-only"
+                        title="Close the goal dialog"
+                        aria-label="Close the goal dialog"></button>
+              </div>
             </div>
             <div id="goal-edit-form" class="board-edit-form" hidden>
               <input id="goal-edit-title" type="text" placeholder="Title">
@@ -120,28 +142,6 @@
             </div>
             <div id="goal-history" class="board-history" hidden></div>
             <p id="goal-thinking" class="board-thinking" hidden>Thinking...</p>
-            <!-- Footer: the action cluster sits at the dialog's
-                 bottom-right corner; the popovers (.board-action-menu,
-                 the edit form) float upward from it. -->
-            <div class="board-dialog-footer">
-              <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
-                <!-- Icons painted by board.js; all of these are
-                     icon-only (title + aria-label live here, the
-                     partial's job). -->
-                <button id="btn-goal-ask-agent" class="icon-only"
-                        title="Ask agent about this goal"
-                        aria-label="Ask agent about this goal"></button>
-                <button id="btn-goal-edit" class="icon-only"
-                        title="Edit this goal"
-                        aria-label="Edit this goal"></button>
-                <button id="btn-goal-stop" class="danger icon-only" hidden
-                        title="Stop this goal's running loop"
-                        aria-label="Stop this goal's running loop"></button>
-                <button id="btn-goal-close" class="icon-only"
-                        title="Close the goal dialog"
-                        aria-label="Close the goal dialog"></button>
-              </div>
-            </div>
           </div>
         </div>
       </section>

@@ -18,7 +18,7 @@
 //            (the inner .board-dialog panel is resolved from it and is
 //            the menu's positioned ancestor + append target) and the
 //            board message line (errors surface through setMessage).
-//            The trigger button lives in the dialog's footer cluster
+//            The trigger button lives in the dialog's header cluster
 //            at the dialog's bottom-right corner, so the popover
 //            floats UPWARD from it.
 //   shared — accessors for the state the menu reads when it opens:
@@ -118,11 +118,11 @@ function createBoardActionMenuModule(deps) {
     // dismissals).
     panel.addEventListener("click", (event) => event.stopPropagation());
     // The panel is absolutely positioned relative to the inner dialog
-    // panel (position: relative), floating upward from the trigger
-    // button in the footer cluster via positionPanel()'s measured
-    // offsets, with a CSS fallback above the dialog's bottom edge. The
-    // panel is capped by its max-height when the space above the
-    // button is too short (see positionPanel). Appending it to the
+    // panel (position: relative), floating downward from the trigger
+    // button in the header cluster via positionPanel()'s measured
+    // offsets, with a CSS fallback just below the header row. The
+    // panel is capped by its max-height when it outgrows the space
+    // below the button (see positionPanel). Appending it to the
     // dialog rather than the button cluster keeps the dialog's content
     // from flowing around it.
     const host = positionedHost();
@@ -131,13 +131,13 @@ function createBoardActionMenuModule(deps) {
   }
 
   // Measure the trigger button against the dialog and express the
-  // popover's anchor as inline offsets, so it floats directly above
-  // the button regardless of where the button sits in the footer
-  // cluster: the panel's bottom edge lands 4px above the button's
-  // top edge (bottom = hostHeight - buttonTop + gap).
+  // popover's anchor as inline offsets, so it floats directly below
+  // the button regardless of where the button sits in the header
+  // cluster: the panel's top edge lands 4px below the button's bottom
+  // edge (top = buttonBottom - hostTop + gap).
   //
   // Edge case: a tall panel (e.g. the ask-question row) can outgrow
-  // the space above the button. Rather than overflowing the viewport,
+  // the space below the button. Rather than overflowing the viewport,
   // the panel is height-capped (.board-action-menu max-height) and
   // scrolls its own overflow.
   function positionPanel(panel) {
@@ -145,15 +145,14 @@ function createBoardActionMenuModule(deps) {
     if (!host || !host.style) return;
     // Geometry is optional: environments without a layout engine (the
     // test shim, detached nodes) report no usable rects, and the CSS
-    // fallback positioning then seats the panel above the dialog's
-    // bottom edge.
+    // fallback positioning then seats the panel below the header row.
     if (!host.getBoundingClientRect || !el.btnAskAgent.getBoundingClientRect)
       return;
     const buttonRect = el.btnAskAgent.getBoundingClientRect();
     const hostRect = host.getBoundingClientRect();
     if (!buttonRect || !hostRect) return;
     panel.style.left = (buttonRect.left - hostRect.left) + "px";
-    panel.style.bottom = (hostRect.bottom - buttonRect.top + 4) + "px";
+    panel.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
   }
 
   // The positioned ancestor for the popover: the inner .board-dialog

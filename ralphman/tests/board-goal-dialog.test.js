@@ -69,35 +69,35 @@ it("opening a backlog goal shows the read-only view, not the edit form", async (
     .toContain("Do the thing.");
 });
 
-it("the goal dialog's action cluster sits in the footer, not the header", async () => {
+it("the goal dialog's action cluster sits in the top row, right-aligned", async () => {
   setup();
-  const footer = dom.getElementById("goal-dialog")
-    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
-  expect(footer).toBeTruthy();
   const cluster = dom.getElementById("goal-dialog-cluster");
   expect(cluster).toBeTruthy();
-  // The cluster is a direct child of the footer row: the footer holds
-  // nothing but the cluster, right-aligned by CSS.
-  expect(cluster.parentNode).toBe(footer);
-  // The header keeps only the title: no buttons or clusters there.
+  // The cluster is a direct child of the header row, after the title:
+  // the CSS pins it to the row's right edge (flex: 0 0 auto) so a long
+  // title loses space instead of pushing the buttons.
   const header = dom.getElementById("goal-dialog")
-    .querySelectorAll("div").find((d) => d.hasClass("panel-header"));
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-header"));
   expect(header).toBeTruthy();
-  expect(Array.from(header.children).some((c) => c.hasClass("btn-cluster")))
-    .toBe(false);
-  expect(header.querySelectorAll("button")).toHaveLength(0);
+  expect(cluster.parentNode).toBe(header);
+  expect(header.children[0].hasClass("board-dialog-title")).toBe(true);
+  expect(header.children[1]).toBe(cluster);
+  // No footer row remains: the cluster left it entirely.
+  const footer = dom.getElementById("goal-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
+  expect(footer).toBeFalsy();
 });
 
-it("clicking Edit seats the goal edit form upward from the Edit button", async () => {
+it("clicking Edit seats the goal edit form below the Edit button", async () => {
   setup();
   await board.refresh();
   await board.openGoal("g1");
   // The shim DOM has no layout engine; fake measured rects so the
-  // anchoring helper computes its inline bottom offset. The overlay
+  // anchoring helper computes its inline top offset. The overlay
   // spans the whole viewport while the inner .board-dialog (the form's
   // positioned ancestor) does not, so the two rects differ: the helper
   // must measure the INNER dialog, matching the ancestor that resolves
-  // the inline `bottom`.
+  // the inline `top`.
   dom.getElementById("goal-dialog").getBoundingClientRect =
     () => ({ left: 0, top: 0, right: 1200, bottom: 900 });
   const dialogPanel = dom.getElementById("goal-dialog")
@@ -105,15 +105,15 @@ it("clicking Edit seats the goal edit form upward from the Edit button", async (
   dialogPanel.getBoundingClientRect =
     () => ({ left: 100, top: 200, right: 720, bottom: 700 });
   dom.getElementById("btn-goal-edit").getBoundingClientRect =
-    () => ({ left: 400, top: 500, right: 450, bottom: 528 });
+    () => ({ left: 400, top: 210, right: 450, bottom: 238 });
   dom.getElementById("btn-goal-edit").click();
   expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
-  // Floating upward: the form's bottom edge sits 4px above the button's
-  // top edge, with `bottom` resolved against the inner dialog's bottom
-  // edge (host bottom 700 - button top 500 + 4 = 204). Measuring the
-  // viewport-spanning overlay instead would yield 404px and seat the
-  // form far above the dialog.
-  expect(dom.getElementById("goal-edit-form").style.bottom).toBe("204px");
+  // Hanging below the button: the form's top edge sits 4px below the
+  // button's bottom edge, with `top` resolved against the inner
+  // dialog's top edge (button bottom 238 - host top 200 + 4 = 42).
+  // Measuring the viewport-spanning overlay instead would yield -158px
+  // and seat the form above the dialog.
+  expect(dom.getElementById("goal-edit-form").style.top).toBe("42px");
 });
 
 it("clicking Edit on a backlog goal shows the populated form; Cancel hides it", async () => {

@@ -755,11 +755,11 @@ function createGoalDialogModule(deps) {
     const editable = card.column === "backlog";
     const open = state.editingGoal && editable;
     setHidden(el.goalEditForm, !open);
-    // The form is a floating popover: seat it above the footer cluster
+    // The form is a floating popover: seat it below the header cluster
     // while it is open (the helper falls back to the CSS anchor when
     // no layout engine is available).
     if (open) {
-      anchorEditFormToFooter(el.goalDialog, el.btnGoalEdit,
+      anchorEditFormToHeader(el.goalDialog, el.btnGoalEdit,
         el.goalEditForm);
     }
     el.goalEditTitle.value = card.title || "";

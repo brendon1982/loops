@@ -37,7 +37,7 @@ describe("Board view: feature dialog", () => {
 //
 // Every scrollable region of both dialogs must be BOUNDED (flex sizing
 // plus overflow) so long content scrolls inside its card instead of
-// growing the dialog and pushing the footer off-screen. The fake DOM
+// growing the dialog and pushing the dialog chrome off-screen. The fake DOM
 // has no layout engine, so these assert on the stylesheets and the
 // markup directly (the same approach as css.test.js).
 
@@ -120,7 +120,7 @@ it("the goal dialog's tab sections are bounded, scrollable cards", () => {
   // Goal tab: the detail card.
   expectBounded(css, ".board-dialog-section");
   // Events tab: the wrapper is bounded so the thread inside scrolls
-  // and the footer stays pinned.
+  // and the dialog chrome stays pinned.
   const wrap = ruleBody(css, ".board-events-wrap");
   expect(wrap).toBeTruthy();
   expect(wrap).toMatch(/flex: 1/);
@@ -133,15 +133,34 @@ it("the goal dialog's tab sections are bounded, scrollable cards", () => {
 
 it("the dialog chrome rows cannot be squeezed by a tall dialog", () => {
   const css = readBoardCss();
-  // Tabs and footer are flex rows: default shrink would compress them
-  // when the content overflows, so both are pinned with flex: none.
-  for (const selector of [".board-tabs", ".board-dialog-footer"]) {
+  // Tabs and the dialog header are flex rows: default shrink would
+  // compress them when the content overflows, so both are pinned with
+  // flex: none.
+  for (const selector of [".board-tabs", ".board-dialog-header"]) {
     const body = ruleBody(css, selector);
     expect(body).toBeTruthy();
     expect(body).toContain("flex: none");
   }
-  // The footer keeps flex: none (already pinned) — regression guard
-  // for the footer-cluster work.
+});
+
+it("the header action cluster is pinned top-right and never wraps", () => {
+  const css = readBoardCss();
+  // The header row never wraps: the cluster cannot drop below the
+  // title; the title loses the leftover space instead (truncates with
+  // an ellipsis in its own narrowed column).
+  const header = ruleBody(css, ".board-dialog-header");
+  expect(header).toBeTruthy();
+  expect(header).toContain("flex-wrap: nowrap");
+  const title = ruleBody(css, ".board-dialog-header .board-dialog-title");
+  expect(title).toBeTruthy();
+  expect(title).toContain("flex: 1");
+  expect(title).toContain("min-width: 0");
+  expect(title).toContain("text-overflow: ellipsis");
+  // The cluster itself: fixed width, never wrapping, never shrinking.
+  const cluster = ruleBody(css, ".board-dialog-header .btn-cluster");
+  expect(cluster).toBeTruthy();
+  expect(cluster).toContain("flex: 0 0 auto");
+  expect(cluster).toContain("flex-wrap: nowrap");
 });
 
 // -- feature dialog ---------------------------------------------------------
@@ -328,16 +347,16 @@ it("clicking Edit on a feature flips the label to Cancel and back", async () => 
     .toBe("Edit this feature");
 });
 
-it("clicking Edit seats the feature edit form upward from the Edit button", async () => {
+it("clicking Edit seats the feature edit form below the Edit button", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
   // The shim DOM has no layout engine; fake measured rects so the
-  // anchoring helper computes its inline bottom offset. The overlay
+  // anchoring helper computes its inline top offset. The overlay
   // spans the whole viewport while the inner .board-dialog (the form's
   // positioned ancestor) does not, so the two rects differ: the helper
   // must measure the INNER dialog, matching the ancestor that resolves
-  // the inline `bottom`.
+  // the inline `top`.
   dom.getElementById("feature-dialog").getBoundingClientRect =
     () => ({ left: 0, top: 0, right: 1200, bottom: 900 });
   const dialogPanel = dom.getElementById("feature-dialog")
@@ -345,15 +364,15 @@ it("clicking Edit seats the feature edit form upward from the Edit button", asyn
   dialogPanel.getBoundingClientRect =
     () => ({ left: 100, top: 200, right: 720, bottom: 700 });
   dom.getElementById("btn-feature-edit").getBoundingClientRect =
-    () => ({ left: 400, top: 500, right: 450, bottom: 528 });
+    () => ({ left: 400, top: 210, right: 450, bottom: 238 });
   dom.getElementById("btn-feature-edit").click();
   expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-  // Floating upward: the form's bottom edge sits 4px above the button's
-  // top edge, with `bottom` resolved against the inner dialog's bottom
-  // edge (host bottom 700 - button top 500 + 4 = 204). Measuring the
-  // viewport-spanning overlay instead would yield 404px and seat the
-  // form far above the dialog.
-  expect(dom.getElementById("feature-edit-form").style.bottom).toBe("204px");
+  // Hanging below the button: the form's top edge sits 4px below the
+  // button's bottom edge, with `top` resolved against the inner
+  // dialog's top edge (button bottom 238 - host top 200 + 4 = 42).
+  // Measuring the viewport-spanning overlay instead would yield -158px
+  // and seat the form above the dialog.
+  expect(dom.getElementById("feature-edit-form").style.top).toBe("42px");
 });
 
 it("the attention block explains why and Resolve moves the feature back", async () => {
@@ -478,23 +497,23 @@ it("the feature dialog's Stop button shows while the loop is in flight", async (
   expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
 });
 
-it("the feature dialog's action cluster sits in the footer, not the header", async () => {
+it("the feature dialog's action cluster sits in the top row, right-aligned", async () => {
   setup();
-  const footer = dom.getElementById("feature-dialog")
-    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
-  expect(footer).toBeTruthy();
   const cluster = dom.getElementById("feature-dialog-cluster");
   expect(cluster).toBeTruthy();
-  // The cluster is a direct child of the footer row: the footer holds
-  // nothing but the cluster, right-aligned by CSS.
-  expect(cluster.parentNode).toBe(footer);
-  // The header keeps only the title: no buttons or clusters there.
+  // The cluster is a direct child of the header row, after the title:
+  // the CSS pins it to the row's right edge (flex: 0 0 auto) so a long
+  // title loses space instead of pushing the buttons.
   const header = dom.getElementById("feature-dialog")
-    .querySelectorAll("div").find((d) => d.hasClass("panel-header"));
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-header"));
   expect(header).toBeTruthy();
-  expect(Array.from(header.children).some((c) => c.hasClass("btn-cluster")))
-    .toBe(false);
-  expect(header.querySelectorAll("button")).toHaveLength(0);
+  expect(cluster.parentNode).toBe(header);
+  expect(header.children[0].hasClass("board-dialog-title")).toBe(true);
+  expect(header.children[1]).toBe(cluster);
+  // No footer row remains: the cluster left it entirely.
+  const footer = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
+  expect(footer).toBeFalsy();
 });
 
 it("closing the feature dialog hides it", async () => {

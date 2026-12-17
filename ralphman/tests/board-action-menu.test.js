@@ -88,8 +88,8 @@ describe("Board view: ask-agent action menu", () => {
     for (let i = 0; i < 6; i++) await flush();
   }
 
-  // The panel is appended to the dialog (absolutely positioned above
-  // the trigger button in the footer cluster), not to the button
+  // The panel is appended to the dialog (absolutely positioned below
+  // the trigger button in the header cluster), not to the button
   // cluster itself.
   function menuPanel() {
     return dom.getElementById("feature-dialog")
@@ -147,7 +147,7 @@ it("the menu shows the attention options on an attention feature", async () => {
   expect(optionIds(menuPanel())).toEqual(["remediate", "ask-question"]);
 });
 
-it("the panel is appended to the dialog and anchored above the trigger", async () => {
+it("the panel is appended to the dialog and anchored below the trigger", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
@@ -168,13 +168,13 @@ it("the panel is appended to the dialog and anchored above the trigger", async (
   // Appended to the dialog itself, not the button cluster: the dialog
   // content never flows around the popover.
   expect(panel.parentNode).toBe(dialogPanel);
-  // Anchored above the button, floating upward from the footer
-  // cluster: the panel's bottom edge sits 4px above the button's top
-  // edge (host bottom 700 - button top 30 + 4), left-aligned with the
+  // Anchored below the button, floating downward from the header
+  // cluster: the panel's top edge sits 4px below the button's bottom
+  // edge (button bottom 58 - host top 20 + 4), left-aligned with the
   // button (button left 120 - host left 100).
   expect(panel.style.left).toBe("20px");
-  expect(panel.style.bottom).toBe("674px");
-  expect(panel.style.top).toBe(undefined);
+  expect(panel.style.top).toBe("42px");
+  expect(panel.style.bottom).toBe(undefined);
 });
 
 it("clicking the trigger again closes the menu", async () => {

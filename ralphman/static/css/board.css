@@ -245,19 +245,34 @@
   border-radius: 8px;
 }
 
-/* The dialog footer: the action cluster (Ask agent… / Edit / Stop /
-   Close) sits at the dialog's bottom-right corner on its own row, so a
-   long title can never push or wrap the buttons. The popovers
-   (.board-action-menu, the inline edit form) float upward from it. */
-.board-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 0.5rem;
+/* The dialog header row: flex with no wrap. The action cluster
+   (Ask agent… / Edit / Stop / Close) is pinned to the row's right
+   edge (flex: 0 0 auto + nowrap — it never wraps or drops below the
+   title); a long title loses the leftover space instead and truncates
+   with an ellipsis inside its own narrowed column. The popovers
+   (.board-action-menu, the inline edit form) float downward from the
+   cluster. Overrides the generic .panel-header flex-wrap: wrap from
+   layout.css. */
+.board-dialog-header {
+  flex-wrap: nowrap;
   flex: none;
 }
 
+.board-dialog-header .board-dialog-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-dialog-header .btn-cluster {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
 /* The inline edit forms (feature and goal dialogs): floating popover
-   panels anchored above the footer's Edit button, the same technique as
+   panels anchored below the header's Edit button, the same technique as
    the ask-agent menu (.board-action-menu) — position: absolute against
    the relatively-positioned .board-dialog so opening Edit never
    reflows the dialog content. The `hidden` attribute stays the
@@ -265,10 +280,10 @@
    flex below. */
 .board-edit-form {
   position: absolute;
-  /* Fallback anchor: above the footer row (the dialog's bottom edge
-     minus the footer's height). The measured inline `bottom` overrides
-     it in environments with a layout engine. */
-  bottom: 3.5rem;
+  /* Fallback anchor: clears the header row (the trigger button's
+     location when no layout engine is available). The measured inline
+     `top` overrides it in environments with a layout engine. */
+  top: 3.5rem;
   left: 0.75rem;
   z-index: 10;
   width: 360px;
@@ -303,16 +318,16 @@
   font-size: 0.8rem;
 }
 
-/* The ask-agent action menu: a compact popover anchored above the
-   "Ask agent…" trigger button in the dialog's footer cluster. The
+/* The ask-agent action menu: a compact popover anchored below the
+   "Ask agent…" trigger button in the dialog's header cluster. The
    panel is appended to the dialog (.board-dialog, position: relative)
    and floats over the dialog content: the module sets the offsets
-   from the trigger button's measured rect (its bottom edge lands 4px
-   above the button), with a CSS fallback above the dialog's bottom
-   edge for environments without geometry (the test shim). */
+   from the trigger button's measured rect (its top edge lands 4px
+   below the button's bottom edge), with a CSS fallback just below
+   the header row for environments without geometry (the test shim). */
 .board-action-menu {
   position: absolute;
-  bottom: 0;
+  top: 3.5rem;
   left: 0;
   z-index: 10;
   width: 300px;
@@ -388,7 +403,7 @@
   display: flex;
   gap: 4px;
   margin-bottom: 0.5rem;
-  /* A chrome row like the footer: it must never be compressed.
+  /* A chrome row like the header: it must never be compressed.
      Flex children default to shrink: 1, so a tight dialog could squeeze
      the tab row below its natural height. */
   flex: none;
@@ -415,7 +430,7 @@
 .board-events-wrap {
   flex: 1;
   /* min-height: 0 lets the wrapper shrink below its content so the
-     events thread inside scrolls instead of pushing the footer off;
+     events thread inside scrolls instead of overflowing the dialog;
      overflow: hidden stops any descendant (e.g. the wrapping iteration
      rail) from inflating the wrapper past that bound. */
   min-height: 0;
@@ -492,7 +507,7 @@
    tabs and the goals/history section (the same visual pattern
    as .board-dialog-section). Bounded share of the dialog: capped so a
    long description can never consume the whole dialog — the section
-   below keeps flex: 1 and the footer stays pinned. The long text
+   below keeps flex: 1 and the dialog's chrome stays fixed. The long text
    scrolls INSIDE the card instead of growing the dialog. */
 .board-feature-description {
   flex: 0 1 auto;

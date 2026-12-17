@@ -157,22 +157,21 @@ function setMessage(text, severity) {
   domSetMessage(byId("board-message"), text, severity);
 }
 
-// anchorEditFormToFooter(dialog, button, form) — seat the inline edit
-// form's floating popover above the dialog's footer cluster, floating
-// upward from the Edit button so the form visually belongs to that
-// button rather than to the dialog header. Anchoring strategy: the
-// inline `bottom` is resolved against the form's positioned ancestor —
-// the inner .board-dialog — so the measurement must come from that
-// same element: hostRect.bottom (the dialog's bottom edge) minus the
-// button's viewport-relative top, plus the 4px gap. Measuring the
-// backdrop overlay instead (it spans the whole viewport) mixes
-// viewport coordinates into a dialog-relative offset and seats the
-// form far above the dialog. Geometry is purely presentational: when
-// no layout engine is available (the test shim, detached nodes) or a
-// measurement fails, the CSS fallback (a `bottom` offset clearing the
-// footer row) keeps the form above the cluster, and a failed
-// measurement is reported via logClientError.
-function anchorEditFormToFooter(dialog, button, form) {
+// anchorEditFormToHeader(dialog, button, form) — seat the inline edit
+// form's floating popover below the dialog's header cluster, hanging
+// from the Edit button so the form visually belongs to that button.
+// Anchoring strategy: the inline `top` is resolved against the form's
+// positioned ancestor — the inner .board-dialog — so the measurement
+// must come from that same element: the button's viewport-relative
+// bottom edge plus the 4px gap, minus the dialog's viewport-relative
+// top edge. Measuring the backdrop overlay instead (it spans the whole
+// viewport) mixes viewport coordinates into a dialog-relative offset
+// and seats the form far below the dialog. Geometry is purely
+// presentational: when no layout engine is available (the test shim,
+// detached nodes) or a measurement fails, the CSS fallback (a `top`
+// offset clearing the header row) keeps the form below the cluster,
+// and a failed measurement is reported via logClientError.
+function anchorEditFormToHeader(dialog, button, form) {
   if (!dialog || !button || !form) return;
   try {
     const host = positionedDialogHost(dialog);
@@ -184,7 +183,7 @@ function anchorEditFormToFooter(dialog, button, form) {
     const buttonRect = button.getBoundingClientRect();
     if (!hostRect || !buttonRect) return;
     if (form.style) {
-      form.style.bottom = (hostRect.bottom - buttonRect.top + 4) + "px";
+      form.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
     }
   } catch (err) {
     if (typeof logClientError === "function") {
