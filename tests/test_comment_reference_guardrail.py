@@ -48,7 +48,12 @@ SCANNED_SUFFIXES = {".py", ".js", ".md"}
 # ``goals/`` still exists on disk (its removal lands with the root-files
 # goal) but the Goals screen and its feeder are gone; the exclusion stays
 # until the directory itself is deleted.
-EXCLUDED_PREFIXES = ("goals/", ".ralph/", ".git/", "__pycache__/")
+# ``.semgrep/tests/`` holds rule-fixture files whose whole purpose is to
+# contain violations of repo conventions (goal-number references, raw
+# sqlite connects, ...); scanning them would forbid the fixtures from
+# demonstrating the rules they guard.
+EXCLUDED_PREFIXES = ("goals/", ".ralph/", ".git/", "__pycache__/",
+                     ".semgrep/tests/")
 
 # Files never scanned (relative to the repo root, POSIX separators).
 EXCLUDED_FILES = {
