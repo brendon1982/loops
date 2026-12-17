@@ -12,6 +12,7 @@ retention prunes rows beyond the age/row-count window. See the
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -35,11 +36,17 @@ except ImportError:  # running with ralphman/ itself on sys.path
         os.path.abspath(__file__))))
     import events as event_bus_module
 
+from . import views as _views
 from .constants import (
+    DEAD_LETTER_EVENT,
     MAX_ROWS,
     PRUNE_INTERVAL_SECONDS,
+    QUEUE_EVENT,
     RETENTION_DAYS,
 )
+from .views import publish_notify
+
+logger = logging.getLogger("ralphman.events_log")
 
 #: The process-wide default database path (``data/board.db``), resolved
 #: lazily through ``paths`` when available so tests can reconfigure.
@@ -87,6 +94,11 @@ class EventLog:
         consumer never sees a transition the log missed. Returns the
         new ``seq``.
 
+        A best-effort ``queue_event`` notify (which list changed, never
+        the row payload) also rides the ``events`` SSE channel — see
+        :func:`.views.publish_notify`. Board-channel rows are
+        excluded: they already ride the ``board`` channel.
+
         ``bus`` defaults to the process-wide :mod:`events` bus; tests
         may pass their own.
         """
@@ -113,6 +125,8 @@ class EventLog:
                 conn.close()
         # The durable row is committed; now the in-memory fan-out.
         bus.publish(channel, event_type, payload)
+        publish_notify(channel, QUEUE_EVENT, {"list": "queue",
+                                              "seq": seq}, bus)
         self._maybe_prune(now)
         return seq
 
@@ -228,6 +242,11 @@ class EventLog:
         ``(consumer, seq)`` — a re-park updates the counters) so the
         consumer's cursor can advance past it. The original
         channel/type/payload travel with the row for diagnosis.
+
+        Once the row is committed, a best-effort ``dead_letter_event``
+        notify rides the ``events`` SSE channel (same discipline as
+        :meth:`publish`'s queue notify: the signal names the list that
+        changed, the client refetches).
         """
         conn = sqlite_conn.connect(self.db_path,
                                    journal_mode=self.journal_mode)
@@ -251,6 +270,10 @@ class EventLog:
             raise
         finally:
             conn.close()
+        publish_notify(row.get("channel"), DEAD_LETTER_EVENT,
+                       {"list": "dead_letter", "consumer": consumer,
+                        "seq": int(row["seq"])},
+                       event_bus_module.bus)
 
     def dead_letters(self, consumer: str = None) -> list[dict]:
         """The parked dead-letter rows, oldest first (diagnostics/tests)."""
@@ -275,61 +298,21 @@ class EventLog:
             conn.close()
 
     # -- read-only views (the Events screen) -------------------------------
+    #
+    # Thin delegations to the cohesive query module (extracted so this
+    # file stays under the repo's size limit); public API unchanged.
 
     def recent_rows(self, limit: int = 500, channel: str = None,
                     after_seq: int = None) -> list[dict]:
-        """Recent durable-log rows, newest last (read-only).
-
-        Same row shape as :meth:`read_events` (``seq``, ``channel``,
-        ``type``, decoded ``payload``, ``created``) but with no consumer
-        cursor involved: ``after_seq`` filters directly (``None`` reads
-        from the start of the surviving window) and the rows come back
-        oldest first (newest last). ``limit`` caps the newest rows
-        returned (the query orders by ``seq DESC`` and the result is
-        reversed, so a small limit still returns the newest rows).
-        """
-        conn = sqlite_conn.connect(self.db_path, mode="reader",
-                                   journal_mode=self.journal_mode)
-        try:
-            sql = "SELECT seq, channel, type, payload, created " \
-                "FROM events_log "
-            params: list = []
-            clauses = []
-            if channel is not None:
-                clauses.append("channel = ?")
-                params.append(channel)
-            if after_seq is not None:
-                clauses.append("seq > ?")
-                params.append(int(after_seq))
-            if clauses:
-                sql += "WHERE " + " AND ".join(clauses) + " "
-            sql += "ORDER BY seq DESC LIMIT ?"
-            params.append(int(limit))
-            rows = conn.execute(sql, params).fetchall()
-            rows.reverse()  # newest last, matching read_events ordering
-            events = []
-            for r in rows:
-                payload = json.loads(r["payload"])
-                events.append({
-                    "seq": r["seq"], "channel": r["channel"],
-                    "type": r["type"] or payload.get("type"),
-                    "payload": payload,
-                    "created": r["created"]})
-            return events
-        finally:
-            conn.close()
+        """Recent durable-log rows, newest last (read-only)."""
+        return _views.recent_rows(self.db_path, limit=limit,
+                                 channel=channel, after_seq=after_seq,
+                                 journal_mode=self.journal_mode)
 
     def cursors(self) -> dict:
         """Every consumer cursor as ``{consumer: last_seq}`` (read-only)."""
-        conn = sqlite_conn.connect(self.db_path, mode="reader",
-                                   journal_mode=self.journal_mode)
-        try:
-            rows = conn.execute(
-                "SELECT consumer, last_seq FROM event_cursors "
-                "ORDER BY consumer").fetchall()
-            return {str(r["consumer"]): int(r["last_seq"]) for r in rows}
-        finally:
-            conn.close()
+        return _views.cursors(self.db_path,
+                             journal_mode=self.journal_mode)
 
     def _get_cursor(self, conn, consumer: str) -> int:
         row = conn.execute(
@@ -339,36 +322,18 @@ class EventLog:
 
     def latest_seq(self) -> int:
         """The highest ``seq`` in the log (0 when empty)."""
-        conn = sqlite_conn.connect(self.db_path, mode="reader",
-                                   journal_mode=self.journal_mode)
-        try:
-            row = conn.execute(
-                "SELECT MAX(seq) AS m FROM events_log").fetchone()
-            return int(row["m"] or 0)
-        finally:
-            conn.close()
+        return _views.latest_seq(self.db_path,
+                                journal_mode=self.journal_mode)
 
     def oldest_seq(self) -> int:
         """The lowest surviving ``seq`` in the log (0 when empty)."""
-        conn = sqlite_conn.connect(self.db_path, mode="reader",
-                                   journal_mode=self.journal_mode)
-        try:
-            row = conn.execute(
-                "SELECT MIN(seq) AS m FROM events_log").fetchone()
-            return int(row["m"]) if row and row["m"] is not None else 0
-        finally:
-            conn.close()
+        return _views.oldest_seq(self.db_path,
+                                journal_mode=self.journal_mode)
 
     def list_consumers(self) -> list[str]:
         """Every consumer name with a cursor row, sorted."""
-        conn = sqlite_conn.connect(self.db_path, mode="reader",
-                                   journal_mode=self.journal_mode)
-        try:
-            rows = conn.execute(
-                "SELECT consumer FROM event_cursors ORDER BY consumer").fetchall()
-            return [str(r["consumer"]) for r in rows]
-        finally:
-            conn.close()
+        return _views.list_consumers(self.db_path,
+                                    journal_mode=self.journal_mode)
 
     def reset_lagging_cursors(self) -> dict:
         """Startup cursor hygiene: reset cursors behind pruning.

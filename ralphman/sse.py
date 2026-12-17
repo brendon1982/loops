@@ -17,6 +17,7 @@ import board_api
 import chat_api
 import events as event_bus_module
 import paths
+from events_log import constants as events_log_constants
 from health import bridge as health_bridge
 from chats import ChatNotFoundError
 from shared.clock import RealClock
@@ -37,8 +38,11 @@ def serve_sse(handler) -> None:
     DB, published by the server-side poll-and-publish thread - see
     :func:`board_api._ensure_card_poller`), ``feature-<id>`` (the
     feature's status-transition events), or ``chats``
-    (chat-list-level events such as ``chat_reordered``), or ``health``
-    (``health_updated`` signals from the health bus bridge).
+    (chat-list-level events such as ``chat_reordered``), ``health``
+    (``health_updated`` signals from the health bus bridge), or ``events``
+    (lightweight ``queue_event`` / ``dead_letter_event`` notify signals
+    from the durable event log — the client refetches the paged
+    events endpoints on receipt).
     ``card-<id>`` and ``feature-<id>`` connections also carry the board
     base layer merged into the same stream: each board event is wrapped
     as ``{"channel": "board", "type": ..., "data": ...}`` so the client
@@ -190,6 +194,8 @@ def validate_sse_channel(handler, channel: str) -> bool:
         return True
     if channel == health_bridge.HEALTH_CHANNEL:
         return True
+    if channel == events_log_constants.EVENTS_CHANNEL:
+        return True
     if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
         card_id = channel[len(board_api.CARD_CHANNEL_PREFIX):]
         try:
@@ -213,6 +219,6 @@ def validate_sse_channel(handler, channel: str) -> bool:
             handler._send_error_json("Feature not found: %s" % feature_id, 404)
         return False
     handler._send_error_json(
-        "Invalid channel: %r (allowed: board, chats, health, "
+        "Invalid channel: %r (allowed: board, chats, health, events, "
         "card-<id>, feature-<id>)" % channel, 400)
     return False

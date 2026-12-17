@@ -19,6 +19,9 @@ screen to live updates.
      board   card/feature lifecycle, card_event, scheduler_status,
              chat_reordered, chat_updated
      chats   chat_reordered, chat_updated
+     events  queue_event, dead_letter_event — NOTIFY signals only
+             (which durable-queue list changed + the seq), never the
+             row payload; the Events screen refetches the named list
      chat:<id>   per-chat message/turn events
 
  TIER 2 — expensive per-goal-DB stream (lazy, dialog-scoped)
@@ -140,6 +143,14 @@ optimization, not the current design.)
               ralphman/health/bridge.py observes the health aggregator
               and publishes a lightweight health_updated signal on the
               SSE bus; the client refetches /api/health on receipt.
+ events view:  channel:events attached on show (onShow) and closed
+              per-key on view leave (onLeave) — same subscribe-when-
+              screen-open model. Server side ralphman/events_log/store.py
+              publishes queue_event / dead_letter_event notifies on the
+              durable write; each notify refetches ONLY the list it
+              names from /api/events/queue or /api/events/dead-letter.
+              The queue can hold a lot of data, so the frames carry
+              the notify signal, never the row payload.
 ```
 
 board.js reacts to events: any board event → `refresh()`;

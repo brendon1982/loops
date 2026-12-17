@@ -2,8 +2,10 @@
 
 // Tests for the Events screen: the nav button, the
 // load-once + Refresh data flow, row rendering, the bounded lazy
-// windowing over a large row set, and the explicit no-subscription /
-// no-polling contract.
+// windowing over a large row set, the live events-channel flow
+// (attach on show / per-key close on leave / queue_event and
+// dead_letter_event notifies refetch only the named list / Refresh
+// button fallback), and the explicit no-polling contract.
 //
 // The module under test is static/js/events-view.js (registered as the
 // "events" view). The shared windowing logic it reuses lives in
@@ -14,6 +16,32 @@ const fs = require("fs");
 const path = require("path");
 const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
 const { loadClientModules, assembleIndexHtml, STATIC_JS } = require("./load.js");
+
+// A fake EventSource that records instances and lets tests fire events
+// on them, mirroring the browser API's surface used by events.js (the
+// pattern from health-view.test.js). Installed per-test before any
+// stream is created; the default load.js stub throws on construction.
+function installFakeEventSource(ctx) {
+  const sources = [];
+  ctx.EventSource = class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      this.closed = false;
+      sources.push(this);
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    close() { this.closed = true; }
+    // Test helper: fire an event with a JSON payload.
+    fire(type, payload) {
+      const event = { data: JSON.stringify(payload) };
+      for (const fn of (this.listeners[type] || []).slice()) fn(event);
+    }
+  };
+  return sources;
+}
 
 const INDEX_HTML = assembleIndexHtml();
 
@@ -43,7 +71,7 @@ function deadLetterFixture(count) {
 }
 
 describe("Events screen", () => {
-  let dom, ctx, mod, fetchCalls;
+  let dom, ctx, mod, fetchCalls, sources;
 
   function setup(routes) {
     dom = buildDom(INDEX_HTML);
@@ -105,12 +133,15 @@ describe("Events screen", () => {
     const entry = ctx.getViewRegistry().find((e) => e.name === "events");
     expect(entry).toBeTruthy();
     expect(entry.meta.viewId).toBe("events-view");
-    // Load-once contract: the boot refresh is the same guarded load-once
-    // call as onShow (state.loaded makes it a no-op after the first
-    // fetch), and there are no intervals.
+    // Live contract: the boot refresh is the same guarded load-once
+    // call as onShow's (state.loaded makes it a no-op after the first
+    // fetch), there are no intervals (the live signal replaces polling),
+    // and the registration carries the subscribe-when-open lifecycle
+    // hooks.
     expect(typeof entry.meta.refresh).toBe("function");
     expect(entry.meta.intervals).toBeUndefined();
     expect(typeof entry.meta.onShow).toBe("function");
+    expect(typeof entry.meta.onLeave).toBe("function");
   });
 
   it("clicking the Events button shows the events view", () => {
@@ -455,15 +486,170 @@ describe("Events screen", () => {
     expect(queueRows()[0].textContent).toContain("chats");
   });
 
-  // -- no subscriptions, no polling -------------------------------------------
+  // -- live SSE: subscribe-when-screen-open ----------------------------------
+
+  // A setup variant with a fake EventSource and the given fetch routes
+  // (a route body may be a function to serve fresh data per fetch).
+  function setupLive(routes) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    sources = installFakeEventSource(ctx);
+    fetchCalls = installFetch(routes || [
+      { method: "GET", url: "/api/events/queue", body: queueFixture(3) },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(1) },
+    ]);
+    const stream = ctx.createEventStream({ api: ctx.api });
+    mod = ctx.createEventsViewModule({ api: ctx.api, stream });
+    mod.wire();
+    return stream;
+  }
+
+  it("onShow attaches the events channel stream; a second show is a no-op", async () => {
+    setupLive();
+    expect(sources).toHaveLength(0);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    // Drain the boot refresh before the second show so state.loaded
+    // makes it a true no-op (and no fetch chain leaks into the next
+    // test's fetchCalls).
+    await flush();
+    entry.meta.onShow(mod);
+    await flush();
+    expect(sources).toHaveLength(1);
+    expect(sources[0].url).toContain("channel=events");
+    expect(fetchCalls.calls).toHaveLength(2);
+  });
+
+  it("onLeave closes the events channel stream per-key", async () => {
+    setupLive();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const mod2 = ctx.createEventsViewModule({ api: ctx.api, stream });
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod2);
+    // Drain mod2's boot refresh so its fetch chain cannot leak into
+    // the next test's fetchCalls.
+    await flush();
+    const source = sources[0];
+    // Leave drops the stream; a later show opens a fresh one.
+    entry.meta.onLeave(mod2);
+    expect(source.closed).toBeTruthy();
+    expect(stream.state.streams.has("channel:events")).toBeFalsy();
+  });
+
+  it("a queue_event notify refetches only the queue list", async () => {
+    // The queue body is a function: the first fetch serves the original
+    // 3 rows, later ones 4 — proving the notify refetched and re-rendered
+    // from fresh data, not a cache. The dead-letter list must stay
+    // untouched (exactly one fetch for it).
+    let queueCalls = 0;
+    setupLive([
+      { method: "GET", url: "/api/events/queue",
+        body: () => { queueCalls += 1;
+          return queueFixture(queueCalls === 1 ? 3 : 4); } },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(1) },
+    ]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(queueRows()).toHaveLength(3);
+    expect(deadLetterRows()).toHaveLength(1);
+    sources[0].fire("queue_event",
+                    { list: "queue", seq: 4, channel: "board",
+                      type: "card_created" });
+    await flush();
+    expect(fetchCalls.calls.filter((c) => c.url === "/api/events/queue"))
+      .toHaveLength(2);
+    expect(fetchCalls.calls.filter((c) => c.url === "/api/events/dead-letter"))
+      .toHaveLength(1);
+    expect(queueRows()).toHaveLength(4);
+    expect(queueRows()[3].textContent).toContain("#4");
+  });
+
+  it("a dead_letter_event notify refetches only the dead-letter list", async () => {
+    let deadLetterCalls = 0;
+    setupLive([
+      { method: "GET", url: "/api/events/queue", body: queueFixture(3) },
+      { method: "GET", url: "/api/events/dead-letter",
+        body: () => { deadLetterCalls += 1;
+          return deadLetterFixture(deadLetterCalls === 1 ? 1 : 2); } },
+    ]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(deadLetterRows()).toHaveLength(1);
+    sources[0].fire("dead_letter_event",
+                    { list: "dead_letter", seq: 2, channel: "board",
+                      type: "card_created" });
+    await flush();
+    expect(fetchCalls.calls.filter((c) => c.url === "/api/events/dead-letter"))
+      .toHaveLength(2);
+    expect(fetchCalls.calls.filter((c) => c.url === "/api/events/queue"))
+      .toHaveLength(1);
+    expect(deadLetterRows()).toHaveLength(2);
+    expect(deadLetterRows()[1].textContent).toContain("#2");
+  });
+
+  it("the queue filter never refetches while the stream is attached", async () => {
+    setupLive([
+      { method: "GET", url: "/api/events/queue",
+        body: { rows: [
+          { seq: 1, channel: "board", type: "card_created",
+            payload: { n: 1 }, created: 1001 },
+          { seq: 2, channel: "chats", type: "message", payload: { n: 2 },
+            created: 1002 },
+        ], cursors: {} } },
+      { method: "GET", url: "/api/events/dead-letter", body: deadLetterFixture(0) },
+    ]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(queueRows()).toHaveLength(2);
+    const queueFetchesBefore = fetchCalls.calls
+      .filter((c) => c.url === "/api/events/queue").length;
+    const input = dom.getElementById("events-queue-filter");
+    input.value = "chats";
+    input.dispatchEvent({ type: "input" });
+    expect(queueRows()).toHaveLength(1);
+    expect(fetchCalls.calls
+      .filter((c) => c.url === "/api/events/queue"))
+      .toHaveLength(queueFetchesBefore);
+  });
+
+  it("the Refresh button still works while the stream is attached", async () => {
+    const stream = setupLive();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "events");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(sources).toHaveLength(1);
+    expect(stream.state.streams.has("channel:events")).toBeTruthy();
+    const before = fetchCalls.calls.length;
+    dom.getElementById("btn-refresh-events").click();
+    await flush();
+    // Exactly two additional fetches: the button re-fetches both lists
+    // as the manual fallback alongside the live signal path.
+    expect(fetchCalls.calls.length).toBe(before + 2);
+    // The manual fallback never disturbs the attached stream.
+    expect(sources[0].closed).toBeFalsy();
+    expect(stream.state.streams.has("channel:events")).toBeTruthy();
+  });
+
+  // -- no polling -------------------------------------------------------------
 
   it("the module source sets up no EventSource, interval or timeout", () => {
     const source = fs.readFileSync(path.join(STATIC_JS, "events-view.js"), "utf-8");
-    expect(source).not.toMatch(/EventSource/);
+    // The view never owns a connection or a timer: the SSE stream comes
+    // from the shared registry (deps.stream), liveness comes from the
+    // queue_event / dead_letter_event notifies, never from polling.
+    expect(source).not.toMatch(/new EventSource/);
     expect(source).not.toMatch(/setInterval/);
     expect(source).not.toMatch(/setTimeout/);
-    // The shared SSE stream (events.js) is never touched.
-    expect(source).not.toMatch(/deps\.stream|stream\./);
+    // Subscribe-when-open lifecycle and notify subscriptions, all via
+    // the shared stream module.
+    expect(source).toMatch(/stream\.attachChannel\("events"\)/);
+    expect(source).toMatch(/stream\.closeKey\("channel:events"\)/);
+    expect(source).toMatch(/stream\.subscribe\("queue_event"/);
+    expect(source).toMatch(/stream\.subscribe\("dead_letter_event"/);
   });
 
   it("booting the app with the events view registered creates no stream", async () => {

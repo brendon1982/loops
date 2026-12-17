@@ -31,5 +31,19 @@ BOARD_CHANNEL = "board"
 #: The per-feature channel prefix (board_api.FEATURE_CHANNEL_PREFIX).
 FEATURE_CHANNEL_PREFIX = "feature-"
 
+#: The SSE channel name for the events screen's live notify signals.
+#: The durable log itself publishes a lightweight notify (which list
+#: changed) on this channel after a queue row or a dead-letter row is
+#: committed; the client refetches from the paged endpoints (the server
+#: stays authoritative — the queue can hold a lot of data, so the row
+#: never rides the SSE frame).
+EVENTS_CHANNEL = "events"
+
+#: Notify event types published on :data:`EVENTS_CHANNEL`: the queue
+#: list gained a durable log row, or a row was parked in the
+#: dead-letter store.
+QUEUE_EVENT = "queue_event"
+DEAD_LETTER_EVENT = "dead_letter_event"
+
 #: How often (at most) a publish triggers a prune sweep, in seconds.
 PRUNE_INTERVAL_SECONDS = 300.0

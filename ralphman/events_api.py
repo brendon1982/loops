@@ -10,10 +10,13 @@ Serves the two GET endpoints the Events screen consumes:
   table — an un-migrated database) the endpoint degrades gracefully
   with ``{"rows": [], "available": false}`` instead of failing.
 
-Plain request/response JSON by design: the screen loads once when it
-opens and refreshes on demand — no SSE subscription, no polling, no
-cursors (the user's explicit direction). Read-only: nothing here
-publishes, acks, or otherwise changes consumer behaviour.
+Plain request/response JSON by design: these endpoints are the
+refetch source of truth for the Events screen's live updates. The
+server's ``events`` SSE channel carries only a lightweight notify
+signal (``queue_event`` / ``dead_letter_event`` — which list changed,
+never the row); on receipt the client refetches the named list from
+here. Read-only: nothing here publishes, acks, or otherwise changes
+consumer behaviour.
 """
 
 from __future__ import annotations

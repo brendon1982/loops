@@ -49,6 +49,13 @@ const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 // refetches the full snapshot on receipt.
 const HEALTH_CHANNEL_EVENTS = ["health_updated"];
 
+// Event types the server publishes on the "events" channel: the
+// lightweight queue_event / dead_letter_event notifies the durable
+// event log's write points fan out (events_log/views.py). The payloads
+// name only the changed list + the durable seq; the events view
+// refetches the affected list from its paged endpoint on receipt.
+const EVENTS_CHANNEL_EVENTS = ["queue_event", "dead_letter_event"];
+
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
@@ -170,9 +177,11 @@ function createEventStream(deps) {
       ? CHAT_CHANNEL_EVENTS
       : channel === "health"
         ? HEALTH_CHANNEL_EVENTS
-        : (channel === "board"
-           ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
-           : BOARD_EVENTS);
+        : channel === "events"
+          ? EVENTS_CHANNEL_EVENTS
+          : (channel === "board"
+             ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
+             : BOARD_EVENTS);
     for (const eventType of eventTypes) {
       entry.source.addEventListener(eventType, (event) => {
         let payload = {};

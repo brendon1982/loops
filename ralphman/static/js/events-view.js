@@ -3,12 +3,15 @@
 // Events screen: the durable events queue (left) and the
 // dead-letter store (right), side by side.
 //
-// Load-once + manual Refresh by design (explicit user requirement): the
-// queue can hold a lot of data, so there is NO SSE subscription and NO
-// polling here — the data is fetched when the screen is first shown and
-// re-fetched only when the Refresh button is clicked. (The shared SSE
-// stream in events.js belongs to the other views; this module never
-// touches it.)
+// Live updates via a lightweight notify, subscribe-when-screen-open: the
+// queue can hold a lot of data, so the server's ``events``-channel SSE
+// frames carry only a NOTIFY signal (which list changed + the durable
+// seq) — never the row payload. On show the view attaches the channel
+// stream; on leave it is dropped per-key. A queue_event / dead_letter_event
+// notify triggers a refetch of ONLY the affected list from the paged
+// endpoint (server authoritative); the Refresh button stays as a manual
+// fallback and nothing polls. No reconnect refetch special-case: the
+// onShow refetch covers a notify missed while the window was hidden.
 //
 // Row rendering: one compact line per row (seq, channel, type, created
 // via format.js formatDate). The payload is TRUNCATED on the row — the
@@ -36,7 +39,7 @@ const EVENTS_WINDOW_SIZE = 100;
 const EVENTS_PREPEND_MARGIN_PX = 600;
 
 function createEventsViewModule(deps) {
-  const { api } = deps;
+  const { api, stream } = deps;
 
   // The module resolves its own elements (see registry.js): no shared el
   // map from main.js.
@@ -80,25 +83,37 @@ function createEventsViewModule(deps) {
     itemsKey: "allItems",
   });
 
+  // Fetch one list's endpoint and render it. listName is "queue" or
+  // "deadLetter"; a notify from the events channel refetches only the
+  // list it names (the other panel keeps its data untouched).
+  async function refreshList(listName) {
+    if (listName === "queue") {
+      let queueData;
+      try {
+        queueData = await api.eventsQueue();
+      } catch (err) {
+        renderEmptyItem(el.queueList, "empty error", err.message);
+        queueData = null;
+      }
+      if (queueData) renderQueue(queueData);
+    } else {
+      let deadLetterData;
+      try {
+        deadLetterData = await api.eventsDeadLetter();
+      } catch (err) {
+        renderEmptyItem(el.deadLetterList, "empty error", err.message);
+        deadLetterData = null;
+      }
+      if (deadLetterData) renderDeadLetter(deadLetterData);
+    }
+    state.loaded = true;
+  }
+
   // Fetch both endpoints and render both lists. Called on first show
   // and on every Refresh click — never on a timer.
   async function refresh() {
-    let queueData, deadLetterData;
-    try {
-      queueData = await api.eventsQueue();
-    } catch (err) {
-      renderEmptyItem(el.queueList, "empty error", err.message);
-      queueData = null;
-    }
-    try {
-      deadLetterData = await api.eventsDeadLetter();
-    } catch (err) {
-      renderEmptyItem(el.deadLetterList, "empty error", err.message);
-      deadLetterData = null;
-    }
-    if (queueData) renderQueue(queueData);
-    if (deadLetterData) renderDeadLetter(deadLetterData);
-    state.loaded = true;
+    await refreshList("queue");
+    await refreshList("deadLetter");
   }
 
   // One filter box + count span per list (the logs view's event-filter
@@ -314,6 +329,16 @@ function createEventsViewModule(deps) {
       el.refresh.innerHTML = icon("arrow-path") + el.refresh.innerHTML;
     }
     el.refresh.addEventListener("click", refresh);
+    // The server's durable-write publish points fan a lightweight notify
+    // onto the "events" channel; each signal is a refetch trigger for
+    // ONLY the list it names — the full rows come back from the paged
+    // endpoint. The subscriptions are permanent for the page's lifetime;
+    // the stream itself is per-key closed on view leave (see onLeave).
+    if (stream) stream.subscribe("queue_event", () => refreshList("queue"));
+    if (stream) {
+      stream.subscribe("dead_letter_event",
+        () => refreshList("deadLetter"));
+    }
     for (const listName of ["queue", "deadLetter"]) {
       const { input } = FILTER_INPUTS[listName]();
       if (!input) continue;
@@ -326,16 +351,37 @@ function createEventsViewModule(deps) {
     }
   }
 
-  return { refresh, wire, state };
+  // Subscribe-when-screen-open lifecycle (driven by the "events"
+  // registration's onShow / onLeave hooks): attach the events channel
+  // stream when the screen becomes visible, drop it per-key when the
+  // user leaves. No reconnect refetch special-case: the view refetches
+  // on show anyway, which covers a notify missed while the window was
+  // hidden.
+  function onShow() {
+    if (stream) stream.attachChannel("events");
+  }
+
+  function onLeave() {
+    if (stream) stream.closeKey("channel:events");
+  }
+
+  return { refresh, refreshList, wire, onShow, onLeave, state };
 }
 
-// Registration (registry.js): the screen loads once when first shown
-// (onShow) and re-fetches only on the Refresh button — no intervals, no
-// subscriptions (explicit user requirement). The boot-time
-// refresh is the same load-once call (guarded by state.loaded), so the
-// first show never double-fetches.
+// Registration (registry.js): the screen attaches the events channel
+// stream and loads the lists when shown (onShow) and drops the stream
+// per-key when left (onLeave, invoked by main.js's nav hook). Live
+// updates arrive as queue_event / dead_letter_event notifies (see
+// wire()) that refetch only the named list; the Refresh button remains
+// a manual fallback. The boot-time refresh is the same load-once call
+// as onShow's (guarded by state.loaded), so the first show never
+// double-fetches.
 registerView("events", createEventsViewModule, {
   viewId: "events-view",
   refresh: (mod) => { if (!mod.state.loaded) mod.refresh(); },
-  onShow: (mod) => { if (!mod.state.loaded) mod.refresh(); },
+  onShow: (mod) => {
+    mod.onShow();
+    if (!mod.state.loaded) mod.refresh();
+  },
+  onLeave: (mod) => mod.onLeave(),
 });

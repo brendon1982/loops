@@ -93,6 +93,8 @@ API change — everything below is re-exported here):
 * :mod:`events_log.store` — the :class:`EventLog` class (producers,
   consumers, dead letter, retention) and the shared ``_suppress``
   helper.
+* :mod:`events_log.views` — the events view's read-only queries and
+  the ``events``-channel live-notify helpers.
 * :mod:`events_log.default` — the process-wide default log and the
   module-level :func:`publish` / :func:`read_events` / :func:`ack`
   helpers.
@@ -115,11 +117,14 @@ from __future__ import annotations
 from .constants import (
     BOARD_CHANNEL,
     CHAT_CLASSIFY_TOPIC,
+    DEAD_LETTER_EVENT,
+    EVENTS_CHANNEL,
     FEATURE_CHANNEL_PREFIX,
     FEATURE_TRANSITION_TOPIC,
     GOAL_TRANSITION_TOPIC,
     MAX_ROWS,
     PRUNE_INTERVAL_SECONDS,
+    QUEUE_EVENT,
     RETENTION_DAYS,
 )
 from .contract import (
@@ -170,6 +175,9 @@ __all__ = [
     "BOARD_CHANNEL",
     "FEATURE_CHANNEL_PREFIX",
     "PRUNE_INTERVAL_SECONDS",
+    "EVENTS_CHANNEL",
+    "QUEUE_EVENT",
+    "DEAD_LETTER_EVENT",
     # The message contract: one shape, both sides.
     "ContractError",
     "decode_event",
