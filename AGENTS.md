@@ -51,8 +51,10 @@ What is **not** acceptable:
 - Historical provenance that carries meaning must be expressed without
   a number: describe *what* happened and *why it matters*, not which
   work item produced it.
-- This convention applies to new code; the rule is enforced
-  repo-wide by the guardrail test.
+- This convention applies to new code. It is enforced repo-wide by
+  the semgrep rule `.semgrep/rules/no-goal-numbers-in-comments.yml`
+  (with fixture tests) in the test-runner gate, in addition to the
+  guardrail test.
 
 ## Pure-refactor discipline
 
@@ -149,7 +151,7 @@ in this section applies regardless of which one you invoke.
   API. Per-module installation is required — see the parallel-runner
   rule above — but the guard itself is shared, not reimplemented.
 
-## Static analysis (ruff)
+## Static analysis (ruff and semgrep)
 
 - `ruff check .` runs as a gate inside the test runner, before any test
   module: findings fail the suite verdict and the exit code. Fix the
@@ -179,6 +181,28 @@ in this section applies regardless of which one you invoke.
   function splits of those three — never by editing the call sites to
   look simpler.
 
+Semgrep runs in the same gate position, immediately after ruff:
+
+- **Convention rules live in `.semgrep/rules/`** with their rationale
+  in each rule's `message`. Three conventions are mechanically
+  enforced there instead of only in prose below:
+  - raw `sqlite3.connect` in feature code (`no-raw-sqlite-connect`),
+  - goal/file numbers in comments (`no-goal-numbers-in-comments`),
+  - `icon()` output as a direct `h()` child (`icon-not-direct-h-child`).
+- **Rule-fixture tests (`.semgrep/tests/`) run before the repo scan**,
+  so a rule that stops matching fails loudly instead of passing
+  silently. Every new rule needs fixtures (one bad, one good).
+- **Suppressions use a trailing `# nosemgrep: <rule-id>` comment on
+  the finding line, with a rationale.** Leading comment blocks do
+  not suppress in semgrep; verified against 1.189. Only sanctioned
+  seams and deliberate test proofs get a marker — never to silence a
+  real violation.
+- The wrapper is `tools/semgrep_run.py` (semgrep removed its
+  `python -m semgrep` entry point in 1.38 and the console script is
+  not on PATH). A new mechanically-checkable convention belongs in a
+  rule with fixtures, not only in this file — prose is forgotten
+  mid-context; a failing rule is not.
+
 ## Database connections and migrations
 
 - **Never bypass the store's connection machinery.** Every read or
@@ -190,6 +214,7 @@ in this section applies regardless of which one you invoke.
   and crash with `no such table` against databases that predate a
   schema change. A fast path that skips the DB entirely (file does
   not exist yet) is fine; one that skips the migration step is not.
+  Enforced by the semgrep rule `.semgrep/rules/no-raw-sqlite-connect.yml`.
 - **Migrations are append-only.** Never edit a shipped migration; add
   a new one with the next version number. Per-chat and catalogue
   databases have separate schema lists in
@@ -246,6 +271,7 @@ in this section applies regardless of which one you invoke.
 - **Never pass `icon()` output as a direct `h()` child**: `h()` turns
   string children into text nodes, so the raw `<svg>` markup renders
   as visible text (a real bug on the feature-card Stop button).
+  Enforced by the semgrep rule `.semgrep/rules/icon-not-direct-h-child.yml`.
 - Icon-only buttons need `aria-label` + `title`; the svg is
   `aria-hidden`.
 - Fuller reference (patterns, anti-patterns, regression-test
