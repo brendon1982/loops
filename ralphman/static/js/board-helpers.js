@@ -63,10 +63,12 @@ function buildGoalRow(goal, options) {
   const opts = options || {};
   const title = h("span", { class: "board-goal-title" });
   const column = h("span", { class: "board-goal-column" });
+  // Built with children (icon element + text) rather than an
+  // innerHTML string so the text stays addressable.
   const failed = h("span", {
     class: "board-goal-failed",
-    text: "\u2716 failed",
-  });
+  }, h("span", {}, icon("exclamation-triangle", { size: "sm" })),
+    " failed");
   let openButton = null;
   let moveButton = null;
   if (opts.onOpen) {

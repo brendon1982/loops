@@ -433,7 +433,22 @@ function createSettingsModule(deps) {
     }
   }
 
+  // Icons precede their labels (the chat.js innerHTML pattern: the
+  // markup is a trusted constant and the .icon guard keeps a re-wire
+  // from duplicating the icon).
+  function paintButtonIcons() {
+    const buttons = [
+      [el.btnSaveSettings, icon("check")],
+      [el.btnResetSettings, icon("arrow-uturn-left")],
+    ];
+    for (const [button, markup] of buttons) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = markup + button.innerHTML;
+    }
+  }
+
   function wire() {
+    paintButtonIcons();
     el.btnSaveSettings.addEventListener("click", (event) => {
       if (event && event.preventDefault) event.preventDefault();
       save();

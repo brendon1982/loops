@@ -29,6 +29,9 @@ nav.side-nav {
 }
 
 nav.side-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   text-align: left;
   background: transparent;
   color: var(--text);

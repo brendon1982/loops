@@ -2,6 +2,7 @@
       <section id="logs-view" class="view" hidden>
         <div class="panel">
           <div class="panel-header">
+            <!-- Icons are painted by runs.js (icon() constants). -->
             <h2>Loop History</h2>
             <button id="btn-refresh-runs">Refresh</button>
           </div>
@@ -10,7 +11,7 @@
         <div id="run-detail" class="panel" hidden>
           <div class="panel-header">
             <h2 id="run-title">Run</h2>
-            <button id="btn-close-run">Close</button>
+            <button id="btn-close-run" title="Close" aria-label="Close"></button>
           </div>
           <div class="run-detail-body">
             <div class="run-config-section">

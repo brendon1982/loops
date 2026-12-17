@@ -208,7 +208,13 @@ function createHealthViewModule(deps) {
     return dl;
   }
 
+  // The refresh icon precedes the label (the chat.js innerHTML pattern:
+  // the markup is a trusted constant and the .icon guard keeps a
+  // re-wire from duplicating the icon).
   function wire() {
+    if (el.refresh && !el.refresh.querySelector(".icon")) {
+      el.refresh.innerHTML = icon("arrow-path") + el.refresh.innerHTML;
+    }
     el.refresh.addEventListener("click", refresh);
   }
 

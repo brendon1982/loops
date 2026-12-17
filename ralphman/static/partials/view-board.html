@@ -7,6 +7,8 @@
           <div class="panel-header">
             <h2>Board</h2>
             <div class="btn-cluster">
+              <!-- Leading/trailing icons are painted by board.js (icon()
+                   constants); the buttons keep their text labels. -->
               <button id="btn-system-start">Start work</button>
               <button id="btn-system-stop" class="danger">Stop work</button>
             </div>
@@ -58,10 +60,12 @@
                  the edit form) float upward from it. -->
             <div class="board-dialog-footer">
               <div class="btn-cluster board-dialog-cluster" id="feature-dialog-cluster">
+                <!-- Icons painted by board.js; Close is icon-only
+                     (aria-label + title live here, the partial's job). -->
                 <button id="btn-feature-ask-agent">Ask agent…</button>
                 <button id="btn-feature-edit">Edit</button>
                 <button id="btn-feature-stop" class="danger" hidden>Stop</button>
-                <button id="btn-feature-close" class="danger">Close</button>
+                <button id="btn-feature-close" class="danger" title="Close" aria-label="Close"></button>
               </div>
             </div>
           </div>
@@ -108,10 +112,12 @@
                  the edit form) float upward from it. -->
             <div class="board-dialog-footer">
               <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
+                <!-- Icons painted by board.js; Close is icon-only
+                     (aria-label + title live here, the partial's job). -->
                 <button id="btn-goal-ask-agent">Ask agent…</button>
                 <button id="btn-goal-edit">Edit</button>
                 <button id="btn-goal-stop" class="danger" hidden>Stop</button>
-                <button id="btn-goal-close" class="danger">Close</button>
+                <button id="btn-goal-close" class="danger" title="Close" aria-label="Close"></button>
               </div>
             </div>
           </div>

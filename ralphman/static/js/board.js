@@ -291,11 +291,15 @@ function createBoardModule(deps) {
   // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
     const title = h("div", { class: "board-card-title" });
+    // Built with children (icon element + text) rather than an
+    // innerHTML string: `update` only toggles `hidden`, so the
+    // children survive re-renders, and the icon stays a real element
+    // the test harness can address.
     const attention = h("div", {
       class: "board-feature-attention",
-      text: "\u26a0 needs attention",
       hidden: true,
-    });
+    }, h("span", {}, icon("exclamation-triangle", { size: "sm" })),
+      " needs attention");
     const desc = h("div", { class: "board-card-desc" });
     const summary = h("div", { class: "board-feature-summary" });
     // The nested goal list: a compact row per goal (title, column
@@ -306,12 +310,11 @@ function createBoardModule(deps) {
     const stop = h("button", {
       type: "button",
       class: "danger board-card-stop",
-      text: "Stop",
       on: { click: (event) => {
         event.stopPropagation();
         stopFeature(div.dataset.featureId);
       } },
-    });
+    }, h("span", {}, icon("stop-circle", { size: "sm" })), " Stop");
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
@@ -663,7 +666,39 @@ function createBoardModule(deps) {
 
   // -- wiring ----------------------------------------------------------------------
 
+  // Static button markup for the icon-adorned controls: a table of
+  // [button, markup, prepend] built once at module construction from
+  // icon() constants (no user data — the trusted-markup innerHTML
+  // rule in dom.js). Icon-only buttons keep their aria-label + title
+  // in the partial. The .icon guard keeps a re-wire from duplicating
+  // an icon; the innerHTML string concat is safe because the parsed
+  // label is plain text and every markup string is a trusted constant.
+  const ICON_BUTTONS = [
+    // System: play before the Start label, stop before the Stop label.
+    [el.btnSystemStart, icon("play"), true],
+    [el.btnSystemStop, icon("stop"), true],
+    // Ask agent: paper-airplane before the label.
+    [el.btnFeatureAskAgent, icon("paper-airplane"), true],
+    [el.btnGoalAskAgent, icon("paper-airplane"), true],
+    // Stop: stop-circle before the label (dialog + system variants).
+    [el.btnFeatureStop, icon("stop-circle"), true],
+    [el.btnGoalStop, icon("stop-circle"), true],
+    // Close: icon-only compact buttons (the partial owns the
+    // aria-label, title and empty content).
+    [el.btnFeatureClose, icon("x-mark"), true],
+    [el.btnGoalClose, icon("x-mark"), true],
+  ];
+
+  function paintButtonIcons() {
+    for (const [button, markup, prepend] of ICON_BUTTONS) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = prepend ? markup + button.innerHTML
+        : button.innerHTML + markup;
+    }
+  }
+
   function wire() {
+    paintButtonIcons();
     for (const column of COLUMNS) {
       const list = el.boardColumns[column];
       if (!list) continue;

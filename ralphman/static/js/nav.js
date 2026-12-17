@@ -53,7 +53,32 @@ function createNavModule(deps) {
   // must not touch the active-view machinery (data-open, not data-view).
   const PROTOTYPE_URL = "/prototype/index.html";
 
+  // Leading icons for the app-level views (icons.js constants). The
+  // Prototype button is deliberately absent: a later goal deletes the
+  // prototype and its button together.
+  const NAV_ICONS = {
+    chat: "chat-bubble-left-ellipsis",
+    board: "rectangle-stack",
+    logs: "document-text",
+    events: "bolt",
+    health: "heart",
+    settings: "cog-6-tooth",
+  };
+
+  // Prepend each known view's icon beside its label. The .icon guard
+  // keeps a re-wire from duplicating an icon; the innerHTML string
+  // concat is safe because the parsed label is plain text and every
+  // markup string is a trusted constant (the chat.js pattern).
+  function paintNavIcons() {
+    for (const button of el.navButtons) {
+      const name = NAV_ICONS[button.dataset.view];
+      if (!name || button.querySelector(".icon")) continue;
+      button.innerHTML = icon(name) + button.innerHTML;
+    }
+  }
+
   function wire() {
+    paintNavIcons();
     for (const button of el.navButtons) {
       if (button.dataset.open) {
         button.addEventListener("click", () =>
