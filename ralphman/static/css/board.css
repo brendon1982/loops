@@ -701,6 +701,9 @@
 
 .board-goal-comment-box textarea {
   width: 100%;
+  /* Vertical resize only: the floating plus button is anchored to the
+     box's right edge, and a horizontal drag would collide with it. */
+  resize: vertical;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
