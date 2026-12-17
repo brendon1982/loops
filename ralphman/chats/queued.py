@@ -4,8 +4,9 @@
 
 Mixed into :class:`~ralphman.chats.store.ChatStore` via inheritance:
 :meth:`QueuedMessageOperations.enqueue`,
-:meth:`QueuedMessageOperations.list_queued` and
-:meth:`QueuedMessageOperations.delete_queued`. Queued items are user
+:meth:`QueuedMessageOperations.list_queued`,
+:meth:`QueuedMessageOperations.delete_queued` and
+:meth:`QueuedMessageOperations.drain_queued`. Queued items are user
 messages held until the chat is free to dispatch them. They live in the
 chat's ``queued_messages`` table (per-chat database), deliberately
 separate from the ``messages`` table: queued items must never leak into
@@ -187,3 +188,28 @@ class QueuedMessageOperations:
                 finally:
                     self._chat_busy[chat_id] -= 1
         return deleted
+
+    def drain_queued(self, chat_id: str) -> list[dict]:
+        """Remove and return EVERY queued record in insertion order.
+
+        The shared pop step of the queued-message delivery path:
+        whatever drains the queue — the end-of-turn batch dispatch
+        (:mod:`queue_dispatch`) or a mid-turn injection running inside
+        a live turn — goes through here, so the two never fork the
+        delivery. Each record carries ``id``, ``text``, ``created``
+        and ``attachments``, ordered oldest-first (the queue's
+        insertion order); an empty list means the queue was empty.
+        The caller decides what happens next with the batch (clear
+        the stop flag, spawn or deliver the turn) and owns recovery on
+        a failed start — this method neither touches the turn manager
+        nor assumes any particular calling thread.
+
+        Raises :class:`ChatNotFoundError` for an unknown chat (same
+        convention as :meth:`list_queued`).
+        """
+        self._ensure_open()
+        items = []
+        for record in self.list_queued(chat_id):
+            self.delete_queued(chat_id, record["id"])
+            items.append(record)
+        return items

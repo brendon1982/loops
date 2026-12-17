@@ -115,17 +115,19 @@ def _worker_alive(turn) -> bool:
 def _drain_all(store, chat_id: str) -> list:
     """Remove and return EVERY queued record in insertion order.
 
+    Delegates to the shared helper :meth:`chats.QueuedMessageOperations.
+    drain_queued` — the ONE persist-and-deliver step for the batch
+    drain and the mid-turn injection — and keeps the requeue recovery
+    and the dispatch-window locking in this module.
+
     The drain and the worker start are NOT atomic: the start's
     ``TurnBusyError`` guard plus :data:`_dispatch_lock` (held by the
     caller across the drain) are what make the sequence safe — on a
     busy or broken start the records are re-inserted (see
     :func:`_requeue_many`) so no message is lost.
     """
-    items = []
-    for record in store.list_queued(chat_id):
-        store.delete_queued(chat_id, record["id"])
-        items.append(record)
-    return items
+    return store.drain_queued(chat_id)
+
 
 
 def _requeue_many(store, chat_id: str, items: list) -> None:

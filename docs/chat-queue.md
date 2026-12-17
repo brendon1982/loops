@@ -36,8 +36,9 @@ dispatched — based on `ralphman/chats/queued.py`,
                         • turn running?      → leave queue, return
                         • watch pending?     → park queue, return
                         • drain the WHOLE queue in insertion order
-                          (_drain_all), clear_stop ONCE, spawn one
-                          turn carrying the batch
+                          (the shared store helper drain_queued),
+                          clear_stop ONCE, spawn one turn carrying
+                          the batch
                             – TurnBusyError / spawn failure
                               → requeue ALL rows in original order
                                 (_requeue_many, never dropped)
