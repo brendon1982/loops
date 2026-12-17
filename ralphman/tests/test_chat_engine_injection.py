@@ -74,6 +74,27 @@ class _FakeQueue:
         return self.batches.pop(0) if self.batches else []
 
 
+class _PopAllQueue:
+    """A drain seam backed by the store's REAL queued table.
+
+    The spawn path (``chat_api_turns._run_engine_turn``) wires the
+    injection seam to ``store.drain_queued`` — pop-all-rows-in-
+    insertion-order — not to a canned batch list. This stand-in calls
+    the real method, so the wiring test exercises the same delivery
+    helper (pop, persist, return in order) the engine will meet in
+    production; an empty queue returns [] and the engine moves on.
+    """
+
+    def __init__(self, store, chat_id):
+        self.store = store
+        self.chat_id = chat_id
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+        return self.store.drain_queued(self.chat_id)
+
+
 def _enqueue_after_first_call(fn, queue, batch):
     """Wrap a chat_fn so ``batch`` joins the queue after call 1 returns.
 
@@ -310,3 +331,5 @@ class InjectionBoundaryTest(ChatEngineTestCase):
                  for m in self.store.list_messages(self.chat["id"])]
         self.assertEqual(roles, ["user", "assistant", "tool"])
         self.assertEqual(cleared, [])
+
+

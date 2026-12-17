@@ -663,6 +663,54 @@ describe("Chat view", () => {
     expect(queueRows()).toHaveLength(0);
   });
 
+  it("mid-turn injection empties the strip while the turn keeps running", async () => {
+    // Both rows queue while a turn runs; the engine's boundary drain
+    // pops the WHOLE queue at once, so every injected message arrives
+    // as a `message` event mid-turn (turnRunning stays true — no
+    // turn lifecycle event fires) and each event re-fetches the strip,
+    // which comes back empty and hides. Rows leaving all at once and
+    // rows trickling across several events are the same code path:
+    // the strip is re-rendered keyed by the fetched queue every time.
+    let fetchCount = 0;
+    openC1WithQueue([
+      { id: 9, text: "mid-turn one", created: 1 },
+      { id: 10, text: "mid-turn two", created: 2 },
+    ], [
+      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
+        body: () => {
+          fetchCount += 1;
+          // The chat fetch served the two rows; every later fetch is
+          // a post-injection strip refresh against the emptied queue.
+          return { queued: fetchCount === 1
+            ? [{ id: 9, text: "mid-turn one", created: 1 },
+               { id: 10, text: "mid-turn two", created: 2 }]
+            : [] };
+        } },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    chat.state.turnRunning = true;
+    expect(queueRows()).toHaveLength(2);
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "user",
+      content: "mid-turn one" });
+    await flush();
+    await flush();
+    streamStub.emit("message", { chatId: "c1", seq: 4, role: "user",
+      content: "mid-turn two" });
+    await flush();
+    await flush();
+    // Both injected messages show in the live transcript as normal
+    // user messages while the turn is still running.
+    const texts = Array.from(messageDivs()).map((d) => d.textContent);
+    expect(texts.some((t) => t.includes("mid-turn one"))).toBeTruthy();
+    expect(texts.some((t) => t.includes("mid-turn two"))).toBeTruthy();
+    expect(chat.state.turnRunning).toBeTruthy();
+    // ...and the strip emptied mid-turn and hid.
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    expect(queueRows()).toHaveLength(0);
+  });
+
   it("turn terminal events refresh the queue strip", async () => {
     openC1WithQueue([{ id: 11, text: "stays queued", created: 1 }], [
       { method: "GET", url: /\/api\/chats\/c1\/queued$/,
