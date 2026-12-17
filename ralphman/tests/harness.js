@@ -254,6 +254,11 @@ class FakeElement extends FakeNode {
     this.scrollTop = 0;
     this.scrollHeight = 0;
     this.clientHeight = 0;
+    // Opt-in realism: when true, removing/inserting children clamps
+    // scrollTop when scrollHeight shrinks below it, like a real
+    // browser's layout. Off by default so existing tests that track
+    // scrollHeight manually are unaffected.
+    this._clampScroll = false;
     // Pixels of vertical content each direct child adds to scrollHeight
     // when appended (a stand-in for real layout). Tests can override it
     // to simulate tall messages.
@@ -402,8 +407,14 @@ class FakeElement extends FakeNode {
   }
   insertBefore(child, reference) {
     // A real browser moves a node that is already in the tree: detach it
-    // from its previous parent before inserting at the new position.
-    if (child.parentNode && child.parentNode !== this) {
+    // from its previous parent before inserting at the new position. A
+    // same-parent move detaches without the scrollHeight accounting of a
+    // cross-parent move (the child's height leaves and re-enters the same
+    // container; scrollHeight is unchanged).
+    if (child.parentNode === this) {
+      const oldIndex = this._children.indexOf(child);
+      if (oldIndex !== -1) this._children.splice(oldIndex, 1);
+    } else if (child.parentNode) {
       child.parentNode.removeChild(child);
     }
     // A DocumentFragment inserts its children (in order) and ends up
@@ -448,7 +459,16 @@ class FakeElement extends FakeNode {
     // Removing a child shrinks scrollHeight by its height, like a real
     // browser's layout (the mirror of appendChild/insertBefore).
     this.scrollHeight -= this._childHeight;
+    this._maybeClampScroll();
     return child;
+  }
+  // A real browser clamps scrollTop to the largest offset the shrunken
+  // content still allows. Called from the mutating paths when the test
+  // opted in via _clampScroll; a no-op otherwise.
+  _maybeClampScroll() {
+    if (this._clampScroll && this.scrollTop > this.scrollHeight - this.clientHeight) {
+      this.scrollTop = Math.max(0, this.scrollHeight - this.clientHeight);
+    }
   }
   removeEventListener(type, handler) {
     const list = this.listeners[type];

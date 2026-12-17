@@ -81,16 +81,35 @@ function h(tag, props, ...children) {
 // renderList(container, items, keyFn, buildItem) — keyed list rendering.
 // Reconciles container's children against items by key: reused nodes are
 // updated in place via their entry's update(item), new keys are built and
-// appended, stale keys are removed, and order follows `items`.
+// placed, stale keys are removed, and order follows `items`.
+//
+// Nodes that keep their position are never detached from the container.
+// Detaching a child shrinks the container's scrollable content, and a
+// real browser clamps scrollTop the moment the shrink is observed —
+// so a remove-and-reinsert reconcile would reset the scroll position of
+// a scrolled list on every re-render, even though the node objects
+// survive. The reconcile therefore walks the desired order in place and
+// only touches the DOM where the order genuinely changes (move/insert)
+// or a stale key must go.
 function renderList(container, items, keyFn, buildItem) {
   // Existing entries, keyed. The container's children are the nodes of
   // these entries; nothing else may live in the container.
   const existing = new Map();
   for (const child of [...container.children]) {
     existing.set(child._domKey, child);
-    container.removeChild(child);
   }
-  let anchor = null; // next container child that must follow the new order
+  // The children that are still in the container's DOM, in their
+  // current order. `consumed` marks the nodes the walk has claimed, so
+  // the position probe below can ask "what is the next child the walk
+  // has not placed yet?" without mutating the container.
+  const current = [...container.children];
+  const consumed = new Set();
+  // Walk the desired order. `cursor` is the node after which the next
+  // item's node must sit (null = the container's first child). When the
+  // node already sits at its demanded position it is left untouched —
+  // never detached and re-inserted — so the container's scroll position
+  // is not disturbed by the reconcile.
+  let cursor = null;
   for (const item of items) {
     const key = String(keyFn(item));
     let entry = existing.get(key);
@@ -105,10 +124,16 @@ function renderList(container, items, keyFn, buildItem) {
       entry._domData = item;
       entry._domUpdate = built.update;
     }
-    // Move the node to just before the next already-placed node.
-    const next = anchor ? anchor.nextSibling : null;
-    if (entry !== next) container.insertBefore(entry, next);
-    anchor = entry;
+    const expected = cursor === null
+      ? current.find((n) => !consumed.has(n)) || null
+      : cursor.nextSibling;
+    if (entry !== expected) {
+      // insertBefore moves a misplaced node without an explicit detach
+      // and is a no-op when the node is already in the right place.
+      container.insertBefore(entry, expected);
+    }
+    consumed.add(entry);
+    cursor = entry;
   }
   // Whatever is left in `existing` is stale: drop it.
   for (const node of existing.values()) node.parentNode && node.parentNode.removeChild(node);

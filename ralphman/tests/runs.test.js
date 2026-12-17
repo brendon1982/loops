@@ -227,6 +227,38 @@ describe("Logs panel (loop history)", () => {
     expect(second).toBeTruthy();
   });
 
+  it("selecting a run preserves the run list's scroll position", async () => {
+    setup([
+      { method: "GET", url: "/api/runs", body: { runs: [
+        { id: "20261207-181619-848154", config: {}, iterations: [1] },
+        { id: "20261207-181000-000000", config: {}, iterations: [1] },
+        { id: "20261207-180000-000000", config: {}, iterations: [1] },
+      ] } },
+      { method: "GET", url: /\/api\/runs\/[^/]+$/, body: () => SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/, body: SAMPLE_ITERATION },
+    ]);
+    await runs.refresh();
+    const list = dom.getElementById("run-list");
+    // A scrolled list, like a browser mid-scroll through many runs.
+    // Each row is 40px; the fake DOM grew scrollHeight by _childHeight
+    // per append at render time, so with _childHeight unset then, set
+    // it now and recompute scrollHeight to match a real browser.
+    // _clampScroll models the real browser's detach-time clamping: if
+    // the reconcile detaches the rows, the shrunken content collapses
+    // and scrollTop resets to 0 mid-render.
+    list._childHeight = 40;
+    list.scrollHeight = 3 * 40;
+    list.clientHeight = 80;
+    list._clampScroll = true;
+    list.scrollTop = 120;
+    await runs.openRun("20261207-180000-000000");
+    // The keyed reconcile must not detach the surviving rows: detaching
+    // them collapses the container's scrollable content and a real
+    // browser clamps scrollTop to 0 mid-reconcile.
+    expect(list.scrollTop).toBe(120);
+    expect(list.children).toHaveLength(3);
+  });
+
   it("shows an empty state when there are no runs", async () => {
     setup([{ method: "GET", url: "/api/runs", body: { runs: [] } }]);
     await runs.refresh();
