@@ -2,9 +2,10 @@
 resolution, and API key resolution.
 
 The transport (``urllib.request.urlopen``) is faked by patching
-``shared.anthropic_client.urllib.request.urlopen``; ``time.sleep`` is
-patched so the backoff does not actually wait. No real network is used
-(the shared network guard is installed on top of that).
+``shared.anthropic_client.urllib.request.urlopen``, and any retry
+backoff is driven by an injected ``FakeClock`` (the client's ``clock=``
+seam) so no backoff actually waits. No real network is used (the shared
+network guard is installed on top of that).
 """
 
 import io
@@ -48,12 +49,16 @@ def _text_response(text: str = "hi"):
 
 
 class _CapturingChatMixin:
-    """Patch urlopen with a responder that records the request."""
+    """Patch urlopen with a responder that records the request.
+
+    ``self.clock`` is a per-test ``FakeClock``; ``chat`` calls here
+    must pass ``clock=self.clock`` so the retry backoff never falls
+    back to the process-wide ``time.sleep``.
+    """
 
     def setUp(self):
-        self.sleep = mock.patch.object(
-            anthropic_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        from shared.testing import FakeClock
+        self.clock = FakeClock()
         self.captured = []
 
     def capture(self, responder):
@@ -79,6 +84,7 @@ class ToolSpecTranslationTests(_CapturingChatMixin, unittest.TestCase):
             anthropic_client.chat(
                 "http://fake/v1", "key", "claude-x",
                 [{"role": "user", "content": "hello"}], tools=tools,
+                clock=self.clock,
             )
         return self.captured[0]["body"]
 
@@ -132,6 +138,7 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
             anthropic_client.chat(
                 "http://fake/v1", "key", "",
                 [{"role": "user", "content": "hello"}],
+                clock=self.clock,
             )
         # First call: the models-list GET; second: the messages POST.
         self.assertEqual(self.captured[0]["method"], "GET")
@@ -143,6 +150,7 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
             anthropic_client.chat(
                 "http://fake/v1", "key", "claude-configured",
                 [{"role": "user", "content": "hello"}],
+                clock=self.clock,
             )
         self.assertEqual(len(self.captured), 1)
         self.assertTrue(self.captured[0]["url"].endswith("/messages"))
@@ -163,6 +171,7 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
                 anthropic_client.chat(
                     "http://fake/v1", "key", "",
                     [{"role": "user", "content": "hello"}],
+                    clock=self.clock,
                 )
         gets = [r for r in calls if r.get_method() == "GET"]
         self.assertEqual(len(gets), 1)
@@ -178,10 +187,10 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         with self.capture(responder):
             anthropic_client.chat(
                 "http://one", "key", "",
-                [{"role": "user", "content": "hi"}])
+                [{"role": "user", "content": "hi"}], clock=self.clock)
             anthropic_client.chat(
                 "http://two", "key", "",
-                [{"role": "user", "content": "hi"}])
+                [{"role": "user", "content": "hi"}], clock=self.clock)
         gets = [r for r in self.captured if r["method"] == "GET"]
         self.assertEqual(len(gets), 2)
         bodies = [r["body"] for r in self.captured if r["method"] == "POST"]
@@ -197,11 +206,11 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         with self.capture(responder):
             anthropic_client.chat(
                 "http://fake/v1", "key", "",
-                [{"role": "user", "content": "hi"}])
+                [{"role": "user", "content": "hi"}], clock=self.clock)
             anthropic_client.clear_model_cache()
             anthropic_client.chat(
                 "http://fake/v1", "key", "",
-                [{"role": "user", "content": "hi"}])
+                [{"role": "user", "content": "hi"}], clock=self.clock)
         gets = [r for r in self.captured if r["method"] == "GET"]
         self.assertEqual(len(gets), 2)
 
@@ -211,6 +220,7 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
                 anthropic_client.chat(
                     "http://fake/v1", "key", "",
                     [{"role": "user", "content": "hello"}],
+                    clock=self.clock,
                 )
 
     def test_resolve_model_returns_requested_without_call(self):

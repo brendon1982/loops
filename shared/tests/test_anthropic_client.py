@@ -2,9 +2,11 @@
 normalisation, retry/backoff.
 
 The transport (``urllib.request.urlopen``) is faked by patching
-``shared.anthropic_client.urllib.request.urlopen``; ``time.sleep`` is
-patched so the backoff does not actually wait. No real network is used
-(the shared network guard is installed on top of that).
+``shared.anthropic_client.urllib.request.urlopen``, and the retry
+backoff is driven by an injected ``FakeClock`` (the client's ``clock=``
+seam) so no backoff actually waits and no global ``time.sleep`` patch
+is needed. No real network is used (the shared network guard is
+installed on top of that).
 """
 
 import io
@@ -23,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared import anthropic_client
+from shared.testing import FakeClock
 from shared.tests.anthropic_tool_result_image_helpers import (
     ToolResultImageTests,  # noqa: F401 - re-exported for discovery
 )
@@ -61,12 +64,16 @@ def _text_response(text: str, usage: dict | None = None,
 
 
 class _CapturingChatMixin:
-    """Patch urlopen with a responder that records the request."""
+    """Patch urlopen with a responder that records the request.
+
+    Every ``chat`` call in these tests must pass ``clock=self.clock``
+    so the retry backoff lands on a per-test ``FakeClock`` instead of
+    the process-wide ``time.sleep`` (a global patch would also record
+    sleeps from unrelated live threads, e.g. ChatStore flush timers).
+    """
 
     def setUp(self):
-        self.sleep = mock.patch.object(
-            anthropic_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        self.clock = FakeClock()
         self.captured = {}
 
     def capture(self, responder):
@@ -375,23 +382,24 @@ class RetryTests(_CapturingChatMixin, unittest.TestCase):
                 side_effect=responses) as urlopen:
             result = anthropic_client.chat(
                 "http://fake", "key", "claude-x",
-                [{"role": "user", "content": "hi"}])
+                [{"role": "user", "content": "hi"}], clock=self.clock)
         self.assertEqual(result["content"], "ok")
         self.assertEqual(urlopen.call_count, 2)
-        self.assertEqual(self.sleep.call_count, 1)
-        self.assertEqual(self.sleep.call_args_list[0], mock.call(1))
+        # One backoff sleep of 1s after the first failure.
+        self.assertEqual(self.clock.sleeps, [1])
 
     def test_all_retryable_codes_are_retried(self):
         for code in (429, 500, 502, 503, 504):
             with self.subTest(code=code):
-                self.sleep.reset_mock()
+                self.clock = FakeClock()
                 responses = [_http_error(code)] * 3 + [_text_response("ok")]
                 with mock.patch.object(
                         anthropic_client.urllib.request, "urlopen",
                         side_effect=responses):
                     result = anthropic_client.chat(
                         "http://fake", "key", "claude-x",
-                        [{"role": "user", "content": "hi"}])
+                        [{"role": "user", "content": "hi"}],
+                        clock=self.clock)
                 self.assertEqual(result["content"], "ok")
 
     def test_non_retryable_http_code_fails_immediately(self):
@@ -401,9 +409,9 @@ class RetryTests(_CapturingChatMixin, unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 anthropic_client.chat(
                     "http://fake", "key", "claude-x",
-                    [{"role": "user", "content": "hi"}])
+                    [{"role": "user", "content": "hi"}], clock=self.clock)
         self.assertEqual(urlopen.call_count, 1)
-        self.assertEqual(self.sleep.call_count, 0)
+        self.assertEqual(self.clock.sleeps, [])
         self.assertIn("HTTP 404", str(ctx.exception))
 
     def test_network_errors_exhaust_after_four_attempts(self):
@@ -413,11 +421,10 @@ class RetryTests(_CapturingChatMixin, unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 anthropic_client.chat(
                     "http://fake", "key", "claude-x",
-                    [{"role": "user", "content": "hi"}])
+                    [{"role": "user", "content": "hi"}], clock=self.clock)
         self.assertEqual(urlopen.call_count, 4)
-        self.assertEqual(
-            self.sleep.call_args_list,
-            [mock.call(1), mock.call(2), mock.call(4)])
+        # Backoff sleeps: 1, 2, 4 seconds between the four attempts.
+        self.assertEqual(self.clock.sleeps, [1, 2, 4])
         self.assertIn("refused", str(ctx.exception))
 
 

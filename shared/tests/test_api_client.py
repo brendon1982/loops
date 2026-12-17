@@ -1,9 +1,11 @@
 """Tests for ``shared.api_client``: retry/backoff, model resolution, chat.
 
 The transport (``urllib.request.urlopen``) is faked by patching
-``shared.api_client.urllib.request.urlopen``; ``time.sleep`` is patched so
-the backoff does not actually wait. Usage-mapping tests live in the
-cohesive sibling module ``test_api_client_usage.py``.
+``shared.api_client.urllib.request.urlopen``, and retry backoff tests
+inject a ``FakeClock`` through the client's ``clock=`` seam so no
+backoff actually waits and no global ``time.sleep`` patch is needed.
+Usage-mapping tests live in the cohesive sibling module
+``test_api_client_usage.py``.
 """
 
 import io
@@ -22,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared import api_client
+from shared.testing import FakeClock
 
 
 class _FakeResponse(io.BytesIO):
@@ -46,8 +49,7 @@ def _http_error(code: int, detail: str = "boom"):
 
 class ApiRequestTests(unittest.TestCase):
     def setUp(self):
-        self.sleep = mock.patch.object(api_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        self.clock = FakeClock()
 
     def test_success_returns_parsed_json(self):
         with mock.patch.object(
@@ -65,23 +67,24 @@ class ApiRequestTests(unittest.TestCase):
         with mock.patch.object(
             api_client.urllib.request, "urlopen", side_effect=responses
         ) as urlopen:
-            result = api_client.api_request("http://fake/v1", "/models", "key")
+            result = api_client.api_request("http://fake/v1", "/models", "key",
+                                            clock=self.clock)
         self.assertEqual(result, {"ok": True})
         self.assertEqual(urlopen.call_count, 2)
         # One backoff sleep after the first failure.
-        self.assertEqual(self.sleep.call_count, 1)
-        self.assertEqual(self.sleep.call_args_list[0], mock.call(2 ** 0))
+        self.assertEqual(self.clock.sleeps, [1])
 
     def test_all_retryable_codes_are_retried(self):
         for code in (429, 500, 502, 503, 504):
             with self.subTest(code=code):
-                self.sleep.reset_mock()
+                self.clock = FakeClock()
                 responses = [_http_error(code)] * 3 + [_ok_response({"ok": True})]
                 with mock.patch.object(
                     api_client.urllib.request, "urlopen", side_effect=responses
                 ):
                     result = api_client.api_request(
-                        "http://fake/v1", "/models", "key"
+                        "http://fake/v1", "/models", "key",
+                        clock=self.clock,
                     )
                 self.assertEqual(result, {"ok": True})
 
@@ -91,9 +94,10 @@ class ApiRequestTests(unittest.TestCase):
             side_effect=_http_error(404),
         ) as urlopen:
             with self.assertRaises(RuntimeError) as ctx:
-                api_client.api_request("http://fake/v1", "/models", "key")
+                api_client.api_request("http://fake/v1", "/models", "key",
+                                       clock=self.clock)
         self.assertEqual(urlopen.call_count, 1)
-        self.assertEqual(self.sleep.call_count, 0)
+        self.assertEqual(self.clock.sleeps, [])
         self.assertIn("HTTP 404", str(ctx.exception))
 
     def test_network_error_then_success(self):
@@ -111,13 +115,11 @@ class ApiRequestTests(unittest.TestCase):
             side_effect=ConnectionError("refused"),
         ) as urlopen:
             with self.assertRaises(RuntimeError) as ctx:
-                api_client.api_request("http://fake/v1", "/models", "key")
+                api_client.api_request("http://fake/v1", "/models", "key",
+                                       clock=self.clock)
         self.assertEqual(urlopen.call_count, 4)
         # Backoff sleeps: 1, 2, 4 seconds between the four attempts.
-        self.assertEqual(
-            self.sleep.call_args_list,
-            [mock.call(1), mock.call(2), mock.call(4)],
-        )
+        self.assertEqual(self.clock.sleeps, [1, 2, 4])
         self.assertIn("refused", str(ctx.exception))
 
     def test_retryable_http_exhaustion(self):
@@ -141,8 +143,7 @@ class ApiRequestTests(unittest.TestCase):
 
 class ResolveModelTests(unittest.TestCase):
     def setUp(self):
-        self.sleep = mock.patch.object(api_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        self.clock = FakeClock()
 
     def test_requested_model_wins_without_calling_api(self):
         with mock.patch.object(
@@ -188,8 +189,7 @@ class ResolveModelTests(unittest.TestCase):
 
 class ChatTests(unittest.TestCase):
     def setUp(self):
-        self.sleep = mock.patch.object(api_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        self.clock = FakeClock()
 
     def test_tools_sent_verbatim_and_message_returned(self):
         tools = [

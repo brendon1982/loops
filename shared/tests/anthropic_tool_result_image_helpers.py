@@ -35,14 +35,18 @@ def _text_response(text: str):
 
 
 class _CapturingChatMixin:
-    """Patch urlopen on the client module; capture the request body."""
+    """Patch urlopen on the client module; capture the request body.
+
+    ``self.clock`` is a per-test ``FakeClock``; ``chat`` calls here
+    must pass ``clock=self.clock`` so the retry backoff never falls
+    back to the process-wide ``time.sleep``.
+    """
 
     def setUp(self):
         from unittest import mock
+        from shared.testing import FakeClock
         self.captured = {}
-        self.sleep = mock.patch.object(
-            anthropic_client.time, "sleep").start()
-        self.addCleanup(mock.patch.stopall)
+        self.clock = FakeClock()
 
     def capture(self, responder):
         from unittest import mock
@@ -78,7 +82,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("a cat")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         turns = self.captured["body"]["messages"]
         self.assertEqual(turns[2]["content"], [
             {"type": "tool_result", "tool_use_id": "c1",
@@ -97,7 +102,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("ok")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         block = self.captured["body"]["messages"][0]["content"][0]
         self.assertEqual(block["content"], [
             {"type": "image",
@@ -116,7 +122,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("ok")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         blocks = self.captured["body"]["messages"][0]["content"][0]["content"]
         self.assertEqual([b["type"] for b in blocks],
                          ["text", "image", "image"])
@@ -130,7 +137,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("done")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         block = self.captured["body"]["messages"][0]["content"][0]
         self.assertEqual(block["content"], "file contents")
 
@@ -144,7 +152,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("ok")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         block = self.captured["body"]["messages"][0]["content"][0]
         # Every image was skipped: the simple string form is kept.
         self.assertEqual(block["content"], "only text survives")
@@ -163,7 +172,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("ok")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         block = self.captured["body"]["messages"][0]["content"][0]
         self.assertEqual(block["content"], [
             {"type": "text", "text": "image attached"},
@@ -183,7 +193,8 @@ class ToolResultImageTests(_CapturingChatMixin, unittest.TestCase):
         ]
         with self.capture(lambda req: _text_response("done")):
             anthropic_client.chat(
-                "http://fake", "key", "claude-x", messages)
+                "http://fake", "key", "claude-x", messages,
+                clock=self.clock)
         block = self.captured["body"]["messages"][0]["content"][0]
         self.assertEqual(block["content"],
                          [{"type": "text", "text": "file contents"}])
