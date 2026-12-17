@@ -4,7 +4,7 @@
 For every event kind that crosses the durable queue, this test
 publishes a representative event through the *real producer path*
 (:mod:`board_api._common`, :mod:`scheduler_publish`,
-:mod:`coordinator.publishing`, :mod:`chat_classifier`) and asserts the
+:mod:`chat_classifier`) and asserts the
 consumer-side decoder (:mod:`events_log.contract`) accepts it and reads
 the expected fields. This is the enforcement layer that would have
 caught the board-channel bug on day one: the producer published
@@ -15,7 +15,7 @@ express silently.
 The negative cases assert the decoder *rejects* malformed payloads
 (missing ``type``, wrong shape) with :class:`ContractError`, and that
 the coupled consumers turn a rejection into their documented outcome
-(``ignored`` for the chat/pipeline consumers, retry/dead-letter for
+(``ignored`` for the chat consumer, retry/dead-letter for
 the watch dispatcher).
 
 Run with:  python -m unittest ralphman.tests.test_events_contract -v
@@ -61,7 +61,6 @@ from events_log import contract  # noqa: E402
 # ``test_coordinator_helpers`` documents).
 import coordinator as coordinator_module  # noqa: E402
 import chat_consumer as chat_consumer_module  # noqa: E402
-import pipeline_consumer as pipeline_consumer_module  # noqa: E402
 import watch_dispatcher._common as watch_common  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
@@ -77,8 +76,6 @@ import board_api._common as board_common  # noqa: E402
 import scheduler_publish  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402
-import pipeline_consumer  # noqa: E402
-from coordinator import publishing as coordinator_publishing  # noqa: E402
 from watch_dispatcher import core as watch_core  # noqa: E402
 
 
@@ -135,7 +132,6 @@ class ContractShapeTests(unittest.TestCase):
         # Route every producer module's default log at the temp log.
         for module in (events_log, coordinator_module.events_log,
                        chat_consumer_module.events_log,
-                       pipeline_consumer_module.events_log,
                        watch_common.events_log):
             module.set_default_log(self.log)
             self.addCleanup(module.set_default_log, None)
@@ -216,50 +212,7 @@ class ContractShapeTests(unittest.TestCase):
         self.assertEqual(contract.decode_transition(rows[0], "featureId"),
                          "f1")
 
-    # -- pipeline topics -----------------------------------------------------
-
-    def test_pipeline_run_finished_round_trips(self):
-        """``_publish_pipeline`` fans out to the feature channel, the
-        board mirror, and the ``pipeline.finished`` internal topic."""
-        board_common._publish_pipeline("f1", "pipeline_run_finished",
-                                       {"featureId": "f1", "ok": True})
-        feature_rows = self._rows("feature-f1")
-        self.assertEqual(len(feature_rows), 1)
-        self.assertEqual(feature_rows[0]["type"], "pipeline_run_finished")
-        board_rows = self._rows(events_log.BOARD_CHANNEL)
-        self.assertEqual(len(board_rows), 1)
-        self.assertEqual(board_rows[0]["payload"]["data"],
-                         {"featureId": "f1", "ok": True})
-        finished_rows = self._rows(events_log.PIPELINE_FINISHED_TOPIC)
-        self.assertEqual(len(finished_rows), 1)
-        self.assertEqual(
-            contract.decode_transition(finished_rows[0], "featureId"),
-            "f1")
-
-    def test_pipeline_interrupted_round_trips(self):
-        """The crash-recovery event rides the feature channel
-        and the board mirror; both decode."""
-        run = {"id": 7, "round": 2}
-        coordinator_publishing.publish_interrupted("f1", run)
-        feature_rows = self._rows("feature-f1")
-        self.assertEqual(len(feature_rows), 1)
-        payload = contract.decode_event(feature_rows[0])
-        self.assertEqual(payload["featureId"], "f1")
-        self.assertEqual(payload["runId"], 7)
-        self.assertEqual(payload["round"], 2)
-        board_rows = self._rows(events_log.BOARD_CHANNEL)
-        self.assertEqual(len(board_rows), 1)
-        self.assertEqual(board_rows[0]["payload"]["data"]["featureId"],
-                         "f1")
-
-    # -- handoff topics ------------------------------------------------------
-
-    def test_feature_reviewable_round_trips(self):
-        coordinator_publishing.publish_reviewable("f1", CARD)
-        rows = self._rows(events_log.FEATURE_REVIEWABLE_TOPIC)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(contract.decode_feature_reviewable(rows[0]),
-                         "f1")
+    # -- chat topics ----------------------------------------------------------
 
     def test_chat_classify_round_trips(self):
         """The real producer path: ``maybe_classify_chat`` enqueues the
@@ -337,7 +290,6 @@ class ConsumerOutcomeTests(unittest.TestCase):
         self.log = events_log.EventLog(self.db_path, journal_mode="OFF")
         for module in (events_log, coordinator_module.events_log,
                        chat_consumer_module.events_log,
-                       pipeline_consumer_module.events_log,
                        watch_common.events_log):
             module.set_default_log(self.log)
             self.addCleanup(module.set_default_log, None)
@@ -370,27 +322,6 @@ class ConsumerOutcomeTests(unittest.TestCase):
         self.assertEqual(consumer.consume_once(), 1)
         self.assertEqual(self.log.dead_letters(), [])
 
-    def test_pipeline_consumer_handles_a_contract_job(self):
-        self.log.publish(events_log.FEATURE_REVIEWABLE_TOPIC,
-                         events_log.FEATURE_REVIEWABLE_TOPIC,
-                         contract.make_feature_reviewable("f1", "c1"))
-        ran = []
-        consumer = pipeline_consumer.PipelineConsumer(
-            coordinator=None, event_log=self.log,
-            run_fn=lambda feature_id: ran.append(feature_id))
-        self.assertEqual(consumer.consume_once(), 1)
-        self.assertEqual(ran, ["f1"])
-
-    def test_pipeline_consumer_ignores_a_malformed_job(self):
-        self.log.publish(events_log.FEATURE_REVIEWABLE_TOPIC,
-                         events_log.FEATURE_REVIEWABLE_TOPIC,
-                         {"nope": True})
-        consumer = pipeline_consumer.PipelineConsumer(
-            coordinator=None, event_log=self.log,
-            run_fn=lambda feature_id: None)
-        self.assertEqual(consumer.consume_once(), 1)
-        self.assertEqual(self.log.dead_letters(), [])
-
     def test_watch_dispatcher_handles_board_and_transition_rows(self):
         """The dispatcher decodes every coupled producer's row shape."""
         dispatcher = watch_core.WatchDispatcher(
@@ -404,22 +335,16 @@ class ConsumerOutcomeTests(unittest.TestCase):
         scheduler_publish.publish_card_moved(_FakeStore(CARD), "c1")
         board_common._publish_goal_transition("c1")
         board_common._publish_feature_transition("f1")
-        board_common._publish_pipeline("f1", "pipeline_run_finished",
-                                       {"featureId": "f1"})
         acked = dispatcher.consume_once()
-        # 7 rows: card_moved + goal.transition + feature.transition +
-        # the pipeline fan-out (feature channel, board mirror,
-        # pipeline.finished topic).
-        self.assertEqual(acked, 7)
-        # card_moved (board) + goal.transition (hook) + the
-        # pipeline.finished topic (the card's feature is the same id).
+        # 4 rows: card_moved + goal.transition (written by
+        # publish_card_moved itself) + goal.transition (the explicit
+        # hook) + feature.transition.
+        self.assertEqual(acked, 4)
+        # card_moved (board) + the two goal.transition rows.
         self.assertEqual(dispatcher.store.evaluated_goals,
                          ["c1", "c1", "c1"])
-        # The feature channel and the board mirror are IGNORED by the
-        # dispatcher (not its taxonomy); only the feature.transition
-        # and pipeline.finished topics evaluate.
-        self.assertEqual(dispatcher.store.evaluated_features,
-                         ["f1", "f1"])
+        # Only the feature.transition topic evaluates the feature.
+        self.assertEqual(dispatcher.store.evaluated_features, ["f1"])
 
     def test_watch_dispatcher_dead_letters_a_malformed_board_row(self):
         """A board row whose type is a card event but carries no record

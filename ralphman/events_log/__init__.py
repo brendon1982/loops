@@ -3,7 +3,7 @@
 
 The in-memory :mod:`events` bus is a UI transport (SSE fan-out); this
 package adds the durable signal channel the watch machinery,
-the scheduler-coordinator handoff, and replay-based recovery
+the chat-consumer handoff, and replay-based recovery
 need: "this transition just happened, here is the payload",
 delivered at-least-once and surviving restarts.
 
@@ -58,27 +58,15 @@ Durable topics (written to ``events_log`` by the retrofit sites in
   ``feature_updated``, ``feature_deleted``, ``feature_stop_requested``,
   ``scheduler_status``, ``coordinator_status``). The ``type`` field of
   the payload names the specific event.
-* ``feature-<id>`` — one feature's pipeline events (``pipeline_event``,
-  ``pipeline_run_started``, ``pipeline_run_finished``,
-  ``pipeline_step_finished``, ``proposal_materialized``, ...).
-* ``pipeline.finished`` — internal topic: emitted whenever a pipeline
-  run finishes (the coordinator's ``pipeline_run_finished``), so the
-  watch machinery can subscribe to "any pipeline finished" without
-  knowing feature ids.
+* ``feature-<id>`` — one feature's channel events (the per-feature
+  scoped events the feature views produce).
 * ``goal.transition`` / ``feature.transition`` — internal topics for
   state transitions the watch machinery needs. Producers
   publish them through :func:`publish_transition`; nothing emits them
   yet beyond the retrofit sites' natural equivalents.
-* ``feature.reviewable`` — the scheduler-to-coordinator handoff:
-  the coordinator's rollup hook publishes it when a
-  feature's cards are all done (``running -> reviewing``); the
-  pipeline consumer thread reads it and runs the review pipeline off
-  the scheduler thread.
-* ``pipeline.interrupted`` — crash recovery: the
-  coordinator's ``recover()`` publishes it for every stale ``running``
-  pipeline run it fails at startup, so the UI/agent can see what
-  happened and a re-run is one action away (the user still decides —
-  the round is never auto-re-queued).
+* ``chat.classify`` — the turn-worker-to-chat-consumer handoff: the
+  chat consumer thread reads it and runs the one-shot classification
+  with bounded retries.
 
 UI-only topics (in-memory bus only, never durable): the chat channels
 (``<chat-id>`` with ``chat_updated`` / ``turn_error``) and the
@@ -128,11 +116,9 @@ from .constants import (
     BOARD_CHANNEL,
     CHAT_CLASSIFY_TOPIC,
     FEATURE_CHANNEL_PREFIX,
-    FEATURE_REVIEWABLE_TOPIC,
     FEATURE_TRANSITION_TOPIC,
     GOAL_TRANSITION_TOPIC,
     MAX_ROWS,
-    PIPELINE_FINISHED_TOPIC,
     PRUNE_INTERVAL_SECONDS,
     RETENTION_DAYS,
 )
@@ -143,7 +129,6 @@ from .contract import (
     decode_board_feature_id,
     decode_chat_classify,
     decode_event,
-    decode_feature_reviewable,
     decode_transition,
     is_card_event,
     is_feature_event,
@@ -154,11 +139,8 @@ from .contract import (
     make_chat_classify,
     make_feature_event,
     make_feature_id_event,
-    make_feature_reviewable,
     make_feature_transition,
     make_goal_transition,
-    make_pipeline_finished,
-    make_pipeline_interrupted,
 )
 from .default import (
     ack,
@@ -184,8 +166,6 @@ __all__ = [
     "MAX_ROWS",
     "GOAL_TRANSITION_TOPIC",
     "FEATURE_TRANSITION_TOPIC",
-    "PIPELINE_FINISHED_TOPIC",
-    "FEATURE_REVIEWABLE_TOPIC",
     "CHAT_CLASSIFY_TOPIC",
     "BOARD_CHANNEL",
     "FEATURE_CHANNEL_PREFIX",
@@ -194,7 +174,6 @@ __all__ = [
     "ContractError",
     "decode_event",
     "decode_chat_classify",
-    "decode_feature_reviewable",
     "decode_transition",
     "decode_board_card_id",
     "decode_board_feature_id",
@@ -208,9 +187,6 @@ __all__ = [
     "make_chat_classify",
     "make_feature_event",
     "make_feature_id_event",
-    "make_feature_reviewable",
     "make_feature_transition",
     "make_goal_transition",
-    "make_pipeline_finished",
-    "make_pipeline_interrupted",
 ]

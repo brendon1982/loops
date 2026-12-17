@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scheduling and eligibility tests for the feature coordinator
 (ralphman/coordinator.py): card eligibility rules, the attention/
-reviewing queue blocks, the FIFO order key, and the scheduler
+queue blocks, the FIFO order key, and the scheduler
 integration that drives rollups end to end.
 
 Split out of the former ``test_coordinator.py`` (goal: split by area).
@@ -55,12 +55,6 @@ class EligibilityTest(CoordinatorTestBase):
         # is no unscoped card that stays eligible.
         self.assertFalse(self.coordinator.card_eligible(
             self.make_card(title="plain")))
-
-    def test_reviewing_feature_blocks_the_whole_queue(self):
-        reviewing = self.make_feature(title="reviewing", status="reviewing")
-        other = self.make_feature(title="other")
-        other_card = self.make_card(other["id"])
-        self.assertFalse(self.coordinator.card_eligible(other_card))
 
     def test_needs_attention_flag_blocks_the_whole_queue(self):
         # A failed goal keeps the feature ``running`` but sets
@@ -152,7 +146,6 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
     def test_scheduler_hooks_drive_rollup_end_to_end(self):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="todo")
-        self.start_handoff()
         scheduler = Scheduler(
             self.store,
             lambda card_arg, cancel_event: FakeResult("complete"),
@@ -164,8 +157,8 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         scheduler.start()
         try:
             # The goal loop completes; the rollup hook fires inline on
-            # the scheduler thread (publishing the handoff event) and
-            # the consumer thread runs the clean round.
+            # the scheduler thread and the feature moves straight to
+            # ``complete``.
             self.assertTrue(self.wait_for(
                 lambda: self.store.get_feature(feature["id"])["status"]
                 == "complete"))
@@ -173,9 +166,6 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
                 lambda: self.store.get_card(card["id"])["column"] == "done"))
         finally:
             scheduler.stop()
-        runs = self.store.list_pipeline_runs(feature["id"])
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["outcome"], "clean")
 
     def test_failed_goal_halts_queue_until_flag_clears(self):
         # The first card of a feature fails; the second card of the same

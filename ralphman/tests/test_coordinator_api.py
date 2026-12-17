@@ -123,7 +123,6 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("coordinator", body)
         self.assertFalse(body["coordinator"]["running"])
-        self.assertIsNone(body["coordinator"]["currentFeatureId"])
 
         status, body = _request(self.base + "/api/coordinator/start", "POST")
         self.assertEqual(status, 200)
@@ -146,98 +145,6 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
         status, body = _request(self.base + "/api/coordinator/stop", "DELETE")
         self.assertEqual(status, 409)
         self.assertFalse(body["ok"])
-
-    def test_stopped_coordinator_does_not_trigger_pipelines(self):
-        store = paths.get_board_store()
-        feature = store.create_feature("F", status="running")
-        card = store.create_card("Goal", column="wip",
-                                 feature_id=feature["id"])
-
-        class FakeResult:
-            """Stand-in for ralphman.agent.runner.AgentResult."""
-
-            def __init__(self, status, error=""):
-                self.status = status
-                self.error = error
-                self.iterations = 1
-                self.steps = 1
-
-        def fake_runner(goal_text, instructions, sink, settings,
-                        cancel_event, **kwargs):
-            """A review agent that finds nothing: a clean round."""
-            return FakeResult("complete")
-
-        # Build the coordinator with a fake agent runner so the pipeline
-        # does not spawn real agent processes (tests may replace
-        # ``paths.coordinator`` directly).
-        paths.coordinator = coordinator.Coordinator(
-            store, agent_runner=fake_runner, board_path=paths.BOARD_DB_FILE)
-
-        # The coordinator is not running: the rollup transition happens
-        # (the hook is the scheduler's), but no pipeline run is
-        # triggered while the coordinator is stopped.
-        paths.coordinator.on_card_done(
-            store.move_card(card["id"], "done", reason="scheduler"))
-        self.assertEqual(store.get_feature(feature["id"])["status"],
-                         "reviewing")
-        self.assertEqual(store.list_pipeline_runs(feature["id"]), [])
-
-        # Starting the coordinator resumes: the pending round runs.
-        status, body = _request(self.base + "/api/coordinator/start", "POST")
-        self.assertEqual(status, 200)
-        # Stop the housekeeping thread before driving ``run_pipeline``
-        # inline on the main thread: the thread's periodic
-        # ``refresh_attention`` reads the board DB, and a concurrent
-        # journal-mode pragma on the main thread's connection can race
-        # it for the exclusive lock (the flake this guards against).
-        # ``stop()`` joins the thread, so no housekeeping pass is in
-        # flight; the inline call then has the DB to itself. The
-        # coordinator is restarted afterwards so ``tearDown``'s
-        # ``stop()`` exercises the normal running path.
-        paths.coordinator.stop()
-        paths.coordinator.start()
-        paths.coordinator.run_pipeline(feature["id"])
-        runs = store.list_pipeline_runs(feature["id"])
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["outcome"], "clean")
-        self.assertEqual(store.get_feature(feature["id"])["status"],
-                         "complete")
-
-    def test_empty_review_pipeline_completes_without_model_call(self):
-        store = paths.get_board_store()
-        feature = store.create_feature("F", status="running")
-        card = store.create_card("Goal", column="wip",
-                                 feature_id=feature["id"])
-
-        def failing_runner(*args, **kwargs):
-            """The empty pipeline must never invoke the agent runner."""
-            self.fail("agent runner invoked with an empty review pipeline")
-
-        # An empty ``reviewPipeline``: the review-step loop does not
-        # run, consolidation is skipped, and materialization finds no
-        # proposals — the round finishes clean without a model call.
-        paths.coordinator = coordinator.Coordinator(
-            store, agent_runner=failing_runner,
-            settings_provider=lambda: {"reviewPipeline": []},
-            board_path=paths.BOARD_DB_FILE)
-
-        paths.coordinator.on_card_done(
-            store.move_card(card["id"], "done", reason="scheduler"))
-        self.assertEqual(store.get_feature(feature["id"])["status"],
-                         "reviewing")
-
-        # Stop the housekeeping thread before driving ``run_pipeline``
-        # inline (the journal-mode race pattern from the test above).
-        paths.coordinator.stop()
-        paths.coordinator.start()
-        paths.coordinator.run_pipeline(feature["id"])
-
-        runs = store.list_pipeline_runs(feature["id"])
-        self.assertEqual(len(runs), 1)
-        self.assertEqual(runs[0]["status"], "complete")
-        self.assertEqual(runs[0]["outcome"], "clean")
-        self.assertEqual(store.get_feature(feature["id"])["status"],
-                         "complete")
 
     # -- system endpoints ------------------------------------------------------
 
@@ -272,18 +179,17 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
 
     def test_system_start_recovers_stale_reviewing_feature(self):
         store = paths.get_board_store()
+        # The flag is set explicitly: ``reviewing`` remap no longer
+        # flags the feature (the failed-card pipeline degradation is
+        # retired), and the flag blocks the queue until the user acts.
         feature = store.create_feature("F", status="reviewing")
-        # Give the feature a card in the ``failed`` column so the
-        # settled rule in ``refresh_attention`` (clear the flag only
-        # when no failed cards remain) keeps the recovery flag alive
-        # across the housekeeping thread's periodic refreshes.
-        store.create_card("stale card", column="failed",
+        store.update_feature(feature["id"], needs_attention=1)
+        # A card that is not ``done`` keeps the remap at ``running``
+        # (work remains for the scheduler).
+        store.create_card("stale card", column="wip",
                           feature_id=feature["id"])
-        run_id = store.create_pipeline_run(feature["id"], 1)
         status, body = _request(self.base + "/api/system/start", "POST")
         self.assertEqual(status, 200)
-        run = store.get_pipeline_run(run_id)
-        self.assertEqual(run["status"], "failed")
         # Wait until the housekeeping thread is up (so at least one
         # refresh has run) before asserting the flag survived.
         deadline = time.time() + 10
@@ -292,6 +198,10 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
                 break
             time.sleep(TEST_POLL_INTERVAL)
         self.assertEqual(store.get_feature(feature["id"])["needs_attention"], 1)
+        # Startup remap: a feature stranded in ``reviewing`` at
+        # recovery goes back to ``running`` when a card is still
+        # open (the failed-column card keeps the rollup from firing).
+        self.assertEqual(store.get_feature(feature["id"])["status"], "running")
         status, body = _request(self.base + "/api/system/stop", "DELETE")
         self.assertEqual(status, 200)
 

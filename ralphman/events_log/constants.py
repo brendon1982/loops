@@ -16,13 +16,6 @@ MAX_ROWS = 100_000
 #: Internal topics for state transitions the watch machinery needs.
 GOAL_TRANSITION_TOPIC = "goal.transition"
 FEATURE_TRANSITION_TOPIC = "feature.transition"
-PIPELINE_FINISHED_TOPIC = "pipeline.finished"
-
-#: The scheduler-to-coordinator handoff topic: published when
-#: a feature's rollup condition is met (all cards done, feature
-#: ``running -> reviewing``). The pipeline consumer thread reads it and
-#: runs the review pipeline off the scheduler thread.
-FEATURE_REVIEWABLE_TOPIC = "feature.reviewable"
 
 #: The chat-classification handoff topic: the turn worker
 #: publishes it after a chat's first turn completes (cheap guards only,
@@ -35,7 +28,7 @@ CHAT_CLASSIFY_TOPIC = "chat.classify"
 #: The board channel name (kept in sync with board_api.BOARD_CHANNEL).
 BOARD_CHANNEL = "board"
 
-#: The feature pipeline channel prefix (board_api.FEATURE_CHANNEL_PREFIX).
+#: The per-feature channel prefix (board_api.FEATURE_CHANNEL_PREFIX).
 FEATURE_CHANNEL_PREFIX = "feature-"
 
 #: How often (at most) a publish triggers a prune sweep, in seconds.

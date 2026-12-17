@@ -12,7 +12,7 @@ Covers:
 * the coordinator's housekeeping loop: a raising step is logged with
   the subsystem name and the loop survives; a ``BaseException`` kills
   the thread with a CRITICAL record;
-* the ``ThreadedService`` base (pipeline consumer, chat consumer,
+* the ``ThreadedService`` base (chat consumer,
   watch dispatcher, log exporter): a raising work pass is logged with
   the subsystem name and the loop survives; a ``BaseException`` kills
   the thread with a CRITICAL record;
@@ -60,7 +60,6 @@ def tearDownModule():
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_consumer  # noqa: E402
 import events_log  # noqa: E402
-import pipeline_consumer  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
@@ -282,27 +281,6 @@ class ConsumerCrashTest(BoardTemplateMixin, unittest.TestCase):
         self.chat_store.close()
         super().tearDown()
 
-    def test_pipeline_consumer_crash_is_logged_with_subsystem_name(self):
-        consumer = pipeline_consumer.PipelineConsumer(
-            None, event_log=self.log, poll_interval=0.01)
-        passes = []
-
-        def boom():
-            passes.append(1)
-            raise RuntimeError("queue exploded")
-
-        consumer.consume_once = boom
-        with self.assertLogs("ralphman.pipeline-consumer",
-                             level="ERROR") as cap:
-            consumer.start()
-            self.assertTrue(_wait_until(lambda: len(passes) >= 2),
-                            "the loop should survive a raising pass")
-            consumer.stop(timeout=2.0)
-        joined = "\n".join(cap.output)
-        self.assertIn("pipeline consumer", joined)
-        self.assertIn("RuntimeError", joined)
-        self.assertIn("queue exploded", joined)
-
     def test_chat_consumer_crash_is_logged_with_subsystem_name(self):
         consumer = chat_consumer.ChatConsumer(
             self.chat_store, event_log=self.log,
@@ -353,18 +331,6 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
 
     template_journal_mode = None
 
-    @staticmethod
-    def _forbidden_runner(*args, **kwargs):
-        """The runner must never fire in these tests; fail loudly if it does.
-
-        The tests' intent is crash-logging of the coordinator loop, not
-        the runner's behavior — a call here means the loop reached a
-        reviewable feature it should not have, and a real model call
-        must never be the fallback.
-        """
-        raise AssertionError(
-            "the agent runner must not be called in crash-logging tests")
-
     def setUp(self):
         super().setUp()
         self.log = events_log.EventLog(self.board_path)
@@ -383,8 +349,7 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
             raise RuntimeError("refresh exploded")
 
         coordinator = Coordinator(
-            self.store, agent_runner=self._forbidden_runner,
-            settings_provider=lambda: {},
+            self.store,
             board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.01)
         coordinator.refresh_attention = boom
@@ -402,8 +367,7 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
     def test_base_exception_kills_thread_with_critical_record(self):
         from coordinator import Coordinator
         coordinator = Coordinator(
-            self.store, agent_runner=self._forbidden_runner,
-            settings_provider=lambda: {},
+            self.store,
             board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.01)
 

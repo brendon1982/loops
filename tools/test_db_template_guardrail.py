@@ -89,17 +89,9 @@ ALLOWLIST = {
     # test: the module deliberately constructs stores to compare WAL
     # (production default) against the explicit throwaway value.
     "ralphman/tests/test_board_journal_mode.py",
-    # The ``journal_mode`` seam on ``PipelineEventSink``/``BoardStore``
-    # is the subject under test: constructing the store IS the test.
-    "ralphman/tests/test_agent_sinks.py",
     # Flush/seam tests construct ``ChatStore`` directly against a temp
     # catalogue: the store's write/flush behaviour is the subject.
     "ralphman/tests/test_chats_base.py",
-    # The coordinator writes through the progress store's
-    # round-scoped API; the test reopens a fresh ``ProgressStore`` on
-    # the same record file to assert the on-disk round concatenation
-    # contract — a second independent store instance is the subject.
-    "ralphman/tests/test_coordinator_progress_record.py",
     # Per-test settings plumbing: a throwaway ``ChatStore`` on a temp
     # catalogue carries the settings columns the wiring tests mutate.
     "ralphman/tests/test_provider_wiring.py",
@@ -117,11 +109,6 @@ ALLOWLIST = {
     # settings reach execute_tool (the seeding is incidental per-test
     # data, not schema work worth templating).
     "ralphman/tests/test_chat_engine_tools.py",
-    # Runner progress-store tests: the fresh per-test ``ProgressStore``
-    # on a temp file is the subject (prompt progress injection).
-    "ralphman/agent/tests/test_runner_iteration_steps.py",
-    "ralphman/agent/tests/test_runner_progress.py",
-    "ralphman/agent/tests/test_runner_progress_phase.py",
     # Engine progress-store tests: the goal DB doubles as the progress
     # record; a second store instance on the same file is re-read to
     # assert the prompt section comes from the store.

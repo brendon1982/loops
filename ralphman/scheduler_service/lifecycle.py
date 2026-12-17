@@ -12,7 +12,6 @@ import paths
 
 from .services import (
     _start_chat_consumer,
-    _start_pipeline_consumer,
     _start_watch_dispatcher,
     get_coordinator,
     get_scheduler,
@@ -69,10 +68,10 @@ def scheduler_stop_current() -> tuple[bool, str]:
 def coordinator_start() -> tuple[bool, str]:
     """Start the coordinator thread. Returns (ok, message).
 
-    The coordinator resumes watching feature state: rollup detection,
-    pipeline triggering, materialization, and the attention-flag
-    refresh. Crash recovery of stale ``reviewing`` features runs first
-    (the same contract as the scheduler's recovery).
+    The coordinator resumes watching feature state: rollup detection
+    and the attention-flag refresh. Crash recovery of stale
+    ``reviewing`` features runs first (the same contract as the
+    scheduler's recovery).
     """
     import board_api
 
@@ -86,11 +85,10 @@ def coordinator_start() -> tuple[bool, str]:
 
 
 def coordinator_stop() -> tuple[bool, str]:
-    """Stop the coordinator (cancelling any in-flight pipeline). (ok, msg).
+    """Stop the coordinator thread. (ok, message).
 
     Goal loops keep running: the scheduler is independent. A stopped
-    coordinator does no rollup detection, no pipeline triggering, and
-    no materialization.
+    coordinator does no rollup detection.
     """
     import board_api
 
@@ -98,8 +96,7 @@ def coordinator_stop() -> tuple[bool, str]:
     if coord is None or not coord.is_running:
         return False, "Coordinator is not running."
     coord.stop()
-    board_api._publish_board("coordinator_status",
-                             {"running": False, "currentFeatureId": None})
+    board_api._publish_board("coordinator_status", {"running": False})
     return True, "Coordinator stopped."
 
 
@@ -125,9 +122,6 @@ def system_start() -> tuple[bool, str]:
         coord.recover()
         coord.start()
         messages.append("Coordinator started.")
-    # The pipeline consumer's thread runs whenever the system
-    # runs — it is the primary pipeline trigger (the durable handoff).
-    _start_pipeline_consumer()
     # The watch dispatcher's consumer thread runs whenever the
     # system runs (the hook path is the primary firing mechanism).
     _start_watch_dispatcher()
@@ -143,8 +137,8 @@ def system_stop() -> tuple[bool, str]:
     """Stop the goal scheduler and the coordinator together.
 
     The UI's single "Stop work" action. Stopping the scheduler cancels
-    any running loop; stopping the coordinator cancels any in-flight
-    pipeline run. Both are safe when already stopped.
+    any running loop; stopping the coordinator stops rollup detection.
+    Both are safe when already stopped.
     """
     messages = []
     sched = paths.scheduler
@@ -159,14 +153,6 @@ def system_stop() -> tuple[bool, str]:
         messages.append("Coordinator stopped.")
     else:
         messages.append("Coordinator not running.")
-    # The pipeline consumer thread is stopped with the system
-    # (an in-flight run finishes first — the thread checks the stop
-    # event between events; the coordinator's cancel event stops any
-    # in-flight pipeline through its own stop()).
-    consumer = paths.pipeline_consumer
-    if consumer is not None and consumer.is_running:
-        consumer.stop()
-        messages.append("Pipeline consumer stopped.")
     # The chat consumer thread is stopped with the system (an
     # in-flight classification finishes first — the thread checks the
     # stop event between events).

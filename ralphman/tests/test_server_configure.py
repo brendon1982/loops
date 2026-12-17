@@ -294,9 +294,6 @@ class MainArgsTest(unittest.TestCase):
                 unittest.mock.patch.object(
                     scheduler_service, "get_log_exporter", lambda: noop), \
                 unittest.mock.patch.object(
-                    scheduler_service, "get_pipeline_consumer",
-                    lambda: noop), \
-                unittest.mock.patch.object(
                     scheduler_service, "get_watch_dispatcher",
                     lambda: noop), \
                 unittest.mock.patch.object(

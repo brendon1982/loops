@@ -302,11 +302,6 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
                     contract.decode_transition(row, "featureId"))
                 self._last_processed_seq = row.get("seq")
                 return HANDLED
-            if channel == events_log.PIPELINE_FINISHED_TOPIC:
-                self.evaluate_feature(
-                    contract.decode_transition(row, "featureId"))
-                self._last_processed_seq = row.get("seq")
-                return HANDLED
         except Exception:
             logger.error("watch dispatcher: evaluation of seq %s raised",
                          row.get("seq"), exc_info=True)

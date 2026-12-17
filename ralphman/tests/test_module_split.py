@@ -50,12 +50,12 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "INSTANCE", "DATA_DIR", "CHAT_DB_FILE",
             "BOARD_DB_FILE", "chat_store", "settings_store", "board_store",
             "scheduler", "coordinator", "log_exporter",
-            "pipeline_consumer", "watch_dispatcher", "chat_consumer",
+            "watch_dispatcher", "chat_consumer",
         ])
 
     def test_coordinator(self):
         self.assert_names(coordinator, [
-            "Coordinator", "GOAL_TEXT_TEMPLATE", "RECOVERY_ERROR",
+            "Coordinator",
         ])
 
     def test_processes(self):
@@ -88,7 +88,6 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "EventLog", "publish", "publish_transition", "read_events",
             "ack", "set_default_log", "get_default_log",
             "GOAL_TRANSITION_TOPIC", "FEATURE_TRANSITION_TOPIC",
-            "PIPELINE_FINISHED_TOPIC", "FEATURE_REVIEWABLE_TOPIC",
             "CHAT_CLASSIFY_TOPIC", "RETENTION_DAYS", "MAX_ROWS",
         ])
 

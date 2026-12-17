@@ -55,7 +55,6 @@ HISTORY_ROWS = 5
 RELEVANT_TOPICS = (
     events_log.GOAL_TRANSITION_TOPIC,
     events_log.FEATURE_TRANSITION_TOPIC,
-    events_log.PIPELINE_FINISHED_TOPIC,
     events_log.BOARD_CHANNEL,
 )
 

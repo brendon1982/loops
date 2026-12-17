@@ -64,18 +64,16 @@ class OrderingTest(ConsumerShutdownTestBase):
         card = self.make_card()
         self.subscribe(chat_id, "goal", card["id"], "done")
         self.coordinator.start()
-        self.consumer.start()
         self.chat_consumer.start()
         self.dispatcher.start()
         self.assertTrue(self.wait_for(
             lambda: (self.coordinator.is_running
-                     and self.consumer.is_running
                      and self.chat_consumer.is_running
                      and self.dispatcher.is_running)))
         live_at_close = []
         orig_close = self.chat_store.close
         consumer_threads = (
-            self.dispatcher._thread, self.consumer._thread,
+            self.dispatcher._thread,
             self.chat_consumer._thread, self.coordinator._thread)
 
         def close_and_check():
@@ -89,7 +87,6 @@ class OrderingTest(ConsumerShutdownTestBase):
         # wiring ``scheduler_service.system_start`` establishes).
         saved = {name: getattr(paths, name) for name in _PATH_ATTRS}
         paths.coordinator = self.coordinator
-        paths.pipeline_consumer = self.consumer
         paths.watch_dispatcher = self.dispatcher
         paths.chat_consumer = self.chat_consumer
         paths.chat_store = self.chat_store
@@ -110,7 +107,6 @@ class OrderingTest(ConsumerShutdownTestBase):
         self.assertEqual(live_at_close, [])
         # And none outlived the shutdown.
         self.assertFalse(self.dispatcher.is_running)
-        self.assertFalse(self.consumer.is_running)
         self.assertFalse(self.chat_consumer.is_running)
         self.assertFalse(self.coordinator.is_running)
 
@@ -123,20 +119,16 @@ class OrderingTest(ConsumerShutdownTestBase):
 class IdempotencyTest(ConsumerShutdownTestBase):
     def test_shutdown_all_twice_drains_each_consumer_once(self):
         self.coordinator.start()
-        self.consumer.start()
         self.chat_consumer.start()
         self.dispatcher.start()
         self.assertTrue(self.wait_for(
             lambda: (self.coordinator.is_running
-                     and self.consumer.is_running
                      and self.chat_consumer.is_running
                      and self.dispatcher.is_running)))
         # Count every consumer stop() call across the two shutdowns.
-        stops = {"coordinator": 0, "pipeline": 0, "dispatcher": 0,
-                 "chat": 0}
+        stops = {"coordinator": 0, "dispatcher": 0, "chat": 0}
         orig = {
             "coordinator": self.coordinator.stop,
-            "pipeline": self.consumer.stop,
             "dispatcher": self.dispatcher.stop,
             "chat": self.chat_consumer.stop,
         }
@@ -148,13 +140,11 @@ class IdempotencyTest(ConsumerShutdownTestBase):
             return stop
 
         self.coordinator.stop = counting("coordinator")
-        self.consumer.stop = counting("pipeline")
         self.dispatcher.stop = counting("dispatcher")
         self.chat_consumer.stop = counting("chat")
         # Wire the counting stops into the shutdown path.
         saved = {name: getattr(paths, name) for name in _PATH_ATTRS}
         paths.coordinator = self.coordinator
-        paths.pipeline_consumer = self.consumer
         paths.watch_dispatcher = self.dispatcher
         paths.chat_consumer = self.chat_consumer
         saved_done = processes._shutdown_done
@@ -172,10 +162,9 @@ class IdempotencyTest(ConsumerShutdownTestBase):
                 turn_manager_module.shutdown_event.set()
         # Each consumer was drained exactly once (the second call is a
         # no-op: ``_shutdown_done`` guards the whole sequence).
-        self.assertEqual(stops, {"coordinator": 1, "pipeline": 1,
-                                 "dispatcher": 1, "chat": 1})
+        self.assertEqual(stops, {"coordinator": 1, "dispatcher": 1,
+                                 "chat": 1})
         self.assertFalse(self.coordinator.is_running)
-        self.assertFalse(self.consumer.is_running)
         self.assertFalse(self.dispatcher.is_running)
         self.assertFalse(self.chat_consumer.is_running)
 
@@ -187,9 +176,8 @@ class IdempotencyTest(ConsumerShutdownTestBase):
 
 class IntegrationShutdownTest(ConsumerShutdownTestBase):
     def test_full_shutdown_with_all_consumers_active_exits_cleanly(self):
-        # All four consumers active, with real work queued: a pending
-        # watch subscription, a reviewable feature event and a
-        # classification job. The whole shutdown must complete within
+        # All consumers active, with real work queued: a pending watch
+        # subscription and a classification job. The whole shutdown must complete within
         # the bounded budget and leave every consumer stopped.
         chat_id = self.make_chat()
         self.chat_store.add_message(chat_id, "user", "hello")
@@ -197,22 +185,17 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
         self.subscribe(chat_id, "goal", card["id"], "done")
         feature = self.make_feature()
         self.coordinator.start()
-        self.consumer.start()
         self.chat_consumer.start()
         self.dispatcher.start()
         self.assertTrue(self.wait_for(
             lambda: (self.coordinator.is_running
-                     and self.consumer.is_running
                      and self.chat_consumer.is_running
                      and self.dispatcher.is_running)))
         # Queue real work for every consumer.
         self.store.move_card(card["id"], "done", reason="scheduler")
         events_log.publish(events_log.GOAL_TRANSITION_TOPIC,
                            "goal.transition", {"cardId": card["id"]})
-        self.coordinator.set_feature_status(feature["id"], "reviewing")
-        events_log.publish(events_log.FEATURE_REVIEWABLE_TOPIC,
-                           events_log.FEATURE_REVIEWABLE_TOPIC,
-                           {"featureId": feature["id"]})
+        self.coordinator.set_feature_status(feature["id"], "complete")
         events_log.publish(events_log.CHAT_CLASSIFY_TOPIC,
                            events_log.CHAT_CLASSIFY_TOPIC,
                            {"chatId": chat_id})
@@ -220,7 +203,6 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
         # wiring ``scheduler_service.system_start`` establishes).
         saved = {name: getattr(paths, name) for name in _PATH_ATTRS}
         paths.coordinator = self.coordinator
-        paths.pipeline_consumer = self.consumer
         paths.watch_dispatcher = self.dispatcher
         paths.chat_consumer = self.chat_consumer
         paths.chat_store = self.chat_store
@@ -242,7 +224,6 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
         # inside the shutdown's total budget.
         self.assertLess(elapsed, 10.0)
         self.assertFalse(self.coordinator.is_running)
-        self.assertFalse(self.consumer.is_running)
         self.assertFalse(self.dispatcher.is_running)
         self.assertFalse(self.chat_consumer.is_running)
         # The stores are closed: a late write fails with the clear

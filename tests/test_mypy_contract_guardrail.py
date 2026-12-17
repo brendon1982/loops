@@ -36,11 +36,9 @@ RALPHMAN_DIR = REPO_ROOT / "ralphman"
 SCOPED_FILES = [
     "events_log/contract.py",
     "board_api/_common.py",
-    "coordinator/publishing.py",
     "scheduler_publish.py",
     "chat_classifier.py",
     "chat_consumer.py",
-    "pipeline_consumer.py",
     "watch_dispatcher/core.py",
 ]
 

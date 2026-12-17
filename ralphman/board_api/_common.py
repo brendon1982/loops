@@ -49,7 +49,7 @@ _CARD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _FEATURE_ID_RE = _CARD_ID_RE
 
 #: SSE channel names: the board channel, per-card channels, and the
-#: per-feature pipeline channel.
+#: per-feature channel.
 BOARD_CHANNEL = "board"
 CARD_CHANNEL_PREFIX = "card-"
 FEATURE_CHANNEL_PREFIX = "feature-"
@@ -83,8 +83,7 @@ def _publish_board(event_type: str, payload: Any) -> None:
     used for the in-memory bus fan-out only. The watch dispatcher
     re-reads durable rows and matches on ``payload["type"]``, so the
     type is stamped into the payload here (shallow copy; the caller's
-    dict is never mutated). ``setdefault`` keeps the ``type`` that
-    :func:`_publish_pipeline` already sets.
+    dict is never mutated).
     """
     # The payload shape comes from the contract module — the
     # type stamp is the contract's, not a hand-rolled dict key.
@@ -143,20 +142,16 @@ def _publish_pipeline(feature_id: str, event_type: str, payload: dict) -> None:
     The board channel also gets the event (wrapped as ``{type, data}``,
     the ``scheduler_status`` convention) so the board view reconciles
     without a second subscription.
+
+    The pipeline execution engine has been removed; this helper is
+    retained for the read-only pipeline views and their event streams
+    until the pipeline API surface is retired with it.
     """
     events_log.publish(_feature_channel(feature_id), event_type, payload)
     # The board mirror's {type, data} shape comes from the
     # contract module.
     _publish_board(event_type,
                    contract.make_board_mirror(event_type, payload))
-    # (mypy: the mirror's ``data`` is typed ``Any``; the narrowing
-    # helper exists for callers that need the plain dict.)
-    if event_type == "pipeline_run_finished":
-        # Internal topic: "any pipeline finished",
-        # so the watch machinery need not know feature ids.
-        events_log.publish_transition(
-            events_log.PIPELINE_FINISHED_TOPIC,
-            contract.make_pipeline_finished(feature_id, payload))
 
 
 def _query_params(query: str) -> dict:

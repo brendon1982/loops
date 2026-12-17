@@ -13,7 +13,7 @@ before the base-class extraction:
 2. **The lifecycle unit tests** — "start twice is a no-op" and the
    ``is_running`` False/True/False sequence had no direct per-service
    test. :class:`LifecycleSequenceTest` covers all four services that
-   share the machinery (chat consumer, pipeline consumer, log
+   share the machinery (chat consumer, log
    exporter, watch dispatcher).
 
 These tests are the regression guards for the base class: they must
@@ -60,7 +60,6 @@ import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_consumer  # noqa: E402
 import events_log  # noqa: E402
 import log_exporter  # noqa: E402
-import pipeline_consumer  # noqa: E402
 import turns as turn_manager_module  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402
@@ -178,8 +177,6 @@ class LifecycleSequenceTest(BoardTemplateMixin, unittest.TestCase):
                 self.chat_store, event_log=self.log,
                 classify_fn=lambda store, chat_id, settings: True,
                 poll_interval=0.01)),
-            ("pipeline-consumer", pipeline_consumer.PipelineConsumer(
-                None, event_log=self.log, poll_interval=0.01)),
             ("log-exporter", log_exporter.LogExporter(
                 self.store, target_root=os.path.join(self.tmpdir, ".ralph"),
                 poll_interval=0.01)),

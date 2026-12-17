@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The shared durable-queue consumer loop and its ack contract.
 
-The three durable-queue consumers — the watch dispatcher
-(:mod:`watch_dispatcher`), the chat consumer (:mod:`chat_consumer`),
-and the pipeline consumer (:mod:`pipeline_consumer`) — share one
-contract on top of the :mod:`events_log` queue:
+The durable-queue consumers — the watch dispatcher
+(:mod:`watch_dispatcher`) and the chat consumer
+(:mod:`chat_consumer`) — share one contract on top of the
+:mod:`events_log` queue:
 
 * **Outcome-based acking.** Each consumer's per-row handler returns an
   outcome: :data:`HANDLED` (the row was the consumer's work and it

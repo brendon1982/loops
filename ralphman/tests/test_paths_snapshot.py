@@ -8,7 +8,7 @@ real data directory (``ralphman/data/``):
   ``paths.configure()`` mutates, and ``restore_paths`` must put every
   mutated attribute back. The per-module ``_PATH_ATTRS`` tuples used to
   omit attributes (``SERVER_LOG``, ``BOARD_DB_FILE``, ``board_store``,
-  ``coordinator``, ``log_exporter``, ``pipeline_consumer``,
+  ``coordinator``, ``log_exporter``,
   ``watch_dispatcher``, ``chat_consumer``); a test that mutated one of
   those and restored only its own snapshot leaked the mutation into the
   next test.
@@ -72,7 +72,7 @@ class PathsSnapshotCoverageTest(unittest.TestCase):
     def test_path_attrs_cover_the_known_leaky_attributes(self):
         for name in ("SERVER_LOG", "BOARD_DB_FILE", "DATA_DIR",
                      "CHAT_DB_FILE", "chat_store", "board_store",
-                     "coordinator", "log_exporter", "pipeline_consumer",
+                     "coordinator", "log_exporter",
                      "watch_dispatcher", "chat_consumer"):
             self.assertIn(name, PATH_ATTRS,
                           "PATH_ATTRS omits %s — a test restoring only "
@@ -90,21 +90,19 @@ class PathsSnapshotCoverageTest(unittest.TestCase):
         try:
             for name in ("SERVER_LOG", "BOARD_DB_FILE", "board_store",
                          "coordinator", "log_exporter",
-                         "pipeline_consumer", "watch_dispatcher",
-                         "chat_consumer"):
+                         "watch_dispatcher", "chat_consumer"):
                 setattr(paths, name, sentinel)
             # A snapshot taken *after* the mutation captures the
             # sentinel; restoring the pre-mutation capture must put
             # every original value back.
             for name in ("SERVER_LOG", "BOARD_DB_FILE", "board_store",
                          "coordinator", "log_exporter",
-                         "pipeline_consumer", "watch_dispatcher",
-                         "chat_consumer"):
+                         "watch_dispatcher", "chat_consumer"):
                 self.assertIs(getattr(paths, name), sentinel)
         finally:
             restore_paths(saved)
         for name in ("SERVER_LOG", "BOARD_DB_FILE", "board_store",
-                     "coordinator", "log_exporter", "pipeline_consumer",
+                     "coordinator", "log_exporter",
                      "watch_dispatcher", "chat_consumer"):
             self.assertIsNot(getattr(paths, name), sentinel,
                              "restore_paths failed to restore %s" % name)

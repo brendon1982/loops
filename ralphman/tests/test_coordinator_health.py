@@ -5,8 +5,7 @@ Covers:
 
 * **Heartbeat on a housekeeping pass** — the coordinator publishes a
   ``healthy`` report with the expected data keys (``is_running``,
-  ``current_feature_id``, ``current_run_id``, ``refresh_interval``,
-  ``passes_completed``) after each pass.
+  ``refresh_interval``, ``passes_completed``) after each pass.
 * **Degraded on a raising pass** — a pass whose attention refresh or
   watch sweep raises publishes ``degraded`` with the error detail;
   the loop keeps going.
@@ -81,23 +80,8 @@ class CoordinatorHeartbeatTests(CoordinatorTestBase):
         # The loop runs on the calling thread here, so the thread is
         # not alive; the payload surfaces the flag verbatim.
         self.assertFalse(data["is_running"])
-        self.assertIsNone(data["current_feature_id"])
-        self.assertIsNone(data["current_run_id"])
         self.assertEqual(data["refresh_interval"], 0.02)
         self.assertEqual(data["passes_completed"], 1)
-
-    def test_heartbeat_surfaces_an_in_flight_run(self):
-        # The housekeeping pass itself never runs a pipeline (that is
-        # the consumer thread's job), so the tracking fields are only
-        # observable when something else set them: the payload must
-        # surface them verbatim.
-        self.coordinator._current_feature_id = "f1"
-        self.coordinator._current_run_id = 42
-        bus = _RecordingBus()
-        self._drive_one_pass(self.coordinator, bus)
-        data = bus.reports[0].data
-        self.assertEqual(data["current_feature_id"], "f1")
-        self.assertEqual(data["current_run_id"], 42)
 
     def test_degraded_when_the_attention_refresh_raises(self):
         def refresh_then_raise():
@@ -162,8 +146,6 @@ class CoordinatorHeartbeatTests(CoordinatorTestBase):
         data = coordinator_health_data(self.coordinator)
         self.assertEqual(data, {
             "is_running": False,
-            "current_feature_id": None,
-            "current_run_id": None,
             "refresh_interval": 0.02,
             "passes_completed": 0,
         })

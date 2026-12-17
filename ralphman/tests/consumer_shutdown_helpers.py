@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """Shared fixtures for the consumer shutdown test modules.
 
-The durable-queue consumers (watch dispatcher, pipeline consumer,
-chat consumer) and the coordinator's
-housekeeping loop must drain cleanly inside ``shutdown_all()``:
+The durable-queue consumers (watch dispatcher, chat consumer) and
+the coordinator's housekeeping loop must drain cleanly inside
+``shutdown_all()``:
 
 * every consumer's ``stop()`` is bounded — a consumer that ignores its
   stop event is abandoned (logged), never waited on forever;
 * the drain happens BEFORE the stores close, so no consumer is
   mid-transaction on board.db or a chat db when the connections close;
-* a pipeline run cancelled by shutdown leaves its run row ``running``
-  (startup recovery owns the outcome — the shutdown path
-  never writes a ``stopped`` result);
 * a subscription fired mid-shutdown stays in a recoverable state
   (``fired`` with the startup replay, or ``pending``);
 * a classification job interrupted mid-flight stays retryable (the
@@ -19,15 +16,12 @@ housekeeping loop must drain cleanly inside ``shutdown_all()``:
 * ``shutdown_all()`` is idempotent: the signal path and the atexit
   backstop drain each consumer exactly once.
 
-The agent runner is injected as a fake (the pipeline-cancel test uses
-the real :func:`ralphman.agent.runner.run_agent` with a fake chat
-client and a real ``run_command`` subprocess), so no network and no
-model are involved.
+The resume and classification seams are injected as fakes, so no
+network and no model are involved.
 
 This module holds the shared test base class and the module aliases
-the shutdown path's consumers actually use; the per-area tests live in
-``test_consumer_shutdown_dispatcher.py``,
-``test_consumer_shutdown_pipeline.py`` and
+the shutdown path's consumers actually use; the per-area tests live
+in ``test_consumer_shutdown_dispatcher.py`` and
 ``test_consumer_shutdown_paths.py``.
 """
 
@@ -48,14 +42,13 @@ except ImportError:  # running with ralphman/ itself on sys.path
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_classifier  # noqa: E402
+import chat_classifier  # noqa: E402,F401
 import chat_consumer  # noqa: E402
-import chat_engine  # noqa: E402
+import chat_engine  # noqa: E402,F401
 import coordinator as coordinator_module  # noqa: E402
 import events_log  # noqa: E402
-import paths  # noqa: E402
-import pipeline_consumer  # noqa: E402
-import processes  # noqa: E402
+import paths  # noqa: E402,F401
+import processes  # noqa: E402,F401
 import turns as turn_manager_module  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402
@@ -69,7 +62,6 @@ from tools import watch_support  # noqa: E402
 # dual-import pattern ``test_coordinator.py`` documents). Alias the
 # objects the shutdown path's consumers actually use.
 coord_events_log = coordinator_module.events_log  # noqa: E402
-pipeline_events_log = pipeline_consumer.events_log  # noqa: E402
 dispatcher_events_log = watch_dispatcher.events_log  # noqa: E402
 chat_consumer_classifier = chat_consumer.chat_classifier  # noqa: E402
 chat_consumer_events_log = chat_consumer.events_log  # noqa: E402
@@ -78,11 +70,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from waiting import wait_until  # noqa: E402
 from coordinator import Coordinator  # noqa: E402
-from pipeline_consumer import PipelineConsumer  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402,F401
 
 
 from waiting import wait_until as _wait_until  # noqa: E402
@@ -100,8 +91,8 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         # The durable event log points at this test's board
         # db, aliased into every module object the consumers use.
         self.log = events_log.EventLog(self.board_path)
-        for module in (events_log, coord_events_log, pipeline_events_log,
-                       dispatcher_events_log, chat_consumer_events_log):
+        for module in (events_log, coord_events_log, dispatcher_events_log,
+                       chat_consumer_events_log):
             module.set_default_log(self.log)
         # A real chat store in the test's temp dir.
         self.chat_store = ChatStore(
@@ -126,21 +117,9 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
             self.store, self.chat_store, event_log=self.log,
             turn_manager=turn_manager_module.manager,
             resume_fn=fake_resume, poll_interval=0.02)
-        # A non-empty review pipeline: the shutdown tests exercise
-        # the in-flight agent run (review step + consolidation), so
-        # the pipeline must not resolve to the empty no-op round.
-        self.settings = {
-            "reviewPipeline": [
-                {"name": "lint", "systemPrompt": "Check the lint."},
-            ],
-        }
         self.coordinator = Coordinator(
-            self.store, agent_runner=self._fake_runner(),
-            settings_provider=lambda: self.settings,
-            board_path=self.board_path, workspace=self.tmpdir,
+            self.store, board_path=self.board_path, workspace=self.tmpdir,
             refresh_interval=0.02)
-        self.consumer = PipelineConsumer(
-            self.coordinator, event_log=self.log, poll_interval=0.02)
         # The classification seam is injected as a fake: a stray
         # ``chat.classify`` row must never reach the real HTTP client.
         # The default delegates to the classifier, which resolves its
@@ -156,7 +135,6 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
     def tearDown(self):
         # Never leave a consumer thread or a set shutdown flag behind.
         self.dispatcher.stop(timeout=2.0)
-        self.consumer.stop(timeout=2.0)
         self.chat_consumer.stop(timeout=2.0)
         self.coordinator.stop(timeout=2.0)
         turn_manager_module.manager.cancel_all()
@@ -172,8 +150,8 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         chat_store_guard.close_leaked_stores()
         turn_manager_module.manager._stop_store = self._orig_stop_store
         self.chat_store.close()
-        for module in (events_log, coord_events_log, pipeline_events_log,
-                       dispatcher_events_log, chat_consumer_events_log):
+        for module in (events_log, coord_events_log, dispatcher_events_log,
+                       chat_consumer_events_log):
             module.set_default_log(None)
         super().tearDown()
 
@@ -188,18 +166,6 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
     def _classify(self, store, chat_id, settings):
         """Resolve ``self.classify_fn`` per attempt (test seam)."""
         return bool(self.classify_fn(store, chat_id, settings))
-
-    def _fake_runner(self):
-        """A no-op agent runner (the pipeline-cancel test overrides it)."""
-        def runner(goal_text, instructions, sink, settings, cancel_event,
-                   **kwargs):
-            class Result:
-                status = "complete"
-                error = ""
-                iterations = 1
-                steps = 1
-            return Result()
-        return runner
 
     def make_chat(self) -> str:
         return self.chat_store.create_chat()["id"]

@@ -6,69 +6,30 @@ the goal scheduler (:mod:`ralphman.scheduler`), not a rewrite of it.
 It owns:
 
 * **Rollup detection** — when all of a feature's goal cards are
-  ``done`` (and the feature is ``running``), the feature moves to
-  ``reviewing`` and a ``feature.reviewable`` event is published on
-  the durable queue. The hook is the scheduler's result
+  ``done`` (and the feature is ``running``), the feature moves
+  straight to ``complete``. The hook is the scheduler's result
   application (``Scheduler.on_card_done``), so rollup is immediate —
-  no polling. The pipeline run itself happens on the dedicated
-  pipeline-consumer thread, never on the scheduler thread.
-* **Pipeline run execution** — for the feature's round N, each
-  configured review step (``reviewPipeline`` settings) runs in order
-  via the bounded agent runner (:mod:`ralphman.agent.runner`), with
-  runs/steps/events logged to board.db (``pipeline_runs`` /
-  ``pipeline_steps`` / ``pipeline_events``). Then the consolidation
-  agent runs (the review registry plus ``propose_goal``).
-* **Materialization** — every ``proposed`` proposal becomes a goal
-  card (``feature_id`` set, column ``todo``); the proposals are marked
-  ``materialized`` with the card id. Zero proposals → the feature is
-  ``complete`` (a clean round).
-* **Round cap** — ``maxPipelineRounds`` exceeded with findings still
-  present → the feature goes to ``attention`` and no more rounds run.
+  no polling.
 * **Goal failure handling** — a failed goal card sets the feature's
   ``needs_attention`` flag (the feature stays ``wip``/``running``);
   the flag clears automatically when no ``failed`` cards remain.
 * **Feature status transitions** — ``draft → running`` (first goal
-  created or the user starts it), ``running → reviewing`` (rollup),
-  ``reviewing → running`` (proposals materialized) or ``reviewing →
-  complete`` (clean round), ``→ attention`` (cap or failure). Every
-  transition is recorded in the feature history.
+  created or the user starts it), ``running → complete`` (all cards
+  done), ``→ attention`` (failure). Every transition is recorded in
+  the feature history.
 
 The class body is composed from focused mixins (this module keeps the
 constructor, the housekeeping thread lifecycle, and the small store/
 settings helpers):
 
 * :mod:`ralphman.coordinator.feature_state` — the scheduler hooks,
-  attention refresh, eligibility/ordering, status transitions, crash
-  recovery;
-* :mod:`ralphman.coordinator.pipeline` — the pipeline run execution,
-  agent invocation, materialization, goal-text builders.
-
-Scheduler-to-coordinator handoff (settled design)
-----------------------------------------------------------
-
-The scheduler calls the coordinator's hooks (``on_card_done`` /
-``on_card_failed``) inline on the scheduler thread from
-``_apply_result`` — but the hooks are now cheap: ``on_card_done``
-moves the feature to ``reviewing`` and publishes a
-``feature.reviewable`` event on the durable queue, then returns.
-The pipeline run itself is owned by the dedicated pipeline-consumer
-thread (:mod:`ralphman.pipeline_consumer`), which reads the durable
-queue and calls :meth:`Coordinator.run_pipeline` off the scheduler
-thread. The old inline invariant ("the single-worker constraint
-holds because no goal loop is in flight at that moment") is gone:
-the scheduler thread never runs a pipeline.
-
-Ordering: one pipeline run per feature at a time — the consumer
-thread processes events strictly one at a time and
-``_pipeline_lock`` is the backstop. Events for the same feature
-while a run is in flight are queued (not coalesced): the consumer
-picks them up in order after the current run finishes, and a
-stale event is a no-op unless the feature is ``reviewing`` again.
+  attention refresh, eligibility/ordering, status transitions, and
+  the startup stranded-status remap.
 
 The coordinator's own daemon thread does only the cheap periodic
 work: the attention-flag refresh (clearing the flag when no
-``failed`` cards remain) and crash recovery of stale ``reviewing``
-features.
+``failed`` cards remain), the watch-dispatcher sweep backstop, and
+the startup remap of features left stranded in ``reviewing``.
 
 Eligibility (installed on the scheduler by the wiring layer)
 ------------------------------------------------------------
@@ -76,9 +37,9 @@ Eligibility (installed on the scheduler by the wiring layer)
 The coordinator installs a ``Scheduler.eligibility`` hook
 (:meth:`Coordinator.card_eligible`) implementing the settled rules:
 
-* a feature in ``attention`` or ``reviewing`` blocks the **whole
-  queue** — no feature-scoped card is eligible while any feature is
-  in either state (everything shares one repo/branch today);
+* a feature in ``attention`` blocks the **whole queue** — no
+  feature-scoped card is eligible while any feature is in that state
+  (everything shares one repo/branch today);
 * a feature with the ``needs_attention`` **flag** set blocks the
   whole queue the same way (a failed goal leaves the tree in an
   unknown state; the flag clears automatically once no ``failed``
@@ -92,22 +53,12 @@ The coordinator installs a ``Scheduler.eligibility`` hook
 Crash recovery
 --------------
 
-:meth:`Coordinator.recover` (server startup) marks the in-flight
-pipeline runs of features left in ``reviewing`` as ``failed`` and
-flags the feature ``attention`` with an explanatory note. The user
-decides whether to re-run; a partial pipeline is never auto-re-run
-(the round is *not* re-queued automatically — a
-step that crashed the process may crash it again in a loop).
-
-The replay capability wraps that degradation:
-
-* every stale run's recovery also publishes a durable
-  ``pipeline.interrupted`` event (feature channel + board channel),
-  so the UI/agent can see what happened and a re-run is one action
-  away;
-* :meth:`Coordinator.recover` also runs the startup cursor hygiene
-  (:meth:`events_log.EventLog.reset_lagging_cursors`), so a restart
-  never strands a durable-queue consumer behind the pruned window.
+:meth:`Coordinator.recover` (server startup) remaps any feature left
+in ``reviewing`` — a status no longer produced by the system: the
+feature moves to ``complete`` when every one of its cards is done and
+back to ``running`` otherwise. It also runs the startup cursor hygiene
+(:meth:`events_log.EventLog.reset_lagging_cursors`), so a restart
+never strands a durable-queue consumer behind the pruned window.
 """
 
 from __future__ import annotations
@@ -124,37 +75,25 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 from .constants import REFRESH_INTERVAL, STOP_GRACE_TIMEOUT
 
 logger = logging.getLogger("ralphman.coordinator")
-from .defaults import _default_agent_runner, _default_settings
+from .defaults import _default_settings
 from .feature_state import FeatureStateMixin
 from .health import (
     publish_coordinator_heartbeat,
     coordinator_health_data,
 )
-from .pipeline import PipelineMixin
-from .publishing import publish_event_row, publish_pipeline
 
 
-class Coordinator(FeatureStateMixin, PipelineMixin):
+class Coordinator(FeatureStateMixin):
     """The feature lifecycle coordinator over a :class:`BoardStore`.
 
-    ``agent_runner`` is a callable invoked as::
-
-        agent_runner(goal_text, instructions, sink, settings,
-                     cancel_event, *, model, max_iterations,
-                     max_steps, registry, proposal_context) -> result
-
-    where ``result`` has ``status`` (``complete`` / ``failed`` /
-    ``stopped``), ``error``, ``iterations`` and ``steps`` attributes
-    (the :class:`ralphman.agent.runner.AgentResult` shape). The
-    default wires :func:`ralphman.agent.runner.run_agent`; tests
-    inject a fake. ``settings_provider`` is a zero-argument callable
-    returning the current settings dict (the ``reviewPipeline`` steps
-    and ``maxPipelineRounds`` are read from it per run).
+    ``settings_provider`` is a zero-argument callable returning the
+    current settings dict (a test seam; the coordinator no longer
+    reads pipeline configuration from it).
     """
 
-    def __init__(self, store, *, agent_runner=None,
-                 settings_provider=None, board_path: str = None,
-                 workspace=None, refresh_interval: float = None,
+    def __init__(self, store, *, settings_provider=None,
+                 board_path: str = None, workspace=None,
+                 refresh_interval: float = None,
                  cancel_event: threading.Event = None,
                  watch_sweep=None, health_bus=None):
         self.store = store
@@ -168,7 +107,6 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         # backstop for transitions that bypassed the hooks. None keeps
         # the loop exactly as before.
         self._watch_sweep = watch_sweep
-        self._agent_runner = agent_runner or _default_agent_runner
         self._settings_provider = settings_provider or _default_settings
         self._board_path = board_path
         self._workspace = workspace
@@ -177,17 +115,6 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
-        # Set by ``stop()`` — while it is set, a cancelled
-        # pipeline run leaves its run row ``running`` and the feature
-        # untouched so startup recovery owns the outcome.
-        self._shutting_down = False
-        self._pipeline_lock = threading.Lock()
-        self._current_feature_id: str | None = None
-        self._current_run_id: int | None = None
-        self._current_round: int | None = None
-        # The (feature_id, run_id) binding the consolidation agent's
-        # ``propose_goal`` tool resolves through.
-        self._proposal_context = None
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -197,43 +124,24 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
         thread = self._thread
         return thread is not None and thread.is_alive()
 
-    @property
-    def current_feature_id(self) -> str | None:
-        """The feature whose pipeline run is in flight, if any."""
-        with self._lock:
-            return self._current_feature_id
-
     def start(self) -> None:
         """Start the housekeeping thread. No-op when already running."""
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return
             self._stop_event.clear()
-            # A restart after ``stop()`` re-enables pipeline runs: the
-            # shutdown guard only applies while the coordinator is
-            # draining.
-            self._shutting_down = False
             self._thread = threading.Thread(
                 target=self._run, name="ralphman-coordinator", daemon=True)
             self._thread.start()
 
     def stop(self, timeout: float = STOP_GRACE_TIMEOUT) -> None:
-        """Stop the housekeeping thread; cancel any in-flight pipeline.
+        """Stop the housekeeping thread.
 
-        Safe to call when not running. When a pipeline run is in
-        flight its cancel event is set and the coordinator waits for
-        the run to finish before returning, so no agent subprocess is
-        orphaned. The join is bounded: a thread still alive
-        after the grace period is abandoned (logged) — shutdown must
-        never block on a consumer that ignores its stop event.
-
-        The ``shutting_down`` flag is set first: a pipeline run that
-        the cancel interrupts leaves its run row ``running`` and the
-        feature untouched, so startup recovery owns the
-        outcome instead of the shutdown path writing a ``stopped``
-        result.
+        Safe to call when not running. The join is bounded: a thread
+        still alive after the grace period is abandoned (logged) —
+        shutdown must never block on a housekeeping loop that ignores
+        its stop event.
         """
-        self._shutting_down = True
         self._stop_event.set()
         self._cancel_event.set()
         thread = self._thread
@@ -310,21 +218,3 @@ class Coordinator(FeatureStateMixin, PipelineMixin):
             return self._settings_provider() or {}
         except Exception:  # noqa: BLE001 - defaults keep the run alive
             return {}
-
-    def _publish_pipeline(self, event_type: str, feature_id: str,
-                          payload: dict) -> None:
-        """Publish one pipeline event on the feature's SSE channel.
-
-        Thin wrapper over :func:`.publishing.publish_pipeline` kept so
-        instance-level monkeypatching (tests) keeps working.
-        """
-        publish_pipeline(feature_id, event_type, payload)
-
-    def _publish_event_row(self, feature_id: str, run_id: int,
-                           row: dict) -> None:
-        """Publish one raw ``pipeline_events`` row for live transcripts.
-
-        Thin wrapper over :func:`.publishing.publish_event_row` kept so
-        instance-level monkeypatching (tests) keeps working.
-        """
-        publish_event_row(feature_id, run_id, row)

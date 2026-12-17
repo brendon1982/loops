@@ -87,9 +87,6 @@ def _shutdown_all_once() -> None:
     drain_deadline = clock.monotonic() + CONSUMER_DRAIN_TIMEOUT
     if paths.coordinator is not None:
         paths.coordinator.stop(timeout=CONSUMER_DRAIN_TIMEOUT)
-    if paths.pipeline_consumer is not None:
-        paths.pipeline_consumer.stop(
-            timeout=max(0.0, drain_deadline - clock.monotonic()))
     if paths.watch_dispatcher is not None:
         paths.watch_dispatcher.stop(
             timeout=max(0.0, drain_deadline - clock.monotonic()))

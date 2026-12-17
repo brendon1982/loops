@@ -15,9 +15,9 @@ The contract, in prose
 Every event that crosses the durable queue carries:
 
 * a ``type`` — the event kind (the board-channel lifecycle names, the
-  topic name for internal topics, ``pipeline.interrupted`` for the
-  crash-recovery event). The durable row's ``type`` column mirrors it
-  (message parity); the payload stamp is the pre-migration fallback.
+  topic name for internal topics). The durable row's ``type`` column
+  mirrors it (message parity); the payload stamp is the pre-migration
+  fallback.
 * the identifying record(s) the consumer reads: ``card`` / ``feature``
   (the full record), ``cardId`` / ``featureId`` / ``chatId`` (the id
   alone), and ``data`` for the wrapped board-mirror convention.
@@ -53,7 +53,7 @@ the decoder are the runtime surface.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, TypedDict
+from typing import Any, TypedDict
 
 logger = logging.getLogger("ralphman.events-contract")
 
@@ -67,12 +67,6 @@ FEATURE_RECORD_EVENTS = ("feature_created", "feature_updated",
 #: The board-channel event types that carry only an id.
 CARD_ID_EVENTS = ("card_deleted", "card_stop_requested")
 FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested")
-
-#: The crash-recovery event type (mirrors
-#: ``coordinator.constants.PIPELINE_INTERRUPTED_EVENT`` — duplicated
-#: here so this module stays importable without the coordinator).
-PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
-
 
 class ContractError(ValueError):
     """A durable-log row violates the message contract."""
@@ -117,33 +111,10 @@ class FeatureTransitionPayload(TypedDict, total=False):
     featureId: str
 
 
-class PipelineFinishedPayload(TypedDict, total=False):
-    """The ``pipeline.finished`` topic payload."""
-    type: str
-    featureId: str
-    data: dict
-
-
-class FeatureReviewablePayload(TypedDict, total=False):
-    """The ``feature.reviewable`` handoff payload."""
-    type: str
-    featureId: str
-    cardId: Optional[str]
-
-
 class ChatClassifyPayload(TypedDict, total=False):
     """The ``chat.classify`` handoff payload."""
     type: str
     chatId: str
-
-
-class PipelineInterruptedPayload(TypedDict, total=False):
-    """The ``pipeline.interrupted`` crash-recovery payload."""
-    type: str
-    featureId: str
-    runId: int
-    round: Optional[int]
-    outcome: str
 
 
 class BoardMirrorPayload(TypedDict, total=False):
@@ -191,31 +162,9 @@ def make_feature_transition(feature_id: str) -> FeatureTransitionPayload:
     return {"type": "feature.transition", "featureId": feature_id}
 
 
-def make_pipeline_finished(feature_id: str,
-                           data: dict) -> PipelineFinishedPayload:
-    """The ``pipeline.finished`` topic payload."""
-    return {"type": "pipeline.finished", "featureId": feature_id,
-            "data": data}
-
-
-def make_feature_reviewable(feature_id: str,
-                            card_id: Optional[str]) -> FeatureReviewablePayload:
-    """The ``feature.reviewable`` handoff payload."""
-    return {"type": "feature.reviewable", "featureId": feature_id,
-            "cardId": card_id}
-
-
 def make_chat_classify(chat_id: str) -> ChatClassifyPayload:
     """The ``chat.classify`` handoff payload."""
     return {"type": "chat.classify", "chatId": chat_id}
-
-
-def make_pipeline_interrupted(feature_id: str, run_id: int,
-                              round_: Optional[int],
-                              outcome: str) -> PipelineInterruptedPayload:
-    """The ``pipeline.interrupted`` crash-recovery payload."""
-    return {"type": PIPELINE_INTERRUPTED_EVENT, "featureId": feature_id,
-            "runId": run_id, "round": round_, "outcome": outcome}
 
 
 def make_board_mirror(event_type: str, data: Any) -> BoardMirrorPayload:
@@ -265,14 +214,8 @@ def decode_event(row: dict) -> dict:
         _require_id(row, payload, "cardId")
     elif channel == "feature.transition":
         _require_id(row, payload, "featureId")
-    elif channel == "pipeline.finished":
-        _require_id(row, payload, "featureId")
-    elif channel == "feature.reviewable":
-        _require_id(row, payload, "featureId")
     elif channel == "chat.classify":
         _require_id(row, payload, "chatId")
-    elif isinstance(channel, str) and channel.startswith("feature-"):
-        _decode_feature_channel_event(row, payload, event_type)
     # Any other channel is outside the contract's taxonomy (e.g. a
     # producer's own topic): the type stamp is all we require.
     return payload
@@ -294,8 +237,6 @@ def _decode_board_event(row: dict, payload: dict, event_type: str) -> None:
         _require_id(row, payload, "cardId")
     elif event_type in FEATURE_ID_EVENTS:
         _require_id(row, payload, "featureId")
-    elif event_type == PIPELINE_INTERRUPTED_EVENT:
-        _require_id(row, payload, "featureId")
     elif event_type in ("scheduler_status", "coordinator_status",
                         "card_tags_updated", "card_comment_added",
                         "card_comment_updated"):
@@ -306,19 +247,6 @@ def _decode_board_event(row: dict, payload: dict, event_type: str) -> None:
         # The board mirror convention ({type, data}) and any other
         # board event: the type stamp is all we require.
         pass
-
-
-def _decode_feature_channel_event(row: dict, payload: dict,
-                                  event_type: str) -> None:
-    """Validate one ``feature-<id>`` channel payload."""
-    if event_type == PIPELINE_INTERRUPTED_EVENT:
-        _require_id(row, payload, "featureId")
-    elif event_type.startswith("pipeline_") or event_type == \
-            "proposal_materialized":
-        # Pipeline events carry the feature id (the channel already
-        # scopes them, but the contract requires the stamp).
-        _require_id(row, payload, "featureId")
-    # Other feature-channel events: the type stamp is the contract.
 
 
 def _require_id(row: dict, payload: dict, key: str) -> None:
@@ -359,17 +287,11 @@ def decode_chat_classify(row: dict) -> str:
     return payload["chatId"]
 
 
-def decode_feature_reviewable(row: dict) -> str:
-    """Decode a ``feature.reviewable`` row; return the feature id."""
-    payload = decode_event(row)
-    return payload["featureId"]
-
-
 def decode_transition(row: dict, key: str) -> str:
     """Decode a transition-topic row; return the ``key`` id field.
 
     ``key`` is ``cardId`` (goal.transition) or ``featureId``
-    (feature.transition / pipeline.finished).
+    (feature.transition).
     """
     payload = decode_event(row)
     return payload[key]

@@ -3,9 +3,7 @@
 Extracted from the original ``board_api.py`` monolith:
 read-only views over the pipeline storage — the feature's
 runs with their steps and proposals, and one step's event transcript.
-Live updates ride the ``feature-<id>`` SSE channel (see
-:func:`~ralphman.board_api._common._publish_pipeline` and the
-coordinator's publish hooks).
+Live updates ride the ``feature-<id>`` SSE channel.
 """
 
 from __future__ import annotations

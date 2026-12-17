@@ -1,9 +1,9 @@
 """Lazily built service threads: scheduler, coordinator, consumers.
 
 Extracted from the ``scheduler_service`` module (file-size split): the
-module-level singletons (scheduler, coordinator, pipeline consumer,
-chat consumer, watch dispatcher, log exporter), their start helpers,
-the coordinator hook wiring, and the board-store stop hook.
+module-level singletons (scheduler, coordinator, chat consumer, watch
+dispatcher, log exporter), their start helpers, the coordinator hook
+wiring, and the board-store stop hook.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ try:
     from ralphman import consumer_watchdog
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
-    from ralphman import pipeline_consumer as pipeline_consumer_module
     from ralphman import scheduler as scheduler_module
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
@@ -37,7 +36,6 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     from ralphman import consumer_watchdog
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
-    import pipeline_consumer as pipeline_consumer_module
     import scheduler as scheduler_module
     import watch_dispatcher as watch_dispatcher_module
 
@@ -120,35 +118,6 @@ def get_coordinator() -> coordinator_module.Coordinator:
             health_bus=paths.health_bus)
     get_scheduler()  # ensures the scheduler exists and the hooks are wired
     return paths.coordinator
-
-
-def get_pipeline_consumer() -> pipeline_consumer_module.PipelineConsumer:
-    """Return the module-level PipelineConsumer, constructing it on first use.
-
-    The consumer is the handoff: a daemon thread inside this
-    process reading ``feature.reviewable`` events off the durable queue
-    and running the review pipelines off the scheduler thread. It is
-    built against the module-level coordinator (tests may replace
-    ``paths.coordinator`` before the first call, or replace
-    ``paths.pipeline_consumer`` directly).
-    """
-    if paths.pipeline_consumer is None:
-        # The consumer publishes its per-pass health heartbeat onto
-        # the health bus (built lazily alongside the aggregator).
-        get_health_aggregator()
-        paths.pipeline_consumer = pipeline_consumer_module.PipelineConsumer(
-            get_coordinator(), health_bus=paths.health_bus)
-    return paths.pipeline_consumer
-
-
-def _start_pipeline_consumer() -> None:
-    """Start the pipeline consumer's thread (idempotent).
-
-    Called from ``system_start`` alongside the scheduler and the
-    coordinator: the handoff is the primary pipeline trigger, so the
-    consumer thread runs whenever the system runs.
-    """
-    get_pipeline_consumer().start()
 
 
 def get_chat_consumer() -> chat_consumer_module.ChatConsumer:

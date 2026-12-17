@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parent.parent
 #: Test trees scanned for raw ``sqlite3.connect(`` occurrences.
 TEST_TREES = (
     "ralphman/tests",
-    "ralphman/agent/tests",
     "ralphman/loop/tests",
     "tools",
 )

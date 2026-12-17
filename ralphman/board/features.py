@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Feature CRUD, scoping, rollup, and review-pipeline storage for BoardStore."""
+"""Feature CRUD, scoping, and rollup for BoardStore."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from ._common import (
 
 
 class FeaturesMixin:
-    """Feature CRUD, card scoping, rollup, and pipeline storage."""
+    """Feature CRUD, card scoping, and rollup."""
 
     def create_feature(self, title: str, description: str = "",
                        status: str = "draft", position: float = None) -> dict:
@@ -153,9 +153,7 @@ class FeaturesMixin:
             conn.execute("UPDATE cards SET feature_id = NULL, updated = ? "
                          "WHERE feature_id = ?", (time.time(), feature_id))
             conn.execute("DELETE FROM features WHERE id = ?", (feature_id,))
-            # The feature's pipeline rows outlive the feature row (the
-            # pipeline tables are not cascade-deleted), so drop their
-            # index rows explicitly alongside the feature's own.
+            # The feature's own search index rows go with it.
             self._unindex_feature(conn, feature_id)
 
     def list_features(self) -> list[dict]:
@@ -261,22 +259,23 @@ class FeaturesMixin:
                                (feature_id,)).fetchone()
         return row[0] if row is not None else None
 
-    # -- review pipeline storage ----------------------------------
+    # -- review pipeline storage (read-only) ------------------------
     #
-    # The pipeline tables (``pipeline_runs`` / ``pipeline_steps`` /
-    # ``pipeline_events`` / ``goal_proposals``, board schema migration 11)
-    # are written by the feature coordinator: the run/step
-    # lifecycle rows here, the event stream through
-    # ``ralphman.agent.sinks.PipelineEventSink``, and the consolidation
-    # proposals through :meth:`record_proposal` (the ``propose_goal``
-    # tool's write path).
+    # The pipeline execution engine is gone; nothing writes the
+    # pipeline tables (``pipeline_runs`` / ``pipeline_steps`` /
+    # ``pipeline_events`` / ``goal_proposals``, board schema migration
+    # 11) any more. These query helpers stay so the read-only HTTP
+    # views over legacy rows keep working; they may be removed when the
+    # API surface is dropped too.
 
     def create_pipeline_run(self, feature_id: str, round: int) -> int:
         """Insert a ``pipeline_runs`` row (status ``running``); return its id.
 
         ``round`` is the feature's pipeline round number (1-based). The
         feature must exist. The row starts ``running`` with ``started``
-        set; :meth:`finish_pipeline_run` closes it.
+        set; :meth:`finish_pipeline_run` closes it. Retained so test
+        fixtures and legacy-data seeding can shape read-only rows; the
+        pipeline engine that called this in production is gone.
         """
         self.get_feature(feature_id)  # existence check
         now = time.time()
@@ -371,10 +370,8 @@ class FeaturesMixin:
                         body: str = "", rationale: str = "") -> int:
         """Insert a ``goal_proposals`` row (status ``proposed``); return id.
 
-        The write path of the ``propose_goal`` tool (consolidation
-        registry only). ``feature_id`` must name an existing feature;
-        ``run_id`` must name an existing pipeline run. The title must
-        not be empty.
+        ``feature_id`` must name an existing feature; ``run_id`` must
+        name an existing pipeline run. The title must not be empty.
         """
         self.get_feature(feature_id)  # existence check
         if self.get_pipeline_run(run_id) is None:

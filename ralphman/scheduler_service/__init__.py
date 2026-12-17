@@ -26,7 +26,6 @@ from .loop_runner import (
 )
 from .services import (
     _start_chat_consumer,
-    _start_pipeline_consumer,
     _start_watch_dispatcher,
     _stop_current_loop,
     _wire_coordinator_hooks,
@@ -37,7 +36,6 @@ from .services import (
     start_watchdog,
     get_coordinator,
     get_log_exporter,
-    get_pipeline_consumer,
     get_scheduler,
     get_watch_dispatcher,
 )
@@ -64,12 +62,10 @@ __all__ = [
     "_detect_chat_shell",
     "get_scheduler",
     "get_coordinator",
-    "get_pipeline_consumer",
     "get_chat_consumer",
     "get_health_aggregator",
     "get_watch_dispatcher",
     "get_log_exporter",
-    "_start_pipeline_consumer",
     "_start_chat_consumer",
     "_start_watch_dispatcher",
     "start_watchdog",

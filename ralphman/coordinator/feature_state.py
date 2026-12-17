@@ -4,8 +4,8 @@
 The feature-state half of the coordinator: the scheduler hooks
 (``on_card_done`` rollup detection, ``on_card_failed`` flagging),
 the attention-flag refresh, the scheduler eligibility/ordering
-hooks, the feature status transitions (with the completion
-guard), and the crash recovery of stale ``reviewing`` features.
+hooks, the feature status transitions, and the startup remap of
+features stranded in the retired ``reviewing`` status.
 The class-level state (``_lock``, ``_stop_event``,
 ``_cancel_event``, ``_thread``) is owned by ``Coordinator`` in
 :mod:`ralphman.coordinator.core`; this mixin only reads/writes it
@@ -21,9 +21,6 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import events_log
 
-from .constants import RECOVERY_ERROR
-from .publishing import publish_interrupted, publish_reviewable
-
 logger = logging.getLogger("ralphman.coordinator")
 
 
@@ -33,42 +30,33 @@ class FeatureStateMixin:
     # -- crash recovery -------------------------------------------------------
 
     def recover(self) -> list[dict]:
-        """Fail stale pipeline runs of ``reviewing`` features (startup).
+        """Remap features stranded in ``reviewing`` at startup.
 
-        A feature left in ``reviewing`` at startup means its pipeline
-        run died with the previous server process. Every in-flight
-        (``running``) run of such a feature is marked ``failed`` with
-        the recovery outcome, and the feature is flagged
-        ``attention`` with an explanatory note. The partial pipeline
-        is never auto-re-run — the user decides.
+        ``reviewing`` is a retired status: no code path produces it
+        any more, but existing databases may hold features stranded
+        mid-pipeline by an earlier server version. Each such feature
+        is remapped once at startup: ``complete`` when every one of
+        its cards is ``done``, ``running`` otherwise (work remains).
 
-        Additions around the existing behaviour:
+        The startup cursor hygiene runs too
+        (:meth:`events_log.EventLog.reset_lagging_cursors`): a
+        consumer cursor behind the pruned window is reset per the
+        documented rule, so a restart never strands a consumer.
 
-        * every stale run also publishes a durable
-          ``pipeline.interrupted`` event (the feature channel plus the
-          board channel), so the UI/agent can see what happened and a
-          re-run is one action away;
-        * the startup cursor hygiene runs first
-          (:meth:`events_log.EventLog.reset_lagging_cursors`): a
-          consumer cursor behind the pruned window is reset per the
-          documented rule, so a restart never strands a consumer.
-
-        Returns the list of recovered feature ids.
+        Returns the list of remapped ``(feature_id, status)`` pairs.
         """
         self._reset_lagging_cursors()
-        recovered = []
+        remapped = []
         for feature in self.store.features_by_status().get("reviewing", []):
             feature_id = feature["id"]
-            runs = self.store.list_pipeline_runs(feature_id)
-            stale = [run for run in runs if run["status"] == "running"]
-            for run in stale:
-                self.store.finish_pipeline_run(
-                    run["id"], "failed", outcome=RECOVERY_ERROR)
-                publish_interrupted(feature_id, run)
-            self.store.update_feature(feature_id, needs_attention=1)
-            self._note_attention(feature_id, RECOVERY_ERROR)
-            recovered.append(feature_id)
-        return recovered
+            rollup = self.store.feature_rollup(feature_id)
+            status = ("complete"
+                      if rollup["total"] > 0
+                      and rollup["done"] == rollup["total"]
+                      else "running")
+            self.set_feature_status(feature_id, status)
+            remapped.append({"featureId": feature_id, "status": status})
+        return remapped
 
     def _reset_lagging_cursors(self) -> None:
         """Startup cursor hygiene: reset lagging cursors.
@@ -91,11 +79,8 @@ class FeatureStateMixin:
         """Rollup detection after a goal card reached ``done``.
 
         When the card's feature is ``running`` and every one of its
-        cards is ``done``, the feature moves to ``reviewing`` and a
-        ``feature.reviewable`` event is published on the durable queue.
-        The pipeline run itself happens on the dedicated
-        pipeline-consumer thread — this hook returns immediately and
-        the scheduler thread never runs a pipeline.
+        cards is ``done``, the feature moves straight to
+        ``complete`` (no review pipeline exists any more).
         """
         feature_id = card["feature_id"]
         try:
@@ -114,8 +99,7 @@ class FeatureStateMixin:
         rollup = self.store.feature_rollup(feature_id)
         total = rollup["total"]
         if total > 0 and rollup["done"] == total:
-            self.set_feature_status(feature_id, "reviewing")
-            publish_reviewable(feature_id, card)
+            self.set_feature_status(feature_id, "complete")
 
     def on_card_failed(self, card: dict) -> None:
         """Post-failure hook (the halt flag is already set atomically).
@@ -155,21 +139,11 @@ class FeatureStateMixin:
         no manual flag-clearing action is required. A feature whose
         status is ``attention`` keeps the flag until the user moves
         it back (the status transition is the user's decision).
-
-        This path never completes a feature. A feature whose
-        latest pipeline run is ``failed`` or ``stopped`` keeps its
-        ``needs_attention`` flag even when no goal card is ``failed``
-        (the pipeline failure is the unresolved problem), and a
-        feature whose latest run is still ``running`` is left alone.
         """
         for feature in self.store.list_features():
             if not feature["needs_attention"]:
                 continue
             if feature["status"] == "attention":
-                continue
-            run = self._latest_run(feature["id"])
-            if run is not None and run["status"] in ("failed", "stopped",
-                                                     "running"):
                 continue
             failed = sum(
                 1 for card in self.store.cards_for_feature(feature["id"])
@@ -184,14 +158,14 @@ class FeatureStateMixin:
 
         Every card carries a ``feature_id`` (the store requires a
         feature parent), so eligibility is always evaluated against
-        the card's feature. While any feature is in ``attention`` or
-        ``reviewing`` — or has the ``needs_attention`` flag set (a
-        failed goal; the flag clears automatically once no ``failed``
-        cards remain, and the halt lifts with it) — the whole queue is
-        blocked: no card is eligible. Otherwise a card is eligible
-        when its feature is ``running``; the scheduler's FIFO-by-
-        position pick then prefers the lowest-position feature's goals
-        (feature position is the primary ordering key the wiring layer
+        the card's feature. While any feature is in ``attention`` —
+        or has the ``needs_attention`` flag set (a failed goal; the
+        flag clears automatically once no ``failed`` cards remain,
+        and the halt lifts with it) — the whole queue is blocked: no
+        card is eligible. Otherwise a card is eligible when its
+        feature is ``running``; the scheduler's FIFO-by-position pick
+        then prefers the lowest-position feature's goals (feature
+        position is the primary ordering key the wiring layer
         applies).
 
         ``snapshot`` is the scheduler's consistent pick snapshot (see
@@ -209,7 +183,7 @@ class FeatureStateMixin:
                 return False
             return card.get("feature_status") == "running"
         for feature in self.store.list_features():
-            if feature["status"] in ("attention", "reviewing"):
+            if feature["status"] == "attention":
                 return False
             if feature["needs_attention"]:
                 return False
@@ -222,8 +196,8 @@ class FeatureStateMixin:
     def queue_blocked(self, snapshot: dict) -> bool:
         """The scheduler's global-halt gate (whole-queue block).
 
-        True when any feature is in ``attention``/``reviewing`` or has
-        the ``needs_attention`` flag set — the same rule
+        True when any feature is in ``attention`` or has the
+        ``needs_attention`` flag set — the same rule
         :meth:`card_eligible` applies per card, read from the
         scheduler's consistent pick snapshot so the halt state and
         the pick observe one instant.
@@ -265,25 +239,10 @@ class FeatureStateMixin:
     def set_feature_status(self, feature_id: str, status: str) -> dict:
         """Move a feature to ``status`` (history recorded by the store).
 
-        Completion guard: a feature may only move to
-        ``complete`` when its latest pipeline run finished with status
-        ``complete``. A latest run that is ``failed``, ``stopped`` or
-        still ``running`` blocks the transition (ValueError) — a
-        failed pipeline must never be papered over by a completion.
+        A plain status move: completing a feature has no pipeline
+        precondition any more.
         """
-        if status == "complete":
-            run = self._latest_run(feature_id)
-            if run is not None and run["status"] in ("failed", "stopped",
-                                                     "running"):
-                raise ValueError(
-                    "Refusing to complete feature %s: its latest pipeline "
-                    "run is %s." % (feature_id, run["status"]))
         return self.store.update_feature(feature_id, status=status)
-
-    def _latest_run(self, feature_id: str) -> dict | None:
-        """The feature's most recent pipeline run row, or None."""
-        runs = self.store.list_pipeline_runs(feature_id)
-        return runs[-1] if runs else None
 
     def start_feature(self, feature_id: str) -> dict:
         """``draft → running``: the user (or the first goal) starts it.
@@ -298,21 +257,6 @@ class FeatureStateMixin:
         return feature
 
     # -- attention notes --------------------------------------------------------
-
-    def _flag_failed_run(self, feature_id: str, run_status: str,
-                         note: str) -> None:
-        """Send the feature to ``attention`` after a failed/stopped run.
-
-        When a pipeline run fails (or the user stops it), the
-        feature goes to ``attention`` with ``needs_attention=1`` and an
-        explanatory note (the existing ``_note_attention`` machinery).
-        The feature is never completed on this path.
-        """
-        self.store.update_feature(feature_id, status="attention",
-                                  needs_attention=1)
-        self._note_attention(
-            feature_id,
-            "Pipeline run %s: %s" % (run_status, note))
 
     def _note_attention(self, feature_id: str, note: str) -> None:
         """Append an explanatory note to the feature's description.

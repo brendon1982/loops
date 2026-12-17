@@ -6,8 +6,8 @@ Covers:
 * the migration on a fresh database (tables, columns, index) and on an
   existing (v11) database that steps up;
 * the producer retrofit: publishing through ``board_api._publish_board``
-  / ``_publish_pipeline`` writes a durable log row *and* still fans the
-  event out on the in-memory bus;
+  writes a durable log row *and* still fans the event out on the
+  in-memory bus;
 * consumer semantics: read-after-cursor, ack advances the cursor,
   re-reads nothing, and two consumers with independent cursors see the
   same events;
@@ -185,7 +185,7 @@ class EventLogTests(unittest.TestCase):
 
     def test_independent_consumers(self):
         self.log.publish("board", "card_created", {"cardId": "c1"})
-        self.log.publish("feature-f1", "pipeline_event", {"featureId": "f1"})
+        self.log.publish("feature-f1", "feature_note", {"featureId": "f1"})
         # Consumer A acks everything; consumer B has its own cursor and
         # still sees both events.
         self.log.ack("consumer-a", 2)
@@ -279,10 +279,10 @@ class EventLogTests(unittest.TestCase):
 class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
     """The retrofit sites in ``board_api`` write durable rows.
 
-    ``board_api._publish_board`` / ``_publish_pipeline`` publish through
-    the module-level ``events_log`` helpers, so the tests point the
-    default log at a throwaway database (the same seam the other API
-    test modules use) and subscribe to the process-wide bus.
+    ``board_api._publish_board`` publishes through the module-level
+    ``events_log`` helpers, so the tests point the default log at a
+    throwaway database (the same seam the other API test modules use)
+    and subscribe to the process-wide bus.
     """
 
     template_journal_mode = "OFF"
@@ -343,35 +343,6 @@ class ProducerRetrofitTests(PathsTemplateMixin, unittest.TestCase):
         event = q.get_nowait()
         self.assertEqual(event["chatId"], "board")
         self.assertEqual(event["type"], "card_moved")
-
-    def test_publish_pipeline_writes_feature_and_finished_rows(self):
-        q_feature = self._subscribe("feature-f1")
-        q_finished = self._subscribe(
-            events_log.PIPELINE_FINISHED_TOPIC)
-        board_api._publish_pipeline(
-            "f1", "pipeline_run_finished", {"featureId": "f1"})
-        rows = events_log.read_events("consumer-a")
-        channels = [r["channel"] for r in rows]
-        # The feature channel, the board mirror, and the internal topic.
-        self.assertIn("feature-f1", channels)
-        self.assertIn(board_api.BOARD_CHANNEL, channels)
-        self.assertIn(events_log.PIPELINE_FINISHED_TOPIC, channels)
-        # The feature-channel row carries the original event type.
-        feature_rows = events_log.read_events(
-            "consumer-a", channel="feature-f1")
-        self.assertEqual(len(feature_rows), 1)
-        # Both bus fan-outs happened.
-        self.assertEqual(q_feature.get_nowait()["type"],
-                         "pipeline_run_finished")
-        self.assertEqual(q_finished.get_nowait()["type"],
-                         events_log.PIPELINE_FINISHED_TOPIC)
-
-    def test_publish_pipeline_non_finished_emits_no_finished_topic(self):
-        board_api._publish_pipeline(
-            "f1", "pipeline_event", {"featureId": "f1"})
-        rows = events_log.read_events("consumer-a")
-        self.assertNotIn(events_log.PIPELINE_FINISHED_TOPIC,
-                         [r["channel"] for r in rows])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Call-site wiring tests: every surface dispatches through the resolver.
 
-Each production surface (chat turn, v2 loop binding, agent runner, chat
+Each production surface (chat turn, v2 loop binding, chat
 classifier) must route its default model call through
 :mod:`shared.api_router`, so the ``provider`` setting switches the
 endpoint for all of them. The tests patch the two clients' ``chat``
@@ -49,10 +49,6 @@ import chat_engine  # noqa: E402
 import paths  # noqa: E402
 from chats import ChatStore  # noqa: E402
 
-from ralphman.agent.runner import run_agent  # noqa: E402
-from ralphman.agent.tests.runner_test_base import (  # noqa: E402
-    GOAL, INSTRUCTIONS,
-)
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
@@ -215,55 +211,6 @@ class LoopBindingProviderWiringTests(unittest.TestCase):
                     "goal", Path(tmpdir), MemorySink(),
                     Settings(provider="anthropic"),
                     chat=lambda messages: dict(_LOOP_REPLY))
-            self.assertEqual(result.status, "complete")
-            self.assertEqual(len(anthropic.calls), 0)
-        finally:
-            import shutil
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-
-class AgentRunnerProviderWiringTests(unittest.TestCase):
-    """``ralphman/agent/runner.py`` ``_make_default_chat``."""
-
-    def test_anthropic_setting_routes_to_anthropic_client(self):
-        import tempfile
-        from pathlib import Path
-
-        tmpdir = tempfile.mkdtemp()
-        try:
-            anthropic = _ClientRecorder()
-            openai = _ClientRecorder()
-            settings = Settings(provider="anthropic", max_iterations=1,
-                                max_steps=2, interval=0.0)
-            with mock.patch.object(anthropic_client, "chat", anthropic), \
-                    mock.patch.object(api_client, "chat", openai), \
-                    _AnthropicKeyPatch():
-                run_agent(GOAL, INSTRUCTIONS, MemorySink(), settings,
-                          workspace=Path(tmpdir),
-                          shell=["sh", "-c"], shell_kind="posix",
-                          shell_label="sh -c")
-            self.assertEqual(len(anthropic.calls), 1)
-            self.assertEqual(len(openai.calls), 0)
-        finally:
-            import shutil
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_injected_chat_still_wins(self):
-        import tempfile
-        from pathlib import Path
-
-        tmpdir = tempfile.mkdtemp()
-        try:
-            anthropic = _ClientRecorder()
-            with mock.patch.object(anthropic_client, "chat", anthropic):
-                result = run_agent(
-                    GOAL, INSTRUCTIONS, MemorySink(),
-                    Settings(provider="anthropic", max_iterations=1,
-                             max_steps=2, interval=0.0),
-                    workspace=Path(tmpdir),
-                    chat=lambda messages: dict(_REPLY),
-                    shell=["sh", "-c"], shell_kind="posix",
-                    shell_label="sh -c")
             self.assertEqual(result.status, "complete")
             self.assertEqual(len(anthropic.calls), 0)
         finally:

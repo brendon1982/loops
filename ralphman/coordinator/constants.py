@@ -17,14 +17,3 @@ REFRESH_INTERVAL = 2.0
 #: the grace period is abandoned (logged) instead of blocking shutdown
 #: forever.
 STOP_GRACE_TIMEOUT = 5.0
-
-#: Error text used by :meth:`Coordinator.recover` for stale runs.
-RECOVERY_ERROR = "pipeline run died with server shutdown"
-
-#: The durable event type published for every stale run recovered at
-#: startup: the UI/agent sees what happened and a
-#: re-run is one action away. The round is never auto-re-queued.
-PIPELINE_INTERRUPTED_EVENT = "pipeline.interrupted"
-
-#: The goal text template for materialized proposals.
-GOAL_TEXT_TEMPLATE = "{title}\n\n{body}\n\nRationale: {rationale}"

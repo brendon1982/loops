@@ -100,20 +100,6 @@ class SettingsEndpointTemplateTest(PathsTemplateMixin, unittest.TestCase):
         self.assertTrue(os.path.isfile(path))
         self.assertEqual(server.get_settings()["maxSteps"], 11)
 
-    def test_review_pipeline_roundtrips_through_the_server(self):
-        data_dir = os.path.join(self.tmpdir, "data")
-        self.configure_paths(paths, root=self.tmpdir, data_dir=data_dir)
-        pipeline = [{"name": "code", "systemPrompt": "be terse"}]
-        saved = server.save_settings({"reviewPipeline": pipeline,
-                                      "maxPipelineRounds": 2})
-        # Validation normalises steps (adds the empty default model).
-        self.assertEqual(saved["reviewPipeline"], [
-            {"name": "code", "systemPrompt": "be terse", "model": ""}])
-        self.assertEqual(saved["maxPipelineRounds"], 2)
-        self.assertEqual(server.get_settings()["reviewPipeline"],
-                         saved["reviewPipeline"])
-        self.assertEqual(server.get_settings()["maxPipelineRounds"], 2)
-
 
 class SettingsEndpointTest(unittest.TestCase):
     """The repeated-configure() instance sequence is the subject here.

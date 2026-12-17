@@ -32,11 +32,10 @@ def scheduler_status() -> dict:
     Also reports ``blockedCards``: the todo cards whose ``depends_on``
     links are not all satisfied, each with its unmet dependencies (so
     the UI and tools can see why the scheduler is idle), and the
-    feature coordinator's state: ``coordinator`` with its
-    ``running`` flag and the feature whose pipeline run is in flight,
-    and the consumer liveness watchdog's verdict: ``watchdog`` with its
-    restart counters (so "consumer stalled" is visible without reading
-    logs).
+    feature coordinator's state: ``coordinator`` with its ``running``
+    flag, and the consumer liveness watchdog's verdict: ``watchdog``
+    with its restart counters (so "consumer stalled" is visible
+    without reading logs).
     """
     sched = get_scheduler()
     return {
@@ -56,11 +55,8 @@ def coordinator_status_payload() -> dict:
     """
     coordinator = paths.coordinator
     if coordinator is None:
-        return {"running": False, "currentFeatureId": None}
-    return {
-        "running": coordinator.is_running,
-        "currentFeatureId": coordinator.current_feature_id,
-    }
+        return {"running": False}
+    return {"running": coordinator.is_running}
 
 
 def _blocked_cards_payload(store) -> list:

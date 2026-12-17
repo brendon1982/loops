@@ -433,17 +433,13 @@ def main():
     # Crash recovery: wip cards are classified against liveness
     # evidence; only dead ones fail, the rest get a deferred re-check.
     scheduler_service.get_scheduler().recover()
-    # Coordinator crash recovery: a feature left in
-    # ``reviewing`` died with the previous server process; its
-    # in-flight pipeline run is marked failed and the feature flagged
-    # attention (no auto re-run — the user decides).
+    # Coordinator crash recovery: a feature left in ``reviewing``
+    # died with the previous server process; stranded features are
+    # remapped (back to running, or complete if all cards are done).
     scheduler_service.get_coordinator().recover()
     # Start the log exporter alongside the scheduler: it mirrors goal
     # database events out to the .ralph tree in the background.
     scheduler_service.get_log_exporter().start()
-    # Start the pipeline consumer: the handoff consumer
-    # thread that runs review pipelines off the scheduler thread.
-    scheduler_service.get_pipeline_consumer().start()
     # Start the watch dispatcher: the consumer thread that
     # evaluates pending watch subscriptions and fires them per chat.
     scheduler_service.get_watch_dispatcher().start()

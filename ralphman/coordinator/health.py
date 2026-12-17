@@ -10,11 +10,11 @@ Design decisions (settled, mirroring :mod:`ralphman.scheduler_health`):
 
 * **The watchdog registry is deliberately NOT used.** The watchdog's
   restart logic assumes :class:`ThreadedService` semantics; the
-  coordinator's crash policy is log-and-reraise with startup recovery
-  (:meth:`Coordinator.recover`), and auto-restarting it would change
-  that contract. The health bus makes a dead or wedged coordinator
-  *visible*; keeping it *non-recoverable* preserves the deliberate
-  death semantics.
+  coordinator's crash policy is log-and-reraise with the startup
+  stranded-status remap (:meth:`Coordinator.recover`), and
+  auto-restarting it would change that contract. The health bus makes
+  a dead or wedged coordinator *visible*; keeping it *non-recoverable*
+  preserves the deliberate death semantics.
 * **Publishing is best-effort and additive.** A missing bus is a
   no-op; a failed publish is logged at debug and swallowed — the
   housekeeping loop's control flow is identical with or without
@@ -65,17 +65,12 @@ def coordinator_health_data(coordinator) -> dict:
     Surfaces the coordinator's liveness and position:
 
     * ``is_running`` — the housekeeping thread is alive;
-    * ``current_feature_id`` — the feature whose pipeline run is in
-      flight (if any);
-    * ``current_run_id`` — the in-flight pipeline run's id (if any);
     * ``refresh_interval`` — the configured housekeeping interval;
     * ``passes_completed`` — housekeeping passes since the
       coordinator was constructed.
     """
     return {
         "is_running": coordinator.is_running,
-        "current_feature_id": coordinator.current_feature_id,
-        "current_run_id": getattr(coordinator, "_current_run_id", None),
         "refresh_interval": getattr(coordinator, "_refresh_interval", None),
         "passes_completed": getattr(coordinator, "_passes_completed", 0),
     }

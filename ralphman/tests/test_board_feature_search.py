@@ -137,17 +137,33 @@ class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     # -- pipeline indexing ---------------------------------------------------
 
     def _seed_pipeline(self, feature, *, error=None, proposal=None):
-        """Create a run (+ optional failed step and proposal) for feature."""
-        run_id = self.store.create_pipeline_run(feature["id"], 1)
-        step_id = self.store.create_pipeline_step(run_id, "review", "prompt")
-        if error is not None:
-            self.store.finish_pipeline_step(run_id, step_id, "failed",
-                                            error=error)
-        else:
-            self.store.finish_pipeline_step(run_id, step_id, "complete")
-        if proposal is not None:
-            title, body = proposal
-            self.store.record_proposal(feature["id"], run_id, title, body)
+        """Seed a run (+ optional failed step and proposal) for feature.
+
+        The pipeline storage methods are gone with the execution
+        engine, but the tables and the search indexing survive
+        (historical rows stay searchable); the seed writes them
+        directly.
+        """
+        with self.store._board() as conn:
+            cur = conn.execute(
+                "INSERT INTO pipeline_runs (feature_id, round, status, "
+                "started) VALUES (?, 1, 'complete', 1.0)",
+                (feature["id"],))
+            run_id = cur.lastrowid
+            cur = conn.execute(
+                "INSERT INTO pipeline_steps (run_id, name, system_prompt, "
+                "status, started) VALUES (?, 'review', 'prompt', ?, 1.0)",
+                (run_id, "failed" if error is not None else "complete"))
+            if error is not None:
+                conn.execute(
+                    "UPDATE pipeline_steps SET error = ? WHERE id = ?",
+                    (error, cur.lastrowid))
+            if proposal is not None:
+                title, body = proposal
+                conn.execute(
+                    "INSERT INTO goal_proposals (feature_id, run_id, "
+                    "title, body) VALUES (?, ?, ?, ?)",
+                    (feature["id"], run_id, title, body))
         return run_id
 
     def test_pipeline_step_error_is_indexed_after_refresh(self):

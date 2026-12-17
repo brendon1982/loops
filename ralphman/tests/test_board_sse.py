@@ -33,7 +33,6 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 import board_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
 import events_log  # noqa: E402
-import events_log  # noqa: E402
 import paths  # noqa: E402
 import scheduler_service  # noqa: E402
 import server  # noqa: E402
@@ -46,8 +45,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
 from tools.test_db import inspect_connect  # noqa: E402
 
-# Canonical snapshot list: every mutable ``paths`` attribute (see
-# ``paths_snapshot.py``).
+# Every mutable ``paths`` attribute (see ``paths_snapshot.py``).
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 from event_wait_helpers import (  # noqa: E402
     collect_events_until,
@@ -69,17 +67,12 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
-        # The shared harness (db_template.PathsTemplateMixin) builds one
-        # pre-migrated board template per class; ``configure_paths()``
-        # runs ``paths.configure()`` as before and swaps in a store
-        # opened over a copy of the template.
+        # Configure over a copy of the harness's pre-migrated board template.
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=os.path.join(self.tmpdir, "data"))
-        # Point the durable event log at this test's board db
-        # so publishes write durable rows into the throwaway database
-        # instead of the real data/board.db. This module keeps the WAL
-        # default (``template_journal_mode = None``), so the log does
-        # too.
+        # Point the durable event log at this test's board db so
+        # publishes write into the throwaway database, not the real
+        # data/board.db (WAL default kept: ``template_journal_mode=None``).
         events_log.set_default_log(events_log.EventLog(paths.BOARD_DB_FILE))
         # ``events.publish`` fans out to the top-level module object and
         # the package-qualified twin separately; point both at this
@@ -94,11 +87,9 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
         # interval for its events to surface.
         self._saved_card_poll = board_api.CARD_POLL_INTERVAL
         board_api.CARD_POLL_INTERVAL = 0.01
-        # A previous test's shutdown_all() may have set the shutdown
-        # flag; clear it so new handlers actually stream.
         sse.sse_shutdown.clear()
-        # A previous test's shutdown_all() may have left the poller stop
-        # flag set; clear it so card subscriptions can start the poller.
+        # A previous shutdown_all() may have left the shutdown and poller
+        # stop flags set; clear them so new handlers/poller actually run.
         board_api._card_poll_stop.clear()
         with board_api._card_poll_lock:
             board_api._card_watch.clear()
@@ -418,35 +409,47 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
             event_bus_module.bus.subscriber_count("board"), 0)
 
     def test_feature_channel_merges_board_base_layer(self):
-        # Same multiplexing for feature-<id>: pipeline events on the
-        # feature channel plus the board base layer.
+        # Same multiplexing for feature-<id>: events published on the
+        # feature channel plus the board base layer, merged onto the
+        # feature-<id> connection in one stream.
         feature = board_api.create_feature("Merged Feature",
                                            description="d")
-        channel = "feature-%s" % feature["id"]
+        channel = board_api._feature_channel(feature["id"])
         wfile = FakeWFile()
         handler = FakeHandler("/api/events?channel=%s" % channel, wfile)
         thread = self._run_handler(handler)
         try:
-            feature_queue = self._subscribe_queue(channel)
-            board_queue = self._subscribe_queue("board")
-            board_api._publish_pipeline(feature["id"], "pipeline_step",
-                                        {"step": "plan"})
-            # The pipeline event lands on both the feature overlay and
-            # the mirrored board base layer (overlay first); block for
-            # each on its queue instead of polling the wfile.
+            self.assertTrue(
+                self._wait_subscribed("feature-%s" % feature["id"]),
+                "never subscribed to the feature channel")
+            self.assertTrue(self._wait_subscribed("board"),
+                            "never subscribed to the board channel")
+            # Subscribe queues directly: the handler's own base-layer
+            # subscription is the bus subscriber the publishes below
+            # reach, and these queues are the observation points.
+            feature_queue = event_bus_module.bus.subscribe(channel)
+            board_queue = event_bus_module.bus.subscribe("board")
+            board_api._publish_board("board_base_note",
+                                     {"note": "base"})
+            # Overlay driver: a direct durable publish on the feature
+            # channel (the connection the SSE handler multiplexes).
+            events_log.publish(channel, "feature_note",
+                               {"feature_id": feature["id"],
+                                "note": "overlay"})
+            # The board event lands on the board base layer and the
+            # overlay event lands on the feature channel; block on each
+            # on its queue instead of polling the wfile.
+            board_events = collect_events_until(board_queue, timeout=10.0,
+                                                expected=1)
+            self.assertEqual([e["type"] for e in board_events],
+                             ["board_base_note"])
             overlay_events = collect_events_until(feature_queue,
                                                   timeout=10.0, expected=1)
             self.assertEqual([e["type"] for e in overlay_events],
-                             ["pipeline_step"])
-            board_events = collect_events_until(board_queue, timeout=10.0,
-                                                expected=1)
+                             ["feature_note"])
             self.assertTrue(wait_for_frames(
-                wfile, (b"event: pipeline_step",
+                wfile, (b"event: feature_note",
                         b'"channel": "board"'), timeout=10.0))
-            self.assertEqual([e["type"] for e in overlay_events],
-                             ["pipeline_step"])
-            self.assertEqual([e["type"] for e in board_events],
-                             ["pipeline_step"])
         finally:
             sse.sse_shutdown.set()
             thread.join(timeout=5)
@@ -454,11 +457,11 @@ class BoardSSEChannelTest(PathsTemplateMixin, unittest.TestCase):
             self._unsubscribe("board", board_queue)
         data = wfile.getvalue()
         # The feature overlay keeps its raw payload shape.
-        self.assertIn(b"event: pipeline_step", data)
-        self.assertIn(b'"step": "plan"', data)
-        # The mirrored board event arrives wrapped and channel-tagged.
+        self.assertIn(b"event: feature_note", data)
+        self.assertIn(b"overlay", data)
+        # The board event arrives wrapped and channel-tagged.
         self.assertIn(b'"channel": "board"', data)
-        self.assertIn(b'"type": "pipeline_step"', data)
+        self.assertIn(b'"type": "board_base_note"', data)
         self.assertEqual(
             event_bus_module.bus.subscriber_count(channel), 0)
         self.assertEqual(

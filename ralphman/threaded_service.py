@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """The shared daemon-thread lifecycle for the long-running services.
 
-Four services run as dedicated daemon threads inside the server process
+Three services run as dedicated daemon threads inside the server process
 and share one lifecycle shape:
 
 * :class:`~ralphman.chat_consumer.ChatConsumer`;
-* :class:`~ralphman.pipeline_consumer.PipelineConsumer`;
 * :class:`~ralphman.log_exporter.LogExporter`;
 * :class:`~ralphman.watch_dispatcher.WatchDispatcher`.
 
