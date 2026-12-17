@@ -83,6 +83,17 @@
   position: relative;
 }
 
+/* The scroll area stacks the watch-pending banner (when shown) above
+   the transcript, so the banner spans the full width of the chat
+   column at the TOP of the scrolling region. */
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .chat-messages {
   flex: 1;
   min-height: 0;
@@ -353,15 +364,34 @@
 
 .chat-attachment-remove {
   flex: 0 0 auto;
-  padding: 0 4px;
-  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
   line-height: 1;
 }
 
-/* The paperclip button beside the send button: quiet until hovered. */
+/* The paperclip button: absolutely positioned INSIDE the input area,
+   right-aligned and vertically centered on the textarea (the wrapper
+   .chat-input-wrap is position:relative; see the composer rules).
+   The textarea carries padding-right so typed text never runs under
+   the button. */
 .chat-attach-button {
-  flex: 0 0 auto;
-  align-self: flex-end;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  padding: 4px 6px;
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  color: var(--muted);
+  filter: none;
+}
+
+.chat-attach-button:hover {
+  filter: none;
+  color: var(--text);
 }
 
 /* The drop overlay: a subtle translucent cover over the chat pane
@@ -420,20 +450,29 @@
   display: block;
 }
 
-.chat-composer textarea {
+/* The textarea's wrapper: the anchoring box for the absolutely
+   positioned attach button; the textarea fills the wrapper. */
+.chat-input-wrap {
   flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.chat-input-wrap textarea {
+  width: 100%;
   resize: none;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.5rem 0.6rem;
+  /* Extra right padding keeps typed text clear of the attach button. */
+  padding: 0.5rem 2.2rem 0.5rem 0.6rem;
   font-family: inherit;
   font-size: 0.85rem;
   line-height: 1.4;
 }
 
-.chat-composer textarea:focus {
+.chat-input-wrap textarea:focus {
   outline: none;
   border-color: var(--accent);
 }
@@ -456,11 +495,12 @@
    matters when a message (usually an error) is showing. */
 .chat-message-dismiss {
   flex: none;
+  display: inline-flex;
+  align-items: center;
   padding: 0 4px;
   border: none;
   background: none;
   color: inherit;
-  font-size: 0.9rem;
   line-height: 1;
   cursor: pointer;
   opacity: 0.7;
@@ -475,11 +515,21 @@
 
 /* Watch parking: the watch-pending waiting indicator. Shown while the open
    chat has a dangling watch call (server-provided watchPending flag);
-   the composer is disabled at the same time. */
+   the composer is disabled at the same time. Styled as a banner across
+   the top of the chat scroll area (.chat-scroll sits above the
+   transcript): a subtle warn-tinted strip, same border radius as the
+   transcript box. */
 .chat-watch-pending {
-  margin: 0.5rem 0 0;
+  margin: 0;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 0.8rem;
   color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border));
+  border-radius: 8px;
 }
 
 /* Context meter in the chat header: a compact "Context: 42k /
@@ -516,7 +566,8 @@
   gap: 4px;
 }
 
-/* One row: the (truncated) message text and a remove (×) button. */
+/* One row: the (truncated) message text and a remove (x-mark icon)
+   button. */
 .chat-queue-row {
   display: flex;
   align-items: center;
@@ -546,7 +597,18 @@
 
 .chat-queue-delete {
   flex: 0 0 auto;
-  padding: 0 4px;
-  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
   line-height: 1;
+}
+
+/* The Delete Chat header button: a compact icon-only variant (the
+   shared forms.css button chrome stays; only the padding shrinks to
+   fit the trash icon). The disabled state comes from the shared
+   button:disabled rule (opacity 0.5). */
+.chat-delete-icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.5rem;
 }

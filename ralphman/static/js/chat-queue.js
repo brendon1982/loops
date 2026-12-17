@@ -86,7 +86,7 @@ function createChatQueueModule(deps) {
               title: "Remove from queue",
               "aria-label": "Remove queued message",
               dataset: { messageId: String(item.id) },
-              text: "\u00d7",
+              html: icon("x-mark", { size: "sm" }),
             })),
           update: () => {},
         };

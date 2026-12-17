@@ -109,7 +109,7 @@ function loadClientModules() {
   context.marked = vm.runInContext("marked", vendorCtx);
   context.DOMPurify = vm.runInContext("DOMPurify", vendorCtx);
   vm.createContext(context);
-  for (const file of ["api.js", "dom.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
+  for (const file of ["api.js", "dom.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-feature-dialog.js",
@@ -121,7 +121,7 @@ function loadClientModules() {
   }
   vm.runInContext(
     "Object.assign(__exports, { api, h, renderList, renderListInto, clear, setTemplate, byId, " +
-    "isNode, logClientError, " +
+    "isNode, logClientError, icon, " +
     "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +

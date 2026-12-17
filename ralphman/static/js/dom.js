@@ -35,6 +35,9 @@ function logClientError(context, err) {
 // props (optional object):
 //   class   string, added to the element's class list
 //   text    string, set as textContent
+//   html    string, set as innerHTML (trusted static markup only —
+//           see the setTemplate note: never pass interpolated user
+//           data; the icon() helper's output is trusted markup)
 //   hidden  boolean
 //   dataset object of key/value pairs
 //   on      object of event-name -> handler, wired with addEventListener
@@ -47,6 +50,7 @@ function h(tag, props, ...children) {
     for (const [key, value] of Object.entries(props)) {
       if (key === "class") el.className = value;
       else if (key === "text") el.textContent = value;
+      else if (key === "html") el.innerHTML = value;
       else if (key === "hidden") el.hidden = value;
       else if (key === "dataset") Object.assign(el.dataset, value);
       else if (key === "on") {

@@ -17,30 +17,36 @@
               <div class="btn-cluster">
                 <span id="chat-context-meter" class="chat-context-meter"
                       hidden></span>
-                <button id="btn-delete-chat" class="danger" disabled>Delete Chat</button>
+                <button id="btn-delete-chat" class="danger chat-delete-icon"
+                        disabled title="Delete chat" aria-label="Delete chat"></button>
               </div>
             </div>
-            <div id="chat-messages" class="chat-messages"></div>
-            <p id="chat-watch-pending" class="chat-watch-pending" hidden>
-              Waiting for a watch to fire — this chat is paused until the
-              watched condition is met.
-              <button id="btn-cancel-watch" class="danger" hidden>
-                Cancel watch
-              </button>
-            </p>
+            <div class="chat-scroll">
+              <p id="chat-watch-pending" class="chat-watch-pending" hidden>
+                Waiting for a watch to fire — this chat is paused until the
+                watched condition is met.
+                <button id="btn-cancel-watch" class="danger" hidden>
+                  Cancel watch
+                </button>
+              </p>
+              <div id="chat-messages" class="chat-messages"></div>
+            </div>
             <div id="chat-queue-strip" class="chat-queue-strip" hidden>
               <div id="chat-queue-rows" class="chat-queue-rows"></div>
             </div>
             <div id="chat-attachment-tray" class="chat-attachment-tray" hidden></div>
             <div class="chat-composer">
-              <button id="btn-attach-file" class="chat-attach-button"
-                      title="Attach an image" aria-label="Attach an image">&#128206;</button>
-              <input id="chat-file-input" type="file" accept="image/*"
-                     multiple hidden>
-              <textarea id="chat-input" rows="3"
-                        placeholder="Type a message..."></textarea>
-              <button id="btn-send-chat">Send</button>
-              <button id="btn-stop-chat" class="danger" hidden>Stop</button>
+              <div class="chat-input-wrap">
+                <button id="btn-attach-file" class="chat-attach-button"
+                        title="Attach an image" aria-label="Attach an image"></button>
+                <input id="chat-file-input" type="file" accept="image/*"
+                       multiple hidden>
+                <textarea id="chat-input" rows="3"
+                          placeholder="Type a message..."></textarea>
+              </div>
+              <button id="btn-send-chat" title="Send message">Send</button>
+              <button id="btn-stop-chat" class="danger" hidden
+                      title="Stop the chat" aria-label="Stop the chat">Stop</button>
             </div>
             <div id="chat-drop-overlay" class="chat-drop-overlay" hidden>
               <span>Drop images to attach</span>
@@ -51,7 +57,7 @@
             <div id="chat-message" class="chat-message-line" hidden>
               <span id="chat-message-text"></span>
               <button id="btn-dismiss-message" class="chat-message-dismiss"
-                      title="Dismiss" aria-label="Dismiss">&times;</button>
+                      title="Dismiss" aria-label="Dismiss"></button>
             </div>
           </div>
         </div>

@@ -95,7 +95,8 @@ function createChatAttachmentsModule(deps) {
       class: "chat-attachment-name", text: attachment.name || "image",
     }));
     chip.appendChild(h("button", {
-      class: "chat-attachment-remove", text: "\u00d7",
+      class: "chat-attachment-remove",
+      html: icon("x-mark", { size: "sm" }),
       title: "Remove " + (attachment.name || "attachment"),
       "aria-label": "Remove " + (attachment.name || "attachment"),
       on: { click: () => removeAttachment(index) },

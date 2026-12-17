@@ -13,6 +13,7 @@ function createChatModule(deps) {
   // map from main.js.
   const el = {
     chatList: byId("chat-list"),
+    btnAttachFile: byId("btn-attach-file"),
     chatEmpty: byId("chat-empty"),
     chatThread: byId("chat-thread"),
     chatTitle: byId("chat-title"),
@@ -447,7 +448,45 @@ function createChatModule(deps) {
     }
   }
 
+  // Static button markup for the icon-adorned controls: a table of
+  // [button, markup, position] built once at module construction from
+  // icon() constants (no user data — the trusted-markup innerHTML
+  // rule in dom.js). Icon-only buttons keep their aria-label + title
+  // in the partial; the svg itself is aria-hidden. paintButtonIcons
+  // applies the table (guarded so a re-wire never duplicates an icon).
+  const ICON_BUTTONS = [
+    // New Chat: plus icon before the label.
+    [el.btnNewChat, icon("plus") + " New Chat", "afterbegin"],
+    // Send: paper-airplane icon after the label.
+    [el.btnSendChat, icon("paper-airplane"), "beforeend"],
+    // Stop: stop icon after the label.
+    [el.btnStopChat, icon("stop"), "beforeend"],
+    // Delete Chat: icon-only compact trash button (the partial owns
+    // the aria-label, title and disabled state).
+    [el.btnDeleteChat, icon("trash"), "afterbegin"],
+    // Attach: paperclip inside the input area (the partial owns the
+    // positioning; only the glyph is markup).
+    [el.btnAttachFile, icon("paperclip"), "afterbegin"],
+    // Message-line dismiss: x-mark icon in place of the × character.
+    [el.btnDismissMessage, icon("x-mark", { size: "sm" }), "afterbegin"],
+  ];
+
+  // The icon table entries are [button, markup, prepend]; prepend
+  // says whether the icon goes before (true) or after (false) the
+  // button's existing label text. The .icon guard keeps a re-wire
+  // from duplicating an icon; the innerHTML string concat is safe
+  // here because the parsed label is plain text (a text node serialises
+  // without markup), and every markup string is a trusted constant.
+  function paintButtonIcons() {
+    for (const [button, markup, prepend] of ICON_BUTTONS) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = prepend ? markup + button.innerHTML
+        : button.innerHTML + markup;
+    }
+  }
+
   function wire() {
+    paintButtonIcons();
     el.btnNewChat.addEventListener("click", create);
     el.btnDeleteChat.addEventListener("click", () => {
       if (state.selected) remove(state.selected);
