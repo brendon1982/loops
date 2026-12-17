@@ -47,11 +47,32 @@
 /* Cards: backlog and to-do cards are draggable; wip/done/failed are
    read-only (no drag handle styling needed — the module sets draggable). */
 .board-card {
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 8px;
   cursor: pointer;
+}
+
+/* The card's header row: the title left, the card's action buttons
+   (the Stop control, visible only while the feature's loop runs)
+   right. The shared icon-only sizing keeps the action comfortably
+   clickable; the flex row keeps it from shrinking. */
+.board-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.board-card-header .board-card-title {
+  min-width: 0;
+}
+
+.board-card-header button {
+  flex: 0 0 auto;
 }
 
 .board-card[draggable="true"] { cursor: grab; }
@@ -73,12 +94,6 @@
   white-space: nowrap;
 }
 
-.board-card-stop,
-.board-card-delete {
-  margin-top: 4px;
-  font-size: 0.7rem;
-  padding: 2px 6px;
-}
 
 /* Feature cards: the nested goal list and the summary lines. */
 .board-feature {

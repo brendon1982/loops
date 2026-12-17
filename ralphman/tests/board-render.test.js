@@ -33,6 +33,15 @@ describe("Board view: rendering, drag-and-drop, system controls", () => {
     return Array.from(container.children).find((c) => c.dataset.goalId === id);
   }
 
+  // The card's header row holds the title and the Stop control; look
+  // there for the stop button instead of flat-scanning card children.
+  function stopButton(card) {
+    const header = Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header"));
+    return Array.from(header.children)
+      .find((c) => c.hasClass("board-card-stop"));
+  }
+
 // -- rendering -------------------------------------------------------------
 
 it("renders one feature card per status column", async () => {
@@ -146,13 +155,34 @@ it("every feature card is draggable", async () => {
 it("running features get a Stop button, other columns do not", async () => {
   setup();
   await board.refresh();
-  const stop = Array.from(featureDiv("running", "f2").children)
-    .find((c) => c.hasClass("board-card-stop"));
+  const stop = stopButton(featureDiv("running", "f2"));
   expect(stop).toBeTruthy();
   // Keyed rendering keeps the node and hides it instead of removing it.
-  const draftStop = Array.from(featureDiv("draft", "f1").children)
-    .find((c) => c.hasClass("board-card-stop"));
+  const draftStop = stopButton(featureDiv("draft", "f1"));
   expect(draftStop.hidden).toBe(true);
+});
+
+it("the feature card's Stop button lives in the card's header row", async () => {
+  setup();
+  await board.refresh();
+  for (const [column, id] of [["running", "f2"], ["draft", "f1"]]) {
+    const card = featureDiv(column, id);
+    const header = Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header"));
+    expect(header).toBeTruthy();
+    // The header row carries the card title and the Stop control;
+    // the Stop button is no longer a card-level child.
+    const title = Array.from(header.children)
+      .find((c) => c.hasClass("board-card-title"));
+    expect(title).toBeTruthy();
+    const stop = Array.from(header.children)
+      .find((c) => c.hasClass("board-card-stop"));
+    expect(stop).toBeTruthy();
+    expect(stop.hasClass("danger")).toBe(true);
+    expect(stop.hasClass("icon-only")).toBe(true);
+    expect(Array.from(card.children)
+      .some((c) => c.hasClass("board-card-stop"))).toBe(false);
+  }
 });
 
 // Regression: icon() returns an HTML string. Passing it as a direct h()
@@ -166,8 +196,7 @@ it("icon sites render real svg elements, never raw markup text", async () => {
   // Stop button's icon span, plus the attention card's needs-attention
   // indicator and nested failed-goal indicator (the other sites built
   // the same way).
-  const stop = Array.from(featureDiv("running", "f2").children)
-    .find((c) => c.hasClass("board-card-stop"));
+  const stop = stopButton(featureDiv("running", "f2"));
   const attention = Array.from(featureDiv("attention", "f5").children)
     .find((c) => c.hasClass("board-feature-attention"));
   const goals = Array.from(featureDiv("attention", "f5").children)
@@ -333,9 +362,7 @@ it("the running feature's Stop button calls the feature stop endpoint", async ()
       body: { ok: true, message: "Loop stop requested." } },
   ]);
   await board.refresh();
-  const stopButton = Array.from(featureDiv("running", "f2").children)
-    .find((c) => c.hasClass("board-card-stop"));
-  stopButton.click();
+  stopButton(featureDiv("running", "f2")).click();
   await flush();
   expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
   expect(dom.getElementById("board-message").textContent)
@@ -488,7 +515,9 @@ it("an updated feature card is mutated in place, not rebuilt", async () => {
   ] };
   await board.refresh();
   expect(featureDiv("draft", "f1")).toBe(card);
-  expect(Array.from(card.children).find((c) => c.hasClass("board-card-title")).textContent)
+  expect(Array.from(Array.from(card.children)
+    .find((c) => c.hasClass("board-card-header")).children)
+    .find((c) => c.hasClass("board-card-title")).textContent)
     .toBe("Renamed");
   expect(Array.from(card.children).find((c) => c.hasClass("board-card-desc")).textContent)
     .toBe("Now with a description.");
@@ -520,8 +549,7 @@ it("a moved feature appears in the new column and not the old", async () => {
   expect(featureDiv("running", "f1")).toBe(card);
   expect(card.dataset.column).toBe("running");
   expect(card.hasClass("board-feature-running")).toBe(true);
-  expect(Array.from(card.children).find((c) => c.hasClass("board-card-stop")).hidden)
-    .toBe(false);
+  expect(stopButton(card).hidden).toBe(false);
 });
 
 it("a deleted feature's node is gone after the re-render", async () => {

@@ -241,11 +241,16 @@ function createFeatureDialogModule(deps) {
     setHidden(el.featureDescription, false);
   }
 
-  // The Edit button flips its label while the form is open ("Cancel"),
-  // mirroring the goal dialog's Edit/Cancel toggle, so the toggle is
-  // self-explanatory from the footer cluster.
+  // The Edit button is icon-only (pencil, painted by board.js), so its
+  // Edit/Cancel state is carried by the tooltip and accessible name:
+  // the label flips while the form is open, mirroring the goal
+  // dialog's toggle, so the toggle is self-explanatory from the
+  // footer cluster.
   function renderEditButton() {
-    el.btnFeatureEdit.textContent = state.editingFeature ? "Cancel" : "Edit";
+    const editing = state.editingFeature;
+    const label = editing ? "Cancel editing this feature" : "Edit this feature";
+    el.btnFeatureEdit.title = label;
+    el.btnFeatureEdit.setAttribute("aria-label", label);
   }
 
   function renderEditForm(feature) {

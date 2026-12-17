@@ -57,9 +57,11 @@ it("opening a backlog goal shows the read-only view, not the edit form", async (
   // Every goal opens read-only; the edit form stays hidden
   // until Edit is clicked.
   expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
-  // The Edit button is visible for backlog cards and reads "Edit".
+  // The Edit button is visible for backlog cards; as an icon-only
+  // control its state lives in the tooltip + accessible name.
   expect(dom.getElementById("btn-goal-edit").hidden).toBeFalsy();
-  expect(dom.getElementById("btn-goal-edit").textContent).toBe("Edit");
+  expect(dom.getElementById("btn-goal-edit").hasClass("icon-only")).toBe(true);
+  expect(dom.getElementById("btn-goal-edit").title).toBe("Edit this goal");
   // The read-only view renders the card's values.
   expect(dom.getElementById("goal-detail-title").textContent)
     .toContain("Backlog goal");
@@ -126,13 +128,16 @@ it("clicking Edit on a backlog goal shows the populated form; Cancel hides it", 
   // DB column, no title line merged in.
   expect(dom.getElementById("goal-edit-goal").value)
     .toBe("Do the thing.");
-  // While editing, the button reads "Cancel".
-  expect(dom.getElementById("btn-goal-edit").textContent).toBe("Cancel");
+  // While editing, the button's label flips to "Cancel".
+  expect(dom.getElementById("btn-goal-edit").title)
+    .toBe("Cancel editing this goal");
+  expect(dom.getElementById("btn-goal-edit").attributes["aria-label"])
+    .toBe("Cancel editing this goal");
   // Cancel closes the form and discards unsaved changes.
   dom.getElementById("goal-edit-title").value = "Discarded";
   dom.getElementById("btn-goal-edit").click();
   expect(dom.getElementById("goal-edit-form").hidden).toBeTruthy();
-  expect(dom.getElementById("btn-goal-edit").textContent).toBe("Edit");
+  expect(dom.getElementById("btn-goal-edit").title).toBe("Edit this goal");
   dom.getElementById("btn-goal-edit").click();
   expect(dom.getElementById("goal-edit-title").value).toBe("Backlog goal");
 });

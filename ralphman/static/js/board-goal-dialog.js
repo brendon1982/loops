@@ -627,6 +627,12 @@ function createGoalDialogModule(deps) {
       () => shared.getSelectedGoal() !== cardId);
   }
 
+  // The Edit button's resting accessible name (the partial seeds it;
+  // renderGoalEditButton flips it to "Cancel editing this goal" while
+  // the form is open). The button is icon-only, so the title/aria-label
+  // pair IS its label.
+  const EDIT_LABEL = "Edit this goal";
+
   // -- goal dialog: open/close ------------------------------------------------
 
   function sync() {
@@ -643,8 +649,9 @@ function createGoalDialogModule(deps) {
       state.goalDetailLoaded = false;
       el.goalDialogTitle.textContent = "Goal";
       // The Edit button's label belongs to the editing state: reset
-      // it with the flag so a reopened dialog never shows "Cancel".
-      el.btnGoalEdit.textContent = "Edit";
+      // it with the flag so a reopened dialog never keeps "Cancel".
+      el.btnGoalEdit.title = EDIT_LABEL;
+      el.btnGoalEdit.setAttribute("aria-label", EDIT_LABEL);
       clear(el.goalDetailTitle);
       clear(el.goalDetailDescription);
       clear(el.goalDetailBody);
@@ -746,13 +753,18 @@ function createGoalDialogModule(deps) {
     renderGoalEditButton(card);
   }
 
-  // The Edit button: visible only for backlog cards (the
-  // server refuses edits to other columns with 409), and while the
-  // form is open it reads "Cancel" so the toggle is self-explanatory.
+  // The Edit button: icon-only (pencil, painted by board.js) and
+  // visible only for backlog cards (the server refuses edits to other
+  // columns with 409). While the form is open the tooltip and
+  // accessible name flip to "Cancel" so the toggle is
+  // self-explanatory.
   function renderGoalEditButton(card) {
     const editable = card.column === "backlog";
     setHidden(el.btnGoalEdit, !editable);
-    el.btnGoalEdit.textContent = state.editingGoal ? "Cancel" : "Edit";
+    const label = state.editingGoal
+      ? "Cancel editing this goal" : EDIT_LABEL;
+    el.btnGoalEdit.title = label;
+    el.btnGoalEdit.setAttribute("aria-label", label);
   }
 
   async function saveEdit() {

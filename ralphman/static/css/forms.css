@@ -16,14 +16,19 @@ button:hover { filter: brightness(1.1); }
 button.danger { background: var(--danger); }
 button:disabled { opacity: 0.5; cursor: default; }
 
-/* Icon-only buttons: compact padding so the glyph does not sit in an
-   oversized square (the shared button chrome stays; only the padding
-   shrinks to fit the icon). The accessible name comes from the
+/* Shared icon-button treatment: every icon-only button in the app is
+   one fixed square (same width and height, glyph centered), so icon
+   buttons render at the same size on every surface regardless of the
+   cluster or view they live in. The accessible name comes from the
    title + aria-label attributes the markup sets. */
 button.icon-only {
   display: inline-flex;
   align-items: center;
-  padding: 0.35rem 0.5rem;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  flex: 0 0 auto;
 }
 
 .settings-view .panel { overflow-y: auto; }

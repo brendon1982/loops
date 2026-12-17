@@ -308,6 +308,8 @@ function createBoardModule(deps) {
     // state, failed indicator). Clicking a goal opens the goal dialog.
     // Keyed by goal id, like the columns themselves.
     const goals = h("div", { class: "board-feature-goals" });
+    // The card's header row: the title left, the Stop action right.
+    const header = h("div", { class: "board-card-header" });
     // The Stop button appears only while this feature's loop runs.
     // Icon-only: the title/aria-label carry the action description
     // (the svg is aria-hidden, per the trusted-markup rule in icons.js).
@@ -321,6 +323,8 @@ function createBoardModule(deps) {
         stopFeature(div.dataset.featureId);
       } },
     }, h("span", { html: icon("stop-circle", { size: "sm" }) }));
+    header.appendChild(title);
+    header.appendChild(stop);
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
@@ -336,7 +340,7 @@ function createBoardModule(deps) {
         // Clicking the card opens the feature dialog.
         click: () => featureDialog.open(div.dataset.featureId),
       },
-    }, title, attention, desc, summary, goals, stop);
+    }, header, attention, desc, summary, goals);
 
     function update(next, nextColumn) {
       div.dataset.column = nextColumn;
@@ -726,6 +730,13 @@ function createBoardModule(deps) {
       if (!button || button.querySelector(".icon")) continue;
       button.innerHTML = prepend ? markup + button.innerHTML
         : button.innerHTML + markup;
+    }
+    // The Edit buttons are icon-only toggles like the rest of the
+    // cluster: paint the pencil once. The dialogs own the button's
+    // title/aria-label (they flip it while the edit form is open).
+    for (const button of [el.btnFeatureEdit, el.btnGoalEdit]) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = icon("pencil-square");
     }
   }
 

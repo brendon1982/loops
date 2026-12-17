@@ -211,6 +211,94 @@ describe("button cluster styling", () => {
   });
 });
 
+describe("shared icon-button treatment", () => {
+  // Every icon-only button in the app renders at one shared size:
+  // a fixed square with the glyph centered. The class contract is
+  // forms.css's; each view's partial must put the class on its
+  // icon-only buttons so the treatment applies everywhere.
+
+  it("forms.css gives button.icon-only a fixed square size", () => {
+    const body = ruleBody(readCss("forms.css"), "button.icon-only");
+    expect(body).toBeTruthy();
+    expect(body).toContain("display: inline-flex");
+    expect(body).toContain("justify-content: center");
+    expect(body).toMatch(/width: ([0-9.]+)rem/);
+    expect(body).toMatch(/height: ([0-9.]+)rem/);
+    // The square must be equal on both axes (one width/height pair).
+    const width = /width: ([0-9.]+)rem/.exec(body)[1];
+    const height = /height: ([0-9.]+)rem/.exec(body)[1];
+    expect(height).toBe(width);
+    expect(body).toContain("padding: 0");
+  });
+
+  it("every board view button that is icon-only carries the class", () => {
+    const html = assembleIndexHtml();
+    const boardPartial = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-board.html"), "utf-8");
+    const buttonRe = /<button[^>]*>/g;
+    const buttons = boardPartial.match(buttonRe) || [];
+    let iconButtons = 0;
+    for (const tag of buttons) {
+      const idMatch = /id="([^"]+)"/.exec(tag);
+      const cls = (/class="([^"]*)"/.exec(tag) || [])[1] || "";
+      const classes = cls.split(/\s+/);
+      // Board text buttons (tabs, Save) opt out; every OTHER button in
+      // the partial is an icon button and must carry icon-only.
+      if (classes.includes("board-tab") || idMatch[1].includes("save")) {
+        expect(classes.includes("icon-only")).toBeFalsy();
+        continue;
+      }
+      iconButtons++;
+      expect(classes.includes("icon-only")).toBe(true);
+    }
+    expect(iconButtons > 0).toBe(true);
+    // Sanity: the assembled page sees the same partial.
+    expect(html).toContain("btn-feature-close");
+  });
+
+  it("the board close buttons are not danger-styled (dismiss, not delete)", () => {
+    const boardPartial = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-board.html"), "utf-8");
+    for (const id of ["btn-feature-close", "btn-goal-close"]) {
+      const tagRe = new RegExp("<button[^>]*id=\"" + id + "\"[^>]*>", "g");
+      const tag = (boardPartial.match(tagRe) || [""])[0];
+      expect(tag).toBeTruthy();
+      expect(tag.includes("danger")).toBeFalsy();
+      expect(tag.includes("icon-only")).toBeTruthy();
+    }
+  });
+
+  it("the edit buttons are icon-only pencil toggles, not text buttons", () => {
+    const boardPartial = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-board.html"), "utf-8");
+    for (const [id, label] of [["btn-feature-edit", "feature"],
+                               ["btn-goal-edit", "goal"]]) {
+      const tagRe = new RegExp("<button[^>]*id=\"" + id + "\"[^>]*>", "g");
+      const tag = (boardPartial.match(tagRe) || [""])[0];
+      expect(tag).toBeTruthy();
+      expect(tag.includes("icon-only")).toBeTruthy();
+      expect(tag.toLowerCase()).toContain("edit this " + label);
+    }
+    // The partial holds no text content: board.js paints the pencil
+    // icon and the dialogs own the toggling label.
+    expect(/<button id="btn-feature-edit"[^>]*>[^<\s]/.test(boardPartial))
+      .toBeFalsy();
+    expect(/<button id="btn-goal-edit"[^>]*>[^<\s]/.test(boardPartial))
+      .toBeFalsy();
+  });
+
+  it("the destructive board buttons keep the danger styling", () => {
+    const boardPartial = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-board.html"), "utf-8");
+    for (const id of ["btn-system-stop", "btn-feature-stop", "btn-goal-stop"]) {
+      const tagRe = new RegExp("<button[^>]*id=\"" + id + "\"[^>]*>", "g");
+      const tag = (boardPartial.match(tagRe) || [""])[0];
+      expect(tag).toBeTruthy();
+      expect(tag.includes("danger")).toBeTruthy();
+    }
+  });
+});
+
 describe("item list selection indicator", () => {
   // Regression tests for the clipped selection indicator bug.
   //

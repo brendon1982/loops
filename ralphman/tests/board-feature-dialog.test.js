@@ -288,15 +288,23 @@ it("clicking Edit on a feature flips the label to Cancel and back", async () => 
   setup();
   await board.refresh();
   await board.openFeature("f1");
-  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Edit");
+  // The Edit button is icon-only (pencil): its state is carried by the
+  // tooltip + accessible name, not visible text.
+  expect(dom.getElementById("btn-feature-edit").hasClass("icon-only")).toBe(true);
+  expect(dom.getElementById("btn-feature-edit").title)
+    .toBe("Edit this feature");
   dom.getElementById("btn-feature-edit").click();
   expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-  // While editing, the button reads "Cancel" (mirrors the goal dialog).
-  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Cancel");
+  // While editing, the label flips to "Cancel" (mirrors the goal dialog).
+  expect(dom.getElementById("btn-feature-edit").title)
+    .toBe("Cancel editing this feature");
+  expect(dom.getElementById("btn-feature-edit").attributes["aria-label"])
+    .toBe("Cancel editing this feature");
   // Cancel closes the form and restores the label.
   dom.getElementById("btn-feature-edit").click();
   expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
-  expect(dom.getElementById("btn-feature-edit").textContent).toBe("Edit");
+  expect(dom.getElementById("btn-feature-edit").title)
+    .toBe("Edit this feature");
 });
 
 it("clicking Edit seats the feature edit form upward from the Edit button", async () => {
