@@ -92,6 +92,25 @@ def _publish_catalogue_event(event_type: str, payload: dict) -> None:
                      event_type, CHATS_CHANNEL, exc_info=True)
 
 
+def _publish_queue_event(event_type: str, payload: dict) -> None:
+    """Best-effort publish of one queue event on the chat's own channel.
+
+    The queue strip is push-driven: ``queued``, ``queue_removed`` and
+    ``queue_drained`` ride the chat's own channel (the same channel the
+    ``message`` / ``turn_*`` events use) so the open strip patches in
+    place without a per-event refetch. Publishing is best-effort, same
+    discipline as :func:`_publish_catalogue_event`: the store write is
+    already committed and a failed publish is logged and swallowed so a
+    broken bus can never break the mutation (clients reconcile on
+    reconnect or the next chat open).
+    """
+    try:
+        event_bus_module.bus.publish(payload["chatId"], event_type, payload)
+    except Exception:  # noqa: BLE001 - a queue event is a hint
+        logger.debug("failed to publish %s for chat %s",
+                     event_type, payload.get("chatId"), exc_info=True)
+
+
 def get_chat(chat_id: str) -> dict:
     """Return the chat record plus its messages (oldest first).
 

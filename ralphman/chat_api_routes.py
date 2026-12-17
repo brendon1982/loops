@@ -238,6 +238,13 @@ def _handle_queued_delete(handler, path: str) -> None:
             # Unknown id: nothing matched in the chat's queue.
             return handler._send_error_json(
                 "Queued message %d not found." % message_id, 404)
+        # Push-driven strip: announce the removal on the chat's own
+        # channel so every open strip drops the row in place (best-
+        # effort; the delete itself is committed).
+        chat_api._publish_queue_event("queue_removed", {
+            "chatId": chat_id,
+            "id": message_id,
+        })
         return handler._send_json({"ok": True})
     except ChatNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)

@@ -19,12 +19,16 @@
 //   callbacks — { setMessage } — the chat module's error/info line
 //               writer, used for delete failures.
 //
-// Live updates: chat.js / chat-stream.js call refresh() on chat open,
-// after a busy send, and on the turn lifecycle events — a dispatch
-// drains the WHOLE queue as one turn, so every queued row leaves the
-// strip on a single refresh and appears as distinct user messages in
-// the thread; keyed rendering (removals only, full re-fetch) handles
-// the all-at-once case with no per-row assumptions.
+// Live updates: the strip is PUSH-driven. The server publishes
+// granular events on the chat's own channel — `queued` (a row was
+// enqueued while a turn runs), `queue_removed` (a queued item was
+// deleted) and `queue_drained` (the dispatcher drained the batch) —
+// and chat-stream.js patches the strip IN PLACE per event
+// (appendRow / removeRow / clear): no per-event refetch. refresh()
+// (a GET of the server's queue) stays only on the recovery paths —
+// reconnect and the reconcile safety net — where events may have been
+// missed while the connection was down. The first render comes from
+// the fetched chat record (`queued`), not from the events.
 //
 // renderList lives in dom.js and truncate in format.js (loaded before
 // this file).
@@ -46,6 +50,46 @@ function createChatQueueModule(deps) {
     render();
   }
 
+  // Build ONE queue row: the node the keyed render and the in-place
+  // append share, so an event-appended row and a fetched row are
+  // byte-identical. The attachment indicator: queued items may carry
+  // image attachments ({name, mime, data} records, same shape as the
+  // transcript's); the row shows a small clip + count chip, and a
+  // legacy/text-only row carries none. The delete button carries the
+  // row id in the dataset (the delegated listener reads it) and the
+  // node the keyed render's _domKey tag (so a later full re-render
+  // reconciles this node instead of rebuilding it).
+  function buildRow(item) {
+    const text = String(item.text || "");
+    const attachmentCount = Array.isArray(item.attachments)
+      ? item.attachments.length : 0;
+    const node = h("div", { class: "chat-queue-row" },
+      h("span", {
+        class: "chat-queue-text",
+        text: truncate(text, 120),
+        title: text,
+      }),
+      ...(attachmentCount > 0
+        ? [h("span", {
+            class: "chat-queue-attachments",
+            text: "\ud83d\udcce " + attachmentCount,
+            title: attachmentCount + " attachment"
+              + (attachmentCount === 1 ? "" : "s")
+              + " ride this queued message",
+          })]
+        : []),
+      h("button", {
+        class: "chat-queue-delete",
+        type: "button",
+        title: "Remove from queue",
+        "aria-label": "Remove queued message",
+        dataset: { messageId: String(item.id) },
+        html: icon("x-mark", { size: "sm" }),
+      }));
+    node._domKey = String(item.id);
+    return node;
+  }
+
   // Keyed rendering (dom.js renderList): rows are keyed by the queued
   // message id, so a re-render updates existing rows in place and
   // removes only the dispatched/deleted one. The strip is hidden when
@@ -56,41 +100,47 @@ function createChatQueueModule(deps) {
     setHidden(strip.root, state.queued.length === 0);
     renderList(strip.rows, state.queued,
       (item) => String(item.id),
-      (item) => {
-        const text = String(item.text || "");
-        // The attachment indicator: queued items may carry image
-        // attachments ({name, mime, data} records, same shape as the
-        // transcript's). The row shows a small clip + count chip;
-        // a legacy/text-only row carries none.
-        const attachmentCount = Array.isArray(item.attachments)
-          ? item.attachments.length : 0;
-        return {
-          node: h("div", { class: "chat-queue-row" },
-            h("span", {
-              class: "chat-queue-text",
-              text: truncate(text, 120),
-              title: text,
-            }),
-            ...(attachmentCount > 0
-              ? [h("span", {
-                  class: "chat-queue-attachments",
-                  text: "\ud83d\udcce " + attachmentCount,
-                  title: attachmentCount + " attachment"
-                    + (attachmentCount === 1 ? "" : "s")
-                    + " ride this queued message",
-                })]
-              : []),
-            h("button", {
-              class: "chat-queue-delete",
-              type: "button",
-              title: "Remove from queue",
-              "aria-label": "Remove queued message",
-              dataset: { messageId: String(item.id) },
-              html: icon("x-mark", { size: "sm" }),
-            })),
-          update: () => {},
-        };
-      });
+      (item) => ({ node: buildRow(item), update: () => {} }));
+  }
+
+  // In-place row operations for the push-driven events (no refetch):
+  // `queued` appends one row, `queue_removed` drops one row, and
+  // `queue_drained` empties the strip. The DOM nodes are tagged with
+  // _domKey/_domUpdate the same way renderList does, so a later full
+  // re-render (chat switch, recovery refresh) reconciles against the
+  // event-appended rows instead of rebuilding them. Idempotent by row
+  // id: a duplicate event never appends a second row, and removing an
+  // unknown id is a no-op.
+  function appendRow(item) {
+    if (!strip.root || !strip.rows || !item || item.id == null) return;
+    const key = String(item.id);
+    if (state.queued.some((q) => String(q.id) === key)) return;
+    state.queued.push(item);
+    const node = buildRow(item);
+    node._domData = item;
+    node._domUpdate = () => {};
+    strip.rows.appendChild(node);
+    setHidden(strip.root, false);
+  }
+
+  function removeRow(messageId) {
+    if (!strip.root || !strip.rows || messageId == null) return;
+    const key = String(messageId);
+    state.queued = state.queued.filter((q) => String(q.id) !== key);
+    for (const child of [...strip.rows.children]) {
+      if (child._domKey === key
+          && child.parentNode) child.parentNode.removeChild(child);
+    }
+    setHidden(strip.root, state.queued.length === 0);
+  }
+
+  function clear() {
+    if (!strip.root || !strip.rows) return;
+    state.queued = [];
+    for (const child of [...strip.rows.children]) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+    }
+    setHidden(strip.root, true);
   }
 
   // Re-fetch the queue from the server and re-render. Best-effort:
@@ -143,5 +193,6 @@ function createChatQueueModule(deps) {
     });
   }
 
-  return { setQueued, render, refresh, deleteOne, wire };
+  return { setQueued, render, refresh, appendRow, removeRow, clear,
+           deleteOne, wire };
 }

@@ -83,6 +83,27 @@ from shared.clock import get_clock
 
 logger = logging.getLogger("ralphman.queue-dispatch")
 
+
+def _publish_drained(chat_id: str) -> None:
+    """Best-effort ``queue_drained`` publish on the chat's own channel.
+
+    Fires after a successful batch drain so every open strip clears in
+    place without refetching. The requeue-on-failure paths
+    deliberately do NOT publish: the rows go back into the queue (with
+    NEW ids — the re-insert re-assigns them, which is harmless because
+    no queue event ever referenced the old ones), and the client's
+    reconnect / reconcile refetches are the backstop for a missed
+    event. ``chat_api`` is imported lazily: it imports this module's
+    dispatch lock, so a module-level edge would close the cycle. A
+    failed publish is swallowed: the drain is committed.
+    """
+    try:
+        import chat_api
+        chat_api._publish_queue_event("queue_drained", {"chatId": chat_id})
+    except Exception:  # noqa: BLE001 - a queue event is a hint
+        logger.debug("failed to publish queue_drained for chat %s",
+                     chat_id, exc_info=True)
+
 # Chats whose completion hook is currently registered with the turn
 # manager. The manager's hooks are one-shot, and ``send_chat_message``
 # may enqueue several messages into one busy turn — without this set
@@ -224,6 +245,7 @@ def dispatch_queued(store, chat_id: str, spawn) -> bool:
             logger.warning("queued dispatch spawn failed for chat %s",
                            chat_id, exc_info=True)
             return False
+    _publish_drained(chat_id)
     return True
 
 

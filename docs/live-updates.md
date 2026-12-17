@@ -24,7 +24,8 @@ screen to live updates.
              row payload; the Events screen refetches the named list
      runs    runs_updated — NOTIFY signal (a flush appended run
              events); the Logs screen refetches /api/runs
-     chat:<id>   per-chat message/turn events
+     chat:<id>   per-chat message/turn events, plus queued /
+                 queue_removed / queue_drained for the queue strip
 
  TIER 2 — expensive per-goal-DB stream (lazy, dialog-scoped)
  ────────────────────────────────────────────────────────────
@@ -120,13 +121,18 @@ Key semantics:
 **Event → refetch; the server is authoritative. No incremental
 patching.**
 
-Handlers never try to apply an event payload to the DOM in place. On
-any relevant event they re-run the fetch-and-render pass
-(`refresh()` on the board, `getChat()` on reconnect). Events are
-*invalidation signals*, not data. This is what makes dropped
-connections, reordered events, and multi-tab races all safe with
-zero coordination logic. (Incremental patching is a possible future
-optimization, not the current design.)
+The default handler discipline is: on any relevant event, re-run the
+fetch-and-render pass (`refresh()` on the board, `getChat()` on
+reconnect). Events are *invalidation signals*, not data. This is what
+makes dropped connections, reordered events, and multi-tab races all
+safe with zero coordination logic.
+
+In-place patching is allowed where a granular event carries enough
+data for a single-row update and reconnect/reconcile refetches remain
+as the recovery backstop: `chat_updated` titles in the chat catalogue
+and the queue strip's `queued` / `queue_removed` / `queue_drained`
+row operations. The rule of thumb: patch in place only when the
+event is self-sufficient AND a recovery refetch path still exists.
 
 ## Who attaches what
 

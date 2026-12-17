@@ -25,6 +25,7 @@ logger = logging.getLogger("ralphman.chat-api")
 
 from chat_api import (
     _detect_chat_shell,
+    _publish_queue_event,
     _reject_if_watch_pending,
     get_settings,
 )
@@ -151,8 +152,18 @@ def send_chat_message(chat_id: str, text: str,
     # queued for the next turn, which is correct.
     if turn_manager_module.manager.is_running(chat_id):
         with queue_dispatch._dispatch_lock:
-            store.enqueue(chat_id, text, attachments)
+            record = store.enqueue(chat_id, text, attachments)
         queue_dispatch.arm_queue_dispatch(chat_id)
+        # Push-driven strip: announce the enqueued row on the chat's
+        # own channel so the open strip appends it in place instead of
+        # refetching. Best-effort (the enqueue itself is committed).
+        _publish_queue_event("queued", {
+            "chatId": chat_id,
+            "id": record["id"],
+            "text": record["text"],
+            "created": record["created"],
+            "attachments": record.get("attachments"),
+        })
         return store.get_chat(chat_id)
     # A user message is an explicit user action — it clears
     # the chat-level stop flag (the user has spoken; the loop is theirs

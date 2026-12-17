@@ -14,7 +14,11 @@ Covered (the goal's proof list):
 * an enqueue racing the drain stays queued for the next turn;
 * watch-pending blocks the whole batch;
 * the stop flag is cleared exactly once per batch dispatch;
-* attachments ride each row of the batch into the dispatched turn.
+* attachments ride each row of the batch into the dispatched turn;
+* the successful drain publishes ``queue_drained`` on the chat's own
+  channel, the deferred (busy / watch) dispatch and the requeue
+  recovery publish nothing, and a failed publish does not break the
+  drain.
 
 Shared fixtures live in ``queue_dispatch_helpers.py``.
 
@@ -210,6 +214,125 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         self.assertEqual(clears, [chat_id])
         self.assertEqual(self.seen, [["a", "b", "c"]])
         self.assertFalse(self.manager.is_stop_set(chat_id))
+
+    # -- queue_drained push events -------------------------------------------
+    # The queue strip is push-driven: the successful batch drain
+    # publishes ``queue_drained`` on the chat's OWN channel so every
+    # open strip clears in place. The deferred paths (busy / watch
+    # guards) and the requeue-on-failure recovery deliberately publish
+    # nothing: the rows stay queued (or come back with new ids), so
+    # there is no drain to announce.
+
+    def _capture_queue_events(self, chat_id):
+        """Subscribe to the chat's channel; return a drain helper.
+
+        The helper returns the list of queue-typed events received
+        (``queue_drained`` / ``queue_removed``) since the subscribe.
+        """
+        import chat_api
+        bus = chat_api.event_bus_module.bus
+        chat_q = bus.subscribe(chat_id)
+
+        def drain():
+            events = []
+            while not chat_q.empty():
+                event = chat_q.get_nowait()
+                if event["type"].startswith("queue"):
+                    events.append(event)
+            return events
+
+        return chat_q, drain
+
+    def test_successful_drain_publishes_queue_drained(self):
+        import chat_api
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        chat_q, drain = self._capture_queue_events(chat_id)
+        try:
+            self.store.enqueue(chat_id, "a")
+            self.store.enqueue(chat_id, "b")
+            self.assertTrue(dispatch_queued(self.store, chat_id,
+                                            _spawn_queued))
+            drained = drain()
+        finally:
+            chat_api.event_bus_module.bus.unsubscribe(chat_id, chat_q)
+            self.assertTrue(wait_until(
+                lambda: not self.manager.is_running(chat_id)))
+            settle()
+        self.assertEqual(len(drained), 1)
+        self.assertEqual(drained[0]["payload"], {"chatId": chat_id})
+
+    def test_deferred_dispatch_publishes_no_queue_event(self):
+        # The busy guard leaves the queue intact: there is no drain to
+        # announce, and the strip must keep its rows.
+        import chat_api
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        chat_q, drain = self._capture_queue_events(chat_id)
+        try:
+            self.store.enqueue(chat_id, "a")
+            self.manager.start_turn(chat_id, lambda turn: time.sleep(0.2))
+            self.assertTrue(wait_until(
+                lambda: self.manager.is_running(chat_id)))
+            self.assertFalse(dispatch_queued(self.store, chat_id,
+                                             _spawn_queued))
+            self.assertEqual(drain(), [])
+            self.assertEqual([q["text"] for q in self.store.list_queued(
+                chat_id)], ["a"])
+        finally:
+            chat_api.event_bus_module.bus.unsubscribe(chat_id, chat_q)
+            self.manager.cancel_all()
+            self.manager.wait_all(timeout=5.0)
+
+    def test_requeue_recovery_publishes_no_queue_event(self):
+        # The race guard: a turn slips in between the readiness check
+        # and the start, every popped row goes back (with NEW ids),
+        # and nothing is announced — the client's reconnect / reconcile
+        # refetches are the backstop for the re-assigned ids.
+        import chat_api
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        chat_q, drain = self._capture_queue_events(chat_id)
+        try:
+            self.store.enqueue(chat_id, "one")
+            self.store.enqueue(chat_id, "two")
+            self.manager.start_turn(chat_id, lambda turn: time.sleep(0.2))
+            self.assertTrue(wait_until(
+                lambda: self.manager.is_running(chat_id)))
+            self.assertFalse(dispatch_queued(self.store, chat_id,
+                                             _spawn_queued))
+            self.assertEqual(drain(), [])
+            self.assertEqual([q["text"] for q in self.store.list_queued(
+                chat_id)], ["one", "two"])
+        finally:
+            chat_api.event_bus_module.bus.unsubscribe(chat_id, chat_q)
+            self.manager.cancel_all()
+            self.manager.wait_all(timeout=5.0)
+
+    def test_failed_drain_publish_does_not_break_the_dispatch(self):
+        # The guarded publish: a raising bus must not break the
+        # successful drain — the batch still spawns its turn.
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        self.store.enqueue(chat_id, "a")
+        self.store.enqueue(chat_id, "b")
+        import chat_api
+        orig_publish = chat_api.event_bus_module.bus.publish
+
+        def raising_publish(channel, event_type, payload):
+            if event_type == "queue_drained":
+                raise RuntimeError("bus exploded")
+            return orig_publish(channel, event_type, payload)
+
+        chat_api.event_bus_module.bus.publish = raising_publish
+        try:
+            self.assertTrue(dispatch_queued(self.store, chat_id,
+                                            _spawn_queued))
+            self.assertTrue(self._drained(chat_id))
+        finally:
+            chat_api.event_bus_module.bus.publish = orig_publish
+            settle()
+        self.assertEqual(self.seen, [["a", "b"]])
 
     def test_batch_drain_preserves_attachments_per_message(self):
         # Attachments ride each row of the batch: the engine's batch

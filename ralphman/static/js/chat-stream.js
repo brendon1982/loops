@@ -25,7 +25,10 @@
 //               renderContextMeter (the parameterised global from
 //               chat-helpers.js), renderMessages, renderList, refresh,
 //               markCompactedToolCalls (chat-messages.js: in-place
-//               compacted markers).
+//               compacted markers), appendQueueRow / removeQueueRow /
+//               clearQueue (chat-queue.js: in-place queue-strip row
+//               operations for the `queued` / `queue_removed` /
+//               `queue_drained` events).
 //   updateListItemTitle — the chat-list module's in-place title patch
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
@@ -38,7 +41,8 @@ function createChatStreamModule(deps) {
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
           markCompactedToolCalls, setStopFlagged, refreshQueue,
-          dropSelectedChat, applyChatRecord } = callbacks;
+          dropSelectedChat, applyChatRecord, appendQueueRow,
+          removeQueueRow, clearQueue } = callbacks;
 
   // -- event-stream wiring ------------------------------------------------
   // The stream is attached to the selected chat; every `message` event is
@@ -50,13 +54,38 @@ function createChatStreamModule(deps) {
     stream.subscribe("message", (message) => {
       if (!state.selected || message.chatId !== state.selected) return;
       appendMessage(message);
-      // Queue strip: a dispatched queued message arrives as a normal
-      // user message here. There is no queue event on the SSE stream,
-      // so the strip re-fetches on message events — eventually
-      // consistent with the dispatcher (a batch dispatch drains the
-      // whole queue before spawning the turn that emits the message
-      // events, so every queued row leaves on the next refresh).
-      if (refreshQueue) refreshQueue();
+      // No queue refresh here on purpose: the queue strip is push-
+      // driven. The server publishes `queued` / `queue_removed` /
+      // `queue_drained` on this chat's own channel at the moments the
+      // queue changes, and the handlers below patch the strip in
+      // place. A dispatched row leaves the strip when the dispatcher
+      // drains the batch (queue_drained), not when its message event
+      // lands — a message event says nothing about the queue.
+    });
+    // Queue strip, push-driven: the server publishes granular queue
+    // events on the chat's own channel and the strip is patched IN
+    // PLACE — no per-event refetch (same discipline as the
+    // chat_updated title patching). `queued` appends one row, so a
+    // busy send shows up without the POST path re-reading the server;
+    // `queue_removed` drops the deleted row; `queue_drained` clears
+    // the strip after a batch dispatch. The recovery paths (reconnect
+    // and reconcile) keep their refresh() as the backstop for events
+    // missed while the connection was down.
+    stream.subscribe("queued", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (appendQueueRow) {
+        appendQueueRow({ id: payload.id, text: payload.text,
+                         created: payload.created,
+                         attachments: payload.attachments });
+      }
+    });
+    stream.subscribe("queue_removed", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (removeQueueRow) removeQueueRow(payload.id);
+    });
+    stream.subscribe("queue_drained", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (clearQueue) clearQueue();
     });
     stream.subscribe("turn_started", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
@@ -94,10 +123,11 @@ function createChatStreamModule(deps) {
           // indicator is cleared.
           setMessage("");
         }
-        // The queue dispatcher drains the whole queue after a terminal
-        // state: refresh the strip so the dispatched rows leave it (the
-        // new turn's message events re-refresh on their own).
-        if (refreshQueue) refreshQueue();
+        // No queue refresh here: the terminal state ends the turn and
+        // the dispatcher drains the batch, publishing `queue_drained`
+        // on this chat's own channel — the strip clears itself in
+        // place when that event lands (a failed/deferred drain leaves
+        // the rows queued, and the row is genuinely still queued).
         refresh();
       });
     }
@@ -203,9 +233,10 @@ function createChatStreamModule(deps) {
         callbacks.setStopFlagged(Boolean(payload.stopFlagged));
       }
       // Queue strip: the reconnect payload carries no queue, so the
-      // strip re-fetches — items dispatched while the connection was
-      // down (a batch drain empties the whole queue at once) must
-      // leave the strip on reconnect.
+      // strip re-fetches. KEEP: this is a recovery path — queue
+      // events missed while the connection was down (a batch drain
+      // empties the whole queue at once) have no other delivery, and
+      // the refresh is the backstop for the push-driven events.
       if (refreshQueue) refreshQueue();
       if (!payload.turnRunning) setMessage("");
       // Reconcile the context meter from the refetched record:
@@ -252,8 +283,10 @@ function createChatStreamModule(deps) {
     if (state.selected !== id) return;
     if (chat.turnRunning) return;
     renderMessages(chat.messages || []);
-    // The missed terminal state may have dispatched the queued batch:
-    // refresh the strip alongside the transcript.
+    // The missed terminal state may have dispatched the queued batch
+    // (its `queue_drained` event was missed too — that is why the
+    // reconcile ran). KEEP: recovery path, the refetch is the
+    // backstop for the push-driven queue events.
     if (refreshQueue) refreshQueue();
     setTurnRunning(false);
     setMessage("");

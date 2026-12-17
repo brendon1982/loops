@@ -275,8 +275,11 @@ function createChatModule(deps) {
   // The queue strip (messages sent while a turn runs): rendered from
   // the chat record's `queued` list by chat-queue.js (loaded before
   // this file). Constructed with the shared state object and the error
-  // line writer; send() refreshes it after a busy send and the stream
-  // handlers refresh it when the queue drains.
+  // line writer. Push-driven maintenance: the stream handlers patch
+  // the strip in place from the `queued` / `queue_removed` /
+  // `queue_drained` events (passed through as appendQueueRow /
+  // removeQueueRow / clearQueue below); refresh() only runs on the
+  // recovery paths.
   const queue = createChatQueueModule({
     state, api, callbacks: { setMessage },
   });
@@ -291,6 +294,8 @@ function createChatModule(deps) {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
       renderMessages, renderList, refresh, markCompactedToolCalls,
       setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
+      appendQueueRow: queue.appendRow, removeQueueRow: queue.removeRow,
+      clearQueue: queue.clear,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
       dropSelectedChat: dropLocalChat, applyChatRecord: applyChatRecord,
     },
@@ -467,7 +472,9 @@ function createChatModule(deps) {
           hasAttachments ? attachments.getAttachments() : null);
         el.chatInput.value = "";
         attachments.clearAttachments();
-        await queue.refresh();
+        // No queue refresh here: the server's busy-send path publishes
+        // `queued` on the chat's own channel and the strip appends the
+        // row in place when the event lands.
         return;
       }
       await api.sendChatMessage(state.selected, text,

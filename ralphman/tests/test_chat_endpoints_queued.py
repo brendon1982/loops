@@ -250,6 +250,142 @@ class ChatQueuedEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 200)
         self.assertEqual([q["text"] for q in body["queued"]], ["waiting"])
 
+    # -- Push-driven queue events -----------------------------------------
+    # The queue strip is push-driven: `queued`, `queue_removed` and
+    # `queue_drained` ride the chat's OWN channel (not the global
+    # `chats` channel — a queue belongs to one chat) so the open strip
+    # patches in place. Publishing is best-effort: a broken bus must
+    # never break the mutation itself.
+
+    def test_busy_send_publishes_queued_on_the_chat_channel(self):
+        chat_id = self._create_chat()
+        self._start_slow_turn(chat_id)
+        bus = chat_api.event_bus_module.bus
+        chat_q = bus.subscribe(chat_id)
+        global_q = bus.subscribe(chat_api.CHATS_CHANNEL)
+        try:
+            _request(self.base + "/api/chats/%s/messages" % chat_id,
+                     "POST", {"text": "first"})
+            status, _ = _request(
+                self.base + "/api/chats/%s/messages" % chat_id,
+                "POST", {"text": "second"})
+            self.assertEqual(status, 202)
+            chat_events = []
+            global_events = []
+            while not chat_q.empty():
+                chat_events.append(chat_q.get_nowait())
+            while not global_q.empty():
+                global_events.append(global_q.get_nowait())
+        finally:
+            bus.unsubscribe(chat_id, chat_q)
+            bus.unsubscribe(chat_api.CHATS_CHANNEL, global_q)
+            # Finish the turn so the shared teardown sees a settled
+            # state (the queued row dispatches as a second turn).
+            self.assertTrue(stop_and_settle(self.base, chat_id))
+        queued = [e for e in chat_events if e["type"] == "queued"]
+        self.assertEqual(len(queued), 1)
+        payload = queued[0]["payload"]
+        self.assertEqual(payload["chatId"], chat_id)
+        self.assertEqual(payload["text"], "second")
+        self.assertIsInstance(payload["id"], int)
+        self.assertIsInstance(payload["created"], float)
+        self.assertIsNone(payload["attachments"])
+        # The event rides the chat's own channel only: the queue
+        # belongs to one chat, no other tab needs it.
+        self.assertEqual([e["type"] for e in global_events
+                          if e["type"].startswith("queue")], [])
+
+    def test_delete_queued_publishes_queue_removed_on_the_chat_channel(self):
+        chat_id = self._create_chat()
+        store = paths.get_chat_store()
+        record = store.enqueue(chat_id, "doomed")
+        bus = chat_api.event_bus_module.bus
+        chat_q = bus.subscribe(chat_id)
+        try:
+            status, _ = _request(
+                self.base + "/api/chats/%s/queued/%d"
+                % (chat_id, record["id"]), "DELETE")
+            self.assertEqual(status, 200)
+            chat_events = []
+            while not chat_q.empty():
+                chat_events.append(chat_q.get_nowait())
+        finally:
+            bus.unsubscribe(chat_id, chat_q)
+        removed = [e for e in chat_events if e["type"] == "queue_removed"]
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(removed[0]["payload"],
+                         {"chatId": chat_id, "id": record["id"]})
+
+    def test_delete_queued_unknown_id_publishes_nothing(self):
+        # A 404 matched no row: there is no removal to announce.
+        chat_id = self._create_chat()
+        paths.get_chat_store().enqueue(chat_id, "hello")
+        bus = chat_api.event_bus_module.bus
+        chat_q = bus.subscribe(chat_id)
+        try:
+            status, _ = _request(
+                self.base + "/api/chats/%s/queued/9999" % chat_id,
+                "DELETE")
+            self.assertEqual(status, 404)
+            chat_events = []
+            while not chat_q.empty():
+                chat_events.append(chat_q.get_nowait())
+        finally:
+            bus.unsubscribe(chat_id, chat_q)
+        self.assertEqual(
+            [e["type"] for e in chat_events if e["type"] == "queue_removed"],
+            [])
+
+    def test_failed_enqueue_publish_does_not_break_the_enqueue(self):
+        # The guarded publish: a raising bus must not break the
+        # busy-send mutation — the row is committed either way.
+        chat_id = self._create_chat()
+        self._start_slow_turn(chat_id)
+        orig_publish = chat_api.event_bus_module.bus.publish
+
+        def raising_publish(channel, event_type, payload):
+            if event_type == "queued":
+                raise RuntimeError("bus exploded")
+            return orig_publish(channel, event_type, payload)
+
+        chat_api.event_bus_module.bus.publish = raising_publish
+        try:
+            _request(self.base + "/api/chats/%s/messages" % chat_id,
+                     "POST", {"text": "first"})
+            status, _ = _request(
+                self.base + "/api/chats/%s/messages" % chat_id,
+                "POST", {"text": "second"})
+            self.assertEqual(status, 202)
+            status, body = _request(
+                self.base + "/api/chats/%s/queued" % chat_id)
+            self.assertEqual([q["text"] for q in body["queued"]],
+                             ["second"])
+        finally:
+            chat_api.event_bus_module.bus.publish = orig_publish
+            self.assertTrue(stop_and_settle(self.base, chat_id))
+
+    def test_failed_delete_publish_does_not_break_the_delete(self):
+        chat_id = self._create_chat()
+        store = paths.get_chat_store()
+        record = store.enqueue(chat_id, "doomed")
+        orig_publish = chat_api.event_bus_module.bus.publish
+
+        def raising_publish(channel, event_type, payload):
+            if event_type == "queue_removed":
+                raise RuntimeError("bus exploded")
+            return orig_publish(channel, event_type, payload)
+
+        chat_api.event_bus_module.bus.publish = raising_publish
+        try:
+            status, body = _request(
+                self.base + "/api/chats/%s/queued/%d"
+                % (chat_id, record["id"]), "DELETE")
+            self.assertEqual(status, 200)
+            self.assertEqual(body, {"ok": True})
+            self.assertEqual(store.list_queued(chat_id), [])
+        finally:
+            chat_api.event_bus_module.bus.publish = orig_publish
+
 
 if __name__ == "__main__":
     unittest.main()

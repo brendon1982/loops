@@ -257,24 +257,25 @@ cannot deadlock.
 transcript and the attachment tray:
 
 - **Render source:** the chat record's `queued` list on open
-  (`setQueued(chat.queued)` in `chat.js`); `refresh()` re-fetches
-  `GET /api/chats/<id>/queued`. Rows are keyed by message id, so a
-  re-render updates in place and only removes the dispatched/deleted
-  rows; the strip is hidden when the queue is empty. A batch drain
-  empties the whole strip at one dispatch — keyed rendering plus a
-  full refetch handles the all-at-once case with no per-row
-  assumptions or animation. A row whose item
+  (`setQueued(chat.queued)` in `chat.js`) — the only fetch that
+  paints the strip. Rows are keyed by message id; the strip is hidden
+  when the queue is empty. A row whose item
   carries attachments shows a small attachment chip (📎 + count), the
   same signal the transcript renders for attached messages.
-- **Refresh points:** chat open, after a busy send, and on turn
-  lifecycle events on the SSE stream (`chat-stream.js`) — message
-  events (dispatched items arrive as normal user messages; there is
-  no queue event on the stream, so the strip refetches), terminal
-  events (the drained rows leave the strip), reconnect (items
-  dispatched while the connection was down must leave the strip), and
-  the missed-terminal reconciliation pass. Refreshes are
-  best-effort: a transient failure is logged and the next event retries;
-  a chat switch while a request is in flight drops the stale result.
+- **Push-driven maintenance:** after the initial render, the strip is
+  maintained by queue events on the chat's own SSE channel —
+  `queued` appends one row in place, `queue_removed` removes one row,
+  `queue_drained` (published when the dispatcher drains the batch)
+  clears the strip. No event re-fetches the server; the in-place row
+  operations live in `chat-queue.js` (`appendRow` / `removeRow` /
+  `clear`).
+- **Refresh points:** `refresh()` (a full re-fetch of
+  `GET /api/chats/<id>/queued`) remains only on the recovery paths —
+  SSE reconnect and the missed-terminal reconciliation pass, where
+  events may have been missed while the connection was down — and on
+  the delete-per-row button path. Refreshes are best-effort: a
+  transient failure is logged and the next event retries; a chat
+  switch while a request is in flight drops the stale result.
 - **Delete-per-row:** each row's button carries its message id in the
   dataset (one delegated listener survives keyed re-renders) and calls
   `DELETE .../queued/<message_id>`, then refreshes the strip. Failures

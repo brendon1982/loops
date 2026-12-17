@@ -633,8 +633,6 @@ describe("Chat view", () => {
 
   it("a send while a turn is running enqueues: composer clears, strip updates", async () => {
     openC1WithQueue([], [
-      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
-        body: { queued: [{ id: 7, text: "queued while busy", created: 3 }] } },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
         status: 202, body: { ok: true } },
     ]);
@@ -651,6 +649,15 @@ describe("Chat view", () => {
       && /\/api\/chats\/c1\/messages$/.test(c.url));
     expect(posts).toHaveLength(1);
     expect(dom.getElementById("chat-input").value).toBe("");
+    // The POST no longer re-reads the queue: the server publishes
+    // `queued` on the chat's own channel and the `queued` event below
+    // appends the row in place.
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
+    streamStub.emit("queued", { chatId: "c1", id: 7,
+      text: "queued while busy", created: 3 });
+    await flush();
     const strip = dom.getElementById("chat-queue-strip");
     expect(strip.hidden).toBeFalsy();
     const rows = queueRows();
@@ -694,12 +701,12 @@ describe("Chat view", () => {
     expect(span.title).toBe(long);
   });
 
-  it("message events refresh the queue strip (dispatch handoff)", async () => {
-    openC1WithQueue([{ id: 9, text: "about to dispatch", created: 1 }], [
-      // The dispatcher removed the head and spawned the turn: the user
-      // message event arrives and the strip re-fetches as empty.
-      { method: "GET", url: /\/api\/chats\/c1\/queued$/, body: { queued: [] } },
-    ]);
+  it("message events no longer re-fetch the queue strip", async () => {
+    // The old discipline re-fetched /queued on every `message` event
+    // (one per dispatched row). The strip is now push-driven: a
+    // message event must NOT trigger a queue fetch — the row leaves
+    // when the dispatcher's `queue_drained` event lands (next test).
+    await openC1WithQueue([{ id: 9, text: "about to dispatch", created: 1 }]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -710,34 +717,46 @@ describe("Chat view", () => {
     // The dispatched message shows in the thread...
     const texts = Array.from(messageDivs()).map((d) => d.textContent);
     expect(texts.some((t) => t.includes("about to dispatch"))).toBeTruthy();
-    // ...and has left the strip (which hides when empty).
-    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    // ...while the strip is untouched (still its fetched row) and NO
+    // queue re-fetch happened on the message event.
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
+    expect(queueRows()).toHaveLength(1);
+  });
+
+  it("queue_drained empties the strip in place", async () => {
+    // The dispatcher drained the batch and published `queue_drained`
+    // on the chat's own channel: the strip clears itself in place —
+    // no re-fetch, no per-event message.
+    await openC1WithQueue([
+      { id: 9, text: "about to dispatch", created: 1 },
+      { id: 10, text: "and its batch mate", created: 2 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(queueRows()).toHaveLength(2);
+    streamStub.emit("queue_drained", { chatId: "c1" });
+    await flush();
+    const strip = dom.getElementById("chat-queue-strip");
+    expect(strip.hidden).toBeTruthy();
     expect(queueRows()).toHaveLength(0);
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
   });
 
   it("mid-turn injection empties the strip while the turn keeps running", async () => {
     // Both rows queue while a turn runs; the engine's boundary drain
-    // pops the WHOLE queue at once, so every injected message arrives
-    // as a `message` event mid-turn (turnRunning stays true — no
-    // turn lifecycle event fires) and each event re-fetches the strip,
-    // which comes back empty and hides. Rows leaving all at once and
-    // rows trickling across several events are the same code path:
-    // the strip is re-rendered keyed by the fetched queue every time.
-    let fetchCount = 0;
-    openC1WithQueue([
+    // pops the WHOLE queue at once and publishes ONE `queue_drained`
+    // event, while the injected messages arrive as `message` events
+    // mid-turn (turnRunning stays true — no turn lifecycle event
+    // fires). The message events do not touch the strip any more; the
+    // single drain event empties it in place, with no re-fetch.
+    await openC1WithQueue([
       { id: 9, text: "mid-turn one", created: 1 },
       { id: 10, text: "mid-turn two", created: 2 },
-    ], [
-      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
-        body: () => {
-          fetchCount += 1;
-          // The chat fetch served the two rows; every later fetch is
-          // a post-injection strip refresh against the emptied queue.
-          return { queued: fetchCount === 1
-            ? [{ id: 9, text: "mid-turn one", created: 1 },
-               { id: 10, text: "mid-turn two", created: 2 }]
-            : [] };
-        } },
     ]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
@@ -753,31 +772,112 @@ describe("Chat view", () => {
     await flush();
     await flush();
     // Both injected messages show in the live transcript as normal
-    // user messages while the turn is still running.
+    // user messages while the turn is still running...
     const texts = Array.from(messageDivs()).map((d) => d.textContent);
     expect(texts.some((t) => t.includes("mid-turn one"))).toBeTruthy();
     expect(texts.some((t) => t.includes("mid-turn two"))).toBeTruthy();
     expect(chat.state.turnRunning).toBeTruthy();
-    // ...and the strip emptied mid-turn and hid.
-    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    // ...and one drain event emptied the strip mid-turn (no re-fetch).
+    streamStub.emit("queue_drained", { chatId: "c1" });
+    await flush();
+    const strip = dom.getElementById("chat-queue-strip");
+    expect(strip.hidden).toBeTruthy();
     expect(queueRows()).toHaveLength(0);
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
   });
 
-  it("turn terminal events refresh the queue strip", async () => {
-    openC1WithQueue([{ id: 11, text: "stays queued", created: 1 }], [
-      { method: "GET", url: /\/api\/chats\/c1\/queued$/,
-        body: { queued: [{ id: 11, text: "stays queued", created: 1 }] } },
-    ]);
+  it("turn terminal events no longer re-fetch the queue strip", async () => {
+    // The old discipline re-fetched /queued on every terminal turn
+    // event. The strip is push-driven: the terminal event ends the
+    // turn but must NOT trigger a queue fetch — the drain event does.
+    await openC1WithQueue([{ id: 11, text: "stays queued", created: 1 }]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     streamStub.emit("turn_completed", { chatId: "c1" });
     await flush();
     await flush();
-    const gets = fetchMock.calls.filter((c) => c.method === "GET"
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
       && /\/api\/chats\/c1\/queued$/.test(c.url));
-    expect(gets.length > 0).toBeTruthy();
+    expect(queueGets).toHaveLength(0);
+    // The terminal event leaves the strip untouched: the row stays
+    // until the dispatcher's drain event lands (covered below).
     expect(queueRows()).toHaveLength(1);
+    expect(queueRows()[0].textContent).toContain("stays queued");
+  });
+
+  it("the queued event appends one row in place", async () => {
+    // The server's busy-send path published `queued` on the chat's
+    // own channel: the strip appends exactly one row — no re-fetch,
+    // no full re-render.
+    await openC1WithQueue([]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    streamStub.emit("queued", { chatId: "c1", id: 7,
+      text: "queued while busy", created: 3 });
+    await flush();
+    const strip = dom.getElementById("chat-queue-strip");
+    expect(strip.hidden).toBeFalsy();
+    const rows = queueRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("queued while busy");
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
+  });
+
+  it("a duplicate queued id does not append a second row", async () => {
+    // The row append is idempotent by id: a re-delivered `queued`
+    // event (or an event arriving after a recovery refresh already
+    // rendered the row) must never duplicate the row.
+    await openC1WithQueue([{ id: 7, text: "already here", created: 3 }]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("queued", { chatId: "c1", id: 7,
+      text: "already here", created: 3 });
+    await flush();
+    expect(queueRows()).toHaveLength(1);
+  });
+
+  it("the queue_removed event removes one row in place", async () => {
+    // The delete route published `queue_removed` on the chat's own
+    // channel: the strip drops exactly that row — no re-fetch.
+    await openC1WithQueue([
+      { id: 5, text: "doomed", created: 1 },
+      { id: 6, text: "survivor", created: 2 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(queueRows()).toHaveLength(2);
+    streamStub.emit("queue_removed", { chatId: "c1", id: 5 });
+    await flush();
+    const rows = queueRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("survivor");
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeFalsy();
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
+  });
+
+  it("a queue_removed for the last row hides the strip", async () => {
+    await openC1WithQueue([{ id: 5, text: "doomed", created: 1 }]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("queue_removed", { chatId: "c1", id: 5 });
+    await flush();
+    expect(dom.getElementById("chat-queue-strip").hidden).toBeTruthy();
+    expect(queueRows()).toHaveLength(0);
+    const queueGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && /\/api\/chats\/c1\/queued$/.test(c.url));
+    expect(queueGets).toHaveLength(0);
   });
 
   // -- Watch parking: watch-pending waiting state -------------------------------
