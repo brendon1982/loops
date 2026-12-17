@@ -344,8 +344,12 @@ class TestCrossProcessLock(DataDirLockTestBase):
         self.assertNotEqual(lock.stamp["pid"], holder_pid)
 
 
-class TestPathsConfigureSandboxing(PathsSnapshotMixin):
+class TestPathsConfigureSandboxing(DataDirLockTestBase, PathsSnapshotMixin):
     """The lock honours ``paths.configure(data_dir=...)`` sandboxing."""
+
+    def setUp(self):
+        super().setUp()
+        self.data_dir = os.path.join(self._tmp, "explicit")
 
     def test_acquire_without_argument_uses_configured_data_dir(self):
         import paths

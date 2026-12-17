@@ -36,3 +36,20 @@ h1 { font-size: 1.25rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0; }
 h3 { font-size: 0.9rem; margin: 0 0 0.4rem; color: var(--muted); }
 h4 { font-size: 0.85rem; margin: 0 0 0.4rem; color: var(--muted); }
+
+/* Icons (see js/icons.js): sized from the surrounding font-size so
+   they scale with button/text context. The sprite symbols carry no
+   presentation attributes of their own, so the svg supplies the
+   paint Heroicons expects: outline symbols are stroked with
+   currentColor, solid symbols filled with currentColor (which is
+   why the icon helper sets these per variant, not here). */
+.icon {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.icon-outline { fill: none; stroke: currentColor; stroke-width: 2; }
+.icon-solid { fill: currentColor; stroke: none; }
+.icon-sm { width: 1em; height: 1em; }
+.icon-lg { width: 1.5em; height: 1.5em; }
