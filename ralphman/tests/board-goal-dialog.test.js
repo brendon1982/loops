@@ -731,11 +731,19 @@ it("backlog cards get editable tag chips; other columns are read-only", async ()
   const input = Array.from(tags.children[1].children)
     .find((c) => c.hasClass("board-goal-tag-input"));
   expect(input).toBeTruthy();
+  // The Add control is an icon-only plus button: no text, an svg
+  // glyph, and a title + aria-label carrying the accessible name.
+  const addButton = Array.from(tags.children[1].children)
+    .find((c) => c.hasClass("board-goal-tag-add"));
+  expect(addButton).toBeTruthy();
+  expect(addButton.hasClass("icon-only")).toBe(true);
+  expect(addButton.title).toBe("Add this tag");
+  expect(addButton.attributes["aria-label"]).toBe("Add this tag");
+  expect(addButton.find((c) => c.tagName === "SVG")).toBeTruthy();
+  expect(addButton.textContent).toBe("");
   // Adding via the input calls the tags endpoint with the new name.
   input.value = "new";
-  input.click(); // no-op; the Add button below is the real trigger
-  const addButton = Array.from(tags.children[1].children)
-    .find((c) => c.tagName === "BUTTON" && !c.hasClass("board-goal-tag-remove"));
+  input.click(); // no-op; the Add button above is the real trigger
   addButton.click();
   await flush();
   const postCalls = calls("POST", "/api/board/cards/g1/tags");

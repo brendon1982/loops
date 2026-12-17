@@ -616,6 +616,13 @@
   width: 90px;
 }
 
+/* The Add control is the shared icon-only square (forms.css); it
+   trails the input in the flex row, so it needs no extra
+   positioning. */
+.board-goal-tag-add {
+  font-size: 0.75rem;
+}
+
 .board-goal-link-row {
   border-left: 2px solid var(--border);
   padding-left: 8px;

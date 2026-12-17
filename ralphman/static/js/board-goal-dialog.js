@@ -419,11 +419,19 @@ function createGoalDialogModule(deps) {
         }
       });
       chips.push(input);
-      chips.push(h("button", {
+      // The Add control is an icon-only plus (the same glyph and the
+      // shared icon-only square as the comment box's submit button).
+      // Icon-only buttons carry title + aria-label; the svg is
+      // aria-hidden per the icons.js convention.
+      const addBtn = h("button", {
         type: "button",
-        text: "Add",
+        class: "board-goal-tag-add icon-only",
+        title: "Add this tag",
+        html: icon("plus", { size: "sm" }),
         on: { click: add },
-      }));
+      });
+      addBtn.setAttribute("aria-label", "Add this tag");
+      chips.push(addBtn);
     }
     el.goalDetailTags.appendChild(h("div", { class: "board-goal-tag-row" },
       ...chips));
