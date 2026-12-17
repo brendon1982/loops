@@ -46,10 +46,12 @@ describe("Chat view", () => {
     const attached = [];
     const attachedChannels = [];
     const closedChannels = [];
+    const closedKeys = [];
     return {
       attached,
       attachedChannels,
       closedChannels,
+      closedKeys,
       attach(chatId) {
         const index = attached.indexOf(chatId);
         // Per-key no-op semantics (mirrors events.js): re-attaching a
@@ -61,13 +63,25 @@ describe("Chat view", () => {
         if (index === -1) attachedChannels.push(channel);
       },
       closeKey(key) {
-        const channel = key.indexOf("channel:") === 0
-          ? key.slice("channel:".length) : key;
-        const index = attachedChannels.indexOf(channel);
-        if (index !== -1) attachedChannels.splice(index, 1);
-        const chatIndex = attached.indexOf(channel);
-        if (chatIndex !== -1) attached.splice(chatIndex, 1);
-        closedChannels.push(channel);
+        // The raw key is recorded ("chat:<id>" / "channel:<name>") so a
+        // test can assert exactly which attachment key was closed — the
+        // registry closes per key, and a chat switch must only ever
+        // close chat: keys.
+        closedKeys.push(key);
+        // Mirror events.js: the prefix decides which attachment the key
+        // names, and only that attachment is dropped.
+        if (key.indexOf("chat:") === 0) {
+          const id = key.slice("chat:".length);
+          const index = attached.indexOf(id);
+          if (index !== -1) attached.splice(index, 1);
+          return;
+        }
+        if (key.indexOf("channel:") === 0) {
+          const channel = key.slice("channel:".length);
+          const index = attachedChannels.indexOf(channel);
+          if (index !== -1) attachedChannels.splice(index, 1);
+          closedChannels.push(channel);
+        }
       },
       subscribe(type, fn) {
         (handlers[type] = handlers[type] || []).push(fn);
@@ -2851,6 +2865,171 @@ describe("Chat view", () => {
     await chat.refresh();
     expect(streamStub.attachedChannels).toContain("board");
     expect(streamStub.closedChannels).not.toContain("board");
+  });
+
+  // -- connection pile-up: closing the previous chat's stream on switch ----
+  //
+  // The registry keys every attachment independently and an attach() never
+  // closes another key, so the chat view owns the bound: switching to a
+  // different chat closes the previous chat:<id> stream. Without it every
+  // visited chat keeps an EventSource alive until the browser's
+  // per-origin connection cap (~6 on HTTP/1.x) stalls new requests —
+  // including REST calls.
+
+  it("closing a chat switch closes only the previous chat key", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c2",
+        body: { id: "c2", title: "Second", created: 300, updated: 400,
+                messages: [] } },
+    ]);
+    await chat.refresh();
+    await chat.open("c1");
+    expect(streamStub.attached).toEqual(["c1"]);
+    // Switch to another chat: the previous chat's stream is closed and
+    // exactly one chat stream is live afterwards.
+    await chat.open("c2");
+    expect(streamStub.closedKeys).toEqual(["chat:c1"]);
+    expect(streamStub.attached).toEqual(["c2"]);
+    // The global "chats" channel stream is never closed by a chat
+    // switch: it is a single-key stream that must stay live.
+    expect(streamStub.attachedChannels).toContain("chats");
+    expect(streamStub.closedChannels).not.toContain("chats");
+  });
+
+  it("re-selecting the same chat does not close its stream", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    await chat.open("c1");
+    await chat.open("c1");
+    expect(streamStub.closedKeys).toEqual([]);
+    expect(streamStub.attached).toEqual(["c1"]);
+  });
+
+  it("deselecting the open chat closes its stream", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
+      { method: "GET", url: "/api/chats",
+        body: { chats: [{ ...CHATS[1] }] } },
+    ]);
+    await chat.refresh();
+    await chat.open("c1");
+    expect(streamStub.attached).toEqual(["c1"]);
+    dom.getElementById("btn-delete-chat").click();
+    await flush();
+    confirmDialog.shadowRoot.querySelector(".modal-ok").click();
+    await flush();
+    await flush();
+    // The selection is gone (deleted chat): its stream must not linger,
+    // and the global "chats" channel takes over the list events.
+    expect(chat.state.selected).toBe(null);
+    expect(streamStub.closedKeys).toEqual(["chat:c1"]);
+    expect(streamStub.attached).toEqual([]);
+    expect(streamStub.attachedChannels).toContain("chats");
+    expect(streamStub.closedChannels).not.toContain("chats");
+  });
+
+  it("refresh() drops the stale chat stream when the selection vanishes", async () => {
+    // The selected chat is deleted in another tab: the next refresh
+    // drops the selection and must close the stale chat stream, so the
+    // deleted chat's EventSource does not linger.
+    let listCalls = 0;
+    setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        listCalls++;
+        return { chats: listCalls === 1 ? chatsFixture() : [{ ...CHATS[1] }] };
+      } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    await chat.open("c1");
+    expect(streamStub.attached).toEqual(["c1"]);
+    await chat.refresh();
+    expect(chat.state.selected).toBe(null);
+    expect(streamStub.closedKeys).toEqual(["chat:c1"]);
+    expect(streamStub.attached).toEqual([]);
+  });
+
+  it("a chat switch never closes the board or chats channel streams", async () => {
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c2",
+        body: { id: "c2", title: "Second", created: 300, updated: 400,
+                messages: [] } },
+    ]);
+    await chat.refresh();
+    // Stand in for the board view's permanent attachment.
+    streamStub.attachChannel("board");
+    await chat.open("c1");
+    await chat.open("c2");
+    // Only the chat: key was closed; the single-key channel streams
+    // (board, chats) stay live across the switch.
+    expect(streamStub.closedKeys).toEqual(["chat:c1"]);
+    expect(streamStub.closedChannels).toEqual([]);
+    expect(streamStub.attachedChannels).toContain("board");
+    expect(streamStub.attachedChannels).toContain("chats");
+  });
+
+  it("a chat switch through the real registry leaves one live chat stream", async () => {
+    // End-to-end through events.js's registry (fake EventSource): clicking
+    // through two chats opens one chat stream at a time and closes the
+    // previous one's EventSource, so the connection count stays bounded
+    // (the browser's ~6-per-origin cap is what the pile-up exhausted).
+    setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c2",
+        body: { id: "c2", title: "Second", created: 300, updated: 400,
+                messages: [] } },
+    ]);
+    const sources = [];
+    ctx.EventSource = class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.closed = false;
+        sources.push(this);
+      }
+      addEventListener() {}
+      close() { this.closed = true; }
+    };
+    const stream = ctx.createEventStream({ api: ctx.api });
+    chat = ctx.createChatModule({
+      api: ctx.api, el: {
+        chatList: dom.getElementById("chat-list"),
+        chatEmpty: dom.getElementById("chat-empty"),
+        chatThread: dom.getElementById("chat-thread"),
+        chatTitle: dom.getElementById("chat-title"),
+        chatContextMeter: dom.getElementById("chat-context-meter"),
+        chatMessages: dom.getElementById("chat-messages"),
+        chatInput: dom.getElementById("chat-input"),
+        chatMessage: dom.getElementById("chat-message"),
+        btnSendChat: dom.getElementById("btn-send-chat"),
+        btnDeleteChat: dom.getElementById("btn-delete-chat"),
+        btnStopChat: dom.getElementById("btn-stop-chat"),
+      },
+      confirm: (message, options) => confirmDialog.ask(message, options),
+      stream,
+    });
+    chat.wire();
+    await chat.refresh();
+    await chat.open("c1");
+    await chat.open("c2");
+    const chatStreams = sources.filter((s) => /chatId=/.test(s.url));
+    expect(chatStreams.map((s) => s.url))
+      .toEqual(["/api/events?chatId=c1", "/api/events?chatId=c2"]);
+    // Exactly one chat stream is live; the first one was closed on switch.
+    expect(chatStreams[0].closed).toBeTruthy();
+    expect(chatStreams[1].closed).toBeFalsy();
+    // The global "chats" channel stream (and only it) stays live.
+    expect(sources.filter((s) => !s.closed).map((s) => s.url))
+      .toEqual(["/api/events?channel=chats", "/api/events?chatId=c2"]);
   });
 
   // -- Markdown rendering in assistant bodies (goal MD-B) ------------------

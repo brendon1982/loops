@@ -202,9 +202,23 @@ function createChatModule(deps) {
     setMessage("");
   }
 
+  // Close the chat stream of `prev` when the selection moves to some
+  // other chat (or away entirely, next falsy). The registry keys each
+  // attachment independently and an attach() never closes another key,
+  // so without this every visited chat keeps an EventSource alive until
+  // the browser's per-origin connection cap (~6 on HTTP/1.x) stalls new
+  // requests. The key being attached is never closed, and only `chat:`
+  // keys are touched: the single "chats" channel stream and the board
+  // channel streams are never closed by a chat switch.
+  function closePreviousChatStream(prev, next) {
+    if (!stream || !prev || prev === next) return;
+    stream.closeKey("chat:" + prev);
+  }
+
   async function refresh() {
     const data = await api.listChats();
     state.chats = data.chats;
+    const prevSelection = state.selected;
     // The selected chat may have been deleted elsewhere; drop the selection.
     if (state.selected && !state.chats.some((c) => c.id === state.selected)) {
       state.selected = null;
@@ -215,8 +229,13 @@ function createChatModule(deps) {
     // every attachment independently, so this is a per-key no-op when
     // the chat stream is already live and never disturbs the board
     // view's permanent channel stream (or the global "chats" channel
-    // stream syncPanels() attaches with no selection).
-    if (stream && state.selected) stream.attach(state.selected);
+    // stream syncPanels() attaches with no selection). A selection that
+    // moved (or was dropped) closes the stale chat stream first, so a
+    // deleted chat's stream does not linger.
+    if (stream) {
+      closePreviousChatStream(prevSelection, state.selected);
+      if (state.selected) stream.attach(state.selected);
+    }
   }
 
   // The sidebar list and its drag-and-drop reorder live in
@@ -326,11 +345,18 @@ function createChatModule(deps) {
         // (the server populates `queued` in getChat).
         queue.setQueued(chat.queued || []);
         setMessage("");
-        // Attach the chat:<id> stream for the newly opened chat (a
-        // per-key no-op when already live) and reset the turn UI: the
-        // server is the source of truth for whether a turn is running
-        // (a turn_started event will re-show the Stop button).
-        if (stream) stream.attach(id);
+        // Attach the chat:<id> stream for the newly opened chat and reset
+        // the turn UI: the server is the source of truth for whether a
+        // turn is running (a turn_started event will re-show the Stop
+        // button). The previous chat's stream is closed first: the
+        // registry keys every attachment independently and never closes
+        // one on another's attach, so every visited chat would keep its
+        // own EventSource until the browser's per-origin connection cap
+        // stalls the page. The key being attached is never closed.
+        if (stream) {
+          closePreviousChatStream(prev, id);
+          stream.attach(id);
+        }
         setTurnRunning(false);
         syncPanels();
         renderList();
@@ -355,6 +381,9 @@ function createChatModule(deps) {
     try {
       await api.deleteChat(id);
       if (state.selected === id) {
+        // Deselecting the open chat: close its stream before dropping
+        // the selection so a deleted chat's EventSource does not linger.
+        closePreviousChatStream(state.selected, null);
         state.selected = null;
       }
       await refresh();

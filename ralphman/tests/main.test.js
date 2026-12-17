@@ -84,7 +84,11 @@ describe("main.js wiring", () => {
     const intervals = [];
     ctx.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
     fetchMock = installFetch([
-      { method: "GET", url: "/api/chats", body: { chats: [] } },
+      // The list includes c1 so a refresh() while c1 is selected keeps
+      // the selection: a chat missing from the list is treated as deleted
+      // and its stream closed (chat.js deselect discipline).
+      { method: "GET", url: "/api/chats",
+        body: { chats: [{ id: "c1", title: "First" }] } },
       { method: "GET", url: "/api/chats/c1",
         body: { id: "c1", title: "First", messages: [] } },
       { method: "GET", url: "/api/board/features", body: { features: [] } },
