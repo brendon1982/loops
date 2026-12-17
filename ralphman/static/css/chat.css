@@ -372,11 +372,15 @@
 /* The paperclip button: absolutely positioned INSIDE the input area,
    right-aligned and vertically centered on the textarea (the wrapper
    .chat-input-wrap is position:relative; see the composer rules).
-   The textarea carries padding-right so typed text never runs under
-   the button. */
+   The textarea keeps a stable scrollbar gutter (scrollbar-gutter)
+   and carries enough padding-right that typed text clears both the
+   gutter and the button. The right offset below includes the gutter
+   width plus a 6px gap, so the button sits left of the scrollbar
+   instead of overlapping it, and never jumps when the scrollbar
+   appears or disappears. */
 .chat-attach-button {
   position: absolute;
-  right: 6px;
+  right: calc(17px + 6px);
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
@@ -464,8 +468,13 @@
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
-  /* Extra right padding keeps typed text clear of the attach button. */
-  padding: 0.5rem 2.2rem 0.5rem 0.6rem;
+  /* Stable gutter so the composer width (and the attach button's
+     offset) never shifts when the scrollbar appears/disappears. */
+  scrollbar-gutter: stable;
+  /* Extra right padding keeps typed text clear of the attach button
+     (gutter + button footprint; the button sits ~17px in from the
+     right edge plus its own width/padding). */
+  padding: 0.5rem 2.6rem 0.5rem 0.6rem;
   font-family: inherit;
   font-size: 0.85rem;
   line-height: 1.4;

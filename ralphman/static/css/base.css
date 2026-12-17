@@ -32,6 +32,28 @@ body {
   height: 100vh;
 }
 
+/* Themed scrollbars, applied globally so every scrollable surface
+   (board columns, chat transcript, logs, payload panes) matches the
+   dark palette. Subtle by design: a thin track tinted toward the
+   panel colour and a --border-coloured thumb that lightens on hover.
+   Chromium/WebKit get the ::-webkit-* rules; Firefox and other
+   standards-following engines fall back to scrollbar-color/width.
+   Support is deliberately best-effort; no JS polyfill. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) var(--panel);
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--panel); }
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 5px;
+  border: 2px solid var(--panel);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+::-webkit-scrollbar-corner { background: var(--panel); }
+
 h1 { font-size: 1.25rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0; }
 h3 { font-size: 0.9rem; margin: 0 0 0.4rem; color: var(--muted); }
