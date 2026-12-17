@@ -544,12 +544,23 @@ function createGoalDialogModule(deps) {
       rows: 2,
       placeholder: "Add a comment\u2026",
     });
+    // Submit button: a small icon-only plus, absolutely positioned
+    // over the textarea's right edge (the chat composer's attach
+    // button pattern). Icon-only buttons are aria-hidden on the svg
+    // and carry title + aria-label for the accessible name.
+    const submit = h("button", {
+      type: "button",
+      class: "board-goal-comment-submit icon-only",
+      title: "Add comment",
+      html: icon("plus", { size: "sm" }),
+      on: { click: () => addGoalComment(textarea) },
+    });
+    // h() sets unknown keys as properties, but the fake DOM stores
+    // attributes via attributes[name]; set the accessible name the
+    // attribute way so both DOMs agree.
+    submit.setAttribute("aria-label", "Add comment");
     const box = h("div", { class: "board-goal-comment-box" },
-      textarea, h("button", {
-        type: "button",
-        text: "Add comment",
-        on: { click: () => addGoalComment(textarea) },
-      }));
+      textarea, submit);
     el.goalDetailComments.appendChild(box);
   }
 

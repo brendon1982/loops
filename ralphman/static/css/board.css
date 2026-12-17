@@ -671,20 +671,31 @@
 }
 
 .board-goal-comment-box {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  /* Anchor for the absolutely positioned submit button (the chat
+     composer's attach-button pattern). */
+  position: relative;
   margin-top: 8px;
 }
 
 .board-goal-comment-box textarea {
+  width: 100%;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.35rem 0.5rem;
+  /* Extra right padding keeps typed text clear of the submit button. */
+  padding: 0.35rem 2.2rem 0.35rem 0.5rem;
   font-family: inherit;
   font-size: 0.8rem;
+}
+
+/* The submit button: the shared icon-only square (forms.css),
+   vertically centered over the textarea's right edge. */
+.board-goal-comment-submit {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 /* Event bubbles are styled by the shared `.log-event-*` family

@@ -310,13 +310,15 @@ function createFeatureDialogModule(deps) {
       (goal) => buildDialogGoalRow(goal));
   }
 
-  // One dialog goal row: the shared buildGoalRow (board-helpers.js)
-  // with the Open/Move buttons and the Move visibility rule (Move
-  // exists only for backlog-equivalent states; the server is
-  // authoritative for the rest).
+  // One dialog goal row: the shared buildGoalRow (board-helpers.js).
+  // Clicking the row itself opens the goal dialog (the pointer cursor
+  // comes from .board-goal-row in board.css); the Move button and its
+  // visibility rule stay (Move exists only for backlog-equivalent
+  // states; the server is authoritative for the rest) and keeps its
+  // stopPropagation so it never also opens the dialog.
   function buildDialogGoalRow(goal) {
     return buildGoalRow(goal, {
-      onOpen: (goalId) => shared.openGoal(goalId),
+      onRowClick: (goalId) => shared.openGoal(goalId),
       onMove: (goalId) => moveGoal(goalId, "todo"),
       canMove: (column) => column === "backlog" || column === "todo",
     });

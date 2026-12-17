@@ -56,10 +56,9 @@ function wireTabs({ tabs, onSelect }) {
 // once per goal id; later renders call `update` to mutate it in place
 // (the renderList keyed contract in dom.js). `options` carries the
 // view-specific extras:
-//   onRowClick(goalId) — row click handler (board.js opens the goal
-//     dialog; the feature dialog's rows carry buttons instead).
-//   onOpen(goalId) / onMove(goalId) — the Open/Move buttons (feature
-//     dialog only).
+//   onRowClick(goalId) — row click handler (both dialogs open the goal
+//     dialog from the row itself).
+//   onMove(goalId) — the Move button (feature dialog only).
 //   canMove(column) — the Move button's visibility rule.
 function buildGoalRow(goal, options) {
   const opts = options || {};
@@ -72,20 +71,7 @@ function buildGoalRow(goal, options) {
     class: "board-goal-failed",
   }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
     " failed");
-  let openButton = null;
   let moveButton = null;
-  if (opts.onOpen) {
-    // Open the goal dialog.
-    openButton = h("button", {
-      type: "button",
-      class: "board-goal-open",
-      text: "Open",
-      on: { click: (event) => {
-        event.stopPropagation();
-        opts.onOpen(goal.id);
-      } },
-    });
-  }
   if (opts.onMove) {
     // Move: the caller's `canMove` rule decides visibility (the
     // server is authoritative for the rest).
@@ -108,7 +94,7 @@ function buildGoalRow(goal, options) {
       event.stopPropagation();
       opts.onRowClick(goal.id);
     } } : {},
-  }, title, column, failed, openButton, moveButton);
+  }, title, column, failed, moveButton);
 
   function update(next) {
     row.className = "board-goal-row board-goal-" + (next.column || "?");

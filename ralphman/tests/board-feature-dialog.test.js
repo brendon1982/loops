@@ -157,18 +157,19 @@ it("clicking a feature card opens the feature dialog", async () => {
     .toBe("Draft feature");
 });
 
-it("the feature dialog lists the goals with open and move actions", async () => {
+it("the feature dialog lists the goals with move actions only", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
   const rows = dom.getElementById("feature-goals").children;
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain("Backlog goal");
+  // The Open button is gone: the row itself opens the dialog.
   const openButton = Array.from(rows[0].children)
     .find((c) => c.hasClass("board-goal-open"));
+  expect(openButton).toBeFalsy();
   const moveButton = Array.from(rows[0].children)
     .find((c) => c.hasClass("board-goal-move"));
-  expect(openButton).toBeTruthy();
   expect(moveButton).toBeTruthy();
   // A wip goal has no move button (only backlog-equivalent states).
   // Keyed rendering keeps the node and hides it instead of removing it.
@@ -178,18 +179,38 @@ it("the feature dialog lists the goals with open and move actions", async () => 
     .toBe(true);
 });
 
-it("the goal row's Open button opens the goal dialog", async () => {
+it("clicking a feature dialog goal row opens the goal dialog", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f1");
-  const openButton = Array.from(goalRow(dom.getElementById("feature-goals"), "g1").children)
-    .find((c) => c.hasClass("board-goal-open"));
-  openButton.click();
+  goalRow(dom.getElementById("feature-goals"), "g1").click();
   await flush();
   expect(board.state.selectedGoal).toBe("g1");
   expect(dom.getElementById("goal-dialog").hidden).toBeFalsy();
   expect(dom.getElementById("goal-dialog-title").textContent)
     .toBe("Backlog goal");
+});
+
+it("the feature dialog's Move button does not also open the goal dialog", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+    { method: "GET", url: "/api/board/features/f1/history",
+      body: { history: FEATURE_HISTORY } },
+    { method: "POST", url: "/api/board/cards/g1/move",
+      body: FEATURES.features[0] },
+  ]);
+  await board.refresh();
+  await board.openFeature("f1");
+  const moveButton = Array.from(goalRow(dom.getElementById("feature-goals"), "g1").children)
+    .find((c) => c.hasClass("board-goal-move"));
+  moveButton.click();
+  await flush();
+  expect(calls("POST", "/api/board/cards/g1/move")).toHaveLength(1);
+  // The Move click stopped propagation before the row handler: no goal
+  // dialog opened.
+  expect(board.state.selectedGoal).toBe(null);
+  expect(dom.getElementById("goal-dialog").hidden).toBeTruthy();
 });
 
 it("the goal row's Move button moves the goal via the card move endpoint", async () => {

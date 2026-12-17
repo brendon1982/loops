@@ -849,8 +849,16 @@ it("adding a comment posts to the comments endpoint and refreshes the thread", a
   const comments = dom.getElementById("goal-detail-comments");
   const box = comments.children[comments.children.length - 1];
   const textarea = box.children[0];
+  // The submit control: a small icon-only plus button, no full-width
+  // text button.
+  const submit = box.children[1];
+  expect(submit.hasClass("icon-only")).toBe(true);
+  expect(submit.title).toBe("Add comment");
+  expect(submit.attributes["aria-label"]).toBe("Add comment");
+  expect(submit.find((c) => c.tagName === "SVG")).toBeTruthy();
+  expect(submit.textContent).toBe("");
   textarea.value = "Second note.";
-  box.children[1].click();
+  submit.click();
   await flush();
   const postCalls = calls("POST", "/api/board/cards/g3/comments");
   expect(postCalls).toHaveLength(1);
