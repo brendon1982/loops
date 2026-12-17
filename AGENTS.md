@@ -71,10 +71,20 @@ When a goal says "pure refactor", all of the following must hold:
 
 ## Test discipline
 
+The canonical entry points are `run_tests.py` (default: parallel via
+`run_tests_parallel.py`) and `run_tests_parallel.py` directly. Every rule
+in this section applies regardless of which one you invoke.
+
 - Run the **narrowest useful test first** (the specific test file or test
   covering your change) to get fast feedback.
 - Run the **full suite before completing** the goal; a narrow test
-  passing is not sufficient evidence on its own.
+  passing is not sufficient evidence on its own. Run it through the
+  repo's parallel runner — `python run_tests.py --python-only` (~20s
+  wall) — never raw `python -m pytest` for the full suite. Raw pytest
+  is sequential (~2.5 minutes), exceeds the tool timeout, and runs
+  modules in-process, defeating the runner's per-module isolation.
+  Raw pytest is acceptable only for a single narrow module during
+  diagnosis (e.g. `python -m pytest tests/test_foo.py`).
 - **Never weaken an assertion to make a test pass** — never delete,
   skip, loosen, or rewrite a test's expectations just to get green. If a
   test fails, diagnose whether the code or the test is wrong and fix
@@ -108,9 +118,10 @@ When a goal says "pure refactor", all of the following must hold:
   `restore_paths`, or `PathsSnapshotMixin`) and the `journal_mode="OFF"`
   test seam; never call a bare `paths.configure()` without sandboxing
   `APP_DIR` to a temp dir first.
-- **The parallel runner isolates test modules into separate processes**,
-  so a single-module tripwire cannot catch cross-module leaks — the
-  discipline must live in each test base, not in one guard module.
+- **Always run through the parallel runner; because it isolates test
+  modules into separate processes**, a single-module tripwire cannot
+  catch cross-module leaks — the discipline must live in each test
+  base, not in one guard module.
 - **Test bases that construct production services (consumers, watchdogs,
   coordinators, schedulers) must inject fakes at every external
   boundary** — model calls (`classify_fn` / `chat_fn` / `chat=` /
