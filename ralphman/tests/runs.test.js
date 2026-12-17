@@ -916,6 +916,80 @@ describe("Logs panel (loop history)", () => {
     expect(stream.state.streams.has("channel:runs")).toBeFalsy();
   });
 
+  it("a live refetch preserves the run list's scroll offset and selection", async () => {
+    // A new run's export fires runs_updated; a refetch must not move the
+    // user's viewport or drop the selection. Three 40px rows in an 80px
+    // viewport, scrolled to the oldest row (offset 120, clamped max 40);
+    // the refetch prepends a new newest-first run, shifting content down
+    // by one row height.
+    let listCalls = 0;
+    setup();
+    const { sources } = setupLive([
+      { method: "GET", url: "/api/runs", body: () => listCalls++ === 0
+        ? { runs: [
+            { id: "20261207-181619-848154", iterations: [1], modified: 2 },
+            { id: "20261207-181000-000000", iterations: [1], modified: 1 },
+            { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+          ] }
+        // The refetch sees the freshly exported catalogue: a new run
+        // prepended (newest-first sort).
+        : { runs: [
+            { id: "20261207-190000-000000", iterations: [1], modified: 3 },
+            { id: "20261207-181619-848154", iterations: [1], modified: 2 },
+            { id: "20261207-181000-000000", iterations: [1], modified: 1 },
+            { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+          ] } },
+      { method: "GET", url: /\/api\/runs\/[^/]+$/, body: () => SAMPLE_RUN },
+      { method: "GET", url: /\/iterations\/1$/, body: SAMPLE_ITERATION },
+    ]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "logs");
+    entry.meta.onShow(runs);
+    await flush();
+    const list = dom.getElementById("run-list");
+    list._childHeight = 40;
+    list.scrollHeight = 3 * 40;
+    list.clientHeight = 80;
+    list._clampScroll = true;
+    list.scrollTop = 120;
+    // Select the oldest run so the selection has to survive the refetch.
+    await runs.openRun("20261207-180000-000000");
+    expect(runs.state.selectedRun).toBe("20261207-180000-000000");
+    // A new run is exported while the user reads the list.
+    sources[0].fire("runs_updated", { runId: "20261207-190000-000000" });
+    await flush();
+    // The viewport did not move: the offset is preserved absolutely.
+    expect(list.scrollTop).toBe(120);
+    // The selection survived the refetch.
+    expect(runs.state.selectedRun).toBe("20261207-180000-000000");
+    // The list did update: four rows, the new run prepended, and the
+    // surviving rows kept their node identity (keyed reconcile).
+    expect(list.children).toHaveLength(4);
+    expect(list.children[0].dataset.runId).toBe("20261207-190000-000000");
+    expect(list.children[1].hasClass("selected")).toBeFalsy();
+  });
+
+  it("the manual Refresh button keeps its existing scroll behavior", async () => {
+    // User-initiated refreshes go through the plain (non-preserving)
+    // path. The keyed reconcile never detaches surviving rows, so the
+    // offset stays where the user left it — the pre-live behavior, kept
+    // intact (no regression from the live-preserving path).
+    setup();
+    const { sources } = setupLive([{ method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261207-181619-848154", iterations: [1], modified: 2 },
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] } }]);
+    await runs.refresh();
+    const list = dom.getElementById("run-list");
+    list._childHeight = 40;
+    list.scrollHeight = 2 * 40;
+    list.clientHeight = 40;
+    list.scrollTop = 40;
+    dom.getElementById("btn-refresh-runs").click();
+    await flush();
+    expect(list.scrollTop).toBe(40);
+  });
+
   it("a runs_updated signal triggers a refetch of the runs list", async () => {
     setup();
     const { sources } = setupLive([{ method: "GET", url: "/api/runs",

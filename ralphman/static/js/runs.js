@@ -28,13 +28,28 @@ function createRunsModule(deps) {
     eventFilter: "",
   };
 
-  async function refresh() {
+  async function refresh(preserveScroll) {
+    // Live refetches (a runs_updated signal) pass preserveScroll: the
+    // user may be mid-read, and the refetch happens without user action,
+    // so the viewport must not move.
+    const savedTop = preserveScroll ? el.runList.scrollTop : 0;
     try {
       const data = await api.listRuns();
       state.runs = data.runs;
       renderRunList();
     } catch (err) {
       renderRunListError(err.message);
+    }
+    if (preserveScroll) {
+      // Absolute scroll-offset preservation. The list is newest-first
+      // (list_runs sorts by id descending), so a new run PREPENDS and
+      // shifts existing content down by one row height. The keyed
+      // reconcile never detaches surviving nodes, so no mid-render clamp
+      // fires, but the offset alone would still show stale content
+      // below. Restoring savedTop AFTER the render makes the user's
+      // viewport show exactly the rows it showed before (each shifted
+      // row now sits one row lower, and the offset moves up with it).
+      el.runList.scrollTop = savedTop;
     }
   }
 
@@ -293,7 +308,7 @@ function createRunsModule(deps) {
 
   function wire() {
     paintButtonIcons();
-    byId("btn-refresh-runs").addEventListener("click", refresh);
+    byId("btn-refresh-runs").addEventListener("click", () => refresh(false));
     byId("btn-close-run").addEventListener("click", closeRun);
     if (el.eventFilter) {
       el.eventFilter.addEventListener("input", () => setEventFilter(el.eventFilter.value));
@@ -304,10 +319,15 @@ function createRunsModule(deps) {
     // The log exporter publishes runs_updated on the "runs" channel
     // whenever it appends new events; the signal is a refetch trigger
     // only — the server is authoritative and the refetch reads the
-    // freshly exported files. The subscription is permanent for the
-    // page's lifetime; the stream itself is per-key closed on view
-    // leave (see onLeave).
-    if (stream) stream.subscribe("runs_updated", refresh);
+    // freshly exported files. The refetch is scroll-preserving (a live
+    // update must not move the user's viewport); the manual Refresh
+    // button and the onShow refetch stay user-initiated and keep the
+    // plain refresh. The subscription is permanent for the page's
+    // lifetime; the stream itself is per-key closed on view leave
+    // (see onLeave).
+    if (stream) {
+      stream.subscribe("runs_updated", () => refresh(true));
+    }
   }
 
   // Subscribe-when-screen-open lifecycle (driven by the "logs"
