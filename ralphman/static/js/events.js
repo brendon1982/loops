@@ -169,6 +169,19 @@ function createEventStream(deps) {
         let payload = {};
         try { payload = JSON.parse(event.data); } catch (_) { /* keep {} */ }
         dispatch(eventType, payload);
+        // A plain board channel also delivers each event under "board"
+        // in the {channel, type, data} shape the multiplexed
+        // card-/feature- wrapper produces, so board-view handlers see
+        // one shape on every channel. On card-/feature- streams the
+        // server already sends the "board" event name for base-layer
+        // events, so no synthetic dispatch there.
+        if (channel === "board") {
+          dispatch("board", {
+            channel: "board",
+            type: payload && payload.type ? payload.type : eventType,
+            data: payload && payload.data,
+          });
+        }
       });
     }
     state.streams.set(key, entry);

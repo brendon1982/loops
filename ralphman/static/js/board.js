@@ -580,12 +580,16 @@ function createBoardModule(deps) {
     if (!stream) return;
     // Board channel: feature/card lifecycle and system status. The server
     // is authoritative — every event triggers a refresh so the board
-    // always reflects the database, not the local mutation. On
-    // card-/feature- streams the server multiplexes the board base
-    // layer into the same connection, wrapping each board event as
-    // {channel: "board", type, data}; unwrap it so the handler sees the
-    // same shape on every channel (the live-update win: a card_moved
-    // refreshes the board even while the goal dialog is open).
+    // always reflects the database, not the local mutation.
+    // Wire shape per channel: on card-/feature- streams the server
+    // multiplexes the board base layer into the same connection, each
+    // board event wrapped as {channel: "board", type, data} under the
+    // "board" event name; on the plain "board" channel the server
+    // delivers each event under its own name (event: card_moved) and
+    // the events registry re-dispatches it under "board" in the same
+    // {channel, type, data} shape. One handler, one shape on every
+    // channel (the live-update win: a card_moved refreshes the board
+    // even while the goal dialog is open).
     stream.subscribe("board", (payload) => {
       const type = payload && payload.type;
       const data = payload && payload.data;

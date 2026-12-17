@@ -76,7 +76,9 @@ and `ralphman/coordinator/`.
   (GET `/api/scheduler/status` and the `scheduler_status` board event)
   carries a `halted` field naming the lowest-position flagged feature,
   and the board's system-status line renders it (`Halted: "<title>"
-  needs attention`) with precedence Stopped > Halted > Working.
+  needs attention`) with precedence Stopped > Halted > Working. How
+  the `scheduler_status` event reaches the browser over SSE is covered
+  in `docs/live-updates.md`.
 - **Crash safety**: startup recovery moves stranded `wip` cards to
   `failed` and remaps stranded legacy `reviewing` features (stranded
   by a version predating the pipeline removal) to `complete` (all

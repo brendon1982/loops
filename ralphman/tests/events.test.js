@@ -259,6 +259,46 @@ describe("Event stream", () => {
     expect(sources[0].closed).toBeFalsy();
   });
 
+  it("board channel re-dispatches each event under the board name", () => {
+    // Regression (found by end-to-end browser verification): the server
+    // delivers a plain board-channel event under its own name
+    // (event: card_moved) with the {type, data} envelope as the payload,
+    // while card-/feature- multiplexed base-layer events arrive under
+    // the "board" event name wrapped as {channel, type, data}. Board
+    // handlers subscribe to "board" only, so without the synthetic
+    // dispatch a plain-channel event never reached them and the board
+    // never refreshed. The registry must deliver every plain board
+    // event under "board" in the same {channel, type, data} shape.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const boardSeen = [];
+    const rawSeen = [];
+    stream.subscribe("board", (payload) => boardSeen.push(payload));
+    stream.subscribe("card_moved", (payload) => rawSeen.push(payload));
+    stream.attachChannel("board");
+    sources[0].fire("card_moved", { type: "card_moved",
+                                    data: { cardId: "g7" } });
+    // The raw event name still dispatches too (subscribers per type).
+    expect(rawSeen).toHaveLength(1);
+    expect(boardSeen).toHaveLength(1);
+    expect(boardSeen[0].channel).toBe("board");
+    expect(boardSeen[0].type).toBe("card_moved");
+    expect(boardSeen[0].data.cardId).toBe("g7");
+  });
+
+  it("chats channel does not synthesize board-name dispatches", () => {
+    // The synthetic "board" dispatch is board-channel-only: the chats
+    // channel carries chat-list events and must not invent a "board"
+    // subscriber hit.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const boardSeen = [];
+    stream.subscribe("board", (payload) => boardSeen.push(payload));
+    stream.attachChannel("chats");
+    sources[0].fire("chat_reordered", { chatId: "c1", position: 1.5 });
+    expect(boardSeen).toHaveLength(0);
+  });
+
   it("dispatches chat_reordered events on the global chats channel", () => {
     // chat_reordered is published on the global "chats"
     // channel, so the channel stream must register a listener for it
