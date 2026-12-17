@@ -73,7 +73,7 @@ class RealClock(Clock):
         time.sleep(seconds)
 
 
-_real_clock: Optional[RealClock] = None
+_real_clock: RealClock | None = None
 
 
 def get_clock() -> Clock:
@@ -89,7 +89,7 @@ def get_clock() -> Clock:
     return _real_clock
 
 
-def set_clock(clock: Optional[Clock]) -> None:
+def set_clock(clock: Clock | None) -> None:
     """Override the process-wide clock; pass ``None` to reset to default.
 
     Intended for tests and future seam-based migration of callers. Not

@@ -175,8 +175,8 @@ class ExhaustedWaitTests(unittest.TestCase):
 
     def test_raises_pool_exhausted_with_active_lease_count(self):
         pool, factory, clock, _ = make_pool(max_size=2)
-        p1 = pool.acquire_process()
-        p2 = pool.acquire_process()
+        pool.acquire_process()
+        pool.acquire_process()
 
         # The bound lives on the pool's clock, so virtual time is
         # what must expire: a watcher keeps advancing the clock while

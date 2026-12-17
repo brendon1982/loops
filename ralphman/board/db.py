@@ -197,7 +197,7 @@ class DbMixin:
         through ``self._clock``.
         """
         last_error: OSError = None
-        for attempt in range(attempts):
+        for _attempt in range(attempts):
             try:
                 os.remove(path)
                 return

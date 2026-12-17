@@ -50,7 +50,7 @@ def iter_python_files():
 
 
 def count_lines(path):
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         return sum(1 for _ in fh)
 
 

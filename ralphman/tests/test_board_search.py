@@ -77,7 +77,8 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
             conn.close()
 
     def test_create_card_indexes_card_row(self):
-        card = self.store.create_card("Alpha", description="about alpha", feature_id=_fid(self.store))
+        card = self.store.create_card("Alpha", description="about alpha",
+                                      feature_id=_fid(self.store))
         rows = self._index_rows(card["id"])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][1], "card")
@@ -133,7 +134,8 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
     # -- comment indexing ----------------------------------------------------
 
     def test_add_comment_indexes_comment_row(self):
-        card = self.store.create_card("Alpha", description="about alpha", feature_id=_fid(self.store))
+        card = self.store.create_card("Alpha", description="about alpha",
+                                      feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "the review failed")
         rows = self._index_rows(card["id"])
         self.assertEqual([r[1] for r in rows], ["card", "comment"])
@@ -189,7 +191,7 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_rebuild_search_index_counts_rows(self):
         a = self.store.create_card("Alpha", description="a", feature_id=_fid(self.store))
-        b = self.store.create_card("Beta", feature_id=_fid(self.store))
+        self.store.create_card("Beta", feature_id=_fid(self.store))
         self._write_goal_row(a, "Alpha goal", "body")
         count = self.store.rebuild_search_index()
         # a: card + goal rows; b: card row; plus one feature row per

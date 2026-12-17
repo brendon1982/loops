@@ -186,7 +186,7 @@ def prune_old_failure_logs(log_dir=FAILURE_LOG_DIR,
     console and never block the test run.
     """
     try:
-        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(
             hours=max_age_hours)
         for name in os.listdir(log_dir):
             match = _RUN_DIR_RE.match(name)
@@ -197,7 +197,7 @@ def prune_old_failure_logs(log_dir=FAILURE_LOG_DIR,
                 continue
             try:
                 when = datetime.datetime.strptime(
-                    name, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+                    name, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.UTC)
             except ValueError:
                 continue
             if when < cutoff:
@@ -207,7 +207,8 @@ def prune_old_failure_logs(log_dir=FAILURE_LOG_DIR,
 
 
 def write_failure_logs(results, failed, js_output, js_ok, js_summary,
-                       wall, py_total, log_dir=FAILURE_LOG_DIR):
+                       wall, py_total, log_dir=FAILURE_LOG_DIR,
+                       ruff_ok=True, ruff_summary="PASS"):
     """Persist the failed run's output under ``log_dir/<timestamp>/``.
 
     Writes one ``<label>.log`` per failed Python module (the captured
@@ -217,9 +218,9 @@ def write_failure_logs(results, failed, js_output, js_ok, js_summary,
     (no failures). Old folders are pruned separately by
     ``prune_old_failure_logs`` at the start of each run.
     """
-    if not failed and js_ok:
+    if not failed and js_ok and ruff_ok:
         return None
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+    stamp = datetime.datetime.now(datetime.UTC).strftime(
         "%Y%m%dT%H%M%SZ")
     run_dir = os.path.join(log_dir, stamp)
     os.makedirs(run_dir, exist_ok=True)
@@ -236,10 +237,12 @@ def write_failure_logs(results, failed, js_output, js_ok, js_summary,
             fh.write(js_output)
 
     summary_lines = [
-        "VERDICT: %s" % ("PASS" if not failed and js_ok else "FAIL"),
+        "VERDICT: %s" % ("PASS" if not failed and js_ok and ruff_ok
+                         else "FAIL"),
         "python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
         % (len(results), py_total, len(failed), wall),
         "js:     %s" % js_summary,
+        "ruff:   %s" % ruff_summary,
         "failed: %s" % (", ".join(failed) if failed else "none"),
         "",
     ]
@@ -294,6 +297,8 @@ def main():
                              "after the Python modules)")
     parser.add_argument("--list", action="store_true",
                         help="list the discovered modules and exit")
+    parser.add_argument("--no-ruff", action="store_true",
+                        help="skip the ruff static-analysis gate")
     args = parser.parse_args()
 
     tasks = discover_tasks()
@@ -314,6 +319,34 @@ def main():
     # Housekeeping: delete failure-log folders older than a day, so
     # they cannot pile up. Best-effort; never blocks the run.
     prune_old_failure_logs()
+
+    # Static-analysis gate: ruff checks the whole repo before any test
+    # module runs. Findings are real failures of the same contract the
+    # tests enforce (the codebase's conventions are mechanically
+    # enforced, not just documented), so they fail the verdict.
+    ruff_ok = True
+    ruff_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
+    if not args.no_ruff:
+        ruff_argv = [sys.executable, "-m", "ruff", "check", "."]
+        try:
+            ruff_proc = subprocess.run(ruff_argv, cwd=ROOT,
+                                       capture_output=True, text=True)
+        except OSError as exc:
+            # Ruff missing is a setup problem, not a code problem:
+            # report it and fail loudly rather than silently skipping
+            # the gate (a silently-skipped gate rots).
+            print("[ruff] could not run: %s" % exc, flush=True)
+            ruff_ok = False
+            ruff_summary = "FAIL (ruff not runnable)"
+        else:
+            ruff_out = (ruff_proc.stdout or "") + (ruff_proc.stderr or "")
+            if ruff_proc.returncode != 0:
+                ruff_ok = False
+                ruff_summary = "FAIL"
+                print("\n=== FAIL: ruff ===", flush=True)
+                print(ruff_out, flush=True)
+            else:
+                print("[ruff] clean", flush=True)
 
     n = args.jobs if args.jobs else (os.cpu_count() or 1)
     print("running %d modules on %d workers" % (len(tasks), n), flush=True)
@@ -374,7 +407,8 @@ def main():
     log_dir = None
     try:
         log_dir = write_failure_logs(results, failed, js_output, js_ok,
-                                     js_summary, wall, py_total)
+                                     js_summary, wall, py_total,
+                                     ruff_ok=ruff_ok, ruff_summary=ruff_summary)
     except OSError as exc:
         print("could not write failure logs: %s" % exc, flush=True)
 
@@ -383,13 +417,15 @@ def main():
     # the only place the Python test totals appear. It is the last thing
     # printed, so a single tail window captures the whole verdict.
     print("\n" + "=" * 60)
-    print("VERDICT: %s" % ("PASS" if not failed and js_ok else "FAIL"))
+    print("VERDICT: %s" % ("PASS" if not failed and js_ok and ruff_ok
+                           else "FAIL"))
     print("python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
           % (len(results), py_total, len(failed), wall))
     if js_summary == "skipped":
         print("js:     skipped (node not on PATH)")
     else:
         print("js:     %d files, %d failed" % (js_files, js_failed))
+    print("ruff:   %s" % ruff_summary)
     if failed:
         print("failed: %s" % ", ".join(failed))
         print("        (per-module output above, under '=== FAIL: ...')")
@@ -402,7 +438,7 @@ def main():
             print("        re-run just the failed module(s) with:")
             print("          python run_tests_parallel.py -k %s" % failed[0])
     print("=" * 60)
-    return 0 if not failed and js_ok else 1
+    return 0 if not failed and js_ok and ruff_ok else 1
 
 
 if __name__ == "__main__":

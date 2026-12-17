@@ -72,7 +72,7 @@ class SettingsStoreTest(unittest.TestCase):
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
         store.save({"maxSteps": 7})
-        with open(self.path, "r", encoding="utf-8") as fh:
+        with open(self.path, encoding="utf-8") as fh:
             on_disk = json.load(fh)
         self.assertEqual(on_disk["maxSteps"], 7)
 

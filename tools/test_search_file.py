@@ -367,7 +367,7 @@ class SearchFileTests(unittest.TestCase):
         # A pattern occurring only in the truncated-away middle of a long
         # line still counts as a match (matching on the full line).
         length = 10000
-        middle = "HIDDEN" + "q" * (length - len("HIDDEN") - 20) + "needle"
+        # (the "middle" string below documents the mid-line pattern shape)
         (self.workspace / "mid.txt").write_text(
             "HIDDEN" + "q" * (length - len("HIDDEN") - len("needle")) + "needle\n",
             encoding="utf-8",

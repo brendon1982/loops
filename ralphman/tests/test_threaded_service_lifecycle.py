@@ -194,7 +194,7 @@ class LifecycleSequenceTest(BoardTemplateMixin, unittest.TestCase):
                     self.assertFalse(service.is_running, name)
                     service.start()
                     self.assertTrue(
-                        _wait_until(lambda: service.is_running),
+                        _wait_until(lambda s=service: s.is_running),
                         "%s never started" % name)
                     thread = service._thread  # noqa: SLF001
                     # Start twice is a no-op: the same thread survives.

@@ -165,7 +165,7 @@ class ConsumeRowsTests(unittest.TestCase):
         the dead-letter store and acked past."""
         log = _FakeLog()
         row = self._row(7)
-        for attempt in range(1, MAX_FAILURES):
+        for _attempt in range(1, MAX_FAILURES):
             acked = consume_rows(log, "c", [row], lambda r: FAILED)
             self.assertEqual(acked, 0)
             self.assertEqual(log.acked, [])

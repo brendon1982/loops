@@ -86,7 +86,7 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         self.store.add_link(first["id"], "goal-a", "goal")
         self.store.add_link(second["id"], "goal-a", "goal")
         links = self.store.links_for_card("goal-a", "goal")
-        self.assertEqual([l["chat_id"] for l in links],
+        self.assertEqual([lnk["chat_id"] for lnk in links],
                          [third["id"], first["id"], second["id"]])
 
     def test_links_for_card_ignores_other_kind(self):
@@ -94,7 +94,7 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         goal_link = self.store.add_link(chat["id"], "card-1", "goal")
         self.store.add_link(chat["id"], "card-1", "feature")
         links = self.store.links_for_card("card-1", "goal")
-        self.assertEqual([l["id"] for l in links], [goal_link["id"]])
+        self.assertEqual([lnk["id"] for lnk in links], [goal_link["id"]])
 
     def test_many_to_many_across_chats(self):
         # One card linked to several chats; one chat linked to cards.
@@ -142,7 +142,7 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         # The deleted chat's links are gone; the surviving chat keeps
         # its own link to the same card.
         links = self.store.links_for_card("goal-a", "goal")
-        self.assertEqual([l["chat_id"] for l in links], [other["id"]])
+        self.assertEqual([lnk["chat_id"] for lnk in links], [other["id"]])
         self.assertEqual(self.store.cards_for_chat(chat["id"]), [])
 
     def test_links_for_card_misses_after_chat_deleted(self):
@@ -175,7 +175,7 @@ class ChatCardLinksTest(ChatTemplateMixin, unittest.TestCase):
         self.store.close()
         try:
             links = reopened.links_for_card("goal-a", "goal")
-            self.assertEqual([l["id"] for l in links], [link["id"]])
+            self.assertEqual([lnk["id"] for lnk in links], [link["id"]])
             self.assertEqual(
                 [c["chat_id"] for c in reopened.cards_for_chat(chat["id"])],
                 [chat["id"]])

@@ -62,10 +62,10 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_link(b["id"], a["id"], "related_to")
         a_links = self.store.links_for_card(a["id"])
         self.assertEqual(len(a_links), 2)
-        directions = {l["kind"]: l["direction"] for l in a_links}
+        directions = {link["kind"]: link["direction"] for link in a_links}
         self.assertEqual(directions, {"blocks": "out", "related_to": "in"})
         b_links = self.store.links_for_card(b["id"])
-        directions = {l["kind"]: l["direction"] for l in b_links}
+        directions = {link["kind"]: link["direction"] for link in b_links}
         self.assertEqual(directions, {"blocks": "in", "related_to": "out"})
 
     def test_links_for_card_is_empty_for_unlinked_card(self):
@@ -165,7 +165,7 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(a["id"], b["id"], "blocks")
         links = self.store.remove_link(a["id"], b["id"], kind="depends_on")
-        self.assertEqual([l["kind"] for l in links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
 
     def test_remove_link_without_kind_removes_all_kinds_either_direction(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -185,12 +185,12 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         links = self.store.remove_link(a["id"], kind="depends_on")
         # Every depends_on link touching a is gone (both directions);
         # the blocks link a -> b remains as an outgoing link.
-        self.assertEqual([l["kind"] for l in links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
         self.assertEqual(links[0]["direction"], "out")
         # b's incoming depends_on link from c is gone; only the
         # blocks link a -> b remains, now incoming for b.
         b_links = self.store.links_for_card(b["id"])
-        self.assertEqual([l["kind"] for l in b_links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in b_links], ["blocks"])
         self.assertEqual(b_links[0]["direction"], "in")
 
     def test_remove_link_without_kind_or_target_removes_everything(self):

@@ -115,15 +115,15 @@ from .tags import TagsMixin
 
 __all__ = [
     "BOARD_DB",
-    "BoardStore",
     "COLUMNS",
-    "CardNotFoundError",
     "DATA_DIR",
     "FEATURE_REASONS",
     "FEATURE_STATUSES",
-    "FeatureNotFoundError",
     "LINK_KINDS",
     "REASONS",
+    "BoardStore",
+    "CardNotFoundError",
+    "FeatureNotFoundError",
     "goal_db_path",
     "publish_created",
 ]

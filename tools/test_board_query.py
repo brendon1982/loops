@@ -136,7 +136,7 @@ class BoardQuerySelectTests(QueryToolTestCase):
 
 class BoardQueryRejectionTests(QueryToolTestCase):
     def test_write_statements_are_rejected(self):
-        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         for sql in (
             "INSERT INTO cards (id) VALUES ('x')",
             "UPDATE cards SET title = 'x'",
@@ -252,7 +252,7 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
         cannot mutate the database because the connection is opened
         ``mode=ro``.
         """
-        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        self.store.create_card("Alpha", feature_id=_fid(self.store))
         before = self.snapshot(self.board_path)
         for sql in ("INSERT INTO cards (id) VALUES ('x')",
                     "UPDATE cards SET title = 'x'",

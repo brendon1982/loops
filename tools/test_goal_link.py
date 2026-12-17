@@ -303,8 +303,10 @@ class GoalReadBlockedByTests(LinkToolTestCase):
         self.assertIn("blocked_by: \n", result + "\n")
 
     def test_goal_read_blocked_by_empty_for_non_todo_goals(self):
-        dep = self.store.create_card("Dependency", column="backlog", feature_id=_fid(self.store))
-        dependent = self.store.create_card("Dependent", column="backlog", feature_id=_fid(self.store))
+        dep = self.store.create_card("Dependency", column="backlog",
+                                     feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="backlog",
+                                           feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         result = goal_read(self.store, goal_id=dependent["id"])
         self.assertIn("blocked_by: \n", result + "\n")

@@ -70,6 +70,9 @@ Read whole regions, not fragments: when you have read fragments of the same file
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
 PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
 
+    # The expected-nudge snapshot below mirrors the production prompt
+    # verbatim; its long lines are intentional and must not be rewrapped.
+    # ruff: noqa: E501
     "chat": """\
 ## Tool precedence
 

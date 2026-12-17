@@ -48,11 +48,11 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     from tools import sqlite_conn
 
 __all__ = [
-    "DATA_DIR",
     "CATALOGUE_DB",
-    "chat_db_path",
+    "DATA_DIR",
     "ChatNotFoundError",
     "ChatStoreClosedError",
+    "chat_db_path",
     "chat_migrations",
     "sqlite_conn",
 ]

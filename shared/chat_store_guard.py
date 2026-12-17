@@ -86,7 +86,7 @@ def _resolve_current_test():
                 if method is not None:
                     return "%s.%s" % (test_case.__class__.__name__,
                                       test_case._testMethodName)
-                return getattr(test_case, "id", lambda: repr(test_case))()
+                return getattr(test_case, "id", lambda tc=test_case: repr(tc))()
         frame = frame.f_back
     current = getattr(threading.current_thread(), "unittest_current_test", None)
     if isinstance(current, unittest.TestCase):
@@ -274,7 +274,7 @@ def tearDownModule():
     # sweep time (``_GuardLeak`` entries), so the sweep can never mask
     # it.
     leaks = []
-    for store, (test_desc, started, closed) in records:
+    for store, (test_desc, _started, closed) in records:
         thread = getattr(store, "_flush_timer", None)
         if not closed:
             leaks.append(_GuardLeak(
@@ -290,7 +290,7 @@ def tearDownModule():
     # Verification pass: a closed store whose flush thread outlived
     # close() (and every leak recorded by the sweep whose thread
     # somehow still ticks) is reported as a leak.
-    for store, (test_desc, started, closed) in records:
+    for store, (test_desc, _started, closed) in records:
         thread = getattr(store, "_flush_timer", None)
         if thread is not None and thread.is_alive():
             leaks.append(_GuardLeak(
@@ -370,5 +370,9 @@ def close_leaked_stores():
     return closed
 
 
-__all__ = ["setUpModule", "tearDownModule", "leaked_stores",
-           "close_leaked_stores"]
+__all__ = [
+    "close_leaked_stores",
+    "leaked_stores",
+    "setUpModule",
+    "tearDownModule",
+]

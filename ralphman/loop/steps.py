@@ -291,10 +291,8 @@ def execute_calls(state: _RunState, iteration: int, step: int,
         call_id = call["id"]
         name = call["function"]["name"]
         raw_arguments = call["function"]["arguments"]
-        skipped = False
 
         if stuck is not None:
-            skipped = True
             result = ("error: iteration stopped after a duplicate loop; "
                       "this command was not run")
             exit_code = None

@@ -333,21 +333,27 @@ class BlockedCardsTest(BoardTemplateMixin, unittest.TestCase):
                          [{"id": todo_dep["id"], "title": "TodoDep"}])
 
     def test_non_todo_columns_are_never_blocked(self):
-        dep = self.store.create_card("Dependency", column="backlog", feature_id=_fid(self.store))
-        dependent = self.store.create_card("Dependent", column="backlog", feature_id=_fid(self.store))
+        dep = self.store.create_card("Dependency", column="backlog",
+                                     feature_id=_fid(self.store))
+        dependent = self.store.create_card("Dependent", column="backlog",
+                                           feature_id=_fid(self.store))
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         self.assertEqual(self.store.blocked_cards(), [])
 
     def test_related_to_and_blocks_links_do_not_block(self):
-        other = self.store.create_card("Other", column="todo", feature_id=_fid(self.store))
-        card = self.store.create_card("Card", column="todo", feature_id=_fid(self.store))
+        other = self.store.create_card("Other", column="todo",
+                                       feature_id=_fid(self.store))
+        card = self.store.create_card("Card", column="todo",
+                                      feature_id=_fid(self.store))
         self.store.add_link(card["id"], other["id"], "related_to")
         self.store.add_link(card["id"], other["id"], "blocks")
         self.assertEqual(self.store.blocked_cards(), [])
 
     def test_blocked_cards_are_ordered_by_position(self):
-        first = self.store.create_card("First", column="todo", position=1.0, feature_id=_fid(self.store))
-        second = self.store.create_card("Second", column="todo", position=2.0, feature_id=_fid(self.store))
+        first = self.store.create_card("First", column="todo", position=1.0,
+                                       feature_id=_fid(self.store))
+        second = self.store.create_card("Second", column="todo", position=2.0,
+                                        feature_id=_fid(self.store))
         blocker = self.store.create_card("Blocker", column="todo",
                                          position=3.0, feature_id=_fid(self.store))
         self.store.add_link(first["id"], blocker["id"], "depends_on")

@@ -187,7 +187,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
         # authoritative re-read fails. The row must still be handled
         # (acked, not retried/dead-lettered) — the parent-feature
         # miss is a best-effort debug log, never an escape.
-        chat_id = self.make_chat()
+        self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
         self.flush_seed_events()
@@ -207,7 +207,7 @@ class WatchDispatcherFailedRoutingTest(WatchDispatcherFixtureMixin,
     def test_failed_card_without_feature_id_degrades(self):
         # A failed card whose record carries no feature id: no parent
         # to evaluate, no raise, the row is still handled.
-        chat_id = self.make_chat()
+        self.make_chat()
         feature = self.make_feature(status="running")
         card = self.make_card(feature_id=feature["id"])
         self.flush_seed_events()

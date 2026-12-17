@@ -35,11 +35,11 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 __all__ = [
-    "BrowserLease",
-    "ToolResult",
+    "BROWSER_UNHEALTHY_ERROR",
     "DEFAULT_LEASE_TTL_SECONDS",
     "LEASE_EXPIRED_ERROR",
-    "BROWSER_UNHEALTHY_ERROR",
+    "BrowserLease",
+    "ToolResult",
     "browser_unhealthy_error",
     "lease_expired_error",
     "pool_exhausted_error",
@@ -82,10 +82,10 @@ class BrowserLease:
     lease_id: str
     """Opaque identifier the agent quotes back on every tool call."""
 
-    chat_id: Optional[str] = None
+    chat_id: str | None = None
     """The chat that owns the lease, when the browser is chat-bound."""
 
-    session_id: Optional[str] = None
+    session_id: str | None = None
     """The chat/session identifier the lease was created under."""
 
     created_at: float = 0.0
@@ -140,15 +140,15 @@ class ToolResult:
 
     ok: bool
     content: str
-    lease_id: Optional[str] = None
-    ttl_remaining_seconds: Optional[float] = None
-    error: Optional[str] = None
+    lease_id: str | None = None
+    ttl_remaining_seconds: float | None = None
+    error: str | None = None
     retryable: bool = False
     data: Any = None
     """Structured payload (e.g. screenshot bytes metadata), if any."""
 
 
-def lease_expired_error(lease_id: Optional[str] = None) -> ToolResult:
+def lease_expired_error(lease_id: str | None = None) -> ToolResult:
     """Build the prescribed expired-lease failure envelope.
 
     The message is the fixed contract string (:data:`LEASE_EXPIRED_ERROR`);
@@ -168,7 +168,7 @@ def lease_expired_error(lease_id: Optional[str] = None) -> ToolResult:
     )
 
 
-def browser_unhealthy_error(lease_id: Optional[str] = None) -> ToolResult:
+def browser_unhealthy_error(lease_id: str | None = None) -> ToolResult:
     """Build the prescribed browser-unhealthy failure envelope.
 
     The message is the fixed contract string

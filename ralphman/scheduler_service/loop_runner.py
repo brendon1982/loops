@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import threading
+from typing import TYPE_CHECKING
 
 import paths
 
@@ -58,7 +59,11 @@ def resolve_loop_instructions(board_path: str = None) -> str:
     return DEFAULT_PROMPT
 
 
-def _build_loop_settings() -> "ralphman.loop.settings.Settings":
+if TYPE_CHECKING:  # pragma: no cover - import for type checkers only
+    from ralphman.loop import settings as _loop_settings
+
+
+def _build_loop_settings() -> _loop_settings.Settings:
     """Build a ralphman.loop Settings from the current settings store.
 
     The API key follows the same convention as ``ralph/main.py``:

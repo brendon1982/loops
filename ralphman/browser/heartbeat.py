@@ -73,7 +73,7 @@ class SchedulerLiveness(Protocol):
         ...
 
     @property
-    def current_card_id(self) -> Optional[str]:
+    def current_card_id(self) -> str | None:
         """The id of the card whose loop is running, if any."""
         ...
 
@@ -102,11 +102,11 @@ class BrowserHeartbeatTicker:
     def __init__(
         self,
         *,
-        clock: Optional[Clock] = None,
+        clock: Clock | None = None,
         tick_interval: float = DEFAULT_HEARTBEAT_TICK_INTERVAL_SECONDS,
         interval: float = DEFAULT_MAINTENANCE_INTERVAL_SECONDS,
         health_bus=None,
-        scheduler: Optional[SchedulerLiveness] = None,
+        scheduler: SchedulerLiveness | None = None,
     ) -> None:
         self._clock = clock or RealClock()
         self._tick_interval = float(tick_interval)
@@ -114,10 +114,10 @@ class BrowserHeartbeatTicker:
         self._health_bus = health_bus
         self._scheduler = scheduler
         self._stop = threading.Event()
-        self._last_tick_at: Optional[float] = None
-        self._last_reap_at: Optional[float] = None
+        self._last_tick_at: float | None = None
+        self._last_reap_at: float | None = None
         self._last_result: dict = {}
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
 
     # -- lifecycle ----------------------------------------------------------
 

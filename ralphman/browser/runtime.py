@@ -49,7 +49,7 @@ def default_tools(session_id: str = "browser"):
     return instance
 
 
-def install_browser_runtime(pool, manager, *, instances: Optional[dict] = None):
+def install_browser_runtime(pool, manager, *, instances: dict | None = None):
     """Install externally-built shared browser state (host/test seam).
 
     Replaces whatever the lazy defaults would have built; cached tool
@@ -77,7 +77,7 @@ def get_shared_manager():
     return _shared_manager
 
 
-def get_browser_health_data() -> Optional[dict]:
+def get_browser_health_data() -> dict | None:
     """The combined browser health payload, or ``None`` when never built.
 
     Cheap reads only (pool geometry, lease count, last heal/reap);

@@ -13,7 +13,7 @@ new condition without a coordinated model change.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any
 
 
 #: Status values the aggregator and UI know about. The model does not
@@ -40,4 +40,4 @@ class HealthReport:
     subsystem: str
     status: str
     published_at: float
-    data: Dict[str, Any] = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)

@@ -163,7 +163,7 @@ class EndpointImportConstraintTest(unittest.TestCase):
 
     def test_no_consumer_module_imports(self):
         module_path = os.path.join(sys_path_hack, "health_api.py")
-        with open(module_path, "r", encoding="utf-8") as fh:
+        with open(module_path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
         imported = set()
         for node in ast.walk(tree):

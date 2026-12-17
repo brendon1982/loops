@@ -88,8 +88,8 @@ class JavaScriptPlugin(LanguagePlugin):
         block = node.child_by_field_name("body")
         if block is None or block.named_child_count == 0:
             raise ValueError(
-                f"The node has no body statements to wrap. Use code_outline "
-                f"to inspect the node, or edit it with code_edit_node."
+                "The node has no body statements to wrap. Use code_outline "
+                "to inspect the node, or edit it with code_edit_node."
             )
         # The ``try {`` line sits one level in from the block's own
         # indentation, and the wrapped body shifts one more level in,

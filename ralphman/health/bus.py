@@ -30,7 +30,8 @@ aggregator that consumes this bus.
 import logging
 import threading
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Optional
+from collections.abc import Callable
 
 try:  # package-qualified import (parent dir on sys.path)
     from ralphman.health.report import HealthReport
@@ -48,8 +49,8 @@ class HealthBus:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._latest: Dict[str, HealthReport] = {}
-        self._subscribers: List[Subscriber] = []
+        self._latest: dict[str, HealthReport] = {}
+        self._subscribers: list[Subscriber] = []
         self._dispatching = 0
         self._dispatch_idle = threading.Condition(self._lock)
 
@@ -89,7 +90,7 @@ class HealthBus:
         )
         worker.start()
 
-    def _dispatch(self, subscribers: List[Subscriber], report: HealthReport) -> None:
+    def _dispatch(self, subscribers: list[Subscriber], report: HealthReport) -> None:
         """Run subscriber callbacks off the publishing thread.
 
         A failing subscriber is logged and does not affect other
@@ -110,7 +111,7 @@ class HealthBus:
                 self._dispatching -= 1
                 self._dispatch_idle.notify_all()
 
-    def wait_idle(self, timeout: Optional[float] = None) -> bool:
+    def wait_idle(self, timeout: float | None = None) -> bool:
         """Block until every in-flight dispatch has finished.
 
         Returns ``True`` if the bus went idle within ``timeout``.
@@ -120,12 +121,12 @@ class HealthBus:
         with self._lock:
             return self._dispatch_idle.wait_for(lambda: self._dispatching == 0, timeout)
 
-    def latest(self, subsystem: str) -> Optional[HealthReport]:
+    def latest(self, subsystem: str) -> HealthReport | None:
         """The most recent report for ``subsystem``, or ``None``."""
         with self._lock:
             return self._latest.get(subsystem)
 
-    def snapshot(self) -> Dict[str, HealthReport]:
+    def snapshot(self) -> dict[str, HealthReport]:
         """A copy of the latest report per subsystem.
 
         Suitable for a late subscriber (or the health endpoint) that

@@ -26,11 +26,11 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "artifact_size",
+    "capture_screenshot",
     "default_artifact_base",
     "lease_artifact_dir",
     "sanitize_lease_id",
-    "capture_screenshot",
-    "artifact_size",
 ]
 
 #: Directory name (under the data dir) that holds browser artifacts.
@@ -73,7 +73,7 @@ def capture_screenshot(
     lease_id: str,
     *,
     full_page: bool = False,
-    selector: Optional[str] = None,
+    selector: str | None = None,
 ) -> str:
     """Write a PNG capture of ``page`` under the lease's artifact dir.
 
@@ -94,7 +94,7 @@ def capture_screenshot(
     return path
 
 
-def artifact_size(path: str) -> Optional[int]:
+def artifact_size(path: str) -> int | None:
     """Size of an artifact file in bytes; ``None`` when unreadable."""
     try:
         return os.path.getsize(path)

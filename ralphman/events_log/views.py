@@ -68,7 +68,7 @@ def notify_payload(channel: str, event_type: str, notify: dict) -> dict:
 
 
 def publish_notify(channel: str, event_type: str, notify: dict,
-                   bus: "event_bus_module.EventBus") -> None:
+                   bus: event_bus_module.EventBus) -> None:
     """Fan a lightweight notify onto the ``events`` SSE channel.
 
     The notify names the events-screen list that changed (plus the
@@ -189,11 +189,11 @@ def list_consumers(db_path: str, journal_mode: str = None) -> list[str]:
 
 
 __all__ = [
-    "notify_payload",
-    "publish_notify",
-    "recent_rows",
     "cursors",
     "latest_seq",
-    "oldest_seq",
     "list_consumers",
+    "notify_payload",
+    "oldest_seq",
+    "publish_notify",
+    "recent_rows",
 ]

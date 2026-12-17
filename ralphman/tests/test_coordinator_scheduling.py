@@ -46,7 +46,7 @@ class EligibilityTest(CoordinatorTestBase):
         self.assertFalse(self.coordinator.card_eligible(card))
 
     def test_attention_feature_blocks_the_whole_queue(self):
-        blocked = self.make_feature(title="blocked", status="attention")
+        self.make_feature(title="blocked", status="attention")
         other = self.make_feature(title="other")
         other_card = self.make_card(other["id"])
         self.assertFalse(self.coordinator.card_eligible(other_card))

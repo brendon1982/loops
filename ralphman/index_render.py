@@ -25,7 +25,7 @@ def _render_index(skeleton="index.html", partials_subdir="partials"):
     them into a 500.
     """
     partials_dir = os.path.join(paths.STATIC_DIR, partials_subdir)
-    with open(os.path.join(paths.STATIC_DIR, skeleton), "r",
+    with open(os.path.join(paths.STATIC_DIR, skeleton),
               encoding="utf-8") as fh:
         template = fh.read()
 
@@ -36,7 +36,7 @@ def _render_index(skeleton="index.html", partials_subdir="partials"):
         full = os.path.join(partials_dir, name)
         if not os.path.isfile(full):
             raise OSError("Missing partial: %s" % name)
-        with open(full, "r", encoding="utf-8") as fh:
+        with open(full, encoding="utf-8") as fh:
             return fh.read()
 
     return PARTIAL_MARKER_RE.sub(_substitute, template).encode("utf-8")

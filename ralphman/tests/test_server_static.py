@@ -39,7 +39,7 @@ class IndexRenderTest(unittest.TestCase):
 
     def test_missing_partial_raises(self):
         template_path = os.path.join(paths.STATIC_DIR, "index.html")
-        with open(template_path, "r", encoding="utf-8") as fh:
+        with open(template_path, encoding="utf-8") as fh:
             template = fh.read()
         try:
             with open(template_path, "w", encoding="utf-8") as fh:
@@ -52,7 +52,7 @@ class IndexRenderTest(unittest.TestCase):
 
     def test_traversal_in_partial_name_raises(self):
         template_path = os.path.join(paths.STATIC_DIR, "index.html")
-        with open(template_path, "r", encoding="utf-8") as fh:
+        with open(template_path, encoding="utf-8") as fh:
             template = fh.read()
         try:
             with open(template_path, "w", encoding="utf-8") as fh:
@@ -119,7 +119,7 @@ class StaticCacheControlTest(unittest.TestCase):
 
     def test_missing_partial_yields_500(self):
         template_path = os.path.join(paths.STATIC_DIR, "index.html")
-        with open(template_path, "r", encoding="utf-8") as fh:
+        with open(template_path, encoding="utf-8") as fh:
             template = fh.read()
         try:
             with open(template_path, "w", encoding="utf-8") as fh:
@@ -135,7 +135,7 @@ class StaticCacheControlTest(unittest.TestCase):
 
     def test_traversal_in_partial_name_yields_500(self):
         template_path = os.path.join(paths.STATIC_DIR, "index.html")
-        with open(template_path, "r", encoding="utf-8") as fh:
+        with open(template_path, encoding="utf-8") as fh:
             template = fh.read()
         try:
             with open(template_path, "w", encoding="utf-8") as fh:

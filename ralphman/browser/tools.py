@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Callable, Optional
+from typing import Any, Optional
+from collections.abc import Callable
 
 from ralphman.browser.module_tools import (
     browser_click,
@@ -58,18 +59,18 @@ from ralphman.browser.types import (
 )
 
 __all__ = [
-    "BrowserTools",
     "RELEASE_REMINDER",
+    "BrowserTools",
+    "browser_click",
+    "browser_evaluate",
+    "browser_navigate",
+    "browser_press_key",
+    "browser_release",
+    "browser_screenshot",
+    "browser_status",
+    "browser_type",
     "default_tools",
     "shutdown_browser",
-    "browser_navigate",
-    "browser_click",
-    "browser_type",
-    "browser_press_key",
-    "browser_evaluate",
-    "browser_screenshot",
-    "browser_release",
-    "browser_status",
 ]
 
 #: The reminder every navigate response ends with, so the agent never
@@ -119,9 +120,9 @@ class BrowserTools:
         session: SessionManager,
         chat_id: str,
         *,
-        artifact_base: Optional[str] = None,
-        page_factory: Optional[Callable[[Any], Any]] = None,
-        clock: Optional[Any] = None,
+        artifact_base: str | None = None,
+        page_factory: Callable[[Any], Any] | None = None,
+        clock: Any | None = None,
     ) -> None:
         if not chat_id or not isinstance(chat_id, str):
             raise ValueError("chat_id must be a non-empty string")
@@ -212,7 +213,7 @@ class BrowserTools:
             data={"final_url": final_url, "title": title},
         )
 
-    def click(self, selector: str, timeout_seconds: Optional[float] = None) -> ToolResult:
+    def click(self, selector: str, timeout_seconds: float | None = None) -> ToolResult:
         """Click ``selector`` and report the resulting state."""
         lease = self._resolve_live()
         if isinstance(lease, ToolResult):
@@ -241,7 +242,7 @@ class BrowserTools:
 
         return self._act(lease, _type)
 
-    def press_key(self, key: str, element: Optional[str] = None) -> ToolResult:
+    def press_key(self, key: str, element: str | None = None) -> ToolResult:
         """Press ``key`` (optionally after focusing ``element``)."""
         lease = self._resolve_live()
         if isinstance(lease, ToolResult):
@@ -275,7 +276,7 @@ class BrowserTools:
         self,
         *,
         full_page: bool = False,
-        selector: Optional[str] = None,
+        selector: str | None = None,
     ) -> ToolResult:
         """Capture the page (or ``selector``) as a PNG artifact."""
         lease = self._resolve_live()
@@ -442,7 +443,7 @@ class BrowserTools:
         )
 
 
-def _serialize_result(value: Any) -> Optional[str]:
+def _serialize_result(value: Any) -> str | None:
     """JSON (when possible) or ``str``; ``None`` for JS undefined/null."""
     import json
 
@@ -457,19 +458,19 @@ def _serialize_result(value: Any) -> Optional[str]:
         return str(value)
 
 
-def _unhealthy_result(lease_id: Optional[str]) -> ToolResult:
+def _unhealthy_result(lease_id: str | None) -> ToolResult:
     """Build the prescribed retryable browser-unhealthy envelope."""
     return browser_unhealthy_error(lease_id)
 
 
-def _expired_result(exc: Optional[LeaseExpiredError]) -> ToolResult:
+def _expired_result(exc: LeaseExpiredError | None) -> ToolResult:
     """Build the prescribed envelope from an expiry (or bare None)."""
     if exc is not None:
         return exc.result
     return lease_expired_error(None)
 
 
-def _timeout_ms(timeout_seconds: Optional[float]) -> Optional[float]:
+def _timeout_ms(timeout_seconds: float | None) -> float | None:
     if timeout_seconds is None:
         return None
     return max(timeout_seconds, 0.0) * 1000.0

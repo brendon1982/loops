@@ -29,7 +29,7 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["page_state_summary", "summarize_state", "SUMMARY_JS"]
+__all__ = ["SUMMARY_JS", "page_state_summary", "summarize_state"]
 
 #: The maximum number of open-dialog descriptors kept in the summary.
 #: (Interpolated into the JS probe at definition time; tests read the
@@ -69,7 +69,7 @@ SUMMARY_JS = """() => {
 }""" % _MAX_DIALOGS
 
 
-def summarize_state(summary: Optional[dict]) -> str:
+def summarize_state(summary: dict | None) -> str:
     """Format a raw :data:`SUMMARY_JS` payload into the reply lines."""
     if not summary:
         return "page state: unavailable"

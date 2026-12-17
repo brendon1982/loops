@@ -120,7 +120,7 @@ class Migration:
         func: callable receiving an open ``sqlite3.Connection``.
     """
 
-    __slots__ = ("version", "description", "func")
+    __slots__ = ("description", "func", "version")
 
     def __init__(self, version: int, description: str, func):
         if not isinstance(version, int) or isinstance(version, bool):

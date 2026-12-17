@@ -58,9 +58,7 @@ _OPAQUE_TYPES = frozenset({
     "function_definition",
     "test_command",
     # powershell
-    "if_statement",
     "foreach_statement",
-    "while_statement",
     "do_statement",
     "switch_statement",
     "try_statement",

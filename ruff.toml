@@ -1,0 +1,118 @@
+# Ruff configuration for this repository.
+#
+# Rule philosophy: prefer rule sets where every finding is either a real
+# bug or a mechanical fix. Opinionated rewrite rules (SIM, PTH, ARG, D)
+# are deliberately NOT enabled -- they invite churn on working code.
+#
+# Run: python -m ruff check .
+# Auto-fix the mechanical ones: python -m ruff check --fix .
+
+line-length = 100
+
+target-version = "py312"
+
+extend-exclude = [
+    # One-off investigation scripts: throwaway analysis drivers, not
+    # production code. Linting them adds noise without guardrail value.
+    "investigations",
+    # Scratch space: untracked working files, never committed.
+    "scratch",
+    # Per-file exclusion (not per-file-ignores): the code tools' tests
+    # need deliberately unparseable input to exercise parse-error
+    # paths; linting it only produces parser noise.
+    "tests/fixtures/code_tools/broken.py",
+]
+
+[lint]
+select = [
+    "E",    # pycodestyle errors (line length, whitespace, basics)
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes: real bugs (undefined names, unused imports)
+    "B",    # flake8-bugbear: common bug patterns (mutable defaults, bare except)
+    "I",    # isort: import ordering (mechanically fixable)
+    "UP",   # pyupgrade: modernize syntax (mechanically fixable)
+    "C90",  # mccabe complexity -- guards against ever-growing functions
+    "RUF",  # ruff's own rules (unused noqa, etc.)
+]
+
+ignore = [
+    # E402: module-level import not at top of file. This repo's tests
+    # deliberately mangle sys.path BEFORE importing repo modules (the
+    # modules are top-level, not installed as packages). The import
+    # order is semantically load-bearing; the codebase marks these
+    # sites with `# noqa: E402` where the suppression matters.
+    # Enabling E402 would force a structural rework for no gain.
+    "E402",
+    # RUF059: unused unpacked variable. Many sites unpack tuples where
+    # only some elements matter (`for mod, name in pairs:`); the fix is
+    # `_`-renaming, which is a style preference, not a bug class.
+    "RUF059",
+    # Auto-fixing unused imports is UNSAFE in this repo: many modules
+    # import names purely for re-export so existing `from x import y`
+    # call sites keep working (the pure-refactor re-export pattern).
+    # Ruff's default safe-fix would silently drop them and break
+    # imports at runtime. These need human review, not a bot sweep.
+    "F401",
+    "F811",
+    # The codebase deliberately uses noqa comments naming rules from
+    # other linters (flake8-bandit's BLE001, flake8-slint's SLF001,
+    # pycodestyle's E402 for sys.path-munging test imports, etc.) as
+    # human-readable rationale markers. Ruff flags them as "unused"
+    # because those rules aren't enabled here -- that's a false
+    # positive; the comments carry meaning for human readers and for
+    # a future linter adoption.
+    "RUF100",
+    "UP031",  # printf-string-formatting: repo style keeps %-formatting
+              # in many log messages and templates; rewriting them is
+              # churn, not a bug fix.
+    "RUF013", # implicit-optional: `def f(x=None)` over `Optional[x]` is a
+              # typing-style preference; this codebase has no type-check
+              # gate and the current style is consistent.
+    "RUF012", # mutable-class-default: the codebase uses class-level
+              # mutable defaults deliberately as frozen registries and
+              # constant tables; flagging every one is noise, not signal.
+    "RUF001", # ambiguous-unicode-character-string: this repo uses
+              # typographic dashes and quotes intentionally in prose;
+              # flagging them would only add churn.
+    "RUF002", # ambiguous-unicode-character-docstring: same as RUF001.
+    "RUF003", # ambiguous-unicode-character-comment: same as RUF001.
+    "RUF022", # unsorted __all__: the repo groups __all__ by concern
+              # (contracts / pool / session / tools) with comments;
+              # alphabetical sorting would destroy that organization
+              # for no behavioral gain.
+    "RUF015", # single-element slice: `rows[0]` vs `next(...)` is a
+              # style preference; the slice form is shorter and the
+              # codebase uses it consistently.
+    "RUF005", # collection-literal-concatenation: `[a] + list(b)` over
+              # unpacking is a style preference with no bug class.
+    "I001", # unsorted-imports: import order is load-bearing in this
+             # repo. Test modules mangle sys.path between import blocks
+             # (each block must run only after its path is set), and
+             # ruff's auto-fix moves imports across those sys.path
+             # inserts -- verified to break the suite (circular imports
+             # and missing symbols) when applied repo-wide. Import
+             # grouping/ordering is a human-review convention here,
+             # not a mechanically fixable one.
+]
+
+[lint.mccabe]
+# Threshold tuned to fire only on genuine outliers, not the codebase's
+# normal density. Raise if this proves too noisy; never lower without
+# splitting the offending functions first.
+# Interim value: the pre-gate baseline had 10 functions over 15, the
+# three worst at 59 (settings validation), 52 (board post routing),
+# and 31 (chat turn execution). 60 lets the gate pass on the baseline
+# while ratcheting: any NEW function over 60, or growth past 60 in an
+# existing offender, fails the run. Lower it toward 15 only alongside
+# real function splits of these three.
+max-complexity = 60
+
+[lint.per-file-ignores]
+# Test fixtures are intentionally broken: the code tools' tests need
+# syntactically invalid input to exercise parse-error paths.
+# (A directory in per-file-ignores matches files DIRECTLY inside it;
+# this one level of glob is enough for the single fixture file.)
+"tests/fixtures/*" = ["ALL"]
+
+[lint.isort]
+known-first-party = ["ralphman", "shared"]

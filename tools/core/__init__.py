@@ -84,19 +84,19 @@ from tools.core.registry_names import READONLY_CODE_TOOL_SPECS
 
 __all__ = [
     "BOARD_TOOLS",
-    "api_spec",
-    "api_specs",
     "CHAT_RENAME_TOOL_SPEC",
-    "CODE_TOOL_SPECS",
     "CODE_TOOLS",
+    "CODE_TOOL_SPECS",
     "CORE_TOOL_SPECS",
     "FEATURE_CARD_TOOLS",
     "FEATURE_TOOLS",
     "GOAL_CARD_TOOLS",
     "PROGRESS_UPDATE_TOOL_SPEC",
-    "READ_IMAGE_TOOL_SPEC",
     "READONLY_CODE_TOOL_SPECS",
+    "READ_IMAGE_TOOL_SPEC",
     "ToolOutcome",
+    "api_spec",
+    "api_specs",
     "make_execute_tool",
     "make_tool_metadata",
 ]

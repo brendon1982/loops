@@ -14,13 +14,14 @@ test fakes too).
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Optional
+from typing import Any, Optional
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "is_connection_dead_error",
     "default_health_probe",
+    "is_connection_dead_error",
     "process_alive",
 ]
 
@@ -104,7 +105,7 @@ _DEAD_MESSAGE_MARKERS = (  # noqa: RUF001
 )
 
 
-def is_connection_dead_error(exc: Optional[BaseException]) -> bool:
+def is_connection_dead_error(exc: BaseException | None) -> bool:
     """True when ``exc`` says the browser connection/process died."""
     if exc is None:
         return False

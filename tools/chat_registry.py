@@ -32,7 +32,8 @@ from tools.goal_tools import GOAL_CORE_TOOL_SPECS
 from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
-from tools.core import CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome, make_execute_tool, make_tool_metadata
+from tools.core import (CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome,
+                        make_execute_tool, make_tool_metadata)
 from shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
@@ -85,5 +86,10 @@ _ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
 execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True)
 tool_metadata = make_tool_metadata(_ALL_SPECS, board_tools=True)
 
-__all__ = ["TOOLS", "tools_for", "ToolOutcome", "execute_tool",
-           "tool_metadata"]
+__all__ = [
+    "TOOLS",
+    "ToolOutcome",
+    "execute_tool",
+    "tool_metadata",
+    "tools_for",
+]

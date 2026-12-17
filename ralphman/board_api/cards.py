@@ -284,7 +284,7 @@ def card_events(card_id: str, after_seq: int = 0, limit: int = 200) -> dict:
     """Paged event stream from the card's goal DB, oldest first."""
     validate_card_id(card_id)
     store = paths.get_board_store()
-    card = store.get_card(card_id)
+    store.get_card(card_id)  # existence validation
     events = _read_goal_events(card_id, after_seq=after_seq, limit=limit)
     last_seq = events[-1]["seq"] if events else after_seq
     return {"cardId": card_id, "afterSeq": after_seq,

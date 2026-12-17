@@ -133,7 +133,7 @@ class ApiRequestTests(unittest.TestCase):
         self.assertIn("HTTP 500", str(ctx.exception))
 
     def test_socket_timeout_is_retried(self):
-        responses = [socket.timeout("slow"), _ok_response({"ok": True})]
+        responses = [TimeoutError("slow"), _ok_response({"ok": True})]
         with mock.patch.object(
             api_client.urllib.request, "urlopen", side_effect=responses
         ):

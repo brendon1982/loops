@@ -15,6 +15,7 @@ Run with:  python -m unittest ralphman.loop.tests.test_context_pressure -v
 from __future__ import annotations
 
 import sys
+import unittest
 
 from shared.context_pressure import (
     DEFAULT_KEEP_RECENT,

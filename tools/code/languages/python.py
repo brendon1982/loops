@@ -74,8 +74,8 @@ class PythonPlugin(LanguagePlugin):
         block = node.child_by_field_name("body")
         if block is None or block.named_child_count == 0:
             raise ValueError(
-                f"The node has no body statements to wrap. Use code_outline "
-                f"to inspect the node, or edit it with code_edit_node."
+                "The node has no body statements to wrap. Use code_outline "
+                "to inspect the node, or edit it with code_edit_node."
             )
         if block.start_point[0] == node.start_point[0]:
             raise ValueError(
@@ -174,9 +174,9 @@ class PythonPlugin(LanguagePlugin):
         parent = node.parent
         if parent is not None and parent.type == "decorated_definition":
             raise ValueError(
-                f"The node is already decorated. code_wrap_node does not "
-                f"stack decorators in v1; use code_edit_node to replace the "
-                f"whole node with the decorator included."
+                "The node is already decorated. code_wrap_node does not "
+                "stack decorators in v1; use code_edit_node to replace the "
+                "whole node with the decorator included."
             )
         decorator = decorator.strip()
         if not decorator.startswith("@"):
@@ -187,7 +187,7 @@ class PythonPlugin(LanguagePlugin):
         indent = " " * node.start_point[1]
         lines = source.splitlines(keepends=True)
         insert_at = sum(len(line) for line in lines[:node.start_point[0]])
-        new_line = f"{indent}{decorator}\n".encode("utf-8")
+        new_line = f"{indent}{decorator}\n".encode()
         return source[:insert_at] + new_line + source[insert_at:]
 
     def validate_transform(self, source: bytes) -> list:

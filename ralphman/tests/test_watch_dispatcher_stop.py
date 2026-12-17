@@ -164,8 +164,8 @@ class WatchDispatcherStopTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         self.flush_seed_events()
         # No call_id on the subscription: the legacy shape.
         sub_id = self.subscribe(chat_id, "goal", card["id"], "done")
-        call_id = self.park_watch_call(chat_id, sub_id, "goal",
-                                       card["id"], "done")
+        self.park_watch_call(chat_id, sub_id, "goal",
+                             card["id"], "done")
         self.store.move_card(card["id"], "done", reason="scheduler")
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
                                       {"cardId": card["id"]})

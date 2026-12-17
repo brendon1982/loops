@@ -149,7 +149,7 @@ def _browser_tools():
 
 
 def _browser_outcome(name: str, arguments: dict,
-                     session_id: str | None) -> "object":
+                     session_id: str | None) -> object:
     """One browser tool call through the envelope, as a ToolOutcome.
 
     The host's ``session_id`` (already mapped by the host engine) is
@@ -161,7 +161,7 @@ def _browser_outcome(name: str, arguments: dict,
     """
     from tools.core.outcome import ToolOutcome
 
-    def _error(text: str) -> "ToolOutcome":
+    def _error(text: str) -> ToolOutcome:
         return ToolOutcome(
             result=text, exit_code=None, duration_s=0.0,
             timed_out=False, command=name,

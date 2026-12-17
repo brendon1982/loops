@@ -71,7 +71,7 @@ def _install_events_alias():
     _sys.modules["ralphman.events"] = canonical
     pkg = _sys.modules.get("ralphman")
     if pkg is not None:
-        setattr(pkg, "events", canonical)
+        pkg.events = canonical
     return canonical
 
 

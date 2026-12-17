@@ -14,14 +14,14 @@ from ralphman.browser.runtime import default_tools
 from ralphman.browser.types import ToolResult
 
 __all__ = [
-    "browser_navigate",
     "browser_click",
-    "browser_type",
-    "browser_press_key",
     "browser_evaluate",
-    "browser_screenshot",
+    "browser_navigate",
+    "browser_press_key",
     "browser_release",
+    "browser_screenshot",
     "browser_status",
+    "browser_type",
 ]
 
 
@@ -40,7 +40,7 @@ def browser_type(selector: str, text: str, clear_first: bool = False) -> ToolRes
     return default_tools().type_text(selector, text, clear_first=clear_first)
 
 
-def browser_press_key(key: str, element: Optional[str] = None) -> ToolResult:
+def browser_press_key(key: str, element: str | None = None) -> ToolResult:
     """Send a key press to the active page."""
     return default_tools().press_key(key, element=element)
 
@@ -52,7 +52,7 @@ def browser_evaluate(js: str) -> ToolResult:
 
 def browser_screenshot(
     full_page: bool = False,
-    selector: Optional[str] = None,
+    selector: str | None = None,
 ) -> ToolResult:
     """Capture the active page as a PNG artifact."""
     return default_tools().screenshot(full_page=full_page, selector=selector)

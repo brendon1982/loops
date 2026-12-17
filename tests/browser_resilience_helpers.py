@@ -110,7 +110,8 @@ def make_pool(clock=None, **kwargs) -> tuple:
     driver_factory = kwargs.pop("playwright_factory", None)
     default_driver = FakePlaywright()
     if driver_factory is None:
-        driver_factory = lambda: default_driver
+        def driver_factory():
+            return default_driver
     pool = BrowserPool(
         process_factory=factory,
         playwright_factory=driver_factory,

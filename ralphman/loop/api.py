@@ -46,14 +46,14 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
 
 
 __all__ = [
-    "api_request",
-    "clear_model_cache",
-    "resolve_model",
-    "ModelResolutionError",
-    "chat",
-    "tools_for",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_TEMPERATURE",
     "DEFAULT_TOOL_CHOICE",
     "TOOLS",
+    "ModelResolutionError",
+    "api_request",
+    "chat",
+    "clear_model_cache",
+    "resolve_model",
+    "tools_for",
 ]

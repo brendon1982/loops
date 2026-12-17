@@ -343,9 +343,11 @@ def fill_ask_agent_template(option_id: str, state: str, card_kind: str,
     try:
         options = ask_agent_templates.get_options(card_kind, state)
     except ValueError:
+        # The template lookup's error is an implementation detail; the
+        # user-facing message below supersedes it.
         raise ValueError(
             "Unknown option %r for %s state %r." % (option_id, card_kind,
-                                                    state))
+                                                    state)) from None
     for option in options:
         if option["id"] == option_id:
             message = ask_agent_templates.fill_template(

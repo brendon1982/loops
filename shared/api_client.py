@@ -80,7 +80,7 @@ def api_request(
             last_error = RuntimeError(f"HTTP {exc.code} from {path}: {detail}")
             if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
                 break
-        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as exc:
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             last_error = exc
             if attempt == 3:
                 break

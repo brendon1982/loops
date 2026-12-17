@@ -298,8 +298,7 @@ def board_query(store, db: str, sql: str, limit: int = None,
         return "error: %s: %s" % (type(exc).__name__, exc)
     try:
         cursor = conn.execute(cleaned)
-        columns = [d[0] for d in cursor.description] if \
-            cursor.description else []
+        _ = [d[0] for d in cursor.description] if cursor.description else []  # noqa: F841 - description read forces row materialization
         rows = cursor.fetchmany(limit + 1)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)

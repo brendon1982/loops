@@ -80,7 +80,7 @@ def run_suite(name, kind, cwd, argv, verbose):
         proc = subprocess.run(argv, cwd=cwd)
         ok = proc.returncode == 0
     except OSError as exc:
-        print("[{}] could not start: {}".format(name, exc))
+        print(f"[{name}] could not start: {exc}")
         return (name, False, time.monotonic() - start, False)
     return (name, ok, time.monotonic() - start, False)
 
@@ -119,6 +119,9 @@ def main():
     parser.add_argument("-j", "--jobs", type=int, default=None,
                         help="number of parallel workers (passed through "
                              "to the parallel runner; default: one per core)")
+    parser.add_argument("--no-ruff", action="store_true",
+                        help="skip the ruff static-analysis gate (parallel "
+                             "path only)")
     args = parser.parse_args()
 
     if not args.sequential and not args.js_only:
@@ -133,6 +136,8 @@ def main():
             forwarded += ["--list"]
         if args.jobs is not None:
             forwarded += ["-j", str(args.jobs)]
+        if args.no_ruff:
+            forwarded += ["--no-ruff"]
         if not args.python_only:
             forwarded += ["--js"]
         for f in args.filters:

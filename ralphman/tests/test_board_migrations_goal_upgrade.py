@@ -9,6 +9,7 @@ The shared harness lives in ``board_migrations_helpers.py``.
 Run with:  python -m unittest ralphman.tests.test_board_migrations_goal -v
 """
 
+import sqlite3
 import unittest
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
@@ -151,7 +152,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
                 "INSERT INTO progress (id, round, text, updated) "
                 "VALUES (1, 2, 'round two', 2.0)")
             conn.commit()
-            with self.assertRaises(Exception):
+            with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute(
                     "INSERT INTO progress (id, round, text, updated) "
                     "VALUES (1, 1, 'dup', 3.0)")

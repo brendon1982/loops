@@ -27,6 +27,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
+from board._common import FeatureNotFoundError  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 
@@ -197,7 +198,7 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
                          before + 2)
 
     def test_set_feature_attention_unknown_feature_raises(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(FeatureNotFoundError):
             self.store.set_feature_attention("nope", True)
 
 

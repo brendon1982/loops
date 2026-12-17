@@ -392,7 +392,7 @@ class MaintenanceTickTests(unittest.TestCase):
         clock = FakeClock(start=1000.0)
         pool, manager = self._install(clock)
         hook = BrowserHeartbeatTicker(clock=clock, interval=60.0)
-        lease = manager.acquire("chat-a")
+        manager.acquire("chat-a")
         proc = pool.acquire_process(timeout=0.0)
         pool.release_process(proc)
         hook.tick()  # first tick runs immediately

@@ -273,7 +273,7 @@ class WrapNodeJsTransformTests(unittest.TestCase):
         get_tree(self.target)
 
     def _assert_parses_cleanly(self):
-        spec = language_for_path(self.target)
+        language_for_path(self.target)
         tree = get_tree(self.target)
         self.assertEqual(
             tree.root_node.has_error, False,

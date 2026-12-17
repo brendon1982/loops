@@ -7,6 +7,7 @@ Run with:  python -m unittest ralphman.loop.tests.test_engine_steps -v
 from __future__ import annotations
 
 import sys
+import unittest
 
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
@@ -73,8 +74,8 @@ class TestTruncatedToolCall(EngineTestBase):
             {"content": "<tool_call>\n<function=write_file>\n</tool_call>",
              "tool_calls": []},
         ])
-        result = run_loop(GOAL, self.workspace, sink, self.settings(),
-                          chat=chat)
+        run_loop(GOAL, self.workspace, sink, self.settings(),
+                 chat=chat)
         self.assertIsNone(sink.find("truncated_tool_call", 1))
         self.assertIsNotNone(sink.find("no_action", 1))
 

@@ -56,7 +56,7 @@ def guidance_sections(workspace, prompt_files, per_file_cap=8000):
             continue
         full_path = os.path.join(str(workspace), rel_path)
         try:
-            with open(full_path, "r", encoding="utf-8",
+            with open(full_path, encoding="utf-8",
                       errors="replace") as handle:
                 text = handle.read(per_file_cap + 1)
         except (OSError, ValueError):

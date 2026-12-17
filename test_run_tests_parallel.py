@@ -210,6 +210,34 @@ class WriteFailureLogsTest(unittest.TestCase):
         with open(os.path.join(run_dir, "js.log")) as fh:
             self.assertIn("js boom", fh.read())
 
+    def test_ruff_failure_writes_summary_verdict(self):
+        # A lint-only failure (no module failures) must still persist a
+        # run folder whose summary carries the FAIL verdict and the ruff
+        # line, so an agent can read the finding without re-running.
+        log_dir = os.path.join(self._tmp, "runs")
+        run_dir = rtp.write_failure_logs([], [], None, True, "skipped",
+                                         1.0, 0, log_dir=log_dir,
+                                         ruff_ok=False,
+                                         ruff_summary="FAIL")
+        self.assertIsNotNone(run_dir)
+        with open(os.path.join(run_dir, "summary.txt")) as fh:
+            summary = fh.read()
+        self.assertIn("VERDICT: FAIL", summary)
+        self.assertIn("ruff:   FAIL", summary)
+
+    def test_ruff_skipped_reported_in_summary(self):
+        # When the gate is skipped (--no-ruff) but a module fails, the
+        # summary must say the gate was skipped, not that it passed.
+        log_dir = os.path.join(self._tmp, "runs")
+        run_dir = rtp.write_failure_logs(self._results(), ["tests/test_b"],
+                                         None, True, "skipped", 3.0, 3,
+                                         log_dir=log_dir,
+                                         ruff_ok=True,
+                                         ruff_summary="skipped (--no-ruff)")
+        self.assertIsNotNone(run_dir)
+        with open(os.path.join(run_dir, "summary.txt")) as fh:
+            self.assertIn("ruff:   skipped (--no-ruff)", fh.read())
+
 
 class MainExitCodeTest(unittest.TestCase):
     def setUp(self):

@@ -3,8 +3,9 @@
 Every registry's ``execute_tool`` (built by ``make_execute_tool``) must
 route the 8 browser tools through the tool-layer seam
 (``ralphman.browser.tools.default_tools``) with the host's session
-identity: chat -> ``chat_id``, loop -> the explicit ``session_id``. The tool layer itself is faked (a fake module
-injected at the ``tools.browser_tools._tools_module`` seam), so no
+identity: chat -> ``chat_id``, loop -> the explicit ``session_id``.
+The tool layer itself is faked (a fake module injected at the
+``tools.browser_tools._tools_module`` seam), so no
 Playwright, no browser, and no real network. Lease failures surface as
 tool errors (``ok=False`` envelopes), never crashes.
 """

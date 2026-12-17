@@ -80,9 +80,9 @@ def _validate_attachments(attachments, max_bytes: int) -> list:
             raise ValueError("Attachment %s must carry base64 data." % label)
         try:
             raw = base64.b64decode(data, validate=True)
-        except (binascii.Error, ValueError):
+        except (binascii.Error, ValueError) as exc:
             raise ValueError(
-                "Attachment %s has invalid base64 data." % label)
+                "Attachment %s has invalid base64 data." % label) from exc
         if len(raw) > max_bytes:
             raise ValueError(
                 "Attachment %s is too large: %d bytes exceeds the "

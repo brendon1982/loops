@@ -46,8 +46,9 @@ runs under ``_dispatch_lock``, which the busy-send path also holds
 around its enqueue: a concurrent enqueue can never interleave between
 the drain and the requeue and reorder the batch. Lock ordering is
 flat (``_dispatch_lock`` and ``_armed_lock`` are never held
-simultaneously by one thread), so the two cannot deadlock. The completion hook runs on the chat's worker
-thread before it exits, so the dispatch is handed to a short-lived
+simultaneously by one thread), so the two cannot deadlock. The
+completion hook runs on the chat's worker thread before it exits, so
+the dispatch is handed to a short-lived
 dispatch thread that waits for the worker to exit (bounded) —
 starting a turn from the dying worker's own thread would race its
 completion handling (the same rule the watch dispatcher's delivery

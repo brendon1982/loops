@@ -55,7 +55,7 @@ class ParseTests(unittest.TestCase):
         )
 
     def test_node_range_is_1_based_inclusive(self):
-        tree = parse_file(SAMPLE)
+        parse_file(SAMPLE)
         node = resolve_handle(SAMPLE, "function_definition", "helper")
         start, end = node_range(node)
         lines = SAMPLE.read_text(encoding="utf-8").splitlines()
@@ -202,7 +202,7 @@ class NonAsciiTests(unittest.TestCase):
         self.assertEqual((start_line, end_line), (1, 1))
         self.assertEqual(node_text(node), '"日本語"')
         # Sanity: byte length differs from character length.
-        self.assertNotEqual(len('"日本語"'), len('"日本語"'.encode("utf-8")))
+        self.assertNotEqual(len('"日本語"'), len('"日本語"'.encode()))
 
 
 if __name__ == "__main__":

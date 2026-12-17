@@ -156,7 +156,12 @@ def serve_sse(handler) -> None:
             bus.unsubscribe(chat_id, overlay)
 
 
-def _pull_event(queues, clock=RealClock()):
+#: Module-level singleton so the parameter default is not a per-call
+#: function invocation (bugbear B008); callers can still inject a clock.
+_DEFAULT_CLOCK = RealClock()
+
+
+def _pull_event(queues, clock=_DEFAULT_CLOCK):
     """Block until one of ``queues`` has an event.
 
     ``queues`` is a list of ``(queue, wrapped)`` pairs where ``wrapped``

@@ -130,10 +130,11 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         self.addCleanup(anthropic_client.clear_model_cache)
 
     def test_empty_model_resolves_first_from_data(self):
-        responder = lambda req: _ok_response(
-            {"data": [{"id": "claude-first", "display_name": "First"},
-                      {"id": "claude-second"}],
-             "has_more": False})
+        def responder(req):
+            return _ok_response(
+                {"data": [{"id": "claude-first", "display_name": "First"},
+                          {"id": "claude-second"}],
+                 "has_more": False})
         with self.capture(responder):
             anthropic_client.chat(
                 "http://fake/v1", "key", "",

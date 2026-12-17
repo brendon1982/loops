@@ -196,9 +196,12 @@ class ShellIntentTests(unittest.TestCase):
         self.assertEqual(shell_intent("tee -a log.txt"), "append:log.txt")
 
     def test_test_commands(self):
-        self.assertEqual(shell_intent("python -m unittest test_ralph"), "test:test_ralph")
-        self.assertEqual(shell_intent("pytest tools/test_tools.py"), "test:tools/test_tools.py")
-        self.assertEqual(shell_intent("node ralphman/tests/run-all.js"), "test:ralphman/tests/run-all.js")
+        self.assertEqual(shell_intent("python -m unittest test_ralph"),
+                         "test:test_ralph")
+        self.assertEqual(shell_intent("pytest tools/test_tools.py"),
+                         "test:tools/test_tools.py")
+        self.assertEqual(shell_intent("node ralphman/tests/run-all.js"),
+                         "test:ralphman/tests/run-all.js")
 
     def test_git_commands(self):
         self.assertEqual(shell_intent("git commit -m 'msg'"), "commit:repo")
@@ -283,8 +286,10 @@ class ShellIntentTests(unittest.TestCase):
 
     def test_css_append_runaway_collapses(self):
         """Run 204303: 178 'append one CSS rule' calls share one intent."""
+        target = "ralphman/static/css/components.css"
         sigs = {
-            shell_intent(f"cat >> ralphman/static/css/components.css <<'EOF'\n.rule{i} {{ color: red; }}\nEOF")
+            shell_intent(
+                f"cat >> {target} <<'EOF'\n.rule{i} {{ color: red; }}\nEOF")
             for i in range(5)
         }
         # Heredoc bodies differ but the primary target is the same file.

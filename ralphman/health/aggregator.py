@@ -26,7 +26,8 @@ never call into a subsystem or hold the lock across slow work.
 import logging
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Optional
+from collections.abc import Callable
 
 try:  # package-qualified import (parent dir on sys.path)
     from ralphman.health.bus import HealthBus
@@ -74,10 +75,10 @@ class HealthAggregator:
 
     def __init__(self, bus: HealthBus,
                  stale_after: float = DEFAULT_STALE_AFTER,
-                 stale_thresholds: Optional[Dict[str, float]] = None,
+                 stale_thresholds: dict[str, float] | None = None,
                  now=time.time) -> None:
         self._lock = threading.Lock()
-        self._latest: Dict[str, HealthReport] = {}
+        self._latest: dict[str, HealthReport] = {}
         self._bus = bus
         self._stale_after = float(stale_after)
         self._stale_thresholds = dict(stale_thresholds or {})
@@ -86,7 +87,7 @@ class HealthAggregator:
         # on every bus publish, with the raw report. Registration order
         # does not matter for correctness: the aggregator stores the
         # report before any observer runs.
-        self._observers: List[Subscriber] = []
+        self._observers: list[Subscriber] = []
         bus.subscribe(self._on_report)
 
     # -- observers -----------------------------------------------------------
@@ -143,7 +144,7 @@ class HealthAggregator:
 
     # -- snapshot -----------------------------------------------------------
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self) -> dict[str, Any]:
         """The full health snapshot: per-subsystem views + verdict.
 
         Shape (stable and self-describing so a frontend can render
@@ -181,7 +182,7 @@ class HealthAggregator:
             thresholds = dict(self._stale_thresholds)
             default_threshold = self._stale_after
         now = self._now()
-        subsystems: Dict[str, Any] = {}
+        subsystems: dict[str, Any] = {}
         for name, report in reports.items():
             threshold = thresholds.get(name, default_threshold)
             stale = (now - report.published_at) > threshold
@@ -201,7 +202,7 @@ class HealthAggregator:
         }
 
     @staticmethod
-    def _verdict(subsystems: Dict[str, Any]) -> str:
+    def _verdict(subsystems: dict[str, Any]) -> str:
         """Derive the aggregate verdict from per-subsystem views."""
         statuses = [view["effective_status"] for view in subsystems.values()]
         if STATUS_WEDGED in statuses:

@@ -74,7 +74,7 @@ def capabilities_for(provider: str | None) -> ProviderCapabilities:
 
 
 __all__ = [
-    "ProviderCapabilities",
     "CONSERVATIVE_CAPABILITIES",
+    "ProviderCapabilities",
     "capabilities_for",
 ]

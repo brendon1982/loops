@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+import unittest
 
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402

@@ -55,7 +55,7 @@ class DataDirLockTestBase(unittest.TestCase):
                             lockmod.STAMP_FILE_NAME)
 
     def _read_stamp(self, data_dir=None):
-        with open(self._stamp_path(data_dir), "r", encoding="utf-8") as fh:
+        with open(self._stamp_path(data_dir), encoding="utf-8") as fh:
             return json.load(fh)
 
 

@@ -110,7 +110,7 @@ class BoardHistoryTests(InsightToolTestCase):
 
     def test_board_wide_history_newest_first(self):
         first = self.store.create_card("First", feature_id=_fid(self.store))
-        second = self.store.create_card("Second", feature_id=_fid(self.store))
+        self.store.create_card("Second", feature_id=_fid(self.store))
         self.store.move_card(first["id"], "todo", reason="user")
         result = board_history(self.store)
         self.assertIn("newest first", result)

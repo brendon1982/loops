@@ -86,7 +86,7 @@ class EventLog:
     # -- producers ----------------------------------------------------------
 
     def publish(self, channel: str, event_type: str, payload: dict,
-                bus: "event_bus_module.EventBus" = None) -> int:
+                bus: event_bus_module.EventBus = None) -> int:
         """Write one durable log row and fan the event out on the bus.
 
         The row insert and the bus fan-out are one step: the row is
@@ -131,7 +131,7 @@ class EventLog:
         return seq
 
     def publish_transition(self, topic: str, payload: dict,
-                           bus: "event_bus_module.EventBus" = None) -> int:
+                           bus: event_bus_module.EventBus = None) -> int:
         """Publish a state-transition event on an internal topic.
 
         The payload's ``type`` field defaults to the topic name so bus

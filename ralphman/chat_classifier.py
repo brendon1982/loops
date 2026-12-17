@@ -90,7 +90,7 @@ def is_default_title(title: str) -> bool:
 
 
 def build_classify_messages(history: list[dict],
-                            settings: Optional[dict] = None) -> list[dict]:
+                            settings: dict | None = None) -> list[dict]:
     """Build the one-shot classifier message list from stored history.
 
     Reuses ``chat_engine.build_chat_messages`` (system prompt first) on a
@@ -131,7 +131,7 @@ def clean_title(raw: str) -> str:
 
 
 def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
-                  api_key: Optional[str] = None) -> bool:
+                  api_key: str | None = None) -> bool:
     """Run the one-shot classification and rename. Returns True on success.
 
     ``chat_fn`` defaults to ``shared.api_client.chat``; when it is None
@@ -201,7 +201,7 @@ def release_claim(store, chat_id: str) -> None:
 
 
 def maybe_classify_chat(store, chat_id: str,
-                        settings: Optional[dict] = None) -> bool:
+                        settings: dict | None = None) -> bool:
     """Enqueue the classification job after a turn completes. True if enqueued.
 
     Called from the turn worker (``chat_api.send_chat_message``) after

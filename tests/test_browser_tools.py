@@ -245,7 +245,7 @@ class NavigateTests(unittest.TestCase):
     def test_navigate_pool_exhaustion_is_retryable_envelope(self):
         tools, manager, pool, clock = make_tools(pool_size=1, exhaust=True)
         tools.navigate("https://example.com")  # takes the only slot
-        result = tools.navigate("https://example.com/other")
+        tools.navigate("https://example.com/other")
         # The chat already holds a live lease, so navigate reuses it.
         # To force exhaustion, a second chat's tools instance navigates.
         other = BrowserTools(manager, "chat-b", clock=clock)

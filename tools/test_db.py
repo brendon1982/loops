@@ -100,8 +100,12 @@ def journal_mode_of(path) -> str:
         conn.close()
 
 
-__all__ = ["inspect_connect", "connection", "journal_mode_of",
-           "DEFAULT_TIMEOUT"]
+__all__ = [
+    "DEFAULT_TIMEOUT",
+    "connection",
+    "inspect_connect",
+    "journal_mode_of",
+]
 
 
 class HelperTest(unittest.TestCase):

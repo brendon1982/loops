@@ -41,10 +41,10 @@ from .health import (
 )
 
 __all__ = [
-    "Coordinator",
-    "publish_coordinator_heartbeat",
-    "coordinator_health_data",
     "REFRESH_INTERVAL",
     "STOP_GRACE_TIMEOUT",
+    "Coordinator",
+    "coordinator_health_data",
     "events_log",
+    "publish_coordinator_heartbeat",
 ]

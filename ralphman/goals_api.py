@@ -95,7 +95,7 @@ def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
         return None
     total = None
     try:
-        with open(jsonl_path, "r", encoding="utf-8") as fh:
+        with open(jsonl_path, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -119,7 +119,7 @@ def read_run(run_id: str) -> dict:
     config_path = os.path.join(run_dir, "config.json")
     if os.path.isfile(config_path):
         try:
-            with open(config_path, "r", encoding="utf-8") as fh:
+            with open(config_path, encoding="utf-8") as fh:
                 config = json.load(fh)
         except (OSError, ValueError):
             config = {"error": "Could not parse config.json"}
@@ -147,7 +147,7 @@ def read_run_iteration(run_id: str, iteration: int) -> dict:
         raise FileNotFoundError(
             "Iteration %d not found in run %s." % (iteration, run_id))
     events = []
-    with open(jsonl_path, "r", encoding="utf-8") as fh:
+    with open(jsonl_path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line:
@@ -161,7 +161,7 @@ def read_run_iteration(run_id: str, iteration: int) -> dict:
     system_path = os.path.join(run_dir, "iter-%02d.system.txt" % iteration)
     if os.path.isfile(system_path):
         try:
-            with open(system_path, "r", encoding="utf-8") as fh:
+            with open(system_path, encoding="utf-8") as fh:
                 system_prompt = fh.read()
         except OSError:
             system_prompt = ""

@@ -75,7 +75,8 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("source=card", result)
 
     def test_matches_card_description(self):
-        card = self.store.create_card("Alpha", description="wibbly wobble", feature_id=_fid(self.store))
+        card = self.store.create_card("Alpha", description="wibbly wobble",
+                                      feature_id=_fid(self.store))
         result = board_search(self.store, "wibbly")
         self.assertIn("1 goal(s)", result)
         self.assertIn(card["id"], result)
@@ -101,14 +102,17 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("[fox]", result)
 
     def test_phrase_query(self):
-        self.store.create_card("Alpha", description="the quick brown fox", feature_id=_fid(self.store))
-        self.store.create_card("Beta", description="the quick brown dog", feature_id=_fid(self.store))
+        self.store.create_card("Alpha", description="the quick brown fox",
+                               feature_id=_fid(self.store))
+        self.store.create_card("Beta", description="the quick brown dog",
+                               feature_id=_fid(self.store))
         result = board_search(self.store, '"quick brown fox"')
         self.assertIn("1 goal(s)", result)
         self.assertIn("Alpha", result)
 
     def test_prefix_query(self):
-        self.store.create_card("Alpha", description="scheduler internals", feature_id=_fid(self.store))
+        self.store.create_card("Alpha", description="scheduler internals",
+                               feature_id=_fid(self.store))
         result = board_search(self.store, "sched*")
         self.assertIn("1 goal(s)", result)
 
@@ -118,7 +122,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.store.create_card(
             "Alpha", description="zebra zebra zebra", feature_id=_fid(self.store))
         result = board_search(self.store, "zebra")
-        lines = [l for l in result.splitlines() if l.startswith("  - id=")]
+        lines = [ln for ln in result.splitlines() if ln.startswith("  - id=")]
         self.assertEqual(len(lines), 2)
         # Both cards match; the denser match ranks first.
         self.assertIn("Alpha", lines[0])
@@ -152,7 +156,8 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("column=", result)  # comments belong to cards
 
     def test_comment_match_lists_source_alongside_card(self):
-        card = self.store.create_card("Alpha", description="alpha card", feature_id=_fid(self.store))
+        card = self.store.create_card("Alpha", description="alpha card",
+                                      feature_id=_fid(self.store))
         self.store.add_comment(card["id"], "user", "alpha note")
         result = board_search(self.store, "alpha")
         self.assertIn("1 goal(s)", result)

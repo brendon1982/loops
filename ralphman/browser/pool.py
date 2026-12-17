@@ -45,7 +45,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Optional
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -59,11 +60,11 @@ from ralphman.browser.connhealth import (
 )
 
 __all__ = [
+    "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
+    "DEFAULT_IDLE_TTL_SECONDS",
+    "DEFAULT_MAX_SIZE",
     "BrowserPool",
     "PoolExhausted",
-    "DEFAULT_MAX_SIZE",
-    "DEFAULT_IDLE_TTL_SECONDS",
-    "DEFAULT_ACQUIRE_TIMEOUT_SECONDS",
 ]
 
 #: Default pool cap: the memory guard. Small on purpose -- every entry
@@ -101,8 +102,8 @@ class Waiter:
 
     def __init__(
         self,
-        wake: Optional[Callable[[], None]] = None,
-        lock: Optional[threading.Lock] = None,
+        wake: Callable[[], None] | None = None,
+        lock: threading.Lock | None = None,
     ) -> None:
         self._wake = wake
         self._cond = threading.Condition(lock)
@@ -159,7 +160,7 @@ class PoolExhausted(Exception):
 class _Slot:
     """Bookkeeping for one pooled process."""
 
-    __slots__ = ("proc", "leased", "idle_since")
+    __slots__ = ("idle_since", "leased", "proc")
 
     def __init__(self, proc: Any, idle_since: float) -> None:
         self.proc = proc
@@ -181,11 +182,11 @@ class BrowserPool:
         max_size: int = DEFAULT_MAX_SIZE,
         *,
         idle_ttl_seconds: float = DEFAULT_IDLE_TTL_SECONDS,
-        process_factory: Optional[ProcessFactory] = None,
-        playwright_factory: Optional[Callable[[], Any]] = None,
-        health_probe: Optional[HealthProbe] = None,
-        clock: Optional[Clock] = None,
-        waiter: Optional[Waiter] = None,
+        process_factory: ProcessFactory | None = None,
+        playwright_factory: Callable[[], Any] | None = None,
+        health_probe: HealthProbe | None = None,
+        clock: Clock | None = None,
+        waiter: Waiter | None = None,
     ) -> None:
         if max_size < 1:
             raise ValueError("max_size must be at least 1")

@@ -48,7 +48,8 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from typing import Callable, Dict, Optional
+from typing import Optional
+from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +68,9 @@ from ralphman.browser.types import (
 )
 
 __all__ = [
-    "SessionManager",
     "LeaseExpiredError",
     "LeaseOwnershipError",
+    "SessionManager",
 ]
 
 
@@ -82,7 +83,7 @@ class LeaseExpiredError(Exception):
     and the envelope is not retryable as-is.
     """
 
-    def __init__(self, lease_id: Optional[str], result: ToolResult) -> None:
+    def __init__(self, lease_id: str | None, result: ToolResult) -> None:
         self.lease_id = lease_id
         self.result = result
         super().__init__(result.error)
@@ -96,7 +97,7 @@ class LeaseOwnershipError(Exception):
     silent visibility into someone else's browsing session.
     """
 
-    def __init__(self, lease_id: Optional[str], owner_chat_id: Optional[str]) -> None:
+    def __init__(self, lease_id: str | None, owner_chat_id: str | None) -> None:
         self.lease_id = lease_id
         self.owner_chat_id = owner_chat_id
         super().__init__(
@@ -129,12 +130,12 @@ class SessionManager:
 
     def __init__(
         self,
-        pool: Optional[BrowserPool] = None,
+        pool: BrowserPool | None = None,
         *,
         ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS,
-        clock: Optional[Clock] = None,
+        clock: Clock | None = None,
         acquire_timeout: float = DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
-        lease_id_factory: Optional[Callable[[], str]] = None,
+        lease_id_factory: Callable[[], str] | None = None,
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive")
@@ -147,14 +148,14 @@ class SessionManager:
         )
         self._lock = threading.Lock()
         #: chat_id -> live (or lapsed-but-unreaped) lease.
-        self._leases: Dict[str, BrowserLease] = {}
+        self._leases: dict[str, BrowserLease] = {}
         # Last reaper tick (clock time), surfaced on the health payload.
-        self._last_reap_at: Optional[float] = None
+        self._last_reap_at: float | None = None
         self._reap_total = 0
 
     # -- introspection ---------------------------------------------------
 
-    def ttl_remaining(self, chat_id: str) -> Optional[float]:
+    def ttl_remaining(self, chat_id: str) -> float | None:
         """Remaining lease life for ``chat_id``; ``None`` when there is none.
 
         A lapsed lease (not yet reaped) reports ``0.0``. This is the
@@ -185,7 +186,7 @@ class SessionManager:
 
     # -- acquire ------------------------------------------------------------
 
-    def acquire(self, chat_id: str, *, ttl_seconds: Optional[float] = None) -> BrowserLease:
+    def acquire(self, chat_id: str, *, ttl_seconds: float | None = None) -> BrowserLease:
         """Acquire (or reuse) a chat-owned lease with a fresh context.
 
         Takes a warm process from the pool -- bounded by
@@ -266,7 +267,7 @@ class SessionManager:
 
     # -- lookup with ownership enforcement -----------------------------------
 
-    def get(self, chat_id: str) -> Optional[BrowserLease]:
+    def get(self, chat_id: str) -> BrowserLease | None:
         """Return ``chat_id``'s lease, or ``None`` when it holds none.
 
         Ownership is structural here: the lookup is keyed by chat, so
@@ -383,7 +384,7 @@ class SessionManager:
         """Slide the expiry window to now + TTL."""
         lease.expires_at = self._clock.now() + lease.ttl_seconds
 
-    def _expired(self, lease: Optional[BrowserLease]) -> LeaseExpiredError:
+    def _expired(self, lease: BrowserLease | None) -> LeaseExpiredError:
         lease_id = lease.lease_id if lease is not None else None
         return LeaseExpiredError(lease_id, lease_expired_error(lease_id))
 

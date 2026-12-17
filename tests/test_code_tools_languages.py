@@ -171,7 +171,7 @@ class WrapTryExceptTestCase(unittest.TestCase):
         path = FIXTURES / "go_sample.go"
         get_tree(path)
         source = path.read_bytes()
-        node = _resolve_node(path, "function_declaration")
+        _resolve_node(path, "function_declaration")
         # doWork's body is a single return; wrap it, then wrap the
         # already-wrapped result again -- still fine. Instead test
         # the error path with a body-less node: a type declaration.

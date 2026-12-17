@@ -40,6 +40,7 @@ import chat_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
 import events_log  # noqa: E402
 import paths  # noqa: E402
+from chats.base import ChatNotFoundError  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
@@ -152,7 +153,7 @@ class ChatRenameTest(PathsTemplateMixin, unittest.TestCase):
     def test_rename_unknown_chat_raises_and_publishes_nothing(self):
         q = event_bus_module.bus.subscribe("nope")
         try:
-            with self.assertRaises(Exception):
+            with self.assertRaises(ChatNotFoundError):
                 chat_api.rename_chat("nope", "Whatever")
         finally:
             event_bus_module.bus.unsubscribe("nope", q)

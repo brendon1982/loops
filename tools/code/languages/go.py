@@ -102,8 +102,8 @@ class GoPlugin(LanguagePlugin):
         block = node.child_by_field_name("body")
         if block is None or block.named_child_count == 0:
             raise ValueError(
-                f"The node has no body statements to wrap. Use code_outline "
-                f"to inspect the node, or edit it with code_edit_node."
+                "The node has no body statements to wrap. Use code_outline "
+                "to inspect the node, or edit it with code_edit_node."
             )
         # The body's ``block`` field contains a single unnamed
         # ``statement_list``; the statements are its children.
@@ -111,8 +111,8 @@ class GoPlugin(LanguagePlugin):
         statements = [c for c in stmt_list.children if c.is_named]
         if not statements:
             raise ValueError(
-                f"The node has no body statements to wrap. Use code_outline "
-                f"to inspect the node, or edit it with code_edit_node."
+                "The node has no body statements to wrap. Use code_outline "
+                "to inspect the node, or edit it with code_edit_node."
             )
         # The replaced region spans the whole block, from the
         # opening ``{`` to the closing ``}`` (inclusive). The block

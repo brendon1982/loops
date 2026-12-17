@@ -248,7 +248,7 @@ def _read_stamp(stamp_path: str):
     metadata, so nothing here may raise into the startup path.
     """
     try:
-        with open(stamp_path, "r", encoding="utf-8") as file_obj:
+        with open(stamp_path, encoding="utf-8") as file_obj:
             data = json.load(file_obj)
         if isinstance(data, dict) and isinstance(data.get("pid"), int):
             return data

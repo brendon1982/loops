@@ -92,7 +92,7 @@ def api_key_from_env() -> str:
 
 def _request(base_url: str, path: str, api_key: str,
              payload: dict | None = None, timeout: float = 600,
-             clock: "Clock | None" = None) -> dict:
+             clock: Clock | None = None) -> dict:
     """Request ``{base_url}{path}`` with retries.
 
     ``payload`` is JSON-POSTed; ``None`` issues a GET. Retries 429/5xx
@@ -127,8 +127,7 @@ def _request(base_url: str, path: str, api_key: str,
             last_error = RuntimeError(f"HTTP {exc.code} from {path}: {detail}")
             if exc.code not in _RETRYABLE_CODES or attempt == _MAX_ATTEMPTS - 1:
                 break
-        except (urllib.error.URLError, TimeoutError, socket.timeout,
-                ConnectionError) as exc:
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             last_error = exc
             if attempt == _MAX_ATTEMPTS - 1:
                 break
@@ -364,7 +363,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          max_tokens: int = DEFAULT_MAX_TOKENS,
          temperature: float = 0,
          tool_choice: str = "auto",
-         clock: "Clock | None" = None) -> dict:
+         clock: Clock | None = None) -> dict:
     """One non-streaming Messages API turn, OpenAI-shaped in and out.
 
     ``messages`` uses the OpenAI chat shape (system/user/assistant/tool
@@ -402,7 +401,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
 
 
 def resolve_model(base_url: str, api_key: str, requested: str,
-                  clock: "Clock | None" = None) -> str:
+                  clock: Clock | None = None) -> str:
     """Resolve the model to use, querying the models-list API if needed.
 
     ``requested`` wins when non-empty. Otherwise the first model from
@@ -442,7 +441,7 @@ def clear_model_cache() -> None:
 
 
 def _resolve_cached_model(base_url: str, api_key: str,
-                          clock: "Clock | None" = None) -> str:
+                          clock: Clock | None = None) -> str:
     """Resolve the default model for ``base_url``, caching per endpoint.
 
     Thread-safe: the lock is held across the models-list round-trip so

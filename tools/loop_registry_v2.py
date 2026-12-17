@@ -72,5 +72,10 @@ _ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
 execute_tool = make_execute_tool(_ALL_SPECS)
 tool_metadata = make_tool_metadata(_ALL_SPECS)
 
-__all__ = ["TOOLS", "tools_for", "ToolOutcome", "execute_tool",
-           "tool_metadata"]
+__all__ = [
+    "TOOLS",
+    "ToolOutcome",
+    "execute_tool",
+    "tool_metadata",
+    "tools_for",
+]

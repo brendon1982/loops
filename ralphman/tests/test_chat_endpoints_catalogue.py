@@ -93,7 +93,7 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 200)
         self.assertIs(body["turnRunning"], False)
         # A turn running for the chat: the flag is true.
-        release = threading.Event()
+        release = threading.Event()  # noqa: F841 - kept for readability; gates the slow turn below
 
         def slow_turn(*, store, chat_id, user_text, should_cancel=None, **kwargs):
             store.add_message(chat_id, "user", user_text)

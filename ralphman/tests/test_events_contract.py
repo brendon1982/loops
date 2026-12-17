@@ -163,7 +163,8 @@ class ContractShapeTests(unittest.TestCase):
                                             event_type, CARD))
         rows = self._rows(events_log.BOARD_CHANNEL)
         self.assertEqual(len(rows), 3)
-        for row, event_type in zip(rows, contract.CARD_RECORD_EVENTS):
+        for row, event_type in zip(rows, contract.CARD_RECORD_EVENTS,
+                                 strict=False):
             self.assertEqual(contract.board_event_type(row), event_type)
             self.assertEqual(contract.decode_board_card_id(row), "c1")
 

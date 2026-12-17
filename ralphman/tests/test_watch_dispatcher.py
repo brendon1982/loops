@@ -316,7 +316,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # One parked call per subscription (the engine parks each).
         call_ids = [self.park_watch_call(chat_id, sub_id, "goal",
                                          card["id"], "done")
-                    for sub_id, card in zip(sub_ids, cards)]
+                    for sub_id, card in zip(sub_ids, cards, strict=False)]
 
         # All three goals finish together; one event per goal lands.
         for card in cards:

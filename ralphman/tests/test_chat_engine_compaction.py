@@ -274,7 +274,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         # Stored messages are never deleted or modified by compaction.
         after = self.store.list_messages(self.chat["id"])
         self.assertEqual(len(after), len(before) + 4)  # user + 2x assistant + 2x tool
-        for old, new in zip(before, after[:len(before)]):
+        for old, new in zip(before, after[:len(before)], strict=False):
             self.assertEqual(old["content"], new["content"])
             self.assertEqual(old["role"], new["role"])
 
@@ -421,7 +421,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         # the turn is still there, byte-identical, plus the new ones.
         after = self.store.list_messages(self.chat["id"])
         self.assertEqual(len(after), len(before) + 6)
-        for old, new in zip(before, after[:len(before)]):
+        for old, new in zip(before, after[:len(before)], strict=False):
             self.assertEqual(old["content"], new["content"])
             self.assertEqual(old["role"], new["role"])
             self.assertEqual(old.get("tool_call_id"),

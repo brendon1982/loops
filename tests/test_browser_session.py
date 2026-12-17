@@ -240,7 +240,9 @@ class ExpiryTests(unittest.TestCase):
         with self.assertRaises(LeaseExpiredError) as ctx:
             manager.get("chat-a")
         self.assertEqual(ctx.exception.lease_id, lease.lease_id)
-        self.assertEqual(ctx.exception.result.error, "%s (lease %s)" % (LEASE_EXPIRED_ERROR, lease.lease_id))
+        self.assertEqual(
+            ctx.exception.result.error,
+            "%s (lease %s)" % (LEASE_EXPIRED_ERROR, lease.lease_id))
         self.assertFalse(ctx.exception.result.retryable)
 
     def test_touch_on_expired_lease_raises_prescribed_error(self):
@@ -297,12 +299,12 @@ class OwnershipTests(unittest.TestCase):
 
     def test_get_never_sees_another_chats_lease(self):
         manager, pool, _clock = make_manager()
-        lease_a = manager.acquire("chat-a")
+        manager.acquire("chat-a")
         self.assertIsNone(manager.get("chat-b"))
 
     def test_require_on_other_chats_lease_raises_ownership_error(self):
         manager, pool, _clock = make_manager()
-        lease_a = manager.acquire("chat-a")
+        lease_a = manager.acquire("chat-a")  # used by the require() call below
         with self.assertRaises(LeaseOwnershipError) as ctx:
             manager.require(lease_a.lease_id, "chat-b")
         self.assertEqual(ctx.exception.owner_chat_id, "chat-a")
@@ -318,7 +320,7 @@ class OwnershipTests(unittest.TestCase):
 
     def test_touch_on_other_chat_does_not_refresh_it(self):
         manager, pool, clock = make_manager(ttl_seconds=100.0)
-        lease_a = manager.acquire("chat-a")
+        manager.acquire("chat-a")
         clock.advance(20.0)
         # chat-b touching its OWN lease must not extend chat-a's window.
         manager.acquire("chat-b")

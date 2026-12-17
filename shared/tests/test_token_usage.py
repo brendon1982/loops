@@ -93,7 +93,7 @@ class AccumulateTests(unittest.TestCase):
         total = None
         prompts = [2572, 4100, 6800, 11200, 17500, 22000, 26134]
         completions = [180, 90, 220, 150, 300, 120, 260]
-        for prompt, completion in zip(prompts, completions):
+        for prompt, completion in zip(prompts, completions, strict=False):
             total = accumulate(total, {"prompt_tokens": prompt,
                                        "completion_tokens": completion})
         self.assertEqual(total["prompt_max"], 26134)  # the last/largest

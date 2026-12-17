@@ -42,10 +42,10 @@ class SettingsStore:
         if not os.path.isfile(self.path):
             return default_settings()
         try:
-            with open(self.path, "r", encoding="utf-8") as fh:
+            with open(self.path, encoding="utf-8") as fh:
                 data = json.load(fh)
         except (OSError, ValueError) as exc:
-            raise ValueError("Could not read settings file: %s" % exc)
+            raise ValueError("Could not read settings file: %s" % exc) from exc
         return validate_settings(data)
 
     def save(self, data) -> dict:

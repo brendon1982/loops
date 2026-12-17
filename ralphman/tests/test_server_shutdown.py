@@ -31,6 +31,7 @@ import os
 import shutil
 import sys
 import signal
+import sqlite3
 import tempfile
 import threading
 import time
@@ -184,7 +185,7 @@ class ChatStoreShutdownTemplateTest(PathsTemplateMixin, unittest.TestCase):
         conn = store._chat_connections[chat_id]
         processes.shutdown_all()
         self.assertEqual(store._chat_connections, {})
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.ProgrammingError):
             conn.execute("SELECT 1")
 
     def test_shutdown_all_twice_is_safe(self):
@@ -239,7 +240,7 @@ class ChatStoreShutdownTest(unittest.TestCase):
                          data_dir=os.path.join(self.tmpdir, "data"))
         self.assertIsNot(paths.chat_store, first_store)
         self.assertEqual(first_store._chat_connections, {})
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.ProgrammingError):
             first_conn.execute("SELECT 1")
 
 

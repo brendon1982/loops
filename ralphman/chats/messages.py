@@ -155,7 +155,9 @@ class MessageOperations:
                 try:
                     with conn:  # commits on exit: the per-message durability
                         cursor = conn.execute(
-                            "INSERT INTO messages (role, content, tool_calls, tool_call_id, usage, attachments, created) "
+                            "INSERT INTO messages "
+                            "(role, content, tool_calls, tool_call_id, "
+                            "usage, attachments, created) "
                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
                             (role, content or "",
                              json.dumps(tool_calls) if tool_calls else None,
@@ -165,7 +167,8 @@ class MessageOperations:
                              now),
                         )
                         row = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, attachments, created "
+                            "SELECT seq, role, content, tool_calls, "
+                            "tool_call_id, usage, attachments, created "
                             "FROM messages WHERE seq = ?",
                             (cursor.lastrowid,),
                         ).fetchone()
@@ -284,7 +287,8 @@ class MessageOperations:
                 try:
                     with conn:
                         rows = conn.execute(
-                            "SELECT seq, role, content, tool_calls, tool_call_id, usage, attachments, created "
+                            "SELECT seq, role, content, tool_calls, "
+                            "tool_call_id, usage, attachments, created "
                             "FROM messages ORDER BY seq ASC"
                         ).fetchall()
                 finally:
