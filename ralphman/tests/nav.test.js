@@ -129,24 +129,6 @@ describe("Side navigation", () => {
     expect(ctx.location.hash).toBe("chat");
   });
 
-  it("the prototype button opens the prototype in a new tab without switching views", () => {
-    setup();
-    const prototypeButton = dom.querySelectorAll("nav.side-nav button")
-      .find((b) => b.dataset.open === "prototype");
-    expect(prototypeButton).toBeTruthy();
-    ctx.window.opened = [];
-    nav.show("logs");
-    shown.length = 0;
-    prototypeButton.click();
-    expect(ctx.window.opened).toHaveLength(1);
-    expect(ctx.window.opened[0].url).toBe("/prototype/index.html");
-    expect(ctx.window.opened[0].target).toBe("_blank");
-    // View switching and active-state machinery must not be touched.
-    expect(nav.active()).toBe("logs");
-    expect(shown).toHaveLength(0);
-    expect(prototypeButton.hasClass("active")).toBeFalsy();
-    expect(ctx.location.hash).toBe("logs");
-  });
 });
 
 run();

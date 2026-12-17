@@ -49,13 +49,7 @@ function createNavModule(deps) {
     return current === view;
   }
 
-  // The prototype link is not a view: it opens in a new browser tab and
-  // must not touch the active-view machinery (data-open, not data-view).
-  const PROTOTYPE_URL = "/prototype/index.html";
-
-  // Leading icons for the app-level views (icons.js constants). The
-  // Prototype button is deliberately absent: a later goal deletes the
-  // prototype and its button together.
+  // Leading icons for the app-level views (icons.js constants).
   const NAV_ICONS = {
     chat: "chat-bubble-left-ellipsis",
     board: "rectangle-stack",
@@ -80,14 +74,7 @@ function createNavModule(deps) {
   function wire() {
     paintNavIcons();
     for (const button of el.navButtons) {
-      if (button.dataset.open) {
-        button.addEventListener("click", () =>
-          window.open(button.dataset.open === "prototype"
-            ? PROTOTYPE_URL
-            : button.dataset.open, "_blank"));
-      } else {
-        button.addEventListener("click", () => show(button.dataset.view));
-      }
+      button.addEventListener("click", () => show(button.dataset.view));
     }
   }
 

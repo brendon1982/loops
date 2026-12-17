@@ -203,11 +203,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return goals_api.handle_runs_get(self, path, parsed)
         if path == "/" or path == "/index.html":
             return self._serve_index()
-        if path == "/prototype" or path == "/prototype/index.html":
-            # The prototype shell is assembled like the main app, but from
-            # its own skeleton and partials directory.
-            return self._serve_assembled("prototype/index.html",
-                                         "prototype/partials")
         return self._serve_static(path.lstrip("/"), None)
 
     def _serve_index(self):
