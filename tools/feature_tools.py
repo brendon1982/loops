@@ -312,8 +312,14 @@ def _positive_int(value, name: str, maximum: int):
 # -- the tools ------------------------------------------------------------------
 
 def feature_create(store, title: str, description: str = None,
-                   status: str = None) -> str:
-    """Create a feature (default status 'draft')."""
+                   status: str = None, chat_id: str = None) -> str:
+    """Create a feature (default status 'draft').
+
+    ``chat_id`` is the id of the chat the feature was created from (the
+    dispatch layer supplies it; it is never a model-visible parameter).
+    It is forwarded to the store, which stamps it onto the durable
+    ``feature_created`` event; ``None`` publishes without ``chatId``.
+    """
     title = str(title or "").strip()
     if not title:
         return "error: title must not be empty"
@@ -323,6 +329,7 @@ def feature_create(store, title: str, description: str = None,
                 f"(allowed: {', '.join(FEATURE_STATUSES)})")
     try:
         feature = store.create_feature(title, description=description or "",
+                                       chat_id=chat_id,
                                        **({"status": status} if status else {}))
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)

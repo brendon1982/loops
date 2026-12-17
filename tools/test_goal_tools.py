@@ -8,7 +8,9 @@ live in ``tools/goal_tools_helpers.py``.
 """
 
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from tools.goal_tools import (  # noqa: E402
     goal_update,
     read_goal_text,
 )
+from tools.goal_tools_helpers import FakeStore  # noqa: E402
 from tools.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 
 
@@ -202,6 +205,47 @@ class GoalCreateTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("feature_id is required", result)
         self.assertEqual(self.store.list_cards(), [])
+
+
+class GoalCreateChatIdTests(unittest.TestCase):
+    """``goal_create`` forwards its optional ``chat_id`` to the store.
+
+    The fake store records the ``create_card`` keyword arguments; the
+    real store's publish path is covered by the board-package tests.
+    """
+
+    def _fake_goal_db(self):
+        """A temp goal_db path (real goal schema) so the text-write works."""
+        from ralphman.migrations import goal_migrations
+        path = os.path.join(tempfile.mkdtemp(prefix="goal-db-"), "goal.db")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), ignore_errors=True)
+        conn = goal_migrations.migrations.connect(
+            path, journal_mode="OFF")
+        try:
+            goal_migrations.GOAL_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
+        return path
+
+    def test_chat_id_forwarded_to_create_card(self):
+        store = FakeStore(card={"id": "card-1", "goal_db": self._fake_goal_db()})
+        result = goal_create(store, title="G", feature_id="f-1",
+                             chat_id="chat-42")
+        self.assertIn("created goal:", result)
+        self.assertEqual(store.card_kwargs["chat_id"], "chat-42")
+
+    def test_without_chat_id_none_is_forwarded(self):
+        store = FakeStore(card={"id": "card-1", "goal_db": self._fake_goal_db()})
+        goal_create(store, title="G", feature_id="f-1")
+        self.assertIsNone(store.card_kwargs["chat_id"])
+
+    def test_existing_callers_keep_working(self):
+        # Positional and keyword direct calls are unchanged: the new
+        # parameter is last and optional.
+        store = FakeStore(card={"id": "card-1", "goal_db": self._fake_goal_db()})
+        goal_create(store, "G", "desc", feature_id="f-1")
+        self.assertEqual(store.card_kwargs["title"], "G")
+        self.assertIsNone(store.card_kwargs["chat_id"])
 
 
 class GoalUpdateTests(GoalToolTestCase):

@@ -86,12 +86,15 @@ _BOARD_CORE_DISPATCH = {
     "goal_read": lambda store, a: goal_read(
         store, goal_id=a.get("goal_id"), title=a.get("title"),
         history_limit=a.get("history_limit")),
-    "goal_create": lambda store, a: goal_create(
+    # ``goal_create`` takes an optional ``chat_id`` (the dispatch layer
+    # forwards the calling chat's id; every other entry ignores it).
+    "goal_create": lambda store, a, chat_id=None: goal_create(
         store, title=a.get("title", ""), description=a.get("description"),
         goal_title=a.get("goal_title"), body=a.get("body"),
         column=a.get("column"),
         workspace=a.get("workspace"), instance=a.get("instance"),
-        position=a.get("position"), feature_id=a.get("feature_id")),
+        position=a.get("position"), feature_id=a.get("feature_id"),
+        chat_id=chat_id),
     "goal_update": lambda store, a: goal_update(
         store, goal_id=a.get("goal_id", ""), title=a.get("title"),
         description=a.get("description"), goal_title=a.get("goal_title"),
@@ -133,9 +136,13 @@ _BOARD_CORE_DISPATCH = {
 #: Dispatch table for the feature tools: name -> a callable
 #: ``(store, arguments) -> result string``.
 _FEATURE_DISPATCH = {
-    "feature_create": lambda store, a: feature_create(
+    # ``feature_create`` takes an optional ``chat_id`` (the dispatch
+    # layer forwards the calling chat's id; the other entries ignore
+    # it).
+    "feature_create": lambda store, a, chat_id=None: feature_create(
         store, title=a.get("title", ""),
-        description=a.get("description"), status=a.get("status")),
+        description=a.get("description"), status=a.get("status"),
+        chat_id=chat_id),
     "feature_list": lambda store, a: feature_list(
         store, status=a.get("status"), limit=a.get("limit")),
     "feature_read": lambda store, a: feature_read(

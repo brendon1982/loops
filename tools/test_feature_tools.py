@@ -27,6 +27,7 @@ from tools.feature_tools import (  # noqa: E402
     feature_read,
     feature_update,
 )
+from tools.goal_tools_helpers import FakeStore  # noqa: E402
 from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 FEATURE_TOOL_NAMES = ("feature_create", "feature_list", "feature_read",
@@ -269,6 +270,33 @@ class RegistryDispatchTests(FeatureToolTestCase):
         for name in FEATURE_TOOL_NAMES:
             outcome = self.dispatch(name, {}, execute=loop_execute_tool)
             self.assertIn("error: unknown tool", outcome.result)
+
+
+class FeatureCreateChatIdTests(unittest.TestCase):
+    """``feature_create`` forwards its optional ``chat_id`` to the store.
+
+    The fake store records the ``create_feature`` keyword arguments;
+    the real store's publish path is covered by the board-package
+    tests.
+    """
+
+    def test_chat_id_forwarded_to_create_feature(self):
+        store = FakeStore()
+        result = feature_create(store, "F", chat_id="chat-42")
+        self.assertTrue(result.startswith("created feature:"))
+        self.assertEqual(store.feature_kwargs["chat_id"], "chat-42")
+
+    def test_without_chat_id_none_is_forwarded(self):
+        store = FakeStore()
+        feature_create(store, "F")
+        self.assertIsNone(store.feature_kwargs["chat_id"])
+
+    def test_existing_callers_keep_working(self):
+        store = FakeStore()
+        feature_create(store, "F", "desc", status="draft")
+        self.assertEqual(store.feature_kwargs["title"], "F")
+        self.assertEqual(store.feature_kwargs["status"], "draft")
+        self.assertIsNone(store.feature_kwargs["chat_id"])
 
 
 if __name__ == "__main__":

@@ -4,12 +4,21 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+
 from tools.chat_registry import TOOLS, execute_tool, tool_metadata
 from tools.tools_helpers import detect_test_shell
+from tools.db_template import (
+    BoardToolTemplateMixin,
+    ShellDetectionMixin,
+)
+import ralphman.events_log as events_log_pkg
+import events_log as events_log_top
 
 
 class RegistryTests(unittest.TestCase):
@@ -327,6 +336,143 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta["label"], 'goal_create "Fix SSE dedupe"')
         meta = tool_metadata("goal_move", {"goal_id": "abc", "column": "todo"})
         self.assertEqual(meta["label"], "goal_move abc -> todo")
+
+
+class _RecordingStore:
+    """Fake board store recording the ``chat_id`` the dispatch forwards."""
+
+    def __init__(self):
+        self.card_kwargs = None
+        self.feature_kwargs = None
+
+    def create_card(self, title, **kwargs):
+        self.card_kwargs = {"title": title, **kwargs}
+        return {"id": "card-1", "goal_db": None, "title": title,
+                "description": "", "column": "backlog", "position": 0,
+                "created": "2026-01-01T00:00:00", "updated": None,
+                "workspace": None, "instance": None, "feature_id": None}
+
+    def create_feature(self, title, **kwargs):
+        self.feature_kwargs = {"title": title, **kwargs}
+        return {"id": "feature-1", "title": title, "description": "",
+                "status": "draft", "created": "2026-01-01T00:00:00",
+                "updated": None}
+
+
+class CreateChatIdDispatchTests(unittest.TestCase):
+    """The dispatcher forwards ``chat_id`` to the two create tools."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        self.shell, self.kind = detect_test_shell()
+        self.store = _RecordingStore()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def dispatch(self, name, arguments, chat_id=None):
+        with unittest.mock.patch(
+                "tools.core.dispatch.get_board_store",
+                return_value=self.store):
+            return execute_tool(
+                name,
+                arguments,
+                workspace=self.workspace,
+                shell=self.shell,
+                shell_kind=self.kind,
+                timeout=30,
+                max_output=8000,
+                board_path=str(self.workspace / "board.db"),
+                chat_id=chat_id,
+            )
+
+    def test_goal_create_chat_id_reaches_store(self):
+        self.dispatch("goal_create",
+                      {"title": "G", "feature_id": "f-1"},
+                      chat_id="chat-42")
+        self.assertEqual(self.store.card_kwargs["chat_id"], "chat-42")
+
+    def test_feature_create_chat_id_reaches_store(self):
+        self.dispatch("feature_create", {"title": "F"},
+                      chat_id="chat-42")
+        self.assertEqual(self.store.feature_kwargs["chat_id"], "chat-42")
+
+    def test_without_chat_id_none_reaches_store(self):
+        self.dispatch("goal_create",
+                      {"title": "G", "feature_id": "f-1"})
+        self.assertIsNone(self.store.card_kwargs["chat_id"])
+        self.dispatch("feature_create", {"title": "F"})
+        self.assertIsNone(self.store.feature_kwargs["chat_id"])
+
+
+class CreateChatIdDurableEventTests(BoardToolTemplateMixin,
+                                    ShellDetectionMixin, unittest.TestCase):
+    """End-to-end: dispatch with ``chat_id`` stamps durable rows.
+
+    A ``goal_create`` / ``feature_create`` call routed through the
+    dispatcher with a ``chat_id`` results in a durable
+    ``card_created`` / ``feature_created`` row carrying ``chatId``.
+    The default event log is pointed at the sandboxed board db on
+    every ``events_log`` module alias (they hold separate defaults).
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.log = events_log_top.EventLog(self.board_path,
+                                           journal_mode="OFF")
+        for module in (events_log_top, events_log_pkg):
+            module.set_default_log(self.log)
+
+    def tearDown(self):
+        for module in (events_log_top, events_log_pkg):
+            module.set_default_log(None)
+        super().tearDown()
+
+    def dispatch(self, name, arguments, chat_id=None):
+        return execute_tool(
+            name,
+            arguments,
+            workspace=self.workspace,
+            shell=self.shell,
+            shell_kind=self.kind,
+            timeout=30,
+            max_output=8000,
+            board_path=self.board_path,
+            chat_id=chat_id,
+        )
+
+    def test_goal_create_dispatch_chat_id_durable_row(self):
+        self.dispatch("feature_create", {"title": "Parent"})
+        feature_id = self.store.list_features()[0]["id"]
+        outcome = self.dispatch(
+            "goal_create", {"title": "G", "feature_id": feature_id},
+            chat_id="chat-42")
+        self.assertIn("created goal:", outcome.result)
+        rows = self.log.read_events("dispatch-chat-id", channel="board")
+        created = [row for row in rows if row["type"] == "card_created"]
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["payload"]["chatId"], "chat-42")
+
+    def test_feature_create_dispatch_chat_id_durable_row(self):
+        outcome = self.dispatch("feature_create", {"title": "F"},
+                                chat_id="chat-7")
+        self.assertIn("created feature:", outcome.result)
+        rows = self.log.read_events("dispatch-chat-id", channel="board")
+        created = [row for row in rows if row["type"] == "feature_created"]
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0]["payload"]["chatId"], "chat-7")
+
+    def test_goal_create_without_chat_id_publishes_no_chat_id(self):
+        self.dispatch("feature_create", {"title": "Parent"})
+        feature_id = self.store.list_features()[0]["id"]
+        outcome = self.dispatch(
+            "goal_create", {"title": "G", "feature_id": feature_id})
+        self.assertIn("created goal:", outcome.result)
+        rows = self.log.read_events("dispatch-chat-id", channel="board")
+        created = [row for row in rows if row["type"] == "card_created"]
+        self.assertEqual(len(created), 1)
+        self.assertNotIn("chatId", created[0]["payload"])
 
 
 if __name__ == "__main__":

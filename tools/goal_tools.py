@@ -189,11 +189,17 @@ def goal_create(store, title: str, description: str = None,
                 goal_title: str = None, body: str = None,
                 column: str = None,
                 workspace: str = None, instance: str = None,
-                position=None, feature_id: str = None) -> str:
+                position=None, feature_id: str = None,
+                chat_id: str = None) -> str:
     """Create a goal, then write its goal text.
 
     ``feature_id`` is required: the goal is a child of that feature
     (the feature must exist; the store raises for an unknown id).
+
+    ``chat_id`` is the id of the chat the goal was created from (the
+    dispatch layer supplies it; it is never a model-visible parameter).
+    It is forwarded to the store, which stamps it onto the durable
+    ``card_created`` event; ``None`` publishes without ``chatId``.
     """
     title = str(title or "").strip()
     if not title:
@@ -221,6 +227,7 @@ def goal_create(store, title: str, description: str = None,
             workspace=workspace,
             instance=instance,
             feature_id=feature_id,
+            chat_id=chat_id,
         )
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)

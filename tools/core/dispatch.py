@@ -259,9 +259,11 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         # resolved board path is what each branch forwards to its tool
         # function. A missing/broken store degrades to an error string.
         # ``goal_watch`` / ``feature_watch`` register a watch
-        # subscription and return immediately (goals 28/31), so their
-        # branches forward the caller's ``chat_id`` (the chat the
-        # notification will be delivered to).
+        # subscription and return immediately, so their branches
+        # forward the caller's ``chat_id`` (the chat the notification
+        # will be delivered to). ``goal_create`` / ``feature_create``
+        # accept the same ``chat_id`` keyword so the store can stamp it
+        # onto the durable creation event.
         if name in ("goal_watch", "feature_watch"):
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
@@ -315,7 +317,11 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                               "board_path": resolved_board_path},
                 )
             try:
-                if name in _FEATURE_DISPATCH:
+                if name in ("goal_create", "feature_create"):
+                    table = (_FEATURE_DISPATCH if name in _FEATURE_DISPATCH
+                             else _BOARD_CORE_DISPATCH)
+                    result = table[name](store, arguments, chat_id=chat_id)
+                elif name in _FEATURE_DISPATCH:
                     result = _FEATURE_DISPATCH[name](store, arguments)
                 else:
                     dispatch = _board_dispatch_with_limits(

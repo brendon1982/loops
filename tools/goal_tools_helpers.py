@@ -51,3 +51,26 @@ class FakeScheduler:
     def stop_current(self):
         self.stop_calls += 1
         return self._stop_result
+
+
+class FakeStore:
+    """Recording double for the board store boundary.
+
+    ``create_card`` / ``create_feature`` record their keyword
+    arguments (the tests assert the ``chat_id`` the tool forwarded)
+    and return a minimal record dict.
+    """
+
+    def __init__(self, card=None, feature=None):
+        self.card_kwargs = None
+        self.feature_kwargs = None
+        self._card = card or {"id": "card-1", "goal_db": None}
+        self._feature = feature or {"id": "feature-1"}
+
+    def create_card(self, title, **kwargs):
+        self.card_kwargs = {"title": title, **kwargs}
+        return self._card
+
+    def create_feature(self, title, **kwargs):
+        self.feature_kwargs = {"title": title, **kwargs}
+        return self._feature
