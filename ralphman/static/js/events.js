@@ -56,6 +56,13 @@ const HEALTH_CHANNEL_EVENTS = ["health_updated"];
 // refetches the affected list from its paged endpoint on receipt.
 const EVENTS_CHANNEL_EVENTS = ["queue_event", "dead_letter_event"];
 
+// Event types the server publishes on the "runs" channel: the
+// runs_updated signal the log exporter fans out after a flush appends
+// new rows to the .ralph tree (log_exporter.py). The payload names the
+// run and the high-water seq; the logs view refetches the list on
+// receipt.
+const RUNS_CHANNEL_EVENTS = ["runs_updated"];
+
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
@@ -179,9 +186,11 @@ function createEventStream(deps) {
         ? HEALTH_CHANNEL_EVENTS
         : channel === "events"
           ? EVENTS_CHANNEL_EVENTS
-          : (channel === "board"
-             ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
-             : BOARD_EVENTS);
+          : channel === "runs"
+            ? RUNS_CHANNEL_EVENTS
+            : (channel === "board"
+               ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
+               : BOARD_EVENTS);
     for (const eventType of eventTypes) {
       entry.source.addEventListener(eventType, (event) => {
         let payload = {};

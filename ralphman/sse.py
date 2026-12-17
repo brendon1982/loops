@@ -16,6 +16,7 @@ from urllib.parse import unquote, urlparse
 import board_api
 import chat_api
 import events as event_bus_module
+import log_exporter
 import paths
 from events_log import constants as events_log_constants
 from health import bridge as health_bridge
@@ -42,7 +43,9 @@ def serve_sse(handler) -> None:
     (``health_updated`` signals from the health bus bridge), or ``events``
     (lightweight ``queue_event`` / ``dead_letter_event`` notify signals
     from the durable event log — the client refetches the paged
-    events endpoints on receipt).
+    events endpoints on receipt), or ``runs`` (``runs_updated`` notifies
+    from the log exporter after a flush appends new events to the
+    ``.ralph`` tree — the client refetches the runs list on receipt).
     ``card-<id>`` and ``feature-<id>`` connections also carry the board
     base layer merged into the same stream: each board event is wrapped
     as ``{"channel": "board", "type": ..., "data": ...}`` so the client
@@ -195,6 +198,8 @@ def validate_sse_channel(handler, channel: str) -> bool:
     if channel == health_bridge.HEALTH_CHANNEL:
         return True
     if channel == events_log_constants.EVENTS_CHANNEL:
+        return True
+    if channel == log_exporter.RUNS_CHANNEL:
         return True
     if channel.startswith(board_api.CARD_CHANNEL_PREFIX):
         card_id = channel[len(board_api.CARD_CHANNEL_PREFIX):]

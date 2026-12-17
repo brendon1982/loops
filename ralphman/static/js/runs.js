@@ -4,7 +4,7 @@
 // Each run folder contains config.json, iter-NN.system.txt and iter-NN.jsonl.
 
 function createRunsModule(deps) {
-  const { api } = deps;
+  const { api, stream } = deps;
 
   // The module resolves its own elements (see registry.js): no shared el
   // map from main.js.
@@ -301,20 +301,43 @@ function createRunsModule(deps) {
         if (ev.key === "Escape") setEventFilter("");
       });
     }
+    // The log exporter publishes runs_updated on the "runs" channel
+    // whenever it appends new events; the signal is a refetch trigger
+    // only — the server is authoritative and the refetch reads the
+    // freshly exported files. The subscription is permanent for the
+    // page's lifetime; the stream itself is per-key closed on view
+    // leave (see onLeave).
+    if (stream) stream.subscribe("runs_updated", refresh);
+  }
+
+  // Subscribe-when-screen-open lifecycle (driven by the "logs"
+  // registration's onShow / onLeave hooks): attach the runs channel
+  // stream when the screen becomes visible, drop it per-key when the
+  // user leaves. No reconnect refetch special-case: the view refetches
+  // on show anyway, which covers a signal missed while the window was
+  // hidden.
+  function onShow() {
+    if (stream) stream.attachChannel("runs");
+  }
+
+  function onLeave() {
+    if (stream) stream.closeKey("channel:runs");
   }
 
   return {
-    refresh, openRun, openIteration, closeRun, wire, state,
-    setEventFilter, eventMatchesFilter,
+    refresh, openRun, openIteration, closeRun, wire, onShow, onLeave,
+    state, setEventFilter, eventMatchesFilter,
   };
 }
 
-// Registration (registry.js): the runs list refreshes at boot and every
-// 10s while the logs view is active.
+// Registration (registry.js): the screen attaches the runs channel
+// stream and refetches the list when shown (onShow, which also covers
+// the boot load and a signal missed while the window was hidden) and
+// drops the stream per-key when left (onLeave, invoked by main.js's
+// nav hook). Live updates arrive as runs_updated signals (see wire()).
 registerView("logs", createRunsModule, {
   viewId: "logs-view",
   refresh: (mod) => mod.refresh(),
-  intervals: [
-    { ms: 10000, run: (mod) => mod.refresh(), whenActive: true },
-  ],
+  onShow: (mod) => { mod.onShow(); mod.refresh(); },
+  onLeave: (mod) => mod.onLeave(),
 });

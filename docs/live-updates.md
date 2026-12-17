@@ -22,6 +22,8 @@ screen to live updates.
      events  queue_event, dead_letter_event — NOTIFY signals only
              (which durable-queue list changed + the seq), never the
              row payload; the Events screen refetches the named list
+     runs    runs_updated — NOTIFY signal (a flush appended run
+             events); the Logs screen refetches /api/runs
      chat:<id>   per-chat message/turn events
 
  TIER 2 — expensive per-goal-DB stream (lazy, dialog-scoped)
@@ -103,7 +105,7 @@ Key semantics:
   a base; base events arrive wrapped as `{"channel":"board", ...}`
   under the event name `board`, so one connection carries both tiers.
   `feature-<id>` behaves the same with the feature bus as base.
-- Channel names are validated: `board`/`chats` always valid;
+- Channel names are validated: `board`/`chats`/`runs` always valid;
   `card-<id>`/`feature-<id>` require the entity to exist (else 404).
 - A 15s heartbeat (`: ping` comment) keeps intermediaries from
   reaping idle connections. Client disconnects (broken pipe/reset)
@@ -151,6 +153,14 @@ optimization, not the current design.)
               names from /api/events/queue or /api/events/dead-letter.
               The queue can hold a lot of data, so the frames carry
               the notify signal, never the row payload.
+ logs view:   channel:runs attached on show (onShow) and closed
+              per-key on view leave (onLeave) — same subscribe-when-
+              screen-open model, and the view replaced its old 10s
+              poll with this stream. Server side
+              ralphman/log_exporter.py publishes runs_updated once
+              per flush that actually appended rows to the .ralph
+              tree (the files this view reads); the client refetches
+              /api/runs on receipt.
 ```
 
 board.js reacts to events: any board event → `refresh()`;

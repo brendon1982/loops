@@ -48,7 +48,6 @@ const SETTINGS = {
 // main.js must turn exactly these into intervals.
 const EXPECTED_INTERVALS = [
   { view: "board", ms: 5000, whenActive: true },
-  { view: "logs", ms: 10000, whenActive: true },
   // The chat module's own safety-net reconcile timer (chat.js), which
   // predates the registration convention and is not registration metadata.
   { view: "chat", ms: 12000, whenActive: false },
@@ -164,17 +163,17 @@ describe("main.js wiring", () => {
   it("registers the periodic intervals declared by the metadata", () => {
     const { intervals } = boot();
     // The exact set of intervals the app must start: board system
-    // status 5s (active only), runs 10s (active only), plus the chat
-    // module's own 12s reconcile safety net (chat.js, not registration
-    // metadata).
+    // status 5s (active only), plus the chat module's own 12s reconcile
+    // safety net (chat.js, not registration metadata). The runs view
+    // polls nothing: it follows the live runs channel instead.
     expect(intervals.map((i) => i.ms).sort((a, b) => a - b))
-      .toEqual([5000, 10000, 12000]);
+      .toEqual([5000, 12000]);
     // The whenActive intervals must not run while their view is hidden.
-    // Boot shows the chat view, so the board (5s) and runs (10s) timers
-    // are the whenActive ones; fire them and assert no extra fetch.
+    // Boot shows the chat view, so the board (5s) timer is the
+    // whenActive one; fire it and assert no extra fetch.
     const before = fetchMock.calls.length;
     for (const { fn, ms } of intervals) {
-      if (ms === 5000 || ms === 10000) fn();
+      if (ms === 5000) fn();
     }
     // (The 12s chat reconcile timer is a no-op without a selected chat.)
     // Give any in-flight requests a chance to land.
@@ -216,11 +215,13 @@ describe("main.js wiring", () => {
     await flush(); await flush();
     expect(count("/api/board/features")).toBe(featuresAtBoot + 1);
 
-    // Navigating to logs does not refresh it (no onShow).
+    // Navigating to logs refreshes it (onShow metadata: the runs
+    // view refreshes on show so the SSE signal never leaves a stale
+    // view, and it attaches the runs channel stream).
     const runsBefore = count("/api/runs");
     click("logs");
     await flush(); await flush();
-    expect(count("/api/runs")).toBe(runsBefore);
+    expect(count("/api/runs")).toBe(runsBefore + 1);
   });
 
   it("provides a working cross-view nav seam through deps", async () => {

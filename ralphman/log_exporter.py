@@ -51,6 +51,8 @@ import time
 from datetime import datetime
 
 try:
+    import events as event_bus_module
+    from ralphman.log_exporter_config import build_config
     from ralphman.migrations import board_migrations
     from ralphman.migrations import registry as _migrations
     from ralphman.threaded_service import ThreadedService
@@ -61,6 +63,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import os as _os
     import sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    import events as event_bus_module
+    from log_exporter_config import build_config
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
     # Import through the SAME package name the primary path uses, so
@@ -77,15 +81,16 @@ POLL_INTERVAL = 2.0
 DEFAULT_TARGET_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ralph")
 
-#: Keys of the exported ``config.json``, in the ``ralph/main.py`` order.
-_CONFIG_KEYS = (
-    "base_url", "model", "workspace", "shell",
-    "max_iterations", "max_steps", "progress_steps",
-    "command_timeout", "max_output", "max_tokens",
-    "poll_interval", "kill_grace_timeout", "taskkill_timeout",
-    "max_write_size", "max_edit_hunks",
-    "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
-)
+#: The SSE channel name for logs-screen live updates. The logs screen
+#: attaches ``channel=runs`` while it is shown (see
+#: ``static/js/runs.js``).
+RUNS_CHANNEL = "runs"
+
+#: The event type published on :data:`RUNS_CHANNEL` after a flush pass
+#: appended new events to the ``.ralph`` tree. The payload names the
+#: run whose folder changed; the client refetches the runs list on
+#: receipt (server authoritative).
+RUNS_UPDATED_EVENT = "runs_updated"
 
 
 def format_run_id(epoch: float) -> str:
@@ -261,7 +266,31 @@ class LogExporter(ThreadedService):
         self._last_pass_exported = exported
         if exported:
             self._last_processed_seq = self._max_exported_seq()
+            # One lightweight notify per pass that actually wrote rows —
+            # never per event, so a busy loop stays quiet on the wire.
+            # The client refetches the runs list on receipt (server
+            # authoritative); the export above is the durable operation
+            # and the publish is best-effort alongside it.
+            self._publish_runs_updated()
         return exported
+
+    def _publish_runs_updated(self) -> None:
+        """Fan a ``runs_updated`` notify onto the ``runs`` SSE channel.
+
+        Best-effort: a failed publish is logged at debug and never
+        breaks the export (the file writes are the durable operation;
+        the logs view simply misses one live update and picks the new
+        rows up on its next show or Refresh — AGENTS.md failure-logging
+        discipline).
+        """
+        try:
+            event_bus_module.bus.publish(
+                RUNS_CHANNEL, RUNS_UPDATED_EVENT,
+                {"runId": None, "lastSeq": self._last_processed_seq})
+        except Exception:  # noqa: BLE001 - notify is secondary
+            logger.debug(
+                "log exporter: failed to publish %s on the %r SSE channel",
+                RUNS_UPDATED_EVENT, RUNS_CHANNEL, exc_info=True)
 
     def _max_exported_seq(self) -> int | None:
         """The highest ``exported.last_seq`` across all goal databases.
@@ -373,59 +402,10 @@ class LogExporter(ThreadedService):
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(content)
 
-    def _build_config(self, card: dict) -> dict | None:
-        """Build the run's ``config.json`` content, or None if unavailable.
-
-        The values come from the card's workspace and the current loop
-        settings (the same source the scheduler builds the engine's
-        settings from). The duplicate thresholds are constants shared
-        with ``shared/constants.py``.
-        """
-        try:
-            from shared.constants import (
-                DUPLICATE_BLOCK_AT,
-                DUPLICATE_STOP_AT,
-                DUPLICATE_WARN_AT,
-            )
-            from ralphman.loop.settings import Settings
-        except ImportError:  # pragma: no cover - packaging guard
-            return None
-        try:
-            from ralphman import server as server_module
-            data = server_module.get_settings()
-        except Exception:  # noqa: BLE001 - settings are best-effort
-            data = {}
-        settings = Settings()
-        for name in ("base_url", "model", "max_iterations", "max_steps",
-                     "progress_steps", "command_timeout", "max_output",
-                     "max_tokens", "poll_interval", "kill_grace_timeout",
-                     "taskkill_timeout", "max_write_size", "max_edit_hunks",
-                     "interval"):
-            value = data.get(_SETTINGS_KEY_FOR[name])
-            if value is not None:
-                setattr(settings, name, value)
-        workspace = card.get("workspace") or ""
-        config = {
-            "base_url": settings.base_url,
-            "model": settings.model,
-            "workspace": workspace,
-            "shell": None,
-            "max_iterations": settings.max_iterations,
-            "max_steps": settings.max_steps,
-            "progress_steps": settings.progress_steps,
-            "command_timeout": settings.command_timeout,
-            "max_output": settings.max_output,
-            "max_tokens": settings.max_tokens,
-            "poll_interval": settings.poll_interval,
-            "kill_grace_timeout": settings.kill_grace_timeout,
-            "taskkill_timeout": settings.taskkill_timeout,
-            "max_write_size": settings.max_write_size,
-            "max_edit_hunks": settings.max_edit_hunks,
-            "duplicate_warn_at": DUPLICATE_WARN_AT,
-            "duplicate_block_at": DUPLICATE_BLOCK_AT,
-            "duplicate_stop_at": DUPLICATE_STOP_AT,
-        }
-        return {key: config[key] for key in _CONFIG_KEYS}
+    @staticmethod
+    def _build_config(card: dict) -> dict | None:
+        """The run's ``config.json`` content (see ``log_exporter_config``)."""
+        return build_config(card)
 
     def _append_events(self, run_dir: str, events: list[dict]) -> None:
         """Append the batch's events into per-iteration JSONL files.
@@ -473,21 +453,3 @@ class LogExporter(ThreadedService):
             handles[number] = handle
         handle.write(json.dumps(event, ensure_ascii=False) + "\n")
 
-
-#: Maps the exported config keys onto the settings-store JSON keys.
-_SETTINGS_KEY_FOR = {
-    "base_url": "baseUrl",
-    "model": "model",
-    "max_iterations": "maxIterations",
-    "max_steps": "maxSteps",
-    "progress_steps": "progressSteps",
-    "command_timeout": "commandTimeout",
-    "max_output": "maxOutput",
-    "max_tokens": "maxTokens",
-    "poll_interval": "pollInterval",
-    "kill_grace_timeout": "killGraceTimeout",
-    "taskkill_timeout": "taskkillTimeout",
-    "max_write_size": "maxWriteSize",
-    "max_edit_hunks": "maxEditHunks",
-    "interval": "interval",
-}

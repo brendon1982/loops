@@ -809,6 +809,95 @@ describe("Logs panel (loop history)", () => {
     for (const handler of filter.listeners.input || []) handler({ target: filter });
     expect(dom.getElementById("iteration-events").children).toHaveLength(1);
   });
+
+  // -- live SSE: subscribe-when-screen-open ----------------------------------
+
+  // A fake EventSource that records instances and lets tests fire events
+  // on them, mirroring the browser API's surface used by events.js (the
+  // pattern from health-view.test.js). Installed per-test before any
+  // stream is created.
+  function installFakeEventSource() {
+    const sources = [];
+    ctx.EventSource = class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.listeners = {};
+        this.closed = false;
+        sources.push(this);
+      }
+      addEventListener(type, handler) {
+        (this.listeners[type] = this.listeners[type] || []).push(handler);
+      }
+      close() { this.closed = true; }
+      fire(type, payload) {
+        const event = { data: JSON.stringify(payload) };
+        for (const fn of (this.listeners[type] || []).slice()) fn(event);
+      }
+    };
+    return sources;
+  }
+
+  // A setup variant with a fake EventSource and the event stream, so the
+  // module gets its ``stream`` dep and the channel attaches for real.
+  function setupLive(routes) {
+    fetchMock = installFetch(routes || []);
+    const sources = installFakeEventSource();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    runs = ctx.createRunsModule({ api: ctx.api, stream });
+    runs.wire();
+    return { sources, stream };
+  }
+
+  it("the registration has no polling interval and carries the lifecycle hooks", () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "logs");
+    expect(entry).toBeTruthy();
+    expect(entry.meta.viewId).toBe("logs-view");
+    // Live contract: the runs_updated signal replaces the 10s poll,
+    // and the registration carries the subscribe-when-open hooks.
+    expect(entry.meta.intervals).toBeUndefined();
+    expect(typeof entry.meta.refresh).toBe("function");
+    expect(typeof entry.meta.onShow).toBe("function");
+    expect(typeof entry.meta.onLeave).toBe("function");
+  });
+
+  it("onShow attaches the runs channel stream; a second show is a no-op", () => {
+    setup();
+    const { sources } = setupLive([{ method: "GET", url: "/api/runs",
+      body: { runs: [] } }]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "logs");
+    entry.meta.onShow(runs);
+    entry.meta.onShow(runs);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].url).toContain("channel=runs");
+  });
+
+  it("onLeave closes the runs channel stream per-key", () => {
+    setup();
+    const { sources, stream } = setupLive([]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "logs");
+    entry.meta.onShow(runs);
+    const source = sources[0];
+    // Leave drops the stream; a later show opens a fresh one.
+    entry.meta.onLeave(runs);
+    expect(source.closed).toBeTruthy();
+    expect(stream.state.streams.has("channel:runs")).toBeFalsy();
+  });
+
+  it("a runs_updated signal triggers a refetch of the runs list", async () => {
+    setup();
+    const { sources } = setupLive([{ method: "GET", url: "/api/runs",
+      body: { runs: [
+        { id: "20261207-180000-000000", iterations: [1], modified: 1 },
+      ] } }]);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "logs");
+    entry.meta.onShow(runs);
+    await flush();
+    expect(fetchMock.calls.filter((c) => c.url === "/api/runs")).toHaveLength(1);
+    sources[0].fire("runs_updated", { runId: null, lastSeq: 2 });
+    await flush();
+    expect(fetchMock.calls.filter((c) => c.url === "/api/runs")).toHaveLength(2);
+  });
 });
 
 run();

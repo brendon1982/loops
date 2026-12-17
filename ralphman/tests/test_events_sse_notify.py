@@ -197,6 +197,13 @@ class SseChannelValidationTests(unittest.TestCase):
         self.assertTrue(sse.validate_sse_channel(handler,
                                                  events_log.EVENTS_CHANNEL))
 
+    def test_runs_channel_is_valid(self):
+        import log_exporter
+        handler = FakeHandler("/api/events?channel=runs")
+        self.assertTrue(sse.validate_sse_channel(handler,
+                                                 log_exporter.RUNS_CHANNEL))
+        self.assertIsNone(handler.error_status)
+
     def test_unknown_channel_is_still_invalid(self):
         handler = FakeHandler("/api/events?channel=card-nope")
         self.assertFalse(sse.validate_sse_channel(handler, "card-nope"))
