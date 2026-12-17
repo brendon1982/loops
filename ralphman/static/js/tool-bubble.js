@@ -25,6 +25,21 @@
 // host element itself is display:block; the surrounding bubble chrome
 // (background, border, padding) stays with the wrapper markup each view
 // provides, so the two views keep their own visual language.
+//
+// Animation: toggling expands the detail area via a grid-template-rows
+// 0fr -> 1fr transition (with a matching opacity fade) and rotates the
+// summary's chevron 180deg. The chevron is an inline SVG copy of the
+// vendored Heroicons "chevron-down" outline symbol rather than an
+// external <use href="/svg/vendor/..."> reference: the sprite symbols
+// carry no presentation attributes, and the app's icon paint
+// (.icon-outline fill/stroke rules in css/base.css) is document-level
+// CSS that does NOT cross the shadow boundary, so an external
+// reference here would render unpainted. The inline copy carries its
+// own stroke attributes and stays pure decoration (aria-hidden), and
+// is sized in em so it scales with the summary text (the shared .icon
+// class is document-level CSS and cannot reach into the shadow root).
+// Everything animates only when prefers-reduced-motion does not
+// request reduced motion.
 
 const TOOL_BUBBLE_TEMPLATE = `
 <style>
@@ -32,7 +47,9 @@ const TOOL_BUBBLE_TEMPLATE = `
   [hidden] { display: none !important; }
 
   button {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
     width: 100%;
     margin: 3px 0 0;
     padding: 0;
@@ -45,8 +62,16 @@ const TOOL_BUBBLE_TEMPLATE = `
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     cursor: pointer;
+  }
+
+  /* The summary text truncates inside the flex row while the chevron
+     stays pinned to the trailing edge. */
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   button:hover {
@@ -58,7 +83,38 @@ const TOOL_BUBBLE_TEMPLATE = `
     outline-offset: 2px;
   }
 
+  .chevron {
+    flex-shrink: 0;
+    /* Matches the .icon default sizing (css/base.css), which cannot
+       apply across the shadow boundary. */
+    width: 1.2em;
+    height: 1.2em;
+    transition: transform 0.2s ease;
+  }
+
+  :host([expanded]) .chevron {
+    transform: rotate(180deg);
+  }
+
+  /* The detail wrapper animates the expansion: grid-template-rows
+     0fr -> 1fr grows the row to the content height smoothly (the inner
+     <pre> is clamped to min-height:0 so it can shrink to nothing). The
+     opacity fade keeps the payload from popping in. No JS timers: the
+     collapse is the same transition run in reverse. */
+  .detail-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 0.2s ease, opacity 0.2s ease;
+  }
+
+  :host([expanded]) .detail-wrap {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
   pre {
+    min-height: 0;
     margin: 3px 0 0;
     font-family: ui-monospace, Consolas, monospace;
     font-size: 0.8rem;
@@ -69,8 +125,8 @@ const TOOL_BUBBLE_TEMPLATE = `
     overflow: auto;
   }
 </style>
-<button part="summary" type="button" aria-expanded="false"></button>
-<pre part="detail" hidden></pre>
+<button part="summary" type="button" aria-expanded="false"><span class="label"></span><svg class="chevron" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg></button>
+<div class="detail-wrap"><pre part="detail"></pre></div>
 `;
 
 class ToolBubbleElement extends HTMLElement {
@@ -93,6 +149,10 @@ class ToolBubbleElement extends HTMLElement {
       }
     });
     button.addEventListener("click", () => this.toggle());
+    // The summary text lives in a dedicated span so the chevron sits
+    // beside it in the flex row; the getter/setter keep their contract
+    // against the text only (no icon markup leaks in).
+    const label = root.querySelector(".label");
     // Clicking anywhere else on the bubble also toggles. Clicks that
     // originated on the summary button are ignored: its own handler
     // already toggled and the click bubbles up here.
@@ -102,8 +162,23 @@ class ToolBubbleElement extends HTMLElement {
       this.toggle();
     });
     this._button = button;
+    this._label = label;
     this._detail = detail;
-    this._expanded = false;
+    // Reflect the expansion state so the shadow CSS (and its
+    // transitions) key off the same state the `expanded` property
+    // reports. Seed from any author-provided `expanded` attribute
+    // (attribute parsing happens before upgrade); the default false
+    // matches the collapsed template markup, so a collapsed start
+    // needs no attribute write and never animates in. Starting
+    // expanded suppresses transitions for the first toggle so the
+    // initial paint shows the open state without animating.
+    this._expanded = this.hasAttribute("expanded");
+    if (this._expanded) this._suppressFirstTransition = true;
+    // The user's reduced-motion preference, read once. Absent
+    // matchMedia (old/odd host) means "no preference": animate.
+    this._reducedMotion = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Lazy detail hydration: the payload string is held here and only
     // written into the <pre> on the first expansion (collapsed bubbles
     // never show it, so large payloads stay out of the DOM until asked
@@ -112,9 +187,9 @@ class ToolBubbleElement extends HTMLElement {
     this._hydrated = false;
   }
 
-  get summary() { return this._button.textContent; }
+  get summary() { return this._label.textContent; }
   set summary(value) {
-    this._button.textContent = String(value == null ? "" : value);
+    this._label.textContent = String(value == null ? "" : value);
   }
 
   get detail() { return this._detailText; }
@@ -136,13 +211,46 @@ class ToolBubbleElement extends HTMLElement {
   set expanded(value) {
     this._expanded = Boolean(value);
     // Hydrate on first expand: write the stored payload into the <pre>
-    // once, then unhide. Collapsing does not clear the <pre>, so
-    // re-expanding is free.
+    // before the wrapper reveals it, so the transition never animates
+    // an empty box. Collapsing does not clear the <pre>, so re-expanding
+    // is free — including a re-collapse mid-animation.
     if (this._expanded && !this._hydrated) {
       this._detail.textContent = this._detailText;
       this._hydrated = true;
     }
-    this._detail.hidden = !this._expanded;
+    // The wrapper is always rendered; visibility and the chevron angle
+    // come from the :host([expanded]) CSS rules, which transition. The
+    // <pre> itself is no longer toggled with `hidden` — the 0fr row is
+    // what collapses it. The attribute is presence-based: its absence
+    // is what selects the collapsed rules (a literal "false" value
+    // would still match [expanded]).
+    if (this._expanded) this.setAttribute("expanded", "");
+    else this.removeAttribute("expanded");
+    if (this._suppressFirstTransition) {
+      this._suppressFirstTransition = false;
+      // Force a style flush with transitions suppressed, then clear
+      // the suppression so later toggles animate; the clear itself
+      // must not animate.
+      this.style.transition = "none";
+      void this.offsetHeight;
+      this.style.transition = "";
+    }
+    // prefers-reduced-motion: make the state change instantaneous by
+    // suppressing the shadow transitions until the next frame. The
+    // override is inert once the new state is committed, so later
+    // toggles animate again (with the preference still set, every
+    // toggle takes this path and stays instant).
+    if (this._reducedMotion) {
+      const style = this._motionStyle ||
+        (this._motionStyle = this.shadowRoot.appendChild(document.createElement("style")));
+      style.textContent =
+        ".detail-wrap, .chevron { transition: none !important; }";
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => { style.textContent = ""; });
+      } else {
+        style.textContent = "";
+      }
+    }
     this._button.setAttribute("aria-expanded", this._expanded ? "true" : "false");
     this.dispatchEvent(new CustomEvent("toggle", { bubbles: true }));
   }

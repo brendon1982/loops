@@ -486,6 +486,7 @@ class FakeElement extends FakeNode {
       ? this.attributes[name] : null;
   }
   removeAttribute(name) { delete this.attributes[name]; }
+  hasAttribute(name) { return this.attributes[name] !== undefined; }
   addEventListener(type, handler) {
     (this.listeners[type] = this.listeners[type] || []).push(handler);
   }
