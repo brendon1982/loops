@@ -1,9 +1,10 @@
 "use strict";
 
-// Tests for the Health screen: the nav button, the load-once + Refresh
-// data flow, the aggregate verdict, per-subsystem rows with their
-// arbitrary data payload, the staleness flag, the empty-snapshot state,
-// and the explicit no-subscription / no-polling contract.
+// Tests for the Health screen: the nav button, the live data flow
+// (attach on show / per-key close on leave / health_updated refetch /
+// Refresh button fallback), the aggregate verdict, per-subsystem rows
+// with their arbitrary data payload, the staleness flag, the
+// empty-snapshot state, and the explicit no-polling contract.
 //
 // The module under test is static/js/health-view.js (registered as the
 // "health" view). It consumes the read-only snapshot endpoint; the
@@ -13,6 +14,32 @@ const fs = require("fs");
 const path = require("path");
 const { describe, it, expect, buildDom, installFetch, run, flush } = require("./harness.js");
 const { loadClientModules, assembleIndexHtml, STATIC_JS, STATIC_DIR } = require("./load.js");
+
+// A fake EventSource that records instances and lets tests fire events
+// on them, mirroring the browser API's surface used by events.js (the
+// pattern from events.test.js). Installed per-test before any stream is
+// created; the default load.js stub throws on construction.
+function installFakeEventSource(ctx) {
+  const sources = [];
+  ctx.EventSource = class FakeEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = {};
+      this.closed = false;
+      sources.push(this);
+    }
+    addEventListener(type, handler) {
+      (this.listeners[type] = this.listeners[type] || []).push(handler);
+    }
+    close() { this.closed = true; }
+    // Test helper: fire an event with a JSON payload.
+    fire(type, payload) {
+      const event = { data: JSON.stringify(payload) };
+      for (const fn of (this.listeners[type] || []).slice()) fn(event);
+    }
+  };
+  return sources;
+}
 
 const INDEX_HTML = assembleIndexHtml();
 
@@ -45,7 +72,7 @@ function healthFixture(overrides) {
 }
 
 describe("Health screen", () => {
-  let dom, ctx, mod, fetchCalls;
+  let dom, ctx, mod, fetchCalls, sources;
 
   function setup(body) {
     dom = buildDom(INDEX_HTML);
@@ -85,12 +112,14 @@ describe("Health screen", () => {
     const entry = ctx.getViewRegistry().find((e) => e.name === "health");
     expect(entry).toBeTruthy();
     expect(entry.meta.viewId).toBe("health-view");
-    // Load-once contract: the boot refresh is the same guarded load-once
-    // call as onShow (state.loaded makes it a no-op after the first
-    // fetch), and there are no intervals.
+    // Live contract: the boot refresh is the same guarded load-once call
+    // as onShow's (state.loaded makes it a no-op after the first fetch),
+    // there are no intervals (the live signal replaces polling), and the
+    // registration carries the subscribe-when-open lifecycle hooks.
     expect(typeof entry.meta.refresh).toBe("function");
     expect(entry.meta.intervals).toBeUndefined();
     expect(typeof entry.meta.onShow).toBe("function");
+    expect(typeof entry.meta.onLeave).toBe("function");
   });
 
   it("clicking the Health button shows the health view", () => {
@@ -130,6 +159,90 @@ describe("Health screen", () => {
     entry.meta.onShow(mod);
     await flush();
     expect(fetchCalls.calls).toHaveLength(1);
+  });
+
+  // -- live SSE: subscribe-when-screen-open ----------------------------------
+
+  // A setup variant with a fake EventSource and an optional body
+  // function so a test can serve a different snapshot per fetch.
+  function setupLive(body) {
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    sources = installFakeEventSource(ctx);
+    fetchCalls = installFetch([
+      { method: "GET", url: "/api/health",
+        body: body === undefined ? healthFixture() : body },
+    ]);
+    const stream = ctx.createEventStream({ api: ctx.api });
+    mod = ctx.createHealthViewModule({ api: ctx.api, stream });
+    mod.wire();
+    return stream;
+  }
+
+  it("onShow attaches the health channel stream; a second show is a no-op", () => {
+    setupLive();
+    expect(sources).toHaveLength(0);
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    entry.meta.onShow(mod);
+    entry.meta.onShow(mod);
+    expect(sources).toHaveLength(1);
+    expect(sources[0].url).toContain("channel=health");
+  });
+
+  it("onLeave closes the health channel stream per-key", () => {
+    setupLive();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const mod2 = ctx.createHealthViewModule({ api: ctx.api, stream });
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    entry.meta.onShow(mod2);
+    const source = sources[0];
+    // Leave drops the stream; a later show opens a fresh one.
+    entry.meta.onLeave(mod2);
+    expect(source.closed).toBeTruthy();
+    expect(stream.state.streams.has("channel:health")).toBeFalsy();
+  });
+
+  it("a health_updated signal triggers a refetch and re-render", async () => {
+    // The fixture body is a function: the first fetch serves the
+    // original snapshot, later ones the degraded one — proving the
+    // refetch re-rendered from fresh data, not a cache.
+    let calls = 0;
+    setupLive(() => {
+      calls += 1;
+      return calls === 1
+        ? healthFixture()
+        : healthFixture({ status: "degraded", generated_at: 5000 });
+    });
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(dom.getElementById("health-verdict").textContent).toContain("healthy");
+    sources[0].fire("health_updated",
+                    { subsystem: "watch-dispatcher", status: "degraded" });
+    await flush();
+    expect(fetchCalls.calls.filter((c) => c.url === "/api/health")).toHaveLength(2);
+    expect(dom.getElementById("health-verdict").textContent).toContain("degraded");
+  });
+
+  it("the Refresh button still works while the stream is attached", async () => {
+    // A single module + wire: wiring a second module onto the same DOM
+    // button would double-count clicks and break the fetch assertion.
+    const stream = setupLive();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "health");
+    entry.meta.onShow(mod);
+    await flush();
+    expect(sources).toHaveLength(1);
+    expect(stream.state.streams.has("channel:health")).toBeTruthy();
+    const before = fetchCalls.calls.length;
+    dom.getElementById("btn-refresh-health").click();
+    await flush();
+    // Exactly one additional fetch: the button stays a working manual
+    // fallback alongside the live signal path.
+    expect(fetchCalls.calls.length).toBe(before + 1);
+    // The manual fallback never disturbs the attached stream.
+    expect(sources[0].closed).toBeFalsy();
+    expect(stream.state.streams.has("channel:health")).toBeTruthy();
   });
 
   it("the Refresh button re-fetches the snapshot", async () => {
@@ -587,6 +700,9 @@ describe("Health screen", () => {
 
   it("the module source sets up no EventSource, interval or timeout", () => {
     const source = fs.readFileSync(path.join(STATIC_JS, "health-view.js"), "utf-8");
+    // The view never owns a connection or a timer: the SSE stream comes
+    // from the shared registry (deps.stream) and liveness comes from
+    // health_updated signals, never from polling.
     expect(source).not.toMatch(/EventSource/);
     expect(source).not.toMatch(/setInterval/);
     expect(source).not.toMatch(/setTimeout/);

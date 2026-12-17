@@ -26,7 +26,7 @@ never call into a subsystem or hold the lock across slow work.
 import logging
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 try:  # package-qualified import (parent dir on sys.path)
     from ralphman.health.bus import HealthBus
@@ -46,6 +46,9 @@ except ImportError:  # running with ralphman/ itself on sys.path
     )
 
 logger = logging.getLogger(__name__)
+
+#: Observer callback signature: ``callback(report) -> None``.
+Subscriber = Callable[["HealthReport"], None]
 
 #: Default staleness threshold (seconds) for a subsystem with no
 #: explicit override. A subsystem that publishes nothing for this long
@@ -79,18 +82,52 @@ class HealthAggregator:
         self._stale_after = float(stale_after)
         self._stale_thresholds = dict(stale_thresholds or {})
         self._now = now
+        # Observers (e.g. the SSE bridge in health_bridge) are notified
+        # on every bus publish, with the raw report. Registration order
+        # does not matter for correctness: the aggregator stores the
+        # report before any observer runs.
+        self._observers: List[Subscriber] = []
         bus.subscribe(self._on_report)
+
+    # -- observers -----------------------------------------------------------
+
+    def add_observer(self, callback) -> None:
+        """Register ``callback(report)`` to run on every bus publish.
+
+        Callbacks run on the bus dispatch thread after the report is
+        stored. A failing observer is logged and never affects the
+        aggregator or other observers.
+        """
+        with self._lock:
+            self._observers.append(callback)
+
+    def remove_observer(self, callback) -> None:
+        """Remove a previously registered observer (idempotent)."""
+        with self._lock:
+            try:
+                self._observers.remove(callback)
+            except ValueError:
+                pass
 
     # -- bus subscription ---------------------------------------------------
 
     def _on_report(self, report: HealthReport) -> None:
-        """Store ``report`` as the subsystem's latest (bus callback).
+        """Store ``report`` as the subsystem's latest and notify observers.
 
         Runs on the bus dispatch thread; the lock is held only for the
-        dict assignment.
+        dict assignment, and observers are notified after it is
+        released so a slow observer never holds the aggregator's lock.
         """
         with self._lock:
             self._latest[report.subsystem] = report
+            observers = list(self._observers)
+        for observer in observers:
+            try:
+                observer(report)
+            except Exception:
+                logger.debug(
+                    "health observer failed for %s", report.subsystem,
+                    exc_info=True)
 
     # -- configuration ------------------------------------------------------
 

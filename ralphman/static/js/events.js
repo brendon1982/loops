@@ -43,6 +43,12 @@ const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 // each board event arrives wrapped as {channel: "board", type, data}
 // (see sse.py), so one EventSource carries the overlay plus the board
 // base layer.
+// Event types the server publishes on the "health" channel: the
+// lightweight health_updated signal from the health-bus bridge
+// (health/bridge.py). The payload carries only status; the health view
+// refetches the full snapshot on receipt.
+const HEALTH_CHANNEL_EVENTS = ["health_updated"];
+
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
@@ -162,8 +168,11 @@ function createEventStream(deps) {
     // the board view unwraps them in its "board" handler.
     const eventTypes = channel === "chats"
       ? CHAT_CHANNEL_EVENTS
-      : (channel === "board" ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
-                             : BOARD_EVENTS);
+      : channel === "health"
+        ? HEALTH_CHANNEL_EVENTS
+        : (channel === "board"
+           ? BOARD_EVENTS.concat(CHAT_CHANNEL_EVENTS)
+           : BOARD_EVENTS);
     for (const eventType of eventTypes) {
       entry.source.addEventListener(eventType, (event) => {
         let payload = {};

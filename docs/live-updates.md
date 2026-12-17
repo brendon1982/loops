@@ -134,6 +134,12 @@ optimization, not the current design.)
  goal dialog: channel:card-<id> / channel:feature-<id> attached on
               open; the previous overlay key is dropped per-key via
               closeKey (state.overlayChannel tracking)
+ health view:  channel:health attached on show (onShow) and closed
+              per-key on view leave (onLeave) — subscribe-when-screen-
+              open, unlike the board's permanent attach. Server side
+              ralphman/health/bridge.py observes the health aggregator
+              and publishes a lightweight health_updated signal on the
+              SSE bus; the client refetches /api/health on receipt.
 ```
 
 board.js reacts to events: any board event → `refresh()`;

@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import paths
 
+try:  # package-qualified import (parent dir on sys.path)
+    from ralphman import events as event_bus_module
+except ImportError:  # running with ralphman/ itself on sys.path
+    import events as event_bus_module
+
 # The card runner lives in the loop_runner submodule; imported lazily
 # inside ``get_scheduler`` below would also work, but a direct import is
 # safe because loop_runner does not import this module.
@@ -334,8 +339,10 @@ def get_health_aggregator():
     The aggregator subscribes to the health bus and keeps the latest
     report per subsystem in memory (with staleness flags). It has no
     thread of its own: it reacts to bus publishes and is read on demand
-    by the health endpoint. Tests may replace ``paths.health_aggregator``
-    directly.
+    by the health endpoint. Every report is also forwarded onto the SSE
+    ``health`` channel by the health bridge (see health/bridge.py), so
+    the health screen stays live without polling. Tests may replace
+    ``paths.health_aggregator`` directly.
     """
     if paths.health_aggregator is None:
         try:
@@ -347,6 +354,17 @@ def get_health_aggregator():
         if paths.health_bus is None:
             paths.health_bus = HealthBus()
         paths.health_aggregator = HealthAggregator(paths.health_bus)
+        # Bridge the health bus onto the SSE ``health`` channel: every
+        # report publishes a lightweight health_updated signal so the
+        # health screen refetches without polling. Imported lazily: the
+        # bridge is the only place the health package touches the SSE
+        # bus.
+        try:
+            from ralphman.health import bridge as health_bridge
+        except ImportError:  # running with ralphman/ itself on sys.path
+            from health import bridge as health_bridge
+        health_bridge.install_sse_bridge(
+            paths.health_aggregator, event_bus_module.bus)
     return paths.health_aggregator
 
 

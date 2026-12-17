@@ -54,7 +54,15 @@
         .map((entry) => [entry.name, document.getElementById(entry.meta.viewId)])),
       navButtons: Array.from(document.querySelectorAll("nav.side-nav button")),
     },
-    onShow: (view) => {
+    onShow: (view, previous) => {
+      // The view being left gets a chance to drop per-key resources
+      // (e.g. its SSE channel stream) before the new view attaches.
+      if (previous) {
+        const prevEntry = getViewRegistry().find((e) => e.name === previous);
+        if (prevEntry && prevEntry.meta.onLeave) {
+          prevEntry.meta.onLeave(modules[previous]);
+        }
+      }
       const entry = getViewRegistry().find((e) => e.name === view);
       if (entry && entry.meta.onShow) entry.meta.onShow(modules[view]);
     },

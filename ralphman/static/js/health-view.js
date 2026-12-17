@@ -3,9 +3,13 @@
 // Health screen: the aggregate verdict plus one row per subsystem from
 // the read-only health snapshot endpoint.
 //
-// Load-once + manual Refresh by design, like the events screen: the
-// snapshot is fetched when the screen is first shown and re-fetched only
-// when the Refresh button is clicked. No SSE subscription, no polling.
+// Live via the shared SSE registry (subscribe-when-screen-open): the
+// "health" channel stream is attached while the screen is shown and
+// closed per-key when the user navigates away. Every health_updated
+// signal from the server's health-bus bridge triggers a refetch of the
+// snapshot endpoint (server authoritative — the signal carries only
+// status, never the data blobs). The Refresh button stays as a manual
+// fallback; there is no polling.
 //
 // The endpoint's per-subsystem ``data`` payload is arbitrary, so the
 // row renderer never names a field: it iterates whatever keys the
@@ -69,7 +73,7 @@ function healthDataText(value) {
 }
 
 function createHealthViewModule(deps) {
-  const { api } = deps;
+  const { api, stream } = deps;
 
   // The module resolves its own elements (see registry.js): no shared el
   // map from main.js.
@@ -82,8 +86,8 @@ function createHealthViewModule(deps) {
 
   const state = { loaded: false };
 
-  // Fetch the snapshot and render it. Called on first show and on every
-  // Refresh click — never on a timer.
+  // Fetch the snapshot and render it. Called on first show, on every
+  // health_updated signal, and on every Refresh click — never on a timer.
   async function refresh() {
     let data;
     try {
@@ -216,17 +220,44 @@ function createHealthViewModule(deps) {
       el.refresh.innerHTML = icon("arrow-path") + el.refresh.innerHTML;
     }
     el.refresh.addEventListener("click", refresh);
+    // The server's health-bus bridge publishes health_updated on the
+    // "health" channel; the signal is a refetch trigger only — the
+    // full snapshot comes back from the endpoint above. The
+    // subscription is permanent for the page's lifetime; the stream
+    // itself is per-key closed on view leave (see onLeave).
+    if (stream) stream.subscribe("health_updated", refresh);
   }
 
-  return { refresh, wire, state };
+  // Subscribe-when-screen-open lifecycle (driven by the "health"
+  // registration's onShow / onLeave hooks): attach the health channel
+  // stream when the screen becomes visible, drop it per-key when the
+  // user leaves. No reconnect refetch special-case: the view refetches
+  // on show anyway, which covers a signal missed while the window was
+  // hidden.
+  function onShow() {
+    if (stream) stream.attachChannel("health");
+  }
+
+  function onLeave() {
+    if (stream) stream.closeKey("channel:health");
+  }
+
+  return { refresh, wire, onShow, onLeave, state };
 }
 
-// Registration (registry.js): the screen loads once when first shown
-// (onShow) and re-fetches only on the Refresh button — no intervals, no
-// subscriptions. The boot-time refresh is the same load-once call
-// (guarded by state.loaded), so the first show never double-fetches.
+// Registration (registry.js): the screen attaches the health channel
+// stream and loads the snapshot when shown (onShow) and drops the stream
+// per-key when left (onLeave, invoked by main.js's nav hook). Live
+// updates arrive as health_updated signals (see wire()); the Refresh
+// button remains a manual fallback. The boot-time refresh is the same
+// load-once call as onShow's (guarded by state.loaded), so the first
+// show never double-fetches.
 registerView("health", createHealthViewModule, {
   viewId: "health-view",
   refresh: (mod) => { if (!mod.state.loaded) mod.refresh(); },
-  onShow: (mod) => { if (!mod.state.loaded) mod.refresh(); },
+  onShow: (mod) => {
+    mod.onShow();
+    if (!mod.state.loaded) mod.refresh();
+  },
+  onLeave: (mod) => mod.onLeave(),
 });

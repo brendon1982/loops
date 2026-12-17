@@ -15,7 +15,8 @@ publisher base, and the aggregator. No endpoint, no frontend.
 """
 
 from health.aggregator import HealthAggregator
+from health.bridge import HEALTH_CHANNEL, install_sse_bridge
 from health.bus import HealthBus, HealthPublisher, HealthReport
 
-__all__ = ["HealthAggregator", "HealthBus", "HealthPublisher",
-           "HealthReport"]
+__all__ = ["HEALTH_CHANNEL", "HealthAggregator", "HealthBus",
+           "HealthPublisher", "HealthReport", "install_sse_bridge"]
