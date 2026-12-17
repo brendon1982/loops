@@ -20,10 +20,9 @@
 //               so the list snaps back to the server's order.
 //   setMessage — the chat module's message line setter, for the
 //               reorder-failure error.
-//   open / remove — the chat module's item actions: the item button
-//               opens the chat, the Delete button removes it (both read
-//               the id from the node's dataset, so a reused item keeps
-//               working across keyed re-renders).
+//   open — the chat module's item action: the item button opens the
+//               chat, reading the id from the node's dataset so a
+//               reused item keeps working across keyed re-renders.
 //   renderList — the chat module's own re-render callback (refresh,
 //               open, reorder): called after a reorder so the list
 //               reconciles. Watch out: chat.js's local renderList
@@ -41,7 +40,7 @@
 const domRenderList = renderList;
 
 function createChatListModule(deps) {
-  const { el, state, api, refresh, setMessage, renderList, open, remove } = deps;
+  const { el, state, api, refresh, setMessage, renderList, open } = deps;
 
   // -- drag and drop -------------------------------------------------------
   // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
@@ -164,7 +163,8 @@ function createChatListModule(deps) {
       (chat) => buildChatItem(chat));
   }
 
-  // One chat list item: the two-line item button plus the Delete button.
+  // One chat list item: the two-line item button. Deleting a chat
+  // happens from the chat header's Delete control, not the row.
   // Built once per chat id; later renders call `update` to mutate the
   // node in place (the click handlers read the id from the node's
   // dataset, so a reused item keeps working).
@@ -172,9 +172,7 @@ function createChatListModule(deps) {
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
     // Two-line layout: the name and the date stack in a column inside
-    // the item button (name on the first line, date on the second,
-    // right-aligned against the Delete button); the Delete button
-    // stays a sibling of the button.
+    // the item button (name on the first line, date on the second).
     const title = h("span", { class: "chat-item-title" });
     const meta = h("span", { class: "meta" });
     // The queued-count badge: shown only when the chat has messages
@@ -187,14 +185,6 @@ function createChatListModule(deps) {
       class: "item-button",
       on: { click: () => open(li.dataset.chatId) },
     }, h("span", { class: "chat-item-stack" }, title, meta, queueBadge));
-    const del = h("button", {
-      class: "danger chat-delete",
-      text: "Delete",
-      on: { click: (event) => {
-        if (event && event.stopPropagation) event.stopPropagation();
-        remove(li.dataset.chatId);
-      } },
-    });
     // Every chat item is draggable; the dragstart handler
     // reads the id from the node's dataset, so a reused item keeps
     // working across keyed re-renders.
@@ -205,7 +195,7 @@ function createChatListModule(deps) {
         dragstart: (event) => onChatDragStart(event, li.dataset.chatId),
         dragend: onChatDragEnd,
       },
-    }, button, del);
+    }, button);
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selected);

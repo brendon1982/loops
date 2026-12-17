@@ -4,14 +4,17 @@
           <div class="panel-header">
             <!-- Icons are painted by runs.js (icon() constants). -->
             <h2>Loop History</h2>
-            <button id="btn-refresh-runs">Refresh</button>
+            <button id="btn-refresh-runs" class="icon-only"
+                        title="Refresh the run list"
+                        aria-label="Refresh the run list"></button>
           </div>
           <ul id="run-list" class="item-list"></ul>
         </div>
         <div id="run-detail" class="panel" hidden>
           <div class="panel-header">
             <h2 id="run-title">Run</h2>
-            <button id="btn-close-run" title="Close" aria-label="Close"></button>
+            <button id="btn-close-run" class="icon-only"
+                        title="Close the run detail" aria-label="Close the run detail"></button>
           </div>
           <div class="run-detail-body">
             <div class="run-config-section">

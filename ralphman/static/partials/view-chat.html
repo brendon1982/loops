@@ -3,7 +3,8 @@
         <div class="panel chat-list-panel">
           <div class="panel-header">
             <h2>Chats</h2>
-            <button id="btn-new-chat">New Chat</button>
+            <button id="btn-new-chat" class="icon-only"
+            title="Create a new chat" aria-label="Create a new chat"></button>
           </div>
           <ul id="chat-list" class="item-list"></ul>
         </div>
@@ -17,7 +18,7 @@
               <div class="btn-cluster">
                 <span id="chat-context-meter" class="chat-context-meter"
                       hidden></span>
-                <button id="btn-delete-chat" class="danger chat-delete-icon"
+                <button id="btn-delete-chat" class="danger icon-only"
                         disabled title="Delete chat" aria-label="Delete chat"></button>
               </div>
             </div>
@@ -44,9 +45,11 @@
                 <textarea id="chat-input" rows="3"
                           placeholder="Type a message..."></textarea>
               </div>
-              <button id="btn-send-chat" title="Send message">Send</button>
-              <button id="btn-stop-chat" class="danger" hidden
-                      title="Stop the chat" aria-label="Stop the chat">Stop</button>
+              <button id="btn-send-chat" class="icon-only"
+              title="Send message" aria-label="Send message"></button>
+              <button id="btn-stop-chat" class="danger icon-only" hidden
+                      title="Stop the running chat reply"
+                      aria-label="Stop the running chat reply"></button>
             </div>
             <div id="chat-drop-overlay" class="chat-drop-overlay" hidden>
               <span>Drop images to attach</span>

@@ -309,14 +309,18 @@ function createBoardModule(deps) {
     // Keyed by goal id, like the columns themselves.
     const goals = h("div", { class: "board-feature-goals" });
     // The Stop button appears only while this feature's loop runs.
+    // Icon-only: the title/aria-label carry the action description
+    // (the svg is aria-hidden, per the trusted-markup rule in icons.js).
     const stop = h("button", {
       type: "button",
-      class: "danger board-card-stop",
+      class: "danger board-card-stop icon-only",
+      title: "Stop this feature's running loop",
+      "aria-label": "Stop this feature's running loop",
       on: { click: (event) => {
         event.stopPropagation();
         stopFeature(div.dataset.featureId);
       } },
-    }, h("span", { html: icon("stop-circle", { size: "sm" }) }), " Stop");
+    }, h("span", { html: icon("stop-circle", { size: "sm" }) }));
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
@@ -705,9 +709,9 @@ function createBoardModule(deps) {
     // System: play before the Start label, stop before the Stop label.
     [el.btnSystemStart, icon("play"), true],
     [el.btnSystemStop, icon("stop"), true],
-    // Ask agent: paper-airplane before the label.
-    [el.btnFeatureAskAgent, icon("paper-airplane"), true],
-    [el.btnGoalAskAgent, icon("paper-airplane"), true],
+    // Ask agent: question-mark-circle before the (empty) icon-only label.
+    [el.btnFeatureAskAgent, icon("question-mark-circle"), true],
+    [el.btnGoalAskAgent, icon("question-mark-circle"), true],
     // Stop: stop-circle before the label (dialog + system variants).
     [el.btnFeatureStop, icon("stop-circle"), true],
     [el.btnGoalStop, icon("stop-circle"), true],

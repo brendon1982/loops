@@ -181,10 +181,17 @@ it("icon sites render real svg elements, never raw markup text", async () => {
     const svg = site.find((node) => node.tagName === "SVG");
     expect(svg).toBeTruthy();
     expect(svg.hasClass("icon")).toBe(true);
-    // No visible text node anywhere under the site contains raw markup
-    // ("<svg" would be the leak; "icon-" catches attribute fragments).
+    // The labeled sites (attention, failed) carry visible text, and
+    // the icon-only Stop button carries none. Either way, no visible
+    // text node may contain raw markup ("<svg" would be the leak;
+    // "icon-" catches attribute fragments).
     const textNodes = site.findAll((node) => node.tagName === "#TEXT");
-    expect(textNodes.length > 0).toBe(true);
+    if (site === stop) {
+      expect(textNodes).toHaveLength(0);
+      expect(stop.title).toContain("Stop");
+    } else {
+      expect(textNodes.length > 0).toBe(true);
+    }
     for (const text of textNodes) {
       expect(text.textContent).not.toContain("<svg");
       expect(text.textContent).not.toContain("icon-");

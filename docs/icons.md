@@ -71,7 +71,10 @@ innerHTML string.
 
 Icon-only buttons carry `aria-label` + `title` in the HTML partial
 (the svg itself is `aria-hidden="true"` and carries no accessible
-name). Buttons with both an icon and a visible label need neither.
+name), plus the shared `icon-only` class (`css/forms.css`) that
+compacts the padding so the glyph does not sit in an oversized
+square. JS-built icon-only buttons set `title` + the class via `h()`
+instead. Buttons with both an icon and a visible label need neither.
 
 ## Styling
 

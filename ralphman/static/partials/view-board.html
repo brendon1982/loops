@@ -7,10 +7,14 @@
           <div class="panel-header">
             <h2>Board</h2>
             <div class="btn-cluster">
-              <!-- Leading/trailing icons are painted by board.js (icon()
-                   constants); the buttons keep their text labels. -->
-              <button id="btn-system-start">Start work</button>
-              <button id="btn-system-stop" class="danger">Stop work</button>
+              <!-- Icons painted by board.js; the buttons are icon-only
+                   (title + aria-label live here, the partial's job). -->
+              <button id="btn-system-start" class="icon-only"
+                      title="Start the background work scheduler"
+                      aria-label="Start the background work scheduler"></button>
+              <button id="btn-system-stop" class="danger icon-only" hidden
+                      title="Stop the background work scheduler"
+                      aria-label="Stop the background work scheduler"></button>
             </div>
           </div>
           <p id="system-status" class="scheduler-status">System stopped</p>
@@ -60,11 +64,16 @@
                  the edit form) float upward from it. -->
             <div class="board-dialog-footer">
               <div class="btn-cluster board-dialog-cluster" id="feature-dialog-cluster">
-                <!-- Icons painted by board.js; Close is icon-only
-                     (aria-label + title live here, the partial's job). -->
-                <button id="btn-feature-ask-agent">Ask agent…</button>
+                <!-- Icons painted by board.js; all of these are
+                     icon-only (title + aria-label live here, the
+                     partial's job). -->
+                <button id="btn-feature-ask-agent" class="icon-only"
+                        title="Ask agent about this feature"
+                        aria-label="Ask agent about this feature"></button>
                 <button id="btn-feature-edit">Edit</button>
-                <button id="btn-feature-stop" class="danger" hidden>Stop</button>
+                <button id="btn-feature-stop" class="danger icon-only" hidden
+                        title="Stop this feature's running loop"
+                        aria-label="Stop this feature's running loop"></button>
                 <button id="btn-feature-close" class="danger" title="Close" aria-label="Close"></button>
               </div>
             </div>
@@ -112,11 +121,16 @@
                  the edit form) float upward from it. -->
             <div class="board-dialog-footer">
               <div class="btn-cluster board-dialog-cluster" id="goal-dialog-cluster">
-                <!-- Icons painted by board.js; Close is icon-only
-                     (aria-label + title live here, the partial's job). -->
-                <button id="btn-goal-ask-agent">Ask agent…</button>
+                <!-- Icons painted by board.js; all of these are
+                     icon-only (title + aria-label live here, the
+                     partial's job). -->
+                <button id="btn-goal-ask-agent" class="icon-only"
+                        title="Ask agent about this goal"
+                        aria-label="Ask agent about this goal"></button>
                 <button id="btn-goal-edit">Edit</button>
-                <button id="btn-goal-stop" class="danger" hidden>Stop</button>
+                <button id="btn-goal-stop" class="danger icon-only" hidden
+                        title="Stop this goal's running loop"
+                        aria-label="Stop this goal's running loop"></button>
                 <button id="btn-goal-close" class="danger" title="Close" aria-label="Close"></button>
               </div>
             </div>

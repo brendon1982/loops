@@ -135,6 +135,8 @@ describe("Chat view", () => {
     await chat.refresh();
     const li = dom.getElementById("chat-list").children[0];
     const button = li.children[0];
+    // The item button is the row's only child: deletion lives in the
+    // chat header, not in the list row.
     // The name and the date stack in a column container inside the item
     // button: the title on the first line, the date on the second.
     const stack = button.find((c) => c.hasClass("chat-item-stack"));
@@ -150,10 +152,8 @@ describe("Chat view", () => {
     // The date is the formatted updated timestamp, not the raw epoch.
     expect(meta.textContent).toBeTruthy();
     expect(meta.textContent).not.toBe("200");
-    // The Delete button remains a sibling of the item button.
-    const del = Array.from(li.children).find((c) => c.hasClass("chat-delete"));
-    expect(del).toBeTruthy();
-    expect(del.tagName).toBe("BUTTON");
+    // The item button is the li's only child — no per-row delete.
+    expect(li.children).toHaveLength(1);
   });
 
   it("sets the full-name tooltip on each chat list item button", async () => {
@@ -389,19 +389,24 @@ describe("Chat view", () => {
 
   it("adding and removing chats reconciles the list by id", async () => {
     // The list route returns the post-delete catalogue after the first
-    // call (the fake fetch matches routes in order).
+    // call; the detail route covers opening c1 before deleting it
+    // through the chat header (the fake fetch matches routes in order).
     let listCalls = 0;
     setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
         return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
       } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
     await chat.refresh();
     const [firstItem, secondItem] = dom.getElementById("chat-list").children;
-    // Removing c1: its li is dropped, c2's li survives in place.
-    Array.from(firstItem.children).find((c) => c.hasClass("chat-delete")).click();
+    // Removing c1 through the chat header's Delete control: open the
+    // chat first, then delete. Its li is dropped, c2's li survives.
+    firstItem.children[0].click();
+    await flush();
+    dom.getElementById("btn-delete-chat").click();
     await flush();
     confirmDialog.shadowRoot.querySelector(".modal-ok").click();
     await flush();
@@ -419,24 +424,27 @@ describe("Chat view", () => {
     expect(afterAdd[1]).toBe(secondItem);
   });
 
-  it("deleting a chat from the list removes it", async () => {
-    // The fake fetch matches routes in order, so the list route returns
-    // the post-delete catalogue after the first call.
+  it("deleting a chat through the header removes it", async () => {
+    // The fake fetch matches routes in order: opening the chat
+    // consumes the detail route, and the list route returns the
+    // post-delete catalogue after the refresh.
     let listCalls = 0;
     setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
         return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
       } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
     await chat.refresh();
     const firstItem = dom.getElementById("chat-list").children[0];
-    // The delete button is a direct child of the li, next to the item
-    // button that opens the chat.
-    const deleteButton = Array.from(firstItem.children).find(
-      (c) => c.hasClass("chat-delete"));
-    expect(deleteButton).toBeTruthy();
+    // Deleting happens from the chat header: open c1 first (which
+    // fetches the chat detail), then click the header's Delete.
+    firstItem.children[0].click();
+    await flush();
+    const deleteButton = dom.getElementById("btn-delete-chat");
+    expect(deleteButton.disabled).toBeFalsy();
     deleteButton.click();
     await flush();
     confirmDialog.shadowRoot.querySelector(".modal-ok").click();

@@ -298,7 +298,23 @@ function createRunsModule(deps) {
     renderRunList();
   }
 
+  // Icon-only buttons: paint the icons once (the partial owns the
+  // aria-label + title and leaves the content empty). The icons.js
+  // markup is a trusted constant; the .icon guard keeps a re-wire
+  // from duplicating an icon (the shared innerHTML button pattern).
+  function paintButtonIcons() {
+    const buttons = [
+      [byId("btn-refresh-runs"), icon("arrow-path")],
+      [byId("btn-close-run"), icon("x-mark")],
+    ];
+    for (const [button, markup] of buttons) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = markup + button.innerHTML;
+    }
+  }
+
   function wire() {
+    paintButtonIcons();
     byId("btn-refresh-runs").addEventListener("click", refresh);
     byId("btn-close-run").addEventListener("click", closeRun);
     if (el.eventFilter) {

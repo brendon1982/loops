@@ -50,7 +50,6 @@
   padding-right: 2.2em;
 }
 
-.chat-delete { margin-left: 8px; }
 
 /* The chat panel fills the full height available to it; the thread
    stretches between the header and the composer. */
@@ -603,12 +602,6 @@
   line-height: 1;
 }
 
-/* The Delete Chat header button: a compact icon-only variant (the
-   shared forms.css button chrome stays; only the padding shrinks to
-   fit the trash icon). The disabled state comes from the shared
-   button:disabled rule (opacity 0.5). */
-.chat-delete-icon {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.35rem 0.5rem;
-}
+/* The Delete Chat header button's sizing comes from the shared
+   forms.css `button.icon-only` rule; its disabled state comes from
+   the shared button:disabled rule (opacity 0.5). */
