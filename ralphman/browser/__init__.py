@@ -26,6 +26,10 @@ Module layout
 Every tool returns a :class:`~ralphman.browser.types.ToolResult` that
 always carries the ``lease_id`` and ``ttl_remaining_seconds`` so the
 agent knows which session a result belongs to and how long it has left.
+
+The subsystem's health-heartbeat contract (why the heartbeat rides an
+independent ticker instead of the scheduler's maintenance hook) is
+described in ``docs/health-monitoring.md``.
 """
 
 from ralphman.browser.artifacts import (
