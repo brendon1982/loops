@@ -207,6 +207,20 @@ in this section applies regardless of which one you invoke.
 - When a change alters behavior described in an existing doc, update
   the doc in the same commit.
 
+## Icon rendering (client-side)
+
+- `icon()` (static/js/icons.js) returns a **trusted markup string**,
+  not a DOM node. Render it via the `html:` prop —
+  `h("span", { html: icon("stop-circle", { size: "sm" }) })` — or the
+  button-innerHTML pattern (`.icon` guard + innerHTML concat).
+- **Never pass `icon()` output as a direct `h()` child**: `h()` turns
+  string children into text nodes, so the raw `<svg>` markup renders
+  as visible text (a real bug on the feature-card Stop button).
+- Icon-only buttons need `aria-label` + `title`; the svg is
+  `aria-hidden`.
+- Fuller reference (patterns, anti-patterns, regression-test
+  location): `docs/icons.md`.
+
 ## Commit hygiene
 
 - Commit **only when the goal is fully achieved and verified** — never

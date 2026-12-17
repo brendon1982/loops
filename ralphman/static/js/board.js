@@ -292,14 +292,15 @@ function createBoardModule(deps) {
   // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
     const title = h("div", { class: "board-card-title" });
-    // Built with children (icon element + text) rather than an
-    // innerHTML string: `update` only toggles `hidden`, so the
-    // children survive re-renders, and the icon stays a real element
-    // the test harness can address.
+    // The icon renders via the html: prop (icon() returns a trusted
+    // markup string; a direct h() child would become visible text).
+    // `update` only toggles `hidden`, so the children survive
+    // re-renders, and the label stays a real text node the test
+    // harness can address.
     const attention = h("div", {
       class: "board-feature-attention",
       hidden: true,
-    }, h("span", {}, icon("exclamation-triangle", { size: "sm" })),
+    }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
       " needs attention");
     const desc = h("div", { class: "board-card-desc" });
     const summary = h("div", { class: "board-feature-summary" });
@@ -315,7 +316,7 @@ function createBoardModule(deps) {
         event.stopPropagation();
         stopFeature(div.dataset.featureId);
       } },
-    }, h("span", {}, icon("stop-circle", { size: "sm" })), " Stop");
+    }, h("span", { html: icon("stop-circle", { size: "sm" }) }), " Stop");
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },

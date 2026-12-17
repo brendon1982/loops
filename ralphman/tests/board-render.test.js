@@ -155,6 +155,43 @@ it("running features get a Stop button, other columns do not", async () => {
   expect(draftStop.hidden).toBe(true);
 });
 
+// Regression: icon() returns an HTML string. Passing it as a direct h()
+// child would make h() create a TEXT node, rendering the raw <svg>
+// markup as visible text. Icons must render via the html: prop (a real
+// element tree, no text leak).
+it("icon sites render real svg elements, never raw markup text", async () => {
+  setup();
+  await board.refresh();
+  // Collect every icon-bearing site on the running feature card: the
+  // Stop button's icon span, plus the attention card's needs-attention
+  // indicator and nested failed-goal indicator (the other sites built
+  // the same way).
+  const stop = Array.from(featureDiv("running", "f2").children)
+    .find((c) => c.hasClass("board-card-stop"));
+  const attention = Array.from(featureDiv("attention", "f5").children)
+    .find((c) => c.hasClass("board-feature-attention"));
+  const goals = Array.from(featureDiv("attention", "f5").children)
+    .find((c) => c.hasClass("board-feature-goals"));
+  const failed = Array.from(goals.children[0].children)
+    .find((c) => c.hasClass("board-goal-failed"));
+  for (const site of [stop, attention, failed]) {
+    expect(site).toBeTruthy();
+    // The icon position holds a real <svg> element (innerHTML-built),
+    // not a text node of raw markup.
+    const svg = site.find((node) => node.tagName === "SVG");
+    expect(svg).toBeTruthy();
+    expect(svg.hasClass("icon")).toBe(true);
+    // No visible text node anywhere under the site contains raw markup
+    // ("<svg" would be the leak; "icon-" catches attribute fragments).
+    const textNodes = site.findAll((node) => node.tagName === "#TEXT");
+    expect(textNodes.length > 0).toBe(true);
+    for (const text of textNodes) {
+      expect(text.textContent).not.toContain("<svg");
+      expect(text.textContent).not.toContain("icon-");
+    }
+  }
+});
+
 // -- drag and drop ----------------------------------------------------------
 
 it("dragging a feature onto another column calls the move endpoint", async () => {

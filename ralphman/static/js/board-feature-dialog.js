@@ -123,14 +123,14 @@ function createFeatureDialogModule(deps) {
     }
     // The why line: sprite icon plus trusted, non-user text (the note
     // is the coordinator's own prose — safe under the innerHTML rule).
-    // The icon is an element child of the why line, not part of an
-    // innerHTML string: the test FakeElement's minimal innerHTML parser
-    // flattens a trailing text run into the nested <use> child (whose
-    // _text is never read), so "icon + text" in one innerHTML would
-    // lose the text in tests. Children keep both pieces addressable.
+    // The icon renders via the html: prop (icon() returns a trusted
+    // markup string; a direct h() child would become visible text).
+    // The icon stays its own element child and the why text its own
+    // text child — never one merged innerHTML string — so both pieces
+    // stay addressable.
     return h("div", { class: "board-attention" },
       why && h("div", { class: "board-attention-why" },
-        h("span", {}, icon("exclamation-triangle", { size: "sm" })),
+        h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
         why),
       feature.status === "attention" && h("button", {
         type: "button",

@@ -353,7 +353,17 @@ it("the attention block explains why and Resolve moves the feature back", async 
   const attention = Array.from(dom.getElementById("feature-goals").children)
     .find((c) => c.hasClass("board-attention"));
   expect(attention).toBeTruthy();
-  expect(attention.textContent).toContain("The review round failed twice.");
+  // Regression: the why line's icon renders via html: into a real
+  // <svg> element; the text stays its own sibling node. Neither piece
+  // may leak as visible raw markup.
+  const whyLine = Array.from(attention.children)
+    .find((c) => c.hasClass("board-attention-why"));
+  expect(whyLine.find((node) => node.tagName === "SVG")).toBeTruthy();
+  expect(whyLine.textContent).toContain("The review round failed twice.");
+  for (const text of whyLine.findAll((node) => node.tagName === "#TEXT")) {
+    expect(text.textContent).not.toContain("<svg");
+    expect(text.textContent).not.toContain("icon-");
+  }
   const resolve = Array.from(attention.children)
     .find((c) => c.hasClass("board-attention-resolve"));
   expect(resolve).toBeTruthy();

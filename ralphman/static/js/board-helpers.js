@@ -65,11 +65,12 @@ function buildGoalRow(goal, options) {
   const opts = options || {};
   const title = h("span", { class: "board-goal-title" });
   const column = h("span", { class: "board-goal-column" });
-  // Built with children (icon element + text) rather than an
-  // innerHTML string so the text stays addressable.
+  // The icon renders via the html: prop (icon() returns a trusted
+  // markup string; a direct h() child would become visible text); the
+  // label stays its own text child so tests can address it.
   const failed = h("span", {
     class: "board-goal-failed",
-  }, h("span", {}, icon("exclamation-triangle", { size: "sm" })),
+  }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
     " failed");
   let openButton = null;
   let moveButton = null;
