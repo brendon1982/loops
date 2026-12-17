@@ -3,3 +3,4 @@ __pycache__/
 ralphman/data/
 .dup-lint/
 .failed-test-runs/
+ralphman/ralphman-launch.log*
