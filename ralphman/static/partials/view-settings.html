@@ -23,7 +23,7 @@
                 <option value="openai-compatible">OpenAI-compatible</option>
                 <option value="anthropic">Anthropic</option>
               </select>
-              <small class="hint">API dialect used by every surface (chat, loops, pipeline, classifier).</small>
+              <small class="hint">API dialect used by every surface (chat, loops, classifier).</small>
               <label for="setting-base-url">Base URL</label>
               <input id="setting-base-url" type="text"
                      placeholder="http://127.0.0.1:8080/v1">
@@ -170,28 +170,6 @@
               <label for="setting-chat-image-max-size-mb">Chat image max size (MB)</label>
               <input id="setting-chat-image-max-size-mb" type="number" min="1">
               <small class="hint">Maximum decoded size of a single image attachment sent in chat.</small>
-            </section>
-            <section class="settings-section">
-              <h3>Review</h3>
-              <label>Review pipeline</label>
-              <div class="pipeline-editor">
-                <div class="pipeline-header" aria-hidden="true">
-                  <span>Name</span>
-                  <span>System prompt</span>
-                  <span>Model</span>
-                  <span>Max iterations</span>
-                  <span>Max steps</span>
-                  <span></span>
-                </div>
-                <div id="pipeline-steps" class="pipeline-steps"></div>
-              </div>
-              <span id="pipeline-modified-dot" class="modified-dot"
-                    title="Differs from the default pipeline" hidden></span>
-              <small class="hint">Ordered review steps run after the loop finishes.</small>
-              <button id="btn-add-pipeline-step" type="button">Add step</button>
-              <label for="setting-max-pipeline-rounds">Max pipeline rounds</label>
-              <input id="setting-max-pipeline-rounds" type="number" min="1">
-              <small class="hint">How many times the whole review pipeline may run per review.</small>
             </section>
           </form>
           <p id="settings-message" class="message"></p>

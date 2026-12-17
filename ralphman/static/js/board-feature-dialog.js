@@ -2,15 +2,11 @@
 
 // The feature dialog: everything the dialog renders and
 // mutates — the title/description blocks, the inline edit form, the
-// goal list (one row per goal with Open/Move actions) and the dialog
-// buttons (close / edit / save / stop). Extracted from board.js so the
-// board module keeps only the board rendering, the pipeline section
-// wiring and the system controls.
-//
-// The pipeline section, the history tab and the tab switcher live in
-// board-pipeline.js; this module delegates to it through the
-// `pipeline` facade board.js hands in, so the pipeline rendering is
-// never duplicated.
+// goal list (one row per goal with Open/Move actions), the attention
+// block with its Resolve action, the history tab, the tab switcher
+// (goals / history) and the dialog buttons (close / edit / save /
+// stop). Extracted from board.js so the board module keeps only the
+// board rendering and the system controls.
 //
 // Plain browser script (no modules): loaded before board.js in
 // foot.html / tests/load.js, so its top-level factory declaration is
@@ -25,24 +21,29 @@
 //   shared  — accessors for the state this module shares with board.js:
 //             getSelectedFeature(), getSystem(), findFeature(id),
 //             attachStreams(), refresh(), stopFeature(id),
-//             openGoal(cardId). Everything else (the edit-form flag)
-//             is private to this module.
-//   pipeline — the pipeline module facade (board-pipeline.js): reset(),
-//             load(), setFeatureTab(), renderFeaturePipeline(),
-//             loadFeatureHistory().
+//             openGoal(cardId). Everything else (the edit-form flag,
+//             the tab state) is private to this module.
 //
-// The shared builders (setMessage, buildGoalRow) live in
-// board-helpers.js and are read as shared globals, like textNode,
-// clear and renderList from dom.js.
+// The shared builders (setMessage, buildGoalRow, buildHistoryRow,
+// wireTabs) live in board-helpers.js and are read as shared globals,
+// like textNode, clear and renderList from dom.js.
 
 function createFeatureDialogModule(deps) {
-  const { api, el, shared, pipeline } = deps;
+  const { api, el, shared } = deps;
 
-  // Dialog-local state: the edit-form flag. `selectedFeature`
-  // stays shared with board.js and is read through the `shared`
-  // accessor.
+  // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
+  // Used to label the history rows.
+  const COLUMN_LABELS = {
+    draft: "Draft", running: "Running",
+    complete: "Complete", attention: "Attention",
+  };
+
+  // Dialog-local state: the edit-form flag and the selected tab
+  // (goals / history). `selectedFeature` stays shared with board.js
+  // and is read through the `shared` accessor.
   const state = {
     editingFeature: false,
+    featureTab: "goals",
   };
 
   // -- feature dialog ---------------------------------------------------------
@@ -52,15 +53,13 @@ function createFeatureDialogModule(deps) {
       const feature = await api.getFeature(featureId);
       shared.setSelectedFeature(featureId);
       state.editingFeature = false;
-      // Reset the pipeline section state for the newly opened feature.
-      pipeline.reset();
       render(feature);
-      pipeline.setFeatureTab("goals");
+      setFeatureTab("goals");
       setMessage("");
-      // The per-feature pipeline channel follows the feature dialog.
+      // The per-feature channel follows the feature dialog (the server
+      // multiplexes the board base layer onto it, so lifecycle events
+      // keep arriving while the dialog is open).
       shared.attachStreams();
-      // Load the rich pipeline payload (runs + steps + proposals).
-      await pipeline.load(featureId, feature);
     } catch (err) {
       logClientError("feature dialog render", err);
       setMessage(err.message, "error");
@@ -73,7 +72,6 @@ function createFeatureDialogModule(deps) {
     // The Edit button's label belongs to the editing state: reset it
     // with the flag so a reopened dialog never shows a stale "Cancel".
     renderEditButton();
-    pipeline.reset();
     // The ask-agent menu belongs to the dialog's lifecycle: whenever
     // the dialog hides (Close button, backdrop click, selection lost),
     // its popover closes too — a reopened dialog must show a closed
@@ -98,8 +96,126 @@ function createFeatureDialogModule(deps) {
     renderDescription(feature);
     renderEditForm(feature);
     renderGoals(feature);
-    pipeline.renderFeaturePipeline(feature);
-    pipeline.loadFeatureHistory(feature.id);
+    renderAttention(feature);
+    loadFeatureHistory(feature.id);
+    setFeatureTab(state.featureTab);
+  }
+
+  // -- attention block -----------------------------------------------------
+
+  // The attention state: why the feature needs attention (the
+  // coordinator's explanatory note in the description) plus the
+  // resolve affordance (move the feature back to running). Rendered
+  // above the goals list only when the feature needs attention.
+  function buildAttentionBlock(feature) {
+    const failed = (feature.cards || [])
+      .filter((card) => card.column === "failed");
+    let why = "";
+    if (feature.status === "attention") {
+      why = "The feature needs attention.";
+      const note = attentionNote(feature);
+      if (note) why += " " + note;
+    } else if (failed.length > 0) {
+      why = failed.length + (failed.length === 1
+        ? " goal failed" : " goals failed") + ": "
+        + failed.map((card) => displayName(card)).join(", ")
+        + ". Resolve the failed goal(s) to clear the flag.";
+    }
+    return h("div", { class: "board-attention" },
+      why && textNode("board-attention-why", "\u26a0 " + why),
+      feature.status === "attention" && h("button", {
+        type: "button",
+        class: "board-attention-resolve",
+        text: "Resolve",
+        on: { click: () => resolveAttention(feature.id) },
+      }));
+  }
+
+  // The coordinator's explanatory note ("[attention] ..." appended to
+  // the feature's description by the coordinator).
+  function attentionNote(feature) {
+    const description = feature.description || "";
+    const index = description.indexOf("[attention]");
+    if (index === -1) return "";
+    return description.slice(index + "[attention]".length).trim();
+  }
+
+  // The resolve affordance: move the feature back to running (the
+  // server is authoritative; the flag clears automatically once no
+  // failed cards remain).
+  async function resolveAttention(featureId) {
+    try {
+      await api.moveFeature(featureId, "running");
+      setMessage("");
+      await shared.refresh();
+      if (shared.getSelectedFeature() === featureId) {
+        const feature = await api.getFeature(featureId);
+        render(feature);
+      }
+    } catch (err) {
+      logClientError("feature dialog attention resolve", err);
+      setMessage(err.message, "error");
+    }
+  }
+
+  // The attention block sits at the top of the goals section. When
+  // the section is empty renderEmpty owns the container's children,
+  // so the block goes in alone; otherwise the keyed goal render goes
+  // first and the block is inserted above it.
+  function renderAttention(feature) {
+    const needsAttention = feature.needs_attention
+      || feature.status === "attention";
+    if (!needsAttention) return;
+    if ((feature.cards || []).length === 0) {
+      renderEmpty(el.featureGoals, "board-history-empty",
+        "No goals yet. Ask the chat bot to create some.");
+    }
+    const block = buildAttentionBlock(feature);
+    if ((feature.cards || []).length === 0) {
+      el.featureGoals.appendChild(block);
+      return;
+    }
+    el.featureGoals.insertBefore(block, el.featureGoals.firstChild);
+  }
+
+  // -- history tab ----------------------------------------------------------
+
+  async function loadFeatureHistory(featureId) {
+    try {
+      const data = await api.featureHistory(featureId);
+      renderFeatureHistory(data.history || []);
+    } catch (err) {
+      logClientError("feature history load", err);
+      renderEmpty(el.featureHistory, "board-history-empty", err.message);
+    }
+  }
+
+  // Keyed by history row id: rows survive re-renders like every other
+  // board list.
+  function renderFeatureHistory(rows) {
+    if (!rows || rows.length === 0) {
+      renderEmpty(el.featureHistory, "board-history-empty", "No history yet.");
+      return;
+    }
+    renderList(el.featureHistory, rows, (row) => row.id,
+      (row) => buildHistoryRow(row, COLUMN_LABELS));
+  }
+
+  // -- tab switcher ---------------------------------------------------------
+
+  // The tab switcher: wireTabs toggles the buttons and panels; the
+  // side effect (recording the tab in the dialog state) runs in
+  // onSelect.
+  const applyFeatureTab = wireTabs({
+    tabs: {
+      goals: { button: el.featureTabGoals, panel: el.featureGoals },
+      history: { button: el.featureTabHistory, panel: el.featureHistory },
+    },
+    onSelect: (tab) => { state.featureTab = tab; },
+  });
+
+  function setFeatureTab(tab) {
+    applyFeatureTab(tab === "history" ? "history" : "goals");
   }
 
   // The full description under the title (the board card truncates it;
@@ -208,9 +324,8 @@ function createFeatureDialogModule(deps) {
     }
   }
 
-  // The dialog's own buttons (close / edit / save / stop). The tab
-  // switcher stays in board.js: it delegates to the pipeline module
-  // (board-pipeline.js), which owns the tab state.
+  // The dialog's own buttons (close / edit / save / stop) plus its tab
+  // switcher (goals / history).
   function wire() {
     el.btnFeatureClose.addEventListener("click", close);
     el.btnFeatureEdit.addEventListener("click", toggleEdit);
@@ -220,6 +335,8 @@ function createFeatureDialogModule(deps) {
         shared.stopFeature(shared.getSelectedFeature());
       }
     });
+    el.featureTabGoals.addEventListener("click", () => setFeatureTab("goals"));
+    el.featureTabHistory.addEventListener("click", () => setFeatureTab("history"));
     // The ask-agent action menu: board.js owns its instance and the
     // navigation callback; the dialog only wires the trigger button.
     if (deps.actionMenu) deps.actionMenu.wire();
@@ -227,5 +344,6 @@ function createFeatureDialogModule(deps) {
 
   return {
     open, close, render, renderGoals, moveGoal, wire,
+    setFeatureTab, resolveAttention,
   };
 }

@@ -2,8 +2,8 @@
 
 // Tests for the board view's feature dialog (static/js/board-feature-dialog.js):
 // the goal list with open/move actions, the edit form, the full
-// description, the pipeline tab summary, the attention block, the
-// history tab, and the Stop button. Split out of board.test.js.
+// description, the attention block, the history tab, and the Stop
+// button. Split out of board.test.js.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
@@ -30,10 +30,6 @@ describe("Board view: feature dialog", () => {
 
   function goalRow(container, id) {
     return Array.from(container.children).find((c) => c.dataset.goalId === id);
-  }
-
-  function pipelineSection() {
-    return dom.getElementById("feature-pipeline");
   }
 
 // -- dialog overflow bounds (CSS audit) ------------------------------------
@@ -74,13 +70,13 @@ function expectBounded(css, selector) {
 
 it("the feature dialog's tab sections are bounded, scrollable cards", () => {
   const css = readBoardCss();
-  // Goals, pipeline and history all share .board-dialog-section.
+  // Goals and history share .board-dialog-section.
   expectBounded(css, ".board-dialog-section");
   // The markup: each tab section carries the class.
   const html = fs.readFileSync(
     path.join(__dirname, "..", "static", "partials", "view-board.html"),
     "utf-8");
-  for (const id of ["feature-goals", "feature-pipeline", "feature-history"]) {
+  for (const id of ["feature-goals", "feature-history"]) {
     const sectionRe = new RegExp(
       'id="' + id + '"[^>]*class="[^"]*board-dialog-section');
     expect(sectionRe.test(html)).toBe(true);
@@ -330,23 +326,6 @@ it("clicking Edit seats the feature edit form upward from the Edit button", asyn
   expect(dom.getElementById("feature-edit-form").style.bottom).toBe("204px");
 });
 
-it("the feature dialog's pipeline tab lists runs and proposals", async () => {
-  setup([
-    { method: "GET", url: "/api/board/features", body: FEATURES },
-    { method: "GET", url: "/api/board/features/f3", body: FEATURES.features[2] },
-    { method: "GET", url: "/api/board/features/f3/history",
-      body: { history: [] } },
-  ]);
-  await board.refresh();
-  await board.openFeature("f3");
-  dom.getElementById("feature-tab-pipeline").click();
-  expect(dom.getElementById("feature-pipeline").hidden).toBeFalsy();
-  expect(dom.getElementById("feature-goals").hidden).toBeTruthy();
-  const text = dom.getElementById("feature-pipeline").textContent;
-  expect(text).toContain("Round 2");
-  expect(text).toContain("running");
-});
-
 it("the attention block explains why and Resolve moves the feature back", async () => {
   const attentionFeature = feature("f6", "attention", "Attention feature", 6, {
     needs_attention: 1,
@@ -370,12 +349,12 @@ it("the attention block explains why and Resolve moves the feature back", async 
   ]);
   await board.refresh();
   await board.openFeature("f6");
-  const attention = Array.from(pipelineSection().children)
-    .find((c) => c.hasClass("board-pipeline-attention"));
+  const attention = Array.from(dom.getElementById("feature-goals").children)
+    .find((c) => c.hasClass("board-attention"));
   expect(attention).toBeTruthy();
   expect(attention.textContent).toContain("The review round failed twice.");
   const resolve = Array.from(attention.children)
-    .find((c) => c.hasClass("board-pipeline-resolve"));
+    .find((c) => c.hasClass("board-attention-resolve"));
   expect(resolve).toBeTruthy();
   // The server moved the feature: the board re-rendered it as running.
   // Flip the list body before the click so the refresh inside

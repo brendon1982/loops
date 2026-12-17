@@ -296,8 +296,8 @@ function setHidden(node, bool) {
 }
 
 // Seq-dedupe tracker: the "seenSeqs Set + lastSeq + skip-if-seen +
-// track-max" pattern shared by the goal dialog's event thread, the
-// pipeline transcripts and the chat message list. `reset()` clears the
+// track-max" pattern shared by the goal dialog's event thread and the
+// chat message list. `reset()` clears the
 // tracker (full re-render / dialog close); `shouldProcess(item)`
 // returns false when the item's seq was already seen (the caller
 // skips it) and otherwise records the seq and returns true. Items

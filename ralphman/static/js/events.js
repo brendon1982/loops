@@ -32,21 +32,18 @@ const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
 
 // Event types the server publishes on board-scoped channels: card
 // lifecycle and scheduler status on "board", goal-DB event rows
-// ("card_event") on "card-<id>", and the pipeline run/step/proposal
-// events on "feature-<id>" (mirrored on "board" wrapped as
-// {type, data} so the board view reconciles without a second channel).
-// The server multiplexes the board base layer onto card-/feature-
-// connections: each board event arrives wrapped as
-// {channel: "board", type, data} (see sse.py), so one EventSource
-// carries the overlay plus the board base layer.
+// ("card_event") on "card-<id>", and feature lifecycle events on
+// "feature-<id>" (mirrored on "board" wrapped as {type, data} so the
+// board view reconciles without a second channel). The server
+// multiplexes the board base layer onto card-/feature- connections:
+// each board event arrives wrapped as {channel: "board", type, data}
+// (see sse.py), so one EventSource carries the overlay plus the board
+// base layer.
 const BOARD_EVENTS = [
   "card_created", "card_updated", "card_moved", "card_deleted",
   "card_stop_requested", "scheduler_status", "card_event",
   "feature_created", "feature_updated", "feature_moved",
   "feature_deleted", "feature_stop_requested",
-  "pipeline_run_started", "pipeline_run_finished",
-  "pipeline_step_finished", "proposal_materialized",
-  "pipeline_event",
 ];
 
 function createEventStream(deps) {

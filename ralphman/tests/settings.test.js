@@ -49,13 +49,6 @@ const SETTINGS = {
   chatDuplicateStopAt: 8,
   chatImageMaxSizeMB: 10,
   loopPrompt: "You are Ralph, an autonomous coding agent.",
-  maxPipelineRounds: 5,
-  reviewPipeline: [
-    { name: "architecture", systemPrompt: "Review the architecture.",
-      model: "", maxIterations: 20, maxSteps: 50 },
-    { name: "code", systemPrompt: "Review the code.",
-      model: "", maxIterations: 20, maxSteps: 50 },
-  ],
 };
 
 describe("Settings view", () => {
@@ -107,10 +100,6 @@ describe("Settings view", () => {
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
-      settingMaxPipelineRounds: dom.getElementById("setting-max-pipeline-rounds"),
-      pipelineSteps: dom.getElementById("pipeline-steps"),
-      pipelineModifiedDot: dom.getElementById("pipeline-modified-dot"),
-      btnAddPipelineStep: dom.getElementById("btn-add-pipeline-step"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
@@ -170,14 +159,13 @@ describe("Settings view", () => {
     "Code tools",
     "Command tool execution",
     "Chat",
-    "Review",
   ];
 
   it("renders the form as labelled sections in order", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(10);
+    expect(sections).toHaveLength(9);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -206,9 +194,9 @@ describe("Settings view", () => {
       "setting-code-search-def-max-bytes", "setting-code-search-node-max-results",
       "setting-code-tools-dry-run-default",
       "setting-code-edit-node-max-replacements",
-      "setting-loop-prompt", "setting-max-pipeline-rounds",
+      "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(36);
+    expect(fieldIds).toHaveLength(35);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -241,9 +229,9 @@ describe("Settings view", () => {
       "setting-code-search-def-max-bytes", "setting-code-search-node-max-results",
       "setting-code-tools-dry-run-default",
       "setting-code-edit-node-max-replacements",
-      "setting-loop-prompt", "setting-max-pipeline-rounds",
+      "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(36);
+    expect(fieldIds).toHaveLength(35);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -307,274 +295,24 @@ describe("Settings view", () => {
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
     expect(el.settingChatDuplicateStopAt.value).toBe("8");
     expect(el.settingLoopPrompt.value).toBe("You are Ralph, an autonomous coding agent.");
-    expect(el.settingMaxPipelineRounds.value).toBe("5");
   });
 
-  // -- review pipeline editor -------------------------------------------
-
-  function pipelineRows() {
-    return Array.from(el.pipelineSteps.children).filter(
-      (c) => c.hasClass("pipeline-step"));
-  }
-
-  function pipelineHeader() {
-    return Array.from(el.pipelineSteps.parentNode.children).find(
-      (c) => c.hasClass("pipeline-header"));
-  }
-
-  it("renders a header row labelling the five columns", async () => {
-    setup();
-    await mod.refresh();
-    const header = pipelineHeader();
-    expect(header).toBeTruthy();
-    const labels = Array.from(header.children).map((c) => c.textContent.trim());
-    expect(labels.slice(0, 5)).toEqual([
-      "Name", "System prompt", "Model", "Max iterations", "Max steps",
-    ]);
-    // The trailing action column has no label.
-    expect(labels[5]).toBe("");
-  });
-
-  it("header and step rows share the same grid column count", async () => {
-    setup();
-    await mod.refresh();
-    const header = pipelineHeader();
-    const rows = pipelineRows();
-    expect(rows.length > 0).toBe(true);
-    // Header cells: 5 labels + 1 empty action cell; rows: 5 inputs +
-    // 3 buttons. Both lay out on the shared six-column grid template.
-    expect(header.children).toHaveLength(6);
-    for (const row of rows) {
-      expect(row.children).toHaveLength(8);
-    }
-  });
-
-  it("every step input is identifiable via aria-label", async () => {
-    setup();
-    await mod.refresh();
-    const row = pipelineRows()[0];
-    const labels = Array.from(row.children)
-      .filter((c) => c.tagName === "INPUT" || c.tagName === "TEXTAREA")
-      .map((c) => c.getAttribute("aria-label"));
-    expect(labels).toEqual([
-      "Step name", "System prompt", "Model",
-      "Max iterations", "Max steps",
-    ]);
-  });
-
-  it("rows stay aligned with the headers after add/remove/reorder", async () => {
-    setup();
-    await mod.refresh();
-    el.btnAddPipelineStep.click();
-    expect(pipelineRows()).toHaveLength(3);
-    Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-remove")).click();
-    expect(pipelineRows()).toHaveLength(2);
-    Array.from(pipelineRows()[1].children).find(
-      (c) => c.hasClass("pipeline-step-up")).click();
-    // The header row is untouched by pipeline re-renders.
-    const header = pipelineHeader();
-    expect(Array.from(header.children).map((c) => c.textContent.trim()).slice(0, 5))
-      .toEqual(["Name", "System prompt", "Model",
-        "Max iterations", "Max steps"]);
-    // Every row still has the same cell structure as the header grid.
-    for (const row of pipelineRows()) {
-      expect(row.children).toHaveLength(8);
-    }
-  });
-
-  it("renders one row per review pipeline step", async () => {
-    setup();
-    await mod.refresh();
-    const rows = pipelineRows();
-    expect(rows).toHaveLength(2);
-    const nameInput = Array.from(rows[0].children).find(
-      (c) => c.hasClass("pipeline-step-name"));
-    expect(nameInput.value).toBe("architecture");
-    const promptInput = Array.from(rows[1].children).find(
-      (c) => c.hasClass("pipeline-step-prompt"));
-    expect(promptInput.value).toBe("Review the code.");
-  });
-
-  it("the add button appends an empty step row", async () => {
-    setup();
-    await mod.refresh();
-    el.btnAddPipelineStep.click();
-    expect(pipelineRows()).toHaveLength(3);
-    const nameInput = Array.from(pipelineRows()[2].children).find(
-      (c) => c.hasClass("pipeline-step-name"));
-    expect(nameInput.value).toBe("");
-  });
-
-  it("the remove button deletes a step", async () => {
-    setup();
-    await mod.refresh();
-    const removeButton = Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-remove"));
-    removeButton.click();
-    expect(pipelineRows()).toHaveLength(1);
-    const nameInput = Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-name"));
-    expect(nameInput.value).toBe("code");
-  });
-
-  it("the up/down buttons reorder steps", async () => {
-    setup();
-    await mod.refresh();
-    const downButton = Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-down"));
-    downButton.click();
-    const names = pipelineRows().map((row) => Array.from(row.children).find(
-      (c) => c.hasClass("pipeline-step-name")).value);
-    expect(names).toEqual(["code", "architecture"]);
-  });
-
-  it("re-render keeps the same pipeline row nodes for unchanged steps", async () => {
-    setup();
-    await mod.refresh();
-    const before = pipelineRows();
-    // Re-rendering the same pipeline (e.g. after a reorder that moves
-    // nothing): the keyed render must reuse the existing row nodes
-    // (identity preserved), not rebuild them. render() re-renders the
-    // pipeline from the current settings; the steps keep their _key so
-    // the rows are reconciled, not rebuilt.
-    const steps = mod.state.pipeline.map((s) => Object.assign({}, s));
-    mod.render(Object.assign({}, SETTINGS, { reviewPipeline: steps }));
-    const after = pipelineRows();
-    expect(after).toHaveLength(2);
-    expect(after[0]).toBe(before[0]);
-    expect(after[1]).toBe(before[1]);
-  });
-
-  it("adding, removing and reordering steps reconciles rows by key", async () => {
-    setup();
-    await mod.refresh();
-    const [first, second] = pipelineRows();
-    // Removing the first step: its row is dropped, the second survives.
-    Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-remove")).click();
-    let rows = pipelineRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toBe(second);
-    // Adding a step: the new row is appended, the existing one is kept.
-    el.btnAddPipelineStep.click();
-    rows = pipelineRows();
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toBe(second);
-    // Reordering: the moved row keeps its identity, only the order changes.
-    const added = rows[1];
-    Array.from(rows[1].children).find(
-      (c) => c.hasClass("pipeline-step-up")).click();
-    rows = pipelineRows();
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toBe(added);
-    expect(rows[1]).toBe(second);
-  });
-
-  it("edits to step fields flow into the save payload", async () => {
+  it("edits to ordinary fields flow into the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
       { method: "POST", url: "/api/settings",
         body: (url, options) => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
-    const rows = pipelineRows();
-    const nameInput = Array.from(rows[0].children).find(
-      (c) => c.hasClass("pipeline-step-name"));
-    nameInput.value = "  security  ";
-    nameInput.dispatchEvent({ type: "input" });
-    const modelInput = Array.from(rows[0].children).find(
-      (c) => c.hasClass("pipeline-step-model"));
-    modelInput.value = "m9";
-    modelInput.dispatchEvent({ type: "input" });
-    el.settingMaxPipelineRounds.value = "3";
+    el.settingModel.value = "  gpt-edited  ";
+    el.settingModel.dispatchEvent({ type: "input" });
+    el.settingChatDuplicateStopAt.value = "12";
+    el.settingChatDuplicateStopAt.dispatchEvent({ type: "input" });
     el.btnSaveSettings.click();
     await flush();
     const payload = fetchMock.lastBody;
-    expect(payload.maxPipelineRounds).toBe(3);
-    expect(payload.reviewPipeline[0].name).toBe("security");
-    expect(payload.reviewPipeline[0].model).toBe("m9");
-    expect(payload.reviewPipeline[1].name).toBe("code");
-  });
-
-  it("rejects a max pipeline rounds below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxPipelineRounds.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max pipeline rounds");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
-
-  it("rejects a pipeline step without a name", async () => {
-    setup();
-    await mod.refresh();
-    el.btnAddPipelineStep.click();
-    const promptInput = Array.from(pipelineRows()[2].children).find(
-      (c) => c.hasClass("pipeline-step-prompt"));
-    promptInput.value = "Do something.";
-    promptInput.dispatchEvent({ type: "input" });
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("must have a name");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
-
-  it("rejects a pipeline step without a system prompt", async () => {
-    setup();
-    await mod.refresh();
-    el.btnAddPipelineStep.click();
-    const nameInput = Array.from(pipelineRows()[2].children).find(
-      (c) => c.hasClass("pipeline-step-name"));
-    nameInput.value = "extra";
-    nameInput.dispatchEvent({ type: "input" });
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("system prompt");
-  });
-
-  it("rejects a non-positive step cap", async () => {
-    setup();
-    await mod.refresh();
-    const capsInput = Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-maxiterations"));
-    capsInput.value = "0";
-    capsInput.dispatchEvent({ type: "input" });
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("maxIterations");
-  });
-
-  it("an empty step cap is omitted from the payload", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    const capsInput = Array.from(pipelineRows()[0].children).find(
-      (c) => c.hasClass("pipeline-step-maxiterations"));
-    capsInput.value = "";
-    capsInput.dispatchEvent({ type: "input" });
-    el.btnSaveSettings.click();
-    await flush();
-    const step = fetchMock.lastBody.reviewPipeline[0];
-    expect(step.maxIterations).toBeUndefined();
-    expect(step.maxSteps).toBe(50);
-  });
-
-  it("the reset button restores the default pipeline", async () => {
-    setup();
-    await mod.refresh();
-    el.btnAddPipelineStep.click();
-    expect(pipelineRows()).toHaveLength(3);
-    el.btnResetSettings.click();
-    await flush();
-    expect(pipelineRows()).toHaveLength(2);
-    expect(el.settingMaxPipelineRounds.value).toBe("5");
+    expect(payload.model).toBe("gpt-edited");
+    expect(payload.chatDuplicateStopAt).toBe(12);
   });
 
   it("populates the chat system prompt field from the settings", async () => {
@@ -917,7 +655,6 @@ describe("Settings view", () => {
     const marked = el.settingsForm.findAll(
       (node) => node.hasClass("modified"));
     expect(marked).toHaveLength(0);
-    expect(el.pipelineModifiedDot.hidden).toBe(true);
   });
 
   it("marks a field whose value differs from the default", async () => {
@@ -970,21 +707,6 @@ describe("Settings view", () => {
     el.settingChatSystemPrompt.value = "Be terse.";
     el.settingChatSystemPrompt.dispatchEvent({ type: "input" });
     expect(el.settingChatSystemPrompt.hasClass("modified")).toBe(true);
-  });
-
-  it("marks the pipeline section when the step list differs", async () => {
-    setup();
-    await mod.refresh();
-    expect(el.pipelineSteps.hasClass("modified")).toBe(false);
-    expect(el.pipelineModifiedDot.hidden).toBe(true);
-    el.btnAddPipelineStep.click();
-    expect(el.pipelineSteps.hasClass("modified")).toBe(true);
-    expect(el.pipelineModifiedDot.hidden).toBe(false);
-    // Removing the added step again restores the default pipeline.
-    Array.from(pipelineRows()[2].children).find(
-      (c) => c.hasClass("pipeline-step-remove")).click();
-    expect(el.pipelineSteps.hasClass("modified")).toBe(false);
-    expect(el.pipelineModifiedDot.hidden).toBe(true);
   });
 
   it("reset marks exactly the fields that changed", async () => {

@@ -3,9 +3,9 @@
 // format.js — shared pure formatting helpers.
 //
 // These helpers were duplicated verbatim across views (board.js,
-// board-pipeline.js, board-helpers.js, chat.js, runs.js, tool-bubble.js);
-// this file is their single home. Loaded before every consumer (see the
-// foot partial and tests/load.js).
+// board-helpers.js, chat.js, runs.js, tool-bubble.js); this file is
+// their single home. Loaded before every consumer (see the foot
+// partial and tests/load.js).
 //
 // Pure functions only: no DOM access, no state, no globals beyond the
 // function declarations themselves.
@@ -22,8 +22,7 @@ function formatTokens(count) {
 }
 
 // "12s" / "1m 5s" / "2h 5m" from a duration in seconds. Shared by
-// the pipeline step meta line (board-pipeline.js) and the goal
-// dialog's iteration rail.
+// the goal dialog's iteration rail.
 function formatDurationSeconds(seconds) {
   const total = Math.round(seconds);
   if (total < 60) return total + "s";

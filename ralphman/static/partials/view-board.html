@@ -21,10 +21,6 @@
               <h3>Running</h3>
               <div id="board-col-running" class="board-column-list"></div>
             </div>
-            <div class="board-column" data-column="reviewing">
-              <h3>Reviewing</h3>
-              <div id="board-col-reviewing" class="board-column-list"></div>
-            </div>
             <div class="board-column" data-column="complete">
               <h3>Complete</h3>
               <div id="board-col-complete" class="board-column-list"></div>
@@ -38,8 +34,7 @@
         </div>
 
         <!-- Feature dialog: edit title/description, the feature's goal
-             list with per-goal actions, pipeline runs and proposals
-             (read-only; rich rendering is planned), and history. -->
+             list with per-goal actions, and history. -->
         <div id="feature-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="feature-dialog-title">
@@ -53,12 +48,10 @@
             </div>
             <div class="board-tabs">
               <button id="feature-tab-goals" class="board-tab active">Goals</button>
-              <button id="feature-tab-pipeline" class="board-tab">Pipeline</button>
               <button id="feature-tab-history" class="board-tab">History</button>
             </div>
             <div id="feature-description" class="board-feature-description" hidden></div>
             <div id="feature-goals" class="board-dialog-section"></div>
-            <div id="feature-pipeline" class="board-dialog-section" hidden></div>
             <div id="feature-history" class="board-dialog-section" hidden></div>
             <!-- Footer: the action cluster sits at the dialog's
                  bottom-right corner; the popovers (.board-action-menu,

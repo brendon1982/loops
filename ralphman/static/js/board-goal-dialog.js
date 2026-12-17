@@ -35,9 +35,9 @@ function createGoalDialogModule(deps) {
   // Dialog-local state: the event thread (replay/dedupe),
   // the Events tab's iteration rail, the Goal tab's blocks, and the
   // edit form. `selectedGoal` stays shared with board.js and is read
-  // through the `shared` accessor. `expandedSeqs` is shared too: the
-  // pipeline transcript (board-pipeline.js) keys its collapsible bubbles
-  // by the same seq-keyed Set, so it is handed in via deps.
+  // through the `shared` accessor. `expandedSeqs` (the seq-keyed Set
+  // the event thread keys its collapsible bubbles with) is owned by
+  // board.js and handed in via deps.
   const state = {
     // Goal-dialog event state (replay/dedupe, per the old side pane).
     seqTracker: createSeqTracker(),

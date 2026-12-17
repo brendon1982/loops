@@ -249,7 +249,7 @@ function createRunsModule(deps) {
   // -- event rendering ----------------------------------------------------
   // The Logs view delegates every canonical event to the shared
   // renderer (static/js/log-renderer.js), which also backs the goal
-  // dialog and pipeline transcripts — one node structure, one class
+  // dialog — one node structure, one class
   // family, identical text for log-only kinds. The view keeps only the
   // list chrome (filtering, empty states, the filter count).
 

@@ -100,8 +100,8 @@
 }
 
 /* -- the shared log-event family ------------------------------------------
-   One styling language for every log surface (Logs view, goal dialog,
-   pipeline transcripts), emitted by static/js/log-renderer.js: each
+   One styling language for every log surface (Logs view, goal dialog),
+   emitted by static/js/log-renderer.js: each
    event is a `log-event` node carrying its raw kind (`log-event-<kind>`)
    and a severity suffix (`log-event-model|tool|warning|error|ok|note`).
    Mirrors the chat's visual language: model messages get the assistant
@@ -158,9 +158,7 @@
    the rhythm is driven from each node's top margin, so a trailing
    margin would double every gap there. */
 .board-events > .log-event,
-.board-events > .log-event-group,
-.board-pipeline-transcript > .log-event,
-.board-pipeline-transcript > .log-event-group {
+.board-events > .log-event-group {
   margin-bottom: 0;
 }
 

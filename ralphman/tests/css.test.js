@@ -94,12 +94,11 @@ describe("log-event spacing rhythm", () => {
   it("neutralizes the blanket bottom margin inside flex-gap containers", () => {
     // The rhythm is driven from each node's top margin; a trailing
     // 0.5rem would double every gap inside containers that also set a
-    // flex gap (the goal dialog's events thread, pipeline transcripts,
-    // the Logs view's list).
+    // flex gap (the goal dialog's events thread, the Logs view's list).
     // ruleBody queries the last member of the grouped rule; the earlier
-    // members (.board-events > .log-event, .board-events > .log-event-group,
-    // .board-pipeline-transcript > .log-event) share its body.
-    const body = ruleBody(runs, ".board-pipeline-transcript > .log-event-group");
+    // members (.board-events > .log-event,
+    // .board-events > .log-event-group) share its body.
+    const body = ruleBody(runs, ".board-events > .log-event-group");
     expect(body).toBeTruthy();
     expect(body).toContain("margin-bottom: 0");
     const listBody = ruleBody(runs, ".event-list > .log-event-group");
@@ -115,9 +114,9 @@ describe("log-event spacing rhythm", () => {
 
   it("containers use a tight base gap so the family rhythm survives", () => {
     // A large flex gap would flatten the rhythm into uniformity on
-    // every surface: the goal dialog's events thread and the pipeline
-    // transcripts both sit at a tight base gap.
-    for (const selector of [".board-events", ".board-pipeline-transcript"]) {
+    // every surface: the goal dialog's events thread and the feature
+    // dialog's attention block both sit at a tight base gap.
+    for (const selector of [".board-events", ".board-attention"]) {
       const body = ruleBody(board, selector);
       expect(body).toBeTruthy();
       expect(body).toMatch(/gap: [0-4]px/);

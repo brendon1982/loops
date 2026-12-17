@@ -1,7 +1,7 @@
 "use strict";
 
 // Tests for the board view's core rendering (static/js/board.js): the
-// five status columns with FEATURE cards, the nested goal lists,
+// four status columns with FEATURE cards, the nested goal lists,
 // drag-and-drop of features, the single Start work / Stop work system
 // switch, the absence of manual creation controls, SSE re-render, and
 // keyed rendering (dom.js renderList). Split out of board.test.js.
@@ -40,9 +40,8 @@ it("renders one feature card per status column", async () => {
   await board.refresh();
   expect(dom.getElementById("board-col-draft").children).toHaveLength(1);
   expect(dom.getElementById("board-col-running").children).toHaveLength(1);
-  expect(dom.getElementById("board-col-reviewing").children).toHaveLength(1);
   expect(dom.getElementById("board-col-complete").children).toHaveLength(1);
-  expect(dom.getElementById("board-col-attention").children).toHaveLength(1);
+  expect(dom.getElementById("board-col-attention").children).toHaveLength(2);
   expect(featureDiv("draft", "f1").textContent).toContain("Draft feature");
 });
 
@@ -111,19 +110,6 @@ it("shows 'No goals' for a feature without goals", async () => {
   expect(summary.textContent).toBe("No goals");
 });
 
-it("shows the round counter when a pipeline has run", async () => {
-  setup();
-  await board.refresh();
-  const rounds = Array.from(featureDiv("reviewing", "f3").children)
-    .find((c) => c.hasClass("board-feature-rounds"));
-  expect(rounds).toBeTruthy();
-  expect(rounds.textContent).toContain("2 pipeline rounds");
-  // Keyed rendering keeps the node and hides it instead of removing it.
-  const none = Array.from(featureDiv("draft", "f1").children)
-    .find((c) => c.hasClass("board-feature-rounds"));
-  expect(none.hidden).toBe(true);
-});
-
 it("nests the feature's goals as compact rows with column state", async () => {
   setup();
   await board.refresh();
@@ -151,7 +137,7 @@ it("marks failed goals with a failed indicator", async () => {
 it("every feature card is draggable", async () => {
   setup();
   await board.refresh();
-  for (const column of ["draft", "running", "reviewing", "complete", "attention"]) {
+  for (const column of ["draft", "running", "complete", "attention"]) {
     const card = dom.getElementById("board-col-" + column).children[0];
     expect(card.draggable).toBe(true);
   }

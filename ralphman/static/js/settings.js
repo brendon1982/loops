@@ -7,10 +7,6 @@
 
 function createSettingsModule(deps) {
   const { api } = deps;
-  // The settings module creates pipeline-editor rows dynamically; use
-  // the injected document when present, falling back to the global one.
-  const elDocument = deps.document ||
-    (typeof document !== "undefined" ? document : null);
 
   // The module resolves its own elements (see registry.js): no shared el
   // map from main.js.
@@ -58,10 +54,6 @@ function createSettingsModule(deps) {
     settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
     settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
     settingLoopPrompt: byId("setting-loop-prompt"),
-    settingMaxPipelineRounds: byId("setting-max-pipeline-rounds"),
-    pipelineSteps: byId("pipeline-steps"),
-    pipelineModifiedDot: byId("pipeline-modified-dot"),
-    btnAddPipelineStep: byId("btn-add-pipeline-step"),
     settingsMessage: byId("settings-message"),
     btnSaveSettings: byId("btn-save-settings"),
     btnResetSettings: byId("btn-reset-settings"),
@@ -70,14 +62,7 @@ function createSettingsModule(deps) {
   const state = {
     settings: null,
     defaults: null,
-    // The review pipeline being edited: an array of step objects
-    // ({name, systemPrompt, model, maxIterations, maxSteps}). The DOM
-    // rows in #pipeline-steps mirror this array one-to-one.
-    pipeline: [],
   };
-
-  // Per-step integer caps (mirrors ralphman/settings.py).
-  const PIPELINE_STEP_INT_FIELDS = ["maxIterations", "maxSteps"];
 
   // Fields compared against the built-in defaults to decide whether the
   // form shows a "modified" marker. Each entry: [el key, settings key,
@@ -126,7 +111,6 @@ function createSettingsModule(deps) {
     ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
     ["settingChatImageMaxSizeMB", "chatImageMaxSizeMB", "number"],
     ["settingLoopPrompt", "loopPrompt", "text"],
-    ["settingMaxPipelineRounds", "maxPipelineRounds", "number"],
   ];
 
   function setMessage(text, isError) {
@@ -187,16 +171,6 @@ function createSettingsModule(deps) {
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
-    el.settingMaxPipelineRounds.value = String(settings.maxPipelineRounds);
-    state.pipeline = Array.isArray(settings.reviewPipeline)
-      ? settings.reviewPipeline.map((step) => Object.assign({}, step))
-      : [];
-    // Every step gets a stable client-side id: the keyed render uses it
-    // as the row key, so rows survive add/remove/reorder re-renders.
-    for (const step of state.pipeline) {
-      if (step._key === undefined) step._key = nextStepKey();
-    }
-    renderPipeline();
     markModified();
   }
 
@@ -233,190 +207,12 @@ function createSettingsModule(deps) {
     return current !== String(def === undefined || def === null ? "" : def);
   }
 
-  // The pipeline is marked as a whole: the step list differs from the
-  // default pipeline when the cleaned step objects differ (same cleaning
-  // as collect(), so whitespace-only edits do not count).
-  function pipelineModified() {
-    const defaults = state.defaults;
-    if (!defaults) return false;
-    const clean = (steps) => JSON.stringify((steps || []).map((step) => {
-      const c = {
-        name: (step.name || "").trim(),
-        systemPrompt: (step.systemPrompt || "").trim(),
-        model: (step.model || "").trim(),
-      };
-      for (const field of PIPELINE_STEP_INT_FIELDS) {
-        if (step[field] !== undefined) c[field] = step[field];
-      }
-      return c;
-    }));
-    return clean(state.pipeline) !== clean(defaults.reviewPipeline);
-  }
-
   // Toggles the "modified" class on every field whose value differs from
-  // the default, and on the pipeline container when the step list does.
+  // the default.
   function markModified() {
     for (const spec of MODIFIED_FIELD_SPECS) {
       el[spec[0]].classList.toggle("modified", isFieldModified(spec));
     }
-    const pipelineDiffers = pipelineModified();
-    el.pipelineSteps.classList.toggle("modified", pipelineDiffers);
-    if (el.pipelineModifiedDot) {
-      setHidden(el.pipelineModifiedDot, !pipelineDiffers);
-    }
-  }
-
-  // -- review pipeline editor -------------------------------------------
-
-  // Stable keys for pipeline rows. The ids never leave the client
-  // (collect() strips them), so a simple counter is enough.
-  let stepKeyCounter = 0;
-  function nextStepKey() {
-    stepKeyCounter += 1;
-    return "step-" + stepKeyCounter;
-  }
-
-  // Keyed rendering (dom.js renderList): the rows are reconciled by the
-  // step's stable _key, so add/remove/reorder re-renders reuse the
-  // existing row nodes instead of rebuilding them.
-  function renderPipeline() {
-    renderList(el.pipelineSteps, state.pipeline, (step) => step._key,
-      (step) => buildPipelineRow(step));
-  }
-
-  // One pipeline row: the step's inputs plus the Up/Down/Remove buttons.
-  // Built once per step key; later renders call `update` to mutate the
-  // node in place. The handlers read the step's current index from its
-  // dataset, so a reused row keeps working after reorder/remove.
-  function buildPipelineRow(step) {
-    const row = elDocument.createElement("div");
-    row.className = "pipeline-step";
-    row.dataset.stepKey = step._key;
-
-    const nameInput = elDocument.createElement("input");
-    nameInput.type = "text";
-    nameInput.className = "pipeline-step-name";
-    nameInput.placeholder = "Name";
-    nameInput.setAttribute("aria-label", "Step name");
-    nameInput.addEventListener("input", () => {
-      step.name = nameInput.value;
-    });
-
-    const promptInput = elDocument.createElement("textarea");
-    promptInput.rows = 3;
-    promptInput.className = "pipeline-step-prompt";
-    promptInput.placeholder = "System prompt";
-    promptInput.setAttribute("aria-label", "System prompt");
-    promptInput.addEventListener("input", () => {
-      step.systemPrompt = promptInput.value;
-    });
-
-    const modelInput = elDocument.createElement("input");
-    modelInput.type = "text";
-    modelInput.className = "pipeline-step-model";
-    modelInput.placeholder = "(empty = default model)";
-    modelInput.setAttribute("aria-label", "Model");
-    modelInput.addEventListener("input", () => {
-      step.model = modelInput.value;
-    });
-
-    const capsInputs = {};
-    for (const field of PIPELINE_STEP_INT_FIELDS) {
-      const input = elDocument.createElement("input");
-      input.type = "number";
-      input.min = "1";
-      input.className = "pipeline-step-" + field.toLowerCase();
-      input.setAttribute("aria-label",
-        field === "maxIterations" ? "Max iterations" : "Max steps");
-      input.addEventListener("input", () => {
-        const raw = input.value.trim();
-        if (raw === "") {
-          delete step[field];
-        } else {
-          step[field] = Number(raw);
-        }
-      });
-      capsInputs[field] = input;
-    }
-
-    const upButton = elDocument.createElement("button");
-    upButton.type = "button";
-    upButton.className = "pipeline-step-up";
-    upButton.textContent = "Up";
-    upButton.setAttribute("aria-label", "Move step up");
-    upButton.addEventListener("click", () => moveStep(stepIndex(row), -1));
-
-    const downButton = elDocument.createElement("button");
-    downButton.type = "button";
-    downButton.className = "pipeline-step-down";
-    downButton.textContent = "Down";
-    downButton.setAttribute("aria-label", "Move step down");
-    downButton.addEventListener("click", () => moveStep(stepIndex(row), 1));
-
-    const removeButton = elDocument.createElement("button");
-    removeButton.type = "button";
-    removeButton.className = "pipeline-step-remove";
-    removeButton.textContent = "Remove";
-    removeButton.setAttribute("aria-label", "Remove step");
-    removeButton.addEventListener("click", () => removeStep(stepIndex(row)));
-
-    row.appendChild(nameInput);
-    row.appendChild(promptInput);
-    row.appendChild(modelInput);
-    for (const field of PIPELINE_STEP_INT_FIELDS) {
-      row.appendChild(capsInputs[field]);
-    }
-    row.appendChild(upButton);
-    row.appendChild(downButton);
-    row.appendChild(removeButton);
-
-    function update(next) {
-      // The input values mirror the step object, which the input
-      // handlers keep in sync with the user's edits, so writing them
-      // back is idempotent and never clobbers an in-progress edit.
-      nameInput.value = next.name || "";
-      promptInput.value = next.systemPrompt || "";
-      modelInput.value = next.model || "";
-      for (const field of PIPELINE_STEP_INT_FIELDS) {
-        capsInputs[field].value =
-          next[field] === undefined ? "" : String(next[field]);
-      }
-      const index = stepIndex(row);
-      upButton.disabled = index === 0;
-      downButton.disabled = index === state.pipeline.length - 1;
-    }
-
-    update(step);
-    return { key: step._key, node: row, update };
-  }
-
-  // The step object a row currently represents: the row's key is stable,
-  // the index in state.pipeline is not (reorder/remove move it).
-  function stepIndex(row) {
-    return state.pipeline.findIndex((s) => s._key === row.dataset.stepKey);
-  }
-
-  function moveStep(index, delta) {
-    const target = index + delta;
-    if (target < 0 || target >= state.pipeline.length) return;
-    const steps = state.pipeline;
-    const moved = steps.splice(index, 1)[0];
-    steps.splice(target, 0, moved);
-    renderPipeline();
-    markModified();
-  }
-
-  function removeStep(index) {
-    state.pipeline.splice(index, 1);
-    renderPipeline();
-    markModified();
-  }
-
-  function addStep() {
-    state.pipeline.push({ name: "", systemPrompt: "", model: "",
-      _key: nextStepKey() });
-    renderPipeline();
-    markModified();
   }
 
   function collect() {
@@ -469,19 +265,6 @@ function createSettingsModule(deps) {
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
-      maxPipelineRounds: Number(el.settingMaxPipelineRounds.value),
-      reviewPipeline: state.pipeline.map((step) => {
-        // The client-side row key never leaves the client.
-        const clean = {
-          name: (step.name || "").trim(),
-          systemPrompt: (step.systemPrompt || "").trim(),
-          model: (step.model || "").trim(),
-        };
-        for (const field of PIPELINE_STEP_INT_FIELDS) {
-          if (step[field] !== undefined) clean[field] = step[field];
-        }
-        return clean;
-      }),
     };
   }
 
@@ -611,29 +394,6 @@ function createSettingsModule(deps) {
     if (data.loopPrompt.length > 65536) {
       return "Loop prompt must be at most 65536 characters.";
     }
-    if (!Number.isInteger(data.maxPipelineRounds) || data.maxPipelineRounds < 1) {
-      return "Max pipeline rounds must be at least 1.";
-    }
-    if (!Array.isArray(data.reviewPipeline)) {
-      return "Review pipeline must be a list of steps.";
-    }
-    for (let i = 0; i < data.reviewPipeline.length; i += 1) {
-      const step = data.reviewPipeline[i];
-      const where = "Review pipeline step " + (i + 1);
-      if (!step.name) {
-        return where + " must have a name.";
-      }
-      if (!step.systemPrompt) {
-        return where + " (" + step.name + ") must have a system prompt.";
-      }
-      for (const field of PIPELINE_STEP_INT_FIELDS) {
-        if (step[field] === undefined) continue;
-        if (!Number.isInteger(step[field]) || step[field] < 1) {
-          return where + " (" + step.name + "): " + field +
-            " must be at least 1.";
-        }
-      }
-    }
     return "";
   }
 
@@ -686,13 +446,8 @@ function createSettingsModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       save();
     });
-    el.btnAddPipelineStep.addEventListener("click", (event) => {
-      if (event && event.preventDefault) event.preventDefault();
-      addStep();
-    });
     // The markers track unsaved edits: re-evaluate on every input/change
-    // event in the form (both bubble up from the fields and the
-    // dynamically created pipeline rows).
+    // event in the form (both bubble up from the fields).
     el.settingsForm.addEventListener("input", () => markModified());
     el.settingsForm.addEventListener("change", () => markModified());
   }

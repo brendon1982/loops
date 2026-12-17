@@ -81,21 +81,10 @@ const api = {
   featureHistory(id) {
     return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/history");
   },
-  // Pipeline: the feature's runs with steps + proposals, and
-  // one step's paged event transcript (same shape as the goal events).
-  featurePipeline(id) {
-    return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/pipeline");
-  },
-  pipelineStepEvents(featureId, runId, stepId, afterSeq) {
-    return api.request("GET", "/api/board/features/" + encodeURIComponent(featureId)
-      + "/pipeline/runs/" + encodeURIComponent(runId)
-      + "/steps/" + encodeURIComponent(stepId)
-      + "/events?after_seq=" + (afterSeq || 0));
-  },
-  // Page through a paged event endpoint (goal events or a pipeline
-  // step transcript) until the server returns an empty page or stops
-  // advancing lastSeq. The server caps each page (default 200); a
-  // single fetch would silently drop everything past the first page.
+  // Page through a paged event endpoint (the goal events) until the
+  // server returns an empty page or stops advancing lastSeq. The
+  // server caps each page (default 200); a single fetch would
+  // silently drop everything past the first page.
   // `fetchPage(afterSeq)` returns { events, lastSeq }.
   async fetchAllEvents(fetchPage) {
     const all = [];

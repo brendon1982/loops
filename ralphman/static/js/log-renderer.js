@@ -2,7 +2,7 @@
 
 // Shared renderer for canonical log events — ONE implementation behind
 // both log surfaces (the Logs view's runs.js and the board's goal
-// dialog / pipeline transcripts).
+// dialog).
 //
 // Wire model (owned by ralphman/log_events.py on the server):
 //

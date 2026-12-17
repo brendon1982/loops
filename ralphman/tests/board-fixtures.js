@@ -2,7 +2,7 @@
 
 // Shared fixtures and boot helpers for the board view test files
 // (board-render.test.js, board-feature-dialog.test.js,
-// board-pipeline.test.js, board-goal-dialog.test.js). Extracted from
+// board-goal-dialog.test.js). Extracted from
 // the former board.test.js so every split file boots the board module
 // the same way; the fixtures are identical to the originals.
 
@@ -16,7 +16,7 @@ function feature(id, status, title, position, extra) {
     id, title, description: "", status, position,
     needs_attention: 0, worktree_path: null,
     created: 100, updated: 100,
-    cards: [], pipeline: { runs: [], proposals: [] },
+    cards: [],
   }, extra || {});
 }
 
@@ -34,13 +34,9 @@ const FEATURES = {
     feature("f2", "running", "Running feature", 2, {
       cards: [goal("g3", "Wip goal", "wip")],
     }),
-    feature("f3", "reviewing", "Reviewing feature", 3, {
+    feature("f3", "attention", "Attention feature 3", 3, {
+      needs_attention: 1,
       cards: [goal("g4", "Done goal", "done")],
-      pipeline: {
-        runs: [{ id: 1, round: 2, status: "running", started: 100,
-                 finished: null, outcome: null }],
-        proposals: [],
-      },
     }),
     feature("f4", "complete", "Complete feature", 4, {
       cards: [goal("g5", "Done goal", "done")],
@@ -169,7 +165,6 @@ function bootBoard(routes) {
     boardColumns: {
       draft: dom.getElementById("board-col-draft"),
       running: dom.getElementById("board-col-running"),
-      reviewing: dom.getElementById("board-col-reviewing"),
       complete: dom.getElementById("board-col-complete"),
       attention: dom.getElementById("board-col-attention"),
     },
@@ -181,10 +176,8 @@ function bootBoard(routes) {
     featureEditTitle: dom.getElementById("feature-edit-title"),
     featureEditDescription: dom.getElementById("feature-edit-description"),
     featureGoals: dom.getElementById("feature-goals"),
-    featurePipeline: dom.getElementById("feature-pipeline"),
     featureHistory: dom.getElementById("feature-history"),
     featureTabGoals: dom.getElementById("feature-tab-goals"),
-    featureTabPipeline: dom.getElementById("feature-tab-pipeline"),
     featureTabHistory: dom.getElementById("feature-tab-history"),
     btnFeatureEdit: dom.getElementById("btn-feature-edit"),
     btnSaveFeature: dom.getElementById("btn-feature-save"),

@@ -213,7 +213,7 @@ function toolCallSummary(call) {
 
 // Parse an OpenAI-style usage dict into {prompt, completion, cached}
 // numbers, or null when the input is missing/unusable. Shared by every
-// per-message token readout (chat, runs, goal dialog / pipeline):
+// per-message token readout (chat, runs, goal dialog):
 // see formatUsageText for the single canonical string.
 //
 // Guard behaviour: every call site guarded identically — a missing or
@@ -236,8 +236,8 @@ function parseUsage(usage) {
 // The single canonical token-count string for a parsed usage dict:
 // "5.8k in / 67 out", plus a "· 5.8k cached" suffix when the prompt
 // tokens included cached ones. Every per-message readout (chat, runs,
-// goal dialog, pipeline transcript) renders this exact string — one
-// format across all surfaces, so a user who learns one learns all.
+// goal dialog) renders this exact string — one format across all
+// surfaces, so a user who learns one learns all.
 // Counts are compacted via formatTokens; the cached suffix is omitted
 // when zero.
 function formatUsageText(parsed) {
