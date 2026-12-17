@@ -56,6 +56,19 @@ What is **not** acceptable:
   (with fixture tests) in the test-runner gate, in addition to the
   guardrail test.
 
+## Comments stay in sync with code
+
+- When you change behavior or an invariant, update the comments that
+  describe it **in the same commit**. A comment that states a reason
+  ("there is no X event, so we poll") must be re-checked whenever that
+  reason stops being true — a stale rationale reads as an authoritative
+  invariant and misleads the next reader (including an AI agent).
+- Prefer comments that state the **current** invariant over comments
+  that narrate history or justify a workaround that no longer applies.
+  Delete a stale rationale rather than leaving it as archaeology.
+- Keep in-code comments short; anything longer belongs in `docs/`
+  (see the Documentation section below).
+
 ## Pure-refactor discipline
 
 When a goal says "pure refactor", all of the following must hold:
