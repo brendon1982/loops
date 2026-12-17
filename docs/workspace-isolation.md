@@ -1,5 +1,9 @@
 # Workspace isolation — planning notes for the multi-workspace feature
 
+The overall multi-workspace plan (topology, vocabulary, phases) lives in
+`multi-workspace-plan.md`; this doc is the isolation-specific analysis
+that feeds into its Phase 2.
+
 These are findings and design concerns captured after a live incident
 (the browser heal-diagnostics work, December 2026), recorded here so
 the workspace feature does not have to re-derive them. The short
