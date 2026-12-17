@@ -124,6 +124,12 @@ function createBoardModule(deps) {
       halted: null,
     },
     dragging: null,        // { id, from } while a drag is in flight
+    // The dialog overlay stream's channel name ("card-<id>" or
+    // "feature-<id>") currently attached, or null. Tracked here so the
+    // next attachStreams() can close a stale overlay per-key without
+    // disturbing the permanent board channel stream. Not part of the
+    // rendered board state.
+    overlayChannel: null,
     // Seq-keyed expansion state for collapsible event bubbles. Shared
     // by the goal dialog's event thread (board-goal-dialog.js), exactly
     // as in the pre-split code.
@@ -624,22 +630,33 @@ function createBoardModule(deps) {
     });
   }
 
-  // Attach the stream's channel for the current selection. The board
-  // channel (feature/card lifecycle + system status) is the default;
-  // the per-card channel follows the goal dialog and the per-feature
-  // channel follows the feature dialog. The most specific selection
-  // wins, but the channel is no longer exclusive: the server
-  // multiplexes the board base layer onto card-/feature- connections,
-  // so board-level events keep arriving (and keep triggering
-  // refresh()) while a dialog is open.
+  // Stream layout: the board channel stream is attached once and stays
+  // live permanently (including while the chat view is visible) — board
+  // events keep triggering refresh() whatever the current view is. A
+  // dialog overlay is a SEPARATE stream scoped to the open dialog
+  // ("card-<id>" for the goal dialog, "feature-<id>" for the feature
+  // dialog), attached on open and dropped per-key on close; the server
+  // multiplexes the board base layer onto overlay connections too, but
+  // that is irrelevant here — the board's own stream never goes away.
+  // Closing the overlay touches only its own key: the board stream
+  // (and the chat view's streams) stay live. attach/attachChannel are
+  // per-key no-ops when the stream is already live, so calling this on
+  // every open/close is idempotent.
   function attachStreams() {
     if (!stream) return;
-    let channel = "board";
-    if (state.selectedGoal) channel = "card-" + state.selectedGoal;
+    stream.attachChannel("board");
+    let overlay = null;
+    if (state.selectedGoal) overlay = "card-" + state.selectedGoal;
     else if (state.selectedFeature) {
-      channel = "feature-" + state.selectedFeature;
+      overlay = "feature-" + state.selectedFeature;
     }
-    stream.attachChannel(channel);
+    // Drop the previous overlay when it is no longer the one wanted
+    // (dialog closed, or the selection moved to another dialog).
+    if (state.overlayChannel && state.overlayChannel !== overlay) {
+      stream.closeKey("channel:" + state.overlayChannel);
+    }
+    state.overlayChannel = overlay;
+    if (overlay) stream.attachChannel(overlay);
   }
 
   const RUNNING_KINDS = new Set([

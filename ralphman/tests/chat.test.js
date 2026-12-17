@@ -45,11 +45,30 @@ describe("Chat view", () => {
     const handlers = {};
     const attached = [];
     const attachedChannels = [];
+    const closedChannels = [];
     return {
       attached,
       attachedChannels,
-      attach(chatId) { attached.push(chatId); },
-      attachChannel(channel) { attachedChannels.push(channel); },
+      closedChannels,
+      attach(chatId) {
+        const index = attached.indexOf(chatId);
+        // Per-key no-op semantics (mirrors events.js): re-attaching a
+        // live chat does not re-create its stream.
+        if (index === -1) attached.push(chatId);
+      },
+      attachChannel(channel) {
+        const index = attachedChannels.indexOf(channel);
+        if (index === -1) attachedChannels.push(channel);
+      },
+      closeKey(key) {
+        const channel = key.indexOf("channel:") === 0
+          ? key.slice("channel:".length) : key;
+        const index = attachedChannels.indexOf(channel);
+        if (index !== -1) attachedChannels.splice(index, 1);
+        const chatIndex = attached.indexOf(channel);
+        if (chatIndex !== -1) attached.splice(chatIndex, 1);
+        closedChannels.push(channel);
+      },
       subscribe(type, fn) {
         (handlers[type] = handlers[type] || []).push(fn);
       },
@@ -1941,7 +1960,7 @@ describe("Chat view", () => {
     expect(streamStub.attached).toContain("c1");
   });
 
-  it("refresh() does not attach the chat stream when no chat is selected", async () => {
+  it("refresh() does not re-attach the chat stream when no chat is selected", async () => {
     setup();
     await chat.refresh();
     // syncPanels() moves the stream to the global "chats" channel when
@@ -2797,14 +2816,41 @@ describe("Chat view", () => {
     expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
   });
 
-  it("selecting a chat re-attaches the stream to the chat channel", async () => {
+  it("selecting a chat keeps the chats channel live alongside the chat stream", async () => {
+    // Multi-stream registry: attaching the chat stream is keyed by
+    // chat:<id> and never touches the "chats" channel stream (and vice
+    // versa). Both stay live so chat-list events (rename/reorder from
+    // other tabs) keep reaching the list while a chat is open.
     setup();
     await chat.refresh();
     expect(streamStub.attachedChannels).toContain("chats");
     await chat.open("c1");
-    // With a chat selected the stream carries the chat again, so the
-    // per-chat events (messages, turn state) keep flowing.
+    // With a chat selected the chat stream is live, so the per-chat
+    // events (messages, turn state) keep flowing — and the chats
+    // channel stream survives next to it.
     expect(streamStub.attached).toContain("c1");
+    expect(streamStub.attachedChannels).toContain("chats");
+    expect(streamStub.closedChannels).not.toContain("chats");
+  });
+
+  it("attaching the chat stream never closes another view's board channel", async () => {
+    // Simultaneous live listeners: the board view holds its permanent
+    // channel=board stream while the chat view is visible. The chat
+    // view's attach() must not disturb it (no detach/reattach on view
+    // switch — the registry keys every attachment independently).
+    setup();
+    await chat.refresh();
+    // Stand in for the board view's permanent attachment.
+    streamStub.attachChannel("board");
+    await chat.open("c1");
+    expect(streamStub.attached).toContain("c1");
+    expect(streamStub.attachedChannels).toContain("board");
+    expect(streamStub.closedChannels).not.toContain("board");
+    // A later refresh (view switch back to chat) re-attaches the chat
+    // key as a no-op; the board stream is still untouched.
+    await chat.refresh();
+    expect(streamStub.attachedChannels).toContain("board");
+    expect(streamStub.closedChannels).not.toContain("board");
   });
 
   // -- Markdown rendering in assistant bodies (goal MD-B) ------------------

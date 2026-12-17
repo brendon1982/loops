@@ -11,9 +11,12 @@
   // element in the page; ask() is its public API.
   const confirmDialog = document.querySelector("confirm-dialog");
 
-  // The single Server-Sent Events stream shared by every view. It is
-  // attached to the selected chat by the chat module and closed when the
-  // page is hidden (tab close / navigation away).
+  // The shared multi-stream event registry. Views attach what they
+  // need (the chat module: the selected chat's stream plus the global
+  // "chats" channel; the board module: a permanent board channel
+  // stream plus per-dialog overlays); every attachment stays live until
+  // it is closed per-key or the page is hidden (tab close / navigation
+  // away) closes them all.
   const stream = createEventStream({ api });
 
   // Shared services only: every view module resolves its own elements

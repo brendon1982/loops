@@ -11,11 +11,20 @@ const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = 
 // Minimal EventSource stand-in: main.js boots the shared event stream,
 // which creates an EventSource lazily on the first subscribe. Tests never
 // open a real connection; they only need construction to be harmless.
+// Records construction and close per URL so tests can assert on which
+// SSE streams are live at any point.
+let eventSources = [];
 class FakeEventSource {
-  constructor(url) { this.url = url; }
+  constructor(url) {
+    this.url = url;
+    this.closed = false;
+    eventSources.push(this);
+  }
   addEventListener() {}
-  close() {}
+  close() { this.closed = true; }
 }
+
+function resetEventSources() { eventSources = []; }
 const { loadClientModules, STATIC_JS, assembleIndexHtml } = require("./load.js");
 const fs = require("fs");
 const path = require("path");
@@ -48,16 +57,36 @@ const EXPECTED_INTERVALS = [
 describe("main.js wiring", () => {
   let dom, fetchMock;
 
+  // The deps object main.js hands to every view factory (captured by a
+  // probe view re-registered before main.js boots, like the nav-seam
+  // test below). deps.nav.module(name) returns the constructed view
+  // modules, so tests can drive a view's API end-to-end.
+  let mainDeps = null;
+
   function boot() {
     dom = buildDom(INDEX_HTML);
+    eventSources = [];
     const ctx = loadClientModules();
     ctx.document = dom;
     ctx.EventSource = FakeEventSource;
+    // Capture the deps the real board factory receives (it runs once,
+    // during main.js's construction loop). board.js registered its
+    // factory with the view registry at load time, so the registry entry
+    // (not the createBoardModule global) is what main.js invokes: wrap
+    // the entry's factory in place before main.js boots.
+    const boardEntry = ctx.getViewRegistry().find((e) => e.name === "board");
+    const realBoardFactory = boardEntry.factory;
+    boardEntry.factory = function (deps) {
+      ctx.__exports.boardDeps = deps;
+      return realBoardFactory(deps);
+    };
     // Record interval registrations instead of scheduling real timers.
     const intervals = [];
     ctx.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
     fetchMock = installFetch([
       { method: "GET", url: "/api/chats", body: { chats: [] } },
+      { method: "GET", url: "/api/chats/c1",
+        body: { id: "c1", title: "First", messages: [] } },
       { method: "GET", url: "/api/board/features", body: { features: [] } },
       { method: "GET", url: "/api/scheduler/status",
         body: { running: false, currentCardId: null } },
@@ -67,6 +96,11 @@ describe("main.js wiring", () => {
     ]);
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
     vm.runInContext(mainCode, ctx, { filename: "main.js" });
+    // Capture the deps main.js hands to the view factories: the real
+    // board factory's deps carry everything the factories receive, so no
+    // probe view is needed here.
+    mainDeps = ctx.__exports.boardDeps;
+    if (!mainDeps) throw new Error("deps capture failed: board factory never ran");
     return { ctx, intervals };
   }
 
@@ -235,6 +269,7 @@ describe("main.js wiring", () => {
         '<button data-view="dummy">Dummy</button>\n' +
         '      <button data-view="logs">Logs</button>');
     dom = buildDom(html);
+    eventSources = [];
     const ctx = loadClientModules();
     ctx.document = dom;
     ctx.EventSource = FakeEventSource;
@@ -252,6 +287,7 @@ describe("main.js wiring", () => {
     // module file would.
     vm.runInContext(`
       registerView("dummy", function (deps) {
+
         const el = { panel: byId("dummy-view") };
         let wired = false;
         return {
@@ -276,6 +312,45 @@ describe("main.js wiring", () => {
     dummyButton.click();
     expect(dom.getElementById("dummy-view").hidden).toBeFalsy();
     expect(dom.getElementById("chat-view").hidden).toBeTruthy();
+  });
+
+  it("chat and board views hold simultaneous live streams across view switches", async () => {
+    // The behavior change the multi-stream registry exists for: with a
+    // chat selected, the chat view holds a chat:<id> stream AND the
+    // board view holds its permanent channel=board stream. Navigating
+    // between views must not drop or re-create either subscription;
+    // pagehide closes all of them.
+    const bootCtx = boot().ctx;
+    await flush(); await flush();
+    // Open a chat so the chat view attaches its chat stream, through
+    // the constructed module the deps seam hands out.
+    const chatModule = mainDeps.nav.module("chat");
+    expect(chatModule).toBeTruthy();
+    await chatModule.open("c1");
+    await flush(); await flush();
+    const urls = () => eventSources.map((s) => s.url);
+    expect(urls()).toContain("/api/events?chatId=c1");
+    expect(urls()).toContain("/api/events?channel=board");
+    const chatSource = eventSources.find((s) => s.url === "/api/events?chatId=c1");
+    const boardSource = eventSources.find((s) => s.url === "/api/events?channel=board");
+    // Switch to the board view and back: neither subscription is
+    // dropped or re-created (same live EventSource objects).
+    const buttons = dom.querySelectorAll("nav.side-nav button");
+    const click = (view) => buttons.find((b) => b.dataset.view === view).click();
+    click("board");
+    await flush(); await flush();
+    click("chat");
+    await flush(); await flush();
+    expect(chatSource.closed).toBeFalsy();
+    expect(boardSource.closed).toBeFalsy();
+    expect(eventSources.filter((s) => s.url === "/api/events?chatId=c1"))
+      .toHaveLength(1);
+    expect(eventSources.filter((s) => s.url === "/api/events?channel=board"))
+      .toHaveLength(1);
+    // pagehide closes every live stream (the registry close() path).
+    for (const handler of (bootCtx.window.listeners.pagehide || [])) handler({});
+    expect(chatSource.closed).toBeTruthy();
+    expect(boardSource.closed).toBeTruthy();
   });
 });
 

@@ -120,9 +120,23 @@ const SYSTEM_HALTED = {
 function createStreamStub() {
   const handlers = {};
   const channels = [];
+  const closedChannels = [];
   return {
     channels,
-    attachChannel(channel) { channels.push(channel); },
+    closedChannels,
+    attachChannel(channel) {
+      const index = channels.indexOf(channel);
+      // Per-key no-op semantics (mirrors events.js): re-attaching a
+      // live channel does not re-create its stream.
+      if (index === -1) channels.push(channel);
+    },
+    closeKey(key) {
+      const channel = key.indexOf("channel:") === 0
+        ? key.slice("channel:".length) : key;
+      const index = channels.indexOf(channel);
+      if (index !== -1) channels.splice(index, 1);
+      closedChannels.push(channel);
+    },
     subscribe(type, fn) {
       (handlers[type] = handlers[type] || []).push(fn);
     },

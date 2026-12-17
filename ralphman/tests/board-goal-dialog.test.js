@@ -479,7 +479,10 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
     .toContain("Good shape.");
 });
 
-it("attaches the card channel while a goal is selected and the board channel otherwise", async () => {
+it("the board channel stays live while the goal dialog adds a card overlay", async () => {
+  // Simultaneous live streams: the board channel is attached once and
+  // kept live permanently; the goal dialog adds a separate card-<id>
+  // overlay stream, and closing the dialog drops only that overlay key.
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
@@ -490,9 +493,15 @@ it("attaches the card channel while a goal is selected and the board channel oth
   await board.refresh();
   expect(streamStub.channels).toContain("board");
   await board.openGoal("g3");
+  // The overlay joins the board channel: both live at once.
+  expect(streamStub.channels).toContain("board");
   expect(streamStub.channels).toContain("card-g3");
   board.closeGoal();
+  // Closing the dialog drops only the overlay (per-key close); the
+  // board channel stream survives.
+  expect(streamStub.closedChannels).toContain("card-g3");
   expect(streamStub.channels).toContain("board");
+  expect(streamStub.channels).not.toContain("card-g3");
 });
 
 it("shows the thinking indicator for running kinds and clears it on terminal kinds", async () => {

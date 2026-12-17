@@ -211,16 +211,11 @@ function createChatModule(deps) {
     }
     renderList();
     syncPanels();
-    // Re-attach the shared event stream to the selected chat. The chat
-    // view becomes active via nav.onShow("chat"), which calls refresh();
-    // a board interaction may have replaced the single EventSource with a
-    // board channel stream (the board view's overlay channel, which the
-    // server multiplexes with the board base layer), and without this
-    // re-attach the chat would stay deaf to its events until the user
-    // switched chats and back. attach() is a no-op when the chat stream
-    // is already live. With no chat selected, syncPanels() has already
-    // attached the global "chats" channel, so nothing to do
-    // here.
+    // Attach the chat stream for the selected chat. The registry keys
+    // every attachment independently, so this is a per-key no-op when
+    // the chat stream is already live and never disturbs the board
+    // view's permanent channel stream (or the global "chats" channel
+    // stream syncPanels() attaches with no selection).
     if (stream && state.selected) stream.attach(state.selected);
   }
 
@@ -331,9 +326,10 @@ function createChatModule(deps) {
         // (the server populates `queued` in getChat).
         queue.setQueued(chat.queued || []);
         setMessage("");
-        // Attach the shared event stream to the newly opened chat and reset
-        // the turn UI: the server is the source of truth for whether a turn
-        // is running (a turn_started event will re-show the Stop button).
+        // Attach the chat:<id> stream for the newly opened chat (a
+        // per-key no-op when already live) and reset the turn UI: the
+        // server is the source of truth for whether a turn is running
+        // (a turn_started event will re-show the Stop button).
         if (stream) stream.attach(id);
         setTurnRunning(false);
         syncPanels();
