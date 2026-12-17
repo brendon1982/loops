@@ -67,16 +67,22 @@ describe("Event stream", () => {
     expect(sources[0].url).toBe("/api/events?chatId=c1");
   });
 
-  it("attaching null closes the stream and opens nothing", () => {
+  it("attaching null opens nothing and closes nothing", () => {
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });
     stream.attach("c1");
     stream.attach(null);
-    expect(sources[0].closed).toBeTruthy();
+    // attach(null) has nothing to attach: the live chat stream stays
+    // put (dropping it is closeKey("chat:c1")'s job).
+    expect(sources[0].closed).toBeFalsy();
     expect(sources).toHaveLength(1);
+    expect(stream.state.streams.has("chat:c1")).toBeTruthy();
   });
 
-  it("switching chats re-creates the stream for the new chat", () => {
+  it("attaching a second chat opens an independent stream", () => {
+    // Multi-stream registry: each chat key owns its own EventSource.
+    // Attaching another chat does NOT close the first stream — views
+    // drop a stream explicitly via closeKey().
     setup([
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2",
@@ -86,8 +92,10 @@ describe("Event stream", () => {
     stream.attach("c1");
     stream.attach("c2");
     expect(sources).toHaveLength(2);
-    expect(sources[0].closed).toBeTruthy();
+    expect(sources[0].closed).toBeFalsy();
     expect(sources[1].url).toBe("/api/events?chatId=c2");
+    expect(stream.state.streams.has("chat:c1")).toBeTruthy();
+    expect(stream.state.streams.has("chat:c2")).toBeTruthy();
   });
 
   it("dispatches parsed event payloads to subscribers", () => {
@@ -176,23 +184,61 @@ describe("Event stream", () => {
     expect(reconnects).toBe(0);
   });
 
-  it("attaching the same chat after a board channel re-creates the stream", () => {
-    // Regression: attachChannel() replaced the chat's EventSource with a
-    // board channel stream while state.chatId still pointed at the chat,
-    // so attach(<same chat id>) hit the guard and returned without
-    // reconnecting — the chat stayed deaf to its events.
+  it("attaching a chat alongside a board channel keeps both live", () => {
+    // The registry keys attachments independently: a board channel
+    // attach must not replace the chat's EventSource (the old design
+    // left the chat deaf to its events), and re-attaching the same
+    // chat is a per-key no-op.
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });
     stream.attach("c1");
     stream.attachChannel("board");
     expect(sources).toHaveLength(2);
-    expect(sources[0].closed).toBeTruthy();
+    expect(sources[0].closed).toBeFalsy();
     expect(sources[1].url).toBe("/api/events?channel=board");
-    // Re-attaching the same chat must recreate the chat stream.
+    // Re-attaching the same chat is a per-key no-op: both streams live.
     stream.attach("c1");
-    expect(sources).toHaveLength(3);
-    expect(sources[1].closed).toBeTruthy();
-    expect(sources[2].url).toBe("/api/events?chatId=c1");
+    expect(sources).toHaveLength(2);
+    expect(sources[0].closed).toBeFalsy();
+    expect(stream.state.streams.has("chat:c1")).toBeTruthy();
+    expect(stream.state.streams.has("channel:board")).toBeTruthy();
+  });
+
+  it("two live streams each dispatch their own events", () => {
+    // The capability the registry exists for: a chat stream and a
+    // channel stream are live at once and each delivers its events.
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const chatSeen = [];
+    const boardSeen = [];
+    stream.subscribe("message", (payload) => chatSeen.push(payload));
+    stream.subscribe("card_created", (payload) => boardSeen.push(payload));
+    stream.attach("c1");
+    stream.attachChannel("board");
+    sources[0].fire("message", { chatId: "c1", seq: 1 });
+    sources[1].fire("card_created", { id: "g7", title: "Card" });
+    expect(chatSeen).toHaveLength(1);
+    expect(boardSeen).toHaveLength(1);
+    expect(boardSeen[0].id).toBe("g7");
+    // The chat event did not reach the channel stream's listeners.
+    expect(sources[1].listeners["message"]).toBeFalsy();
+  });
+
+  it("closing one stream leaves the other live", () => {
+    setup();
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const seen = [];
+    stream.subscribe("chat_reordered", (payload) => seen.push(payload));
+    stream.attach("c1");
+    stream.attachChannel("chats");
+    stream.closeKey("chat:c1");
+    expect(sources[0].closed).toBeTruthy();
+    expect(sources[1].closed).toBeFalsy();
+    expect(stream.state.streams.has("chat:c1")).toBeFalsy();
+    expect(stream.state.streams.has("channel:chats")).toBeTruthy();
+    // The surviving channel stream still dispatches.
+    sources[1].fire("chat_reordered", { chatId: "c1", position: 1.5 });
+    expect(seen).toHaveLength(1);
   });
 
   it("attaching the same chat while the chat stream is live is a no-op", () => {
@@ -263,8 +309,9 @@ describe("Event stream", () => {
 
   it("dispatches chat_updated on the board channel", () => {
     // The board channel also carries the chat-list events: the chat
-    // view's list is still mounted while the board owns the single
-    // EventSource, so a rename must reach the list without a switch.
+    // view's list is still mounted while a board channel stream is
+    // live alongside the chat's own stream, so a rename must reach
+    // the list without a switch.
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });
     const seen = [];
@@ -365,12 +412,17 @@ describe("Event stream", () => {
     expect(reconnects[0].contextUsage).toBeNull();
   });
 
-  it("close() closes the stream", () => {
+  it("close() closes every live stream", () => {
+    // The pagehide path: close() over the whole registry.
     setup();
     const stream = ctx.createEventStream({ api: ctx.api });
     stream.attach("c1");
+    stream.attachChannel("board");
+    expect(sources).toHaveLength(2);
     stream.close();
     expect(sources[0].closed).toBeTruthy();
+    expect(sources[1].closed).toBeTruthy();
+    expect(stream.state.streams.size).toBe(0);
   });
 });
 

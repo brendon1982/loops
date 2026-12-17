@@ -2249,9 +2249,11 @@ describe("Chat view", () => {
     expect(sources[0].url).toBe("/api/events?channel=chats");
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
-    // Opening the chat re-created the stream on the chat channel.
+    // Opening the chat opened an independent chat stream; the global
+    // "chats" channel stream stays live alongside it (multi-stream
+    // registry: attaching never replaces or closes other streams).
     expect(sources).toHaveLength(2);
-    expect(sources[0].closed).toBeTruthy();
+    expect(sources[0].closed).toBeFalsy();
     expect(sources[1].url).toBe("/api/events?chatId=c1");
     // A context_usage frame arrives on the SSE stream: the meter updates
     // in place, no chat switch needed.
