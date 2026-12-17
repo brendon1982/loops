@@ -262,7 +262,10 @@ class CardsMixin:
         is set in the same transaction as the card move. Without it,
         "card failed but flag unset" is observable between the move
         and a separate hook write, and a user move can interleave
-        with the pending flag write.
+        with the pending flag write. When the flag actually flips
+        0 -> 1, a feature history row (reason ``attention_set``) is
+        written in the same transaction; when the flag was already
+        set, no row is written.
         """
         column = self._validate_column(column)
         if reason not in REASONS:
@@ -288,11 +291,23 @@ class CardsMixin:
                                  reason, exit_status=exit_status,
                                  error=error, when=now)
             if flag_feature_attention is not None:
-                conn.execute(
-                    "UPDATE features SET needs_attention = 1, updated = ? "
-                    "WHERE id = ?",
-                    (now, flag_feature_attention),
-                )
+                # Only record the flip: reading the flag inside the
+                # transaction keeps the history row consistent with
+                # the value just written.
+                before_flag = conn.execute(
+                    "SELECT needs_attention FROM features WHERE id = ?",
+                    (flag_feature_attention,),
+                ).fetchone()
+                if before_flag is not None and not before_flag[0]:
+                    conn.execute(
+                        "UPDATE features SET needs_attention = 1, "
+                        "updated = ? WHERE id = ?",
+                        (now, flag_feature_attention),
+                    )
+                    status = self._feature_status(flag_feature_attention)
+                    self._record_feature_history(
+                        conn, flag_feature_attention, status, status,
+                        "attention_set", when=now)
         return self.get_card(card_id)
 
     def reorder(self, card_id: str, position: float) -> dict:

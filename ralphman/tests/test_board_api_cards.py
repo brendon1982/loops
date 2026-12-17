@@ -217,7 +217,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         status, body = _request(
             self.base + "/api/board/cards/%s/history" % card["id"])
         self.assertEqual(status, 200)
-        moves = [h for h in body["history"] if h["reason"] == "user"]
+        moves = [h for h in body["history"] if h["reason"] == "agent"]
         self.assertEqual(len(moves), 1)
         self.assertEqual(moves[0]["from_column"], "backlog")
         self.assertEqual(moves[0]["to_column"], "todo")

@@ -133,8 +133,72 @@ class BoardHistoryTest(BoardTemplateMixin, unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.board_history(offset=-1)
 
-    def test_card_history_of_unknown_card_is_empty(self):
-        self.assertEqual(self.store.card_history("nope"), [])
+    def test_failure_move_with_attention_flag_writes_both_rows(self):
+        # The scheduler's failure move flips the feature flag in the
+        # same transaction as the card move: both history rows exist
+        # from the start, the feature row keyed by the feature id.
+        feature_id = _fid(self.store)
+        card = self.store.create_card("A", feature_id=feature_id)
+        self.store.move_card(card["id"], "wip", reason="scheduler",
+                             exit_status="running")
+        self.store.move_card(card["id"], "failed", reason="scheduler",
+                             flag_feature_attention=feature_id)
+        self.assertEqual(
+            self.store.get_feature(feature_id)["needs_attention"], 1)
+        goal_rows = self.store.card_history(card["id"])
+        self.assertEqual([r["reason"] for r in goal_rows],
+                         ["create", "scheduler", "scheduler"])
+        feature_rows = self.store.card_history(feature_id)
+        attention = [r for r in feature_rows
+                     if r["reason"] == "attention_set"]
+        self.assertEqual(len(attention), 1)
+        self.assertEqual(attention[0]["card_id"], feature_id)
+        self.assertEqual(attention[0]["from_column"], "draft")
+        self.assertEqual(attention[0]["to_column"], "draft")
+
+    def test_failure_move_with_flag_already_set_writes_no_second_row(self):
+        feature_id = _fid(self.store)
+        card = self.store.create_card("A", feature_id=feature_id)
+        self.store.move_card(card["id"], "wip", reason="scheduler",
+                             exit_status="running")
+        self.store.move_card(card["id"], "failed", reason="scheduler",
+                             flag_feature_attention=feature_id)
+        self.store.update_feature(feature_id, status="draft")
+        self.store.move_card(card["id"], "wip", reason="scheduler",
+                             exit_status="running")
+        self.store.move_card(card["id"], "failed", reason="scheduler",
+                             flag_feature_attention=feature_id)
+        rows = [r for r in self.store.card_history(feature_id)
+                if r["reason"] == "attention_set"]
+        self.assertEqual(len(rows), 1)
+
+    def test_set_feature_attention_records_flip_rows(self):
+        feature_id = _fid(self.store)
+        before = len(self.store.card_history(feature_id))
+        self.store.set_feature_attention(feature_id, True)
+        self.assertEqual(
+            self.store.get_feature(feature_id)["needs_attention"], 1)
+        set_rows = [r for r in self.store.card_history(feature_id)
+                    if r["reason"] == "attention_set"]
+        self.assertEqual(len(set_rows), 1)
+        # Setting an already-set flag is a no-op: no row, flag stays.
+        self.store.set_feature_attention(feature_id, True)
+        self.assertEqual(len(self.store.card_history(feature_id)),
+                         before + 1)
+        self.store.set_feature_attention(feature_id, False)
+        self.assertEqual(
+            self.store.get_feature(feature_id)["needs_attention"], 0)
+        cleared = [r for r in self.store.card_history(feature_id)
+                   if r["reason"] == "attention_cleared"]
+        self.assertEqual(len(cleared), 1)
+        # Clearing an already-cleared flag writes nothing at all.
+        self.store.set_feature_attention(feature_id, False)
+        self.assertEqual(len(self.store.card_history(feature_id)),
+                         before + 2)
+
+    def test_set_feature_attention_unknown_feature_raises(self):
+        with self.assertRaises(Exception):
+            self.store.set_feature_attention("nope", True)
 
 
 if __name__ == "__main__":

@@ -18,8 +18,10 @@
 // History-row reason labels (card_history.reason), shared by both
 // dialogs' history tabs via buildHistoryRow.
 const REASON_LABELS = {
-  create: "created", user: "moved by user", scheduler: "scheduler",
-  recovery: "recovery", stop: "stopped", status: "status change",
+  create: "created", user: "moved by user", agent: "moved by agent",
+  scheduler: "scheduler", recovery: "recovery", stop: "stopped",
+  status: "status change", attention_set: "needs attention",
+  attention_cleared: "attention cleared",
 };
 
 // Goal columns, in board order (mirrors board.COLUMNS). Shared by

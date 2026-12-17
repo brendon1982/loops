@@ -141,6 +141,12 @@ class FeatureStateMixin:
         no manual flag-clearing action is required. A feature whose
         status is ``attention`` keeps the flag until the user moves
         it back (the status transition is the user's decision).
+
+        The clear goes through :meth:`set_feature_attention`, so the
+        flag write and its ``attention_cleared`` history row are one
+        transaction; features without the flag are skipped (the loop
+        only iterates flagged features, but the store method is a
+        no-op for an already-cleared flag anyway).
         """
         for feature in self.store.list_features():
             if not feature["needs_attention"]:
@@ -151,7 +157,7 @@ class FeatureStateMixin:
                 1 for card in self.store.cards_for_feature(feature["id"])
                 if card["column"] == "failed")
             if failed == 0:
-                self.store.update_feature(feature["id"], needs_attention=0)
+                self.store.set_feature_attention(feature["id"], False)
 
     # -- eligibility (installed on the scheduler) -----------------------------
 

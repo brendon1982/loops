@@ -86,6 +86,16 @@ const FEATURE_HISTORY = [
     reason: "status", exit_status: null, error: null, created: 200 },
 ];
 
+// The attention-flag lifecycle rows the feature history records
+// alongside status transitions (reason "attention_set" / "attention_cleared").
+const FEATURE_HISTORY_ATTENTION = FEATURE_HISTORY.concat([
+  { id: 3, card_id: "f1", from_column: "running", to_column: "running",
+    reason: "attention_set", exit_status: null, error: null, created: 300 },
+  { id: 4, card_id: "f1", from_column: "running", to_column: "running",
+    reason: "attention_cleared", exit_status: null, error: null,
+    created: 400 },
+]);
+
 const SYSTEM_STOPPED = {
   running: false, currentCardId: null, blockedCards: [],
   coordinator: { running: false, currentFeatureId: null },
@@ -236,6 +246,7 @@ function bootBoard(routes) {
 module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS,
   EVENTS_DB: EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
+  FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
+  SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
   createStreamStub, createNavStub, bootBoard,
 };

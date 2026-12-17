@@ -257,6 +257,32 @@ class FeaturesMixin:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def set_feature_attention(self, feature_id: str, needs_attention: bool) -> dict:
+        """Set or clear a feature's ``needs_attention`` flag atomically.
+
+        The flag write and its history row (reason ``attention_set``
+        on 0 -> 1, ``attention_cleared`` on 1 -> 0) happen in one
+        transaction, so the flag lifecycle is never observable
+        without its trace. When the flag already holds the requested
+        value, nothing is written and no row is recorded.
+        """
+        self.get_feature(feature_id)  # existence check
+        target = 1 if needs_attention else 0
+        reason = "attention_set" if target else "attention_cleared"
+        now = time.time()
+        with self._board() as conn:
+            before = conn.execute(
+                "SELECT needs_attention, status FROM features WHERE id = ?",
+                (feature_id,)).fetchone()
+            if before is not None and bool(before[0]) != bool(target):
+                conn.execute(
+                    "UPDATE features SET needs_attention = ?, updated = ? "
+                    "WHERE id = ?", (target, now, feature_id))
+                self._record_feature_history(
+                    conn, feature_id, before[1], before[1], reason,
+                    when=now)
+        return self.get_feature(feature_id)
+
     def _next_feature_position(self) -> float:
         """Return a position after the last feature (midpoint scheme)."""
         with self._board() as conn:

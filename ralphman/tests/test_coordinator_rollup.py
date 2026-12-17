@@ -124,6 +124,28 @@ class FailureFlagTest(CoordinatorTestBase):
             lambda: self.store.get_feature(feature["id"])["needs_attention"]
             == 0))
 
+    def test_refresh_attention_clear_writes_one_history_row(self):
+        # The coordinator's clear path (refresh_attention) goes through
+        # the store's atomic flag write: exactly one ``attention_cleared``
+        # history row appears alongside the flag change.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.store.move_card(
+            card["id"], "failed", reason="scheduler",
+            flag_feature_attention=feature["id"])
+        self.store.move_card(card["id"], "todo", reason="user")
+        self.coordinator.refresh_attention()
+        self.assertEqual(
+            self.store.get_feature(feature["id"])["needs_attention"], 0)
+        cleared = [r for r in self.store.card_history(feature["id"])
+                   if r["reason"] == "attention_cleared"]
+        self.assertEqual(len(cleared), 1)
+        # Running the clear again is a no-op: no additional row.
+        self.coordinator.refresh_attention()
+        cleared = [r for r in self.store.card_history(feature["id"])
+                   if r["reason"] == "attention_cleared"]
+        self.assertEqual(len(cleared), 1)
+
     def test_attention_status_keeps_flag_until_user_moves_feature(self):
         feature = self.make_feature()
         self.store.update_feature(feature["id"], status="attention",

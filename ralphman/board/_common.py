@@ -26,8 +26,11 @@ BOARD_DB = os.path.join(DATA_DIR, "board.db")
 #: The five allowed columns, in board order.
 COLUMNS = ("backlog", "todo", "wip", "done", "failed")
 
-#: The allowed movement reasons recorded in card_history.
-REASONS = ("create", "user", "scheduler", "recovery", "stop")
+#: The allowed movement reasons recorded in card_history. "agent" is
+#: the move endpoint's reason (agent tool calls move goals through
+#: this endpoint); "user" is reserved for genuinely human-originated
+#: moves made directly through the store.
+REASONS = ("create", "user", "agent", "scheduler", "recovery", "stop")
 
 #: The allowed card-link kinds recorded in card_links.
 LINK_KINDS = ("depends_on", "related_to", "blocks")
@@ -44,7 +47,7 @@ LEGACY_FEATURE_STATUSES = ("reviewing",)
 
 #: The allowed feature history reasons recorded in card_history for
 #: feature rows (the feature id in ``card_id``).
-FEATURE_REASONS = ("create", "status")
+FEATURE_REASONS = ("create", "status", "attention_set", "attention_cleared")
 
 _CARD_FIELDS = (
     "id", "title", "description", "column", "position",

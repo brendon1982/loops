@@ -535,6 +535,27 @@ it("the goal dialog's history tab renders transitions, reasons and timestamps", 
   expect(/\d{4}/.test(rows[0].textContent)).toBeTruthy();
 });
 
+it("history rows label agent moves as moved by agent", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: "/api/board/cards/g3/history", body: { history: [
+      { id: 1, card_id: "g3", from_column: "todo", to_column: "wip",
+        reason: "agent", exit_status: null, error: null, created: 400 },
+    ] } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  dom.getElementById("goal-tab-history").click();
+  await flush();
+  const rows = dom.getElementById("goal-history").children;
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain("moved by agent");
+});
+
 it("history rows show exit status and error when present", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },

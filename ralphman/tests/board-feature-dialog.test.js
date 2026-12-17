@@ -7,7 +7,8 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, INDEX_HTML, bootBoard } =
+  FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION, SYSTEM_STOPPED,
+  SYSTEM_RUNNING, INDEX_HTML, bootBoard } =
   require("./board-fixtures.js");
 
 describe("Board view: feature dialog", () => {
@@ -379,6 +380,23 @@ it("the feature dialog's history tab renders status transitions", async () => {
   expect(rows[0].textContent).toContain("created");
   expect(rows[1].textContent).toContain("Draft");
   expect(rows[1].textContent).toContain("Running");
+});
+
+it("feature history rows render attention set/cleared labels", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+    { method: "GET", url: "/api/board/features/f1/history",
+      body: { history: FEATURE_HISTORY_ATTENTION } },
+  ]);
+  await board.refresh();
+  await board.openFeature("f1");
+  dom.getElementById("feature-tab-history").click();
+  await flush();
+  const rows = dom.getElementById("feature-history").children;
+  expect(rows).toHaveLength(4);
+  expect(rows[2].textContent).toContain("needs attention");
+  expect(rows[3].textContent).toContain("attention cleared");
 });
 
 it("feature history rows show exit status and error like goal history", async () => {

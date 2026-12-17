@@ -226,6 +226,12 @@ def move_board_card(card_id: str, column: str = None,
                     position: float = None) -> dict:
     """Move a card to another column and/or position.
 
+    Every move through this endpoint is recorded with reason
+    ``"agent"``: the endpoint is the path agent tool calls take
+    (``goal_move``), so the history names the agent, not a human.
+    ``"user"`` is reserved for genuinely human-originated moves
+    made directly through the store.
+
     Validation: unknown card -> 404 (CardNotFoundError); invalid column
     -> 400 (ValueError from the store); moving a wip card manually is
     refused -> 409 (only the scheduler moves cards in/out of wip).
@@ -239,7 +245,7 @@ def move_board_card(card_id: str, column: str = None,
     if column is None:
         column = card["column"]
     if position is None:
-        card = store.move_card(card_id, column, reason="user")
+        card = store.move_card(card_id, column, reason="agent")
     else:
         position = float(position)
         if column == card["column"]:
@@ -247,7 +253,7 @@ def move_board_card(card_id: str, column: str = None,
             card = store.reorder(card_id, position)
         else:
             card = store.move_card(card_id, column, position=position,
-                                   reason="user")
+                                   reason="agent")
     _publish_board("card_moved", {"card": card})
     # Internal topic: the watch machinery's hook
     # path for goal transitions (the dispatcher re-reads the column

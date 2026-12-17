@@ -47,7 +47,7 @@ class BoardApiHistoryTest(BoardApiTestCase):
         self.assertEqual([h["to_column"] for h in history],
                          ["backlog", "todo", "done"])
         self.assertEqual([h["reason"] for h in history],
-                         ["create", "user", "user"])
+                         ["create", "agent", "agent"])
         ids = [h["id"] for h in history]
         self.assertEqual(ids, sorted(ids))  # oldest first
 
@@ -132,7 +132,7 @@ class BoardApiHistoryTest(BoardApiTestCase):
         self.assertEqual([h["to_column"] for h in history],
                          ["backlog", "todo", "wip", "done"])
         self.assertEqual([h["reason"] for h in history],
-                         ["create", "user", "scheduler", "scheduler"])
+                         ["create", "agent", "scheduler", "scheduler"])
         self.assertEqual(history[-1]["exit_status"], "complete")
 
 
