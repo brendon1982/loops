@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Feature search-index and pipeline-indexing tests for the Kanban
-board storage abstraction (ralphman/board package).
+"""Feature search-index tests for the Kanban board storage
+abstraction (ralphman/board package).
 
 Split out of the former ``test_board.py`` (goal: split by feature).
 
@@ -41,7 +41,7 @@ def _fid(store):
 
 
 class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
-    """Feature FTS rows and pipeline (errors/proposals) indexing."""
+    """Feature FTS row indexing."""
 
     def _index_rows(self, feature_id=None):
         """Return the card_search rows, optionally for one feature."""
@@ -133,98 +133,6 @@ class FeatureSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         finally:
             conn.close()
         self.assertEqual(count, 1)
-
-    # -- pipeline indexing ---------------------------------------------------
-
-    def _seed_pipeline(self, feature, *, error=None, proposal=None):
-        """Seed a run (+ optional failed step and proposal) for feature.
-
-        The pipeline storage methods are gone with the execution
-        engine, but the tables and the search indexing survive
-        (historical rows stay searchable); the seed writes them
-        directly.
-        """
-        with self.store._board() as conn:
-            cur = conn.execute(
-                "INSERT INTO pipeline_runs (feature_id, round, status, "
-                "started) VALUES (?, 1, 'complete', 1.0)",
-                (feature["id"],))
-            run_id = cur.lastrowid
-            cur = conn.execute(
-                "INSERT INTO pipeline_steps (run_id, name, system_prompt, "
-                "status, started) VALUES (?, 'review', 'prompt', ?, 1.0)",
-                (run_id, "failed" if error is not None else "complete"))
-            if error is not None:
-                conn.execute(
-                    "UPDATE pipeline_steps SET error = ? WHERE id = ?",
-                    (error, cur.lastrowid))
-            if proposal is not None:
-                title, body = proposal
-                conn.execute(
-                    "INSERT INTO goal_proposals (feature_id, run_id, "
-                    "title, body) VALUES (?, ?, ?, ?)",
-                    (feature["id"], run_id, title, body))
-        return run_id
-
-    def test_pipeline_step_error_is_indexed_after_refresh(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, error="the review round exploded")
-        self.store.refresh_feature_search(feature["id"])
-        rows = self._index_rows(feature["id"])
-        self.assertEqual([r[1] for r in rows], ["feature", "pipeline"])
-        pipeline_row = [r for r in rows if r[1] == "pipeline"][0]
-        self.assertIn("the review round exploded", pipeline_row[2])
-
-    def test_proposal_title_and_body_are_indexed(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, proposal=("Split the parser",
-                                               "the parser grew a tail"))
-        self.store.refresh_feature_search(feature["id"])
-        rows = [r for r in self._index_rows(feature["id"])
-                if r[1] == "pipeline"]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("Split the parser", rows[0][2])
-        self.assertIn("the parser grew a tail", rows[0][2])
-
-    def test_pipeline_without_errors_or_proposals_is_not_indexed(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature)  # successful step, no proposal
-        self.store.refresh_feature_search(feature["id"])
-        rows = self._index_rows(feature["id"])
-        self.assertEqual([r[1] for r in rows], ["feature"])
-
-    def test_pipeline_errors_are_found_by_fts_match(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, error="wibbly failure")
-        self.store.refresh_feature_search(feature["id"])
-        self.assertIn((feature["id"], "pipeline"), self._match("wibbly"))
-
-    def test_refresh_feature_search_replaces_stale_pipeline_row(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, error="old failure")
-        self.store.refresh_feature_search(feature["id"])
-        # A later edit refreshes the row; the old error text is gone.
-        self.store.update_feature(feature["id"], description="tweaked")
-        rows = [r for r in self._index_rows(feature["id"])
-                if r[1] == "pipeline"]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("old failure", rows[0][2])
-        self.assertNotIn("tweaked", rows[0][2])  # feature text is separate
-
-    def test_delete_feature_removes_pipeline_index_rows(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, error="doomed failure")
-        self.store.refresh_feature_search(feature["id"])
-        self.store.delete_feature(feature["id"])
-        self.assertEqual(self._index_rows(feature["id"]), [])
-
-    def test_rebuild_search_index_includes_pipeline_rows(self):
-        feature = self.store.create_feature("Flow")
-        self._seed_pipeline(feature, error="rebuilt failure")
-        count = self.store.rebuild_search_index()
-        self.assertEqual(count, 2)  # feature row + pipeline row
-        self.assertIn((feature["id"], "pipeline"), self._match("rebuilt"))
-
 
 if __name__ == "__main__":
     unittest.main()

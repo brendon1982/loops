@@ -140,7 +140,7 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertIn("0 goal(s)", result)
         self.assertIn("(no matches)", result)
 
-    # -- comment and pipeline sources ----------------------------------------
+    # -- comment source --------------------------------------------------------
 
     def test_matches_comment_text(self):
         card = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -157,40 +157,6 @@ class BoardSearchMatchTests(SearchToolTestCase):
         result = board_search(self.store, "alpha")
         self.assertIn("1 goal(s)", result)
         self.assertIn("source=card+comment", result)
-
-    def test_matches_pipeline_step_error(self):
-        feature = self.store.create_feature("Flow")
-        run_id = self.store.create_pipeline_run(feature["id"], 1)
-        step_id = self.store.create_pipeline_step(run_id, "review", "p")
-        self.store.finish_pipeline_step(run_id, step_id, "failed",
-                                        error="the review exploded")
-        self.store.refresh_feature_search(feature["id"])
-        result = board_search(self.store, "exploded")
-        self.assertIn("1 goal(s)", result)
-        self.assertIn(feature["id"], result)
-        self.assertIn("source=pipeline", result)
-        self.assertNotIn("column=", result)  # feature-side: no column
-
-    def test_matches_proposal_title(self):
-        feature = self.store.create_feature("Flow")
-        run_id = self.store.create_pipeline_run(feature["id"], 1)
-        self.store.record_proposal(feature["id"], run_id,
-                                   "Split the parser", "the parser grew")
-        self.store.refresh_feature_search(feature["id"])
-        result = board_search(self.store, "parser")
-        self.assertIn("1 goal(s)", result)
-        self.assertIn("source=pipeline", result)
-
-    def test_pipeline_match_is_exempt_from_column_filter(self):
-        feature = self.store.create_feature("Flow")
-        run_id = self.store.create_pipeline_run(feature["id"], 1)
-        step_id = self.store.create_pipeline_step(run_id, "review", "p")
-        self.store.finish_pipeline_step(run_id, step_id, "failed",
-                                        error="wibbly failure")
-        self.store.refresh_feature_search(feature["id"])
-        result = board_search(self.store, "wibbly", column="todo")
-        self.assertIn("1 goal(s)", result)
-        self.assertIn(feature["id"], result)
 
     def test_empty_query_is_error(self):
         self.assertTrue(board_search(self.store, "").startswith("error:"))

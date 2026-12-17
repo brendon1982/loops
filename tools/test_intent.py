@@ -432,8 +432,7 @@ class FeatureIntentTests(unittest.TestCase):
     """Feature tool signatures: per-feature and listing operations."""
 
     def test_per_feature_tools_collapse_to_feature_id(self):
-        for name in ("feature_read", "feature_update", "feature_delete",
-                     "feature_pipeline"):
+        for name in ("feature_read", "feature_update", "feature_delete"):
             with self.subTest(tool=name):
                 self.assertEqual(
                     intent_signature(name, {"feature_id": "feat1"}),
@@ -441,9 +440,9 @@ class FeatureIntentTests(unittest.TestCase):
                 )
 
     def test_per_feature_tools_ignore_other_arguments(self):
-        first = intent_signature("feature_pipeline",
-                                 {"feature_id": "feat1", "runs_limit": 5})
-        second = intent_signature("feature_pipeline",
+        first = intent_signature("feature_update",
+                                 {"feature_id": "feat1", "title": "Renamed"})
+        second = intent_signature("feature_update",
                                   {"feature_id": "feat1"})
         self.assertEqual(first, second)
         self.assertEqual(first, "feature:feat1")
@@ -469,22 +468,12 @@ class FeatureIntentTests(unittest.TestCase):
                          "feature:list:all")
 
     def test_operation_key_uses_feature_signature(self):
-        args = {"feature_id": "feat1", "runs_limit": 5}
-        self.assertEqual(operation_key("feature_pipeline", args),
+        args = {"feature_id": "feat1", "title": "Renamed"}
+        self.assertEqual(operation_key("feature_update", args),
                          "feature:feat1")
         other = {"feature_id": "feat1"}
-        self.assertEqual(operation_key("feature_pipeline", args),
-                         operation_key("feature_pipeline", other))
-
-    def test_pipeline_events_scopes_to_run_and_step(self):
-        # pipeline_events carries run_id/step_id, not feature_id: the
-        # transcript of one step is one intent regardless of paging.
-        first = intent_signature("pipeline_events",
-                                 {"run_id": 1, "step_id": 2})
-        second = intent_signature("pipeline_events",
-                                  {"run_id": 1, "step_id": 2, "after": 5})
-        self.assertEqual(first, second)
-        self.assertEqual(first, "pipeline_events:1:2")
+        self.assertEqual(operation_key("feature_update", args),
+                         operation_key("feature_update", other))
 
 
 if __name__ == "__main__":

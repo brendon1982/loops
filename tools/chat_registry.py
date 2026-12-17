@@ -39,8 +39,6 @@ from shared.provider_capabilities import (
 )
 from tools.core import READ_IMAGE_TOOL_SPEC
 from tools.feature_tools import FEATURE_TOOL_SPECS
-from tools.feature_pipeline_tools import FEATURE_PIPELINE_TOOL_SPECS
-from tools.feature_rerun_tools import FEATURE_RERUN_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
 def _base_specs() -> list:
@@ -55,8 +53,6 @@ def _base_specs() -> list:
             + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
             + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
             + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
-            + list(FEATURE_PIPELINE_TOOL_SPECS)
-            + list(FEATURE_RERUN_TOOL_SPECS)
             + list(FEATURE_WATCH_TOOL_SPECS)
             + [CHAT_RENAME_SPEC, COMPACT_SPEC]
             + list(BROWSER_TOOL_SPECS))

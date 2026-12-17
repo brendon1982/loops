@@ -27,29 +27,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from tools.code.descriptions import supported_languages_text
-from tools.consolidation_registry import TOOLS as CONSOLIDATION_TOOLS
 from tools.core import CORE_TOOL_SPECS, READONLY_CODE_TOOL_SPECS
 from tools.core.api_spec import INTERNAL_SPEC_KEYS
 from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.nudge import tool_precedence_nudge
-from tools.review_registry import TOOLS as REVIEW_TOOLS
 
 REGISTRIES = {
     "v2": V2_TOOLS,
-    "review": REVIEW_TOOLS,
-    "consolidation": CONSOLIDATION_TOOLS,
     "chat": CHAT_TOOLS,
 }
 
 #: Registries whose every spec must carry a ``short_description``: the
 #: core/code/readonly-code spec sets. Registry extras that never render
 #: in the nudge (the chat registry's board/feature/compact/chat_rename
-#: tools, the v2 loop and review registries' compact tool, the
-#: consolidation registry's ``propose_goal``) are exempt.
+#: tools, the v2 loop registry's compact tool) are exempt.
 NUDGE_REGISTRIES = {
     "v2": V2_TOOLS,
-    "review": REVIEW_TOOLS,
 }
 
 #: The nudge rendered for each registry BEFORE the migration, captured
@@ -75,36 +69,7 @@ Use the most efficient tool for the job:
 Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
 3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
 PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
-    "review": """\
-## Tool precedence
 
-Use the most efficient tool for the job:
-1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
-- code_outline: structural map of a file (classes, functions, methods with line ranges)
-- code_symbol_at: which definition contains a given line
-- code_search_def: find where a symbol is defined by exact name (workspace-wide)
-- code_search_node: find code by shape (long functions, bare excepts, TODOs)
-2. File tools — the most efficient way to work with files:
-- read_file: read a file, optionally by line range, with a byte cap
-- search_file: find a pattern in a file or directory, with context lines
-Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
-    "consolidation": """\
-## Tool precedence
-
-Use the most efficient tool for the job:
-1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
-- code_outline: structural map of a file (classes, functions, methods with line ranges)
-- code_symbol_at: which definition contains a given line
-- code_search_def: find where a symbol is defined by exact name (workspace-wide)
-- code_search_node: find code by shape (long functions, bare excepts, TODOs)
-2. File tools — the most efficient way to work with files:
-- read_file: read a file, optionally by line range, with a byte cap
-- search_file: find a pattern in a file or directory, with context lines
-Read whole regions, not fragments: when you have read fragments of the same file or region more than once, read the whole region in one `read_file(path, start_line, end_line)` call instead of slicing it with repeated partial reads.
-3. run_command — last resort for file work: use it only when the file and code tools cannot do the job. It remains the right tool for tests, git, builds, and other shell operations.
-PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
     "chat": """\
 ## Tool precedence
 
@@ -126,9 +91,12 @@ Read whole regions, not fragments: when you have read fragments of the same file
 PROTOCOL — when you call a tool, the same assistant message that carries the tool call must also carry its rationale in that message's content field. Do not send the tool call alone, and do not send the rationale as a separate message before it. Explain what you are doing or what you are trying to accomplish — a short sentence is enough. A tool call whose message content is empty is a protocol violation. If a previous tool result did not match what you expected, do not call the tool again the same way — re-read the last result first.""",
 }
 
+class _FakeResponse:
+    def __init__(self, data: bytes):
+        self._data = data
 
-class _FakeResponse(io.BytesIO):
-    """Minimal stand-in for the urlopen context manager."""
+    def read(self):
+        return self._data
 
     def __enter__(self):
         return self
@@ -143,15 +111,13 @@ def _ok_response(payload: dict):
 
 #: Per-registry exemption for specs that never render in the nudge and
 #: therefore never carry a ``short_description``. The v2 loop registry
-#: and the review registry (bound by the pipeline agent) offer the
-#: in-memory ``compact`` tool alongside their nudge-rendering specs;
-#: the tool itself is exempt like the chat registry's extras. The eight
+#: offers the in-memory ``compact`` tool alongside its nudge-rendering
+#: specs; the tool itself is exempt like the chat registry's extras. The eight
 #: browser tools are exempt the same way: they are session tools whose
 #: documentation lives in their own spec descriptions, not in the
 #: tool-precedence nudge.
 SHORT_DESCRIPTION_EXEMPT = {
     ("v2", "compact"),
-    ("review", "compact"),
     ("v2", "browser_navigate"),
     ("v2", "browser_click"),
     ("v2", "browser_type"),
@@ -160,14 +126,6 @@ SHORT_DESCRIPTION_EXEMPT = {
     ("v2", "browser_screenshot"),
     ("v2", "browser_release"),
     ("v2", "browser_status"),
-    ("review", "browser_navigate"),
-    ("review", "browser_click"),
-    ("review", "browser_type"),
-    ("review", "browser_press_key"),
-    ("review", "browser_evaluate"),
-    ("review", "browser_screenshot"),
-    ("review", "browser_release"),
-    ("review", "browser_status"),
 }
 
 

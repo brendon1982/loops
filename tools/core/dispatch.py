@@ -91,7 +91,6 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         progress_read=None,
         progress_write=None,
         progress_max_read=None,
-        proposal_context=None,
         chat_id: str | None = None,
         session_id: str | None = None,
         chat_rename_fn=None,
@@ -107,7 +106,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         module used to hard-code, so direct callers and tests are
         unaffected. The per-knob detail lives with the branch that
         consumes it: ``tools/core/host_dispatch.py`` (progress,
-        propose_goal, chat/compact, session identity) and
+        chat/compact, session identity) and
         ``ralphman/browser/tools.py`` (browser leases).
         """
         if name not in routable:
@@ -250,7 +249,6 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             progress_read=progress_read, progress_write=progress_write,
             progress_max_read=progress_max_read,
             max_write_size=max_write_size, max_hunks=max_hunks,
-            proposal_context=proposal_context,
             chat_id=chat_id, chat_rename_fn=chat_rename_fn,
             compact_fn=compact_fn, loop_compact_fn=loop_compact_fn,
             session_id=session_id)

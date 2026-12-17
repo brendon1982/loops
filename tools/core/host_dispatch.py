@@ -12,13 +12,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tools.board_support import get_board_store, resolve_board_path
 from tools.browser_tools import BROWSER_TOOLS, _browser_outcome
 from tools.chat_rename import chat_rename
 from tools.compact import compact, loop_compact
 from tools.core.outcome import ToolOutcome
 from tools.progress_update import progress_update
-from tools.propose_goal import propose_goal as _propose_goal
 
 
 def _host_dispatch(
@@ -32,7 +30,6 @@ def _host_dispatch(
     progress_max_read=None,
     max_write_size=None,
     max_hunks=None,
-    proposal_context=None,
     chat_id: str | None = None,
     chat_rename_fn=None,
     compact_fn=None,
@@ -47,11 +44,6 @@ def _host_dispatch(
     when either is ``None`` the tool reports an error instead of
     writing. ``progress_max_read`` (optional) caps the characters
     ``progress_update`` mode ``read`` returns per call.
-
-    ``proposal_context`` (optional) is the callable the
-    ``propose_goal`` tool (consolidation registry only) uses to
-    resolve its ``(feature_id, run_id)`` binding; ``None`` reports an
-    error instead of writing.
 
     ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
     the ``chat_rename`` tool operates on; when either is ``None`` the
@@ -68,38 +60,6 @@ def _host_dispatch(
     """
     if name in BROWSER_TOOLS:
         return _browser_outcome(name, arguments, session_id or chat_id)
-
-    if name == "propose_goal":
-        # The consolidation agent's only write path. The
-        # coordinator binds the (feature_id, run_id) context through
-        # ``proposal_context``; the agent's model never supplies it.
-        if proposal_context is None:
-            result = ("error: propose_goal is not bound to a "
-                      "feature/run in this context")
-        else:
-            try:
-                feature_id, run_id = proposal_context()
-            except Exception as exc:  # noqa: BLE001 - never escape
-                feature_id = run_id = None
-                result = f"error: {type(exc).__name__}: {exc}"
-            else:
-                resolved_board_path = resolve_board_path(
-                    board_path, workspace)
-                store = get_board_store(resolved_board_path, workspace)
-                if isinstance(store, str):
-                    result = store
-                else:
-                    result = _propose_goal(
-                        store, arguments,
-                        feature_id=feature_id, run_id=run_id)
-        return ToolOutcome(
-            result=result,
-            exit_code=None,
-            duration_s=0.0,
-            timed_out=False,
-            command="propose_goal",
-            metadata={"tool": name},
-        )
 
     if name == "progress_update":
         mode = str(arguments.get("mode") or "append")

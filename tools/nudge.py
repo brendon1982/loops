@@ -2,10 +2,9 @@
 actual tool specs.
 
 The block is appended to every system prompt at build time (the loops,
-the review/consolidation agent, the chat) so the model always sees an
-accurate, registry-driven list of the tools it really has — stale stored
-prompt text cannot hide it, and the list never drifts from what the
-registry offers.
+the chat) so the model always sees an accurate, registry-driven list of
+the tools it really has — stale stored prompt text cannot hide it, and
+the list never drifts from what the registry offers.
 
 The generator is pure data: it takes the registry's tool specs (callers
 read their own registry) and never imports a registry itself, so there

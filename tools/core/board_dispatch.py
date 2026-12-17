@@ -14,9 +14,6 @@ from tools.board_insight import board_stats
 from tools.board_insight import goal_events
 from tools.board_query import MAX_QUERY_LIMIT, board_query
 from tools.board_search import MAX_SEARCH_LIMIT, board_search
-from tools.feature_pipeline_tools import feature_pipeline
-from tools.feature_pipeline_tools import pipeline_events
-from tools.feature_rerun_tools import feature_rerun_pipeline
 from tools.feature_tools import feature_create
 from tools.feature_tools import feature_delete
 from tools.feature_tools import feature_list
@@ -150,14 +147,6 @@ _FEATURE_DISPATCH = {
     "feature_delete": lambda store, a: feature_delete(
         store, feature_id=a.get("feature_id", "")),
     "feature_stop": lambda store, a: feature_stop(
-        store, feature_id=a.get("feature_id", "")),
-    "feature_pipeline": lambda store, a: feature_pipeline(
-        store, feature_id=a.get("feature_id", ""),
-        runs_limit=a.get("runs_limit")),
-    "pipeline_events": lambda store, a: pipeline_events(
-        store, run_id=a.get("run_id"), step_id=a.get("step_id"),
-        after=a.get("after"), limit=a.get("limit")),
-    "feature_rerun_pipeline": lambda store, a: feature_rerun_pipeline(
         store, feature_id=a.get("feature_id", "")),
 }
 

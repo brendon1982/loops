@@ -3,8 +3,7 @@
 Every registry's ``execute_tool`` (built by ``make_execute_tool``) must
 route the 8 browser tools through the tool-layer seam
 (``ralphman.browser.tools.default_tools``) with the host's session
-identity: chat -> ``chat_id``, loop/review/consolidation -> the
-explicit ``session_id``. The tool layer itself is faked (a fake module
+identity: chat -> ``chat_id``, loop -> the explicit ``session_id``. The tool layer itself is faked (a fake module
 injected at the ``tools.browser_tools._tools_module`` seam), so no
 Playwright, no browser, and no real network. Lease failures surface as
 tool errors (``ok=False`` envelopes), never crashes.
@@ -146,14 +145,6 @@ class TestBrowserSpecsRegistered(unittest.TestCase):
         import tools.loop_registry_v2 as mod
         _assert_browser_specs(mod)
 
-    def test_review_registry(self):
-        import tools.review_registry as mod
-        _assert_browser_specs(mod)
-
-    def test_consolidation_registry(self):
-        import tools.consolidation_registry as mod
-        _assert_browser_specs(mod)
-
 
 class TestChatSessionMapping(_BrowserDispatchTestBase):
     import tools.chat_registry as _mod
@@ -197,17 +188,6 @@ class TestLoopSessionMapping(_BrowserDispatchTestBase):
         out = self.call("browser_status", session_id=None)
         self.assertIn("not bound to a session", out.result)
         self.assertEqual(self.calls.calls, [])
-
-
-class TestReviewSessionMapping(_BrowserDispatchTestBase):
-    import tools.review_registry as _mod
-    registry_module = _mod
-    host_session = "feature:f1:run:2"
-
-    def test_composite_session_id_is_the_lease_identity(self):
-        out = self.call("browser_navigate", {"url": "http://x/"})
-        self.assertEqual(out.result, "fake ok")
-        self.assertEqual(self.last_call()[0], "feature:f1:run:2")
 
 
 class TestToolResultChannel(_BrowserDispatchTestBase):

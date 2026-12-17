@@ -10,12 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.chat_registry import TOOLS, execute_tool
 from tools.loop_registry_v2 import TOOLS as LOOP_TOOLS
 from tools.loop_registry_v2 import execute_tool as loop_execute_tool
-from tools.review_registry import TOOLS as REVIEW_TOOLS
-from tools.review_registry import execute_tool as review_execute_tool
 from tools.tools_helpers import detect_test_shell
 
 #: The eight browser tools every host registry now exposes (chat,
-#: loop, review, consolidation). ``session_id`` is the lease identity;
+#: loop). ``session_id`` is the lease identity;
 #: each host maps its unit of work onto it (see the registry specs).
 BROWSER_NAMES = [
     "browser_navigate", "browser_click", "browser_type",
@@ -63,8 +61,6 @@ class RegistrySplitTests(unittest.TestCase):
              "goal_comment", "goal_watch",
              "feature_create", "feature_list", "feature_read",
              "feature_update", "feature_delete", "feature_stop",
-             "feature_pipeline",
-             "pipeline_events", "feature_rerun_pipeline",
              "feature_watch", "chat_rename",
              "compact"] + BROWSER_NAMES,
         )
@@ -81,119 +77,6 @@ class RegistrySplitTests(unittest.TestCase):
              "code_search_node", "code_edit_node", "code_wrap_node",
              "progress_update", "compact"] + BROWSER_NAMES,
         )
-
-    def test_review_registry_exposes_readonly_tools_plus_browser(self):
-        """The review registry is the read-only tools plus
-        progress_update, the in-memory compact tool, and the eight
-        browser tools (the review agent may view the system through
-        the browser): no board tools, no write_file/edit_file, and
-        only the four read-only code tools (no code_edit_node/
-        code_wrap_node)."""
-        names = [spec["function"]["name"] for spec in REVIEW_TOOLS]
-        self.assertEqual(
-            names,
-            ["run_command", "read_file", "search_file",
-             "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update", "compact"
-             ] + BROWSER_NAMES,
-        )
-
-    def test_consolidation_registry_extends_the_review_tools(self):
-        """The consolidation registry is the review registry's tool set
-        plus ``propose_goal`` — it inherits the read-only change."""
-        from tools.consolidation_registry import TOOLS as CONSOLIDATION_TOOLS
-
-        names = [spec["function"]["name"] for spec in CONSOLIDATION_TOOLS]
-        self.assertEqual(
-            names,
-            ["run_command", "read_file", "search_file",
-             "code_outline", "code_symbol_at", "code_search_def",
-             "code_search_node", "progress_update", "compact"
-             ] + BROWSER_NAMES + ["propose_goal"],
-        )
-
-    def test_write_tools_not_visible_in_review_registry(self):
-        """write_file, edit_file, and the write code tools are unknown
-        in the review registry even though the dispatch branches exist."""
-        for name in ("write_file", "edit_file",
-                     "code_edit_node", "code_wrap_node"):
-            outcome = self._dispatch(review_execute_tool, name, {})
-            self.assertIn("error: unknown tool", outcome.result)
-            self.assertEqual(outcome.metadata["tool"], name)
-
-    def test_readonly_code_tools_dispatch_in_review_registry(self):
-        """Each read-only code tool executes through the review
-        registry's execute_tool."""
-        (self.workspace / "sample.py").write_text(
-            "class SchedulerService:\n"
-            "    def run(self):\n"
-            "        return 1\n"
-            "\n"
-            "\n"
-            "def helper():\n"
-            "    return 2\n",
-            encoding="utf-8",
-        )
-        outcome = self._dispatch(
-            review_execute_tool, "code_outline", {"path": "sample.py"})
-        self.assertIn("SchedulerService", outcome.result)
-        self.assertIn("helper", outcome.result)
-
-        outcome = self._dispatch(
-            review_execute_tool, "code_symbol_at",
-            {"path": "sample.py", "line": 7})
-        self.assertIn("helper", outcome.result)
-
-        outcome = self._dispatch(
-            review_execute_tool, "code_search_def", {"name": "helper"})
-        self.assertIn("sample.py", outcome.result)
-
-        outcome = self._dispatch(
-            review_execute_tool, "code_search_node",
-            {"kind": "bare_except"})
-        self.assertIsInstance(outcome.result, str)
-        self.assertEqual(outcome.metadata["tool"], "code_search_node")
-
-    def test_review_registry_does_not_share_the_tools_list_object(self):
-        self.assertIsNot(TOOLS, REVIEW_TOOLS)
-        self.assertIsNot(LOOP_TOOLS, REVIEW_TOOLS)
-
-    def test_board_tools_not_visible_in_review_registry(self):
-        """Board tools are unknown in the review registry even though
-        the dispatch branches exist (progress_update IS registered —
-        the reviewer's write path to the per-feature progress record)."""
-        from tools.core import BOARD_TOOLS
-
-        for name in sorted(BOARD_TOOLS):
-            outcome = self._dispatch(review_execute_tool, name, {})
-            self.assertIn("error: unknown tool", outcome.result)
-            self.assertEqual(outcome.metadata["tool"], name)
-
-    def test_core_tools_dispatch_in_review_registry(self):
-        outcome = self._dispatch(
-            review_execute_tool, "run_command", {"command": "echo hi"})
-        self.assertEqual(outcome.exit_code, 0)
-        self.assertIn("hi", outcome.result)
-
-    def test_progress_update_dispatches_in_review_registry_with_store(self):
-        """With a wired progress store the review registry's
-        ``progress_update`` executes against it (the same wiring the
-        v2 loop registry uses); without one it reports the not-wired
-        error."""
-        from ralphman.loop.progress_store import ProgressStore
-
-        db_path = str(self.workspace / "progress.db")
-        store = ProgressStore(db_path, journal_mode="OFF")
-        outcome = self._dispatch(
-            review_execute_tool, "progress_update",
-            {"content": "## Round 1\n\nreviewer note"},
-            progress_read=store.read, progress_write=store.replace)
-        self.assertIn("progress appended", outcome.result)
-        self.assertIn("reviewer note", store.read())
-
-        outcome = self._dispatch(
-            review_execute_tool, "progress_update", {"content": "x"})
-        self.assertIn("not available", outcome.result)
 
     def test_registries_do_not_share_the_tools_list_object(self):
         self.assertIsNot(TOOLS, LOOP_TOOLS)

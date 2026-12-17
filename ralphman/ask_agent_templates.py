@@ -17,7 +17,7 @@ option; adding or removing an option is a one-list-entry edit.
 Templates deliberately do not encode board logic: the seeded message
 tells the agent what the user wants, and the agent's existing board
 tools (``goal_stop``, ``goal_delete``, ``goal_move``,
-``feature_rerun_pipeline``, ...) do the work.
+``feature_update``, ...) do the work.
 """
 
 from __future__ import annotations

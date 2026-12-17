@@ -1,8 +1,7 @@
 """Tool-name sets and spec aliases shared by the core factories.
 
-The registries (``tools/chat_registry.py``, ``tools/loop_registry_v2.py``,
-``tools/review_registry.py``, ``tools/consolidation_registry.py``) build their ``TOOLS`` lists from the
-spec aliases here; ``tools/core/dispatch.py`` and
+The registries (``tools/chat_registry.py``, ``tools/loop_registry_v2.py``)
+build their ``TOOLS`` lists from the spec aliases here; ``tools/core/dispatch.py`` and
 ``tools/core/metadata.py`` route the board/feature tool names through the
 frozensets here. The names are listed so the intent signatures in
 ``tools/intent.py`` stay in sync.
@@ -33,18 +32,13 @@ CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
 #: The Tree-sitter code tools. The full set (including the write tools
 #: ``code_edit_node`` / ``code_wrap_node``) is registered in the loop
 #: registry (``tools/loop_registry_v2.py``) and the chat registry — the
-#: agent building code needs them. The review and consolidation
-#: registries must never see the write tools; they get only the
-#: read-only subset (:data:`READONLY_CODE_TOOL_SPECS`).
+#: agent building code needs them.
 CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                    CODE_SEARCH_DEF_SPEC, CODE_SEARCH_NODE_SPEC,
                    CODE_EDIT_NODE_SPEC, CODE_WRAP_NODE_SPEC]
 
-#: The read-only Tree-sitter code tools: the four inspection tools the
-#: review and consolidation registries (``tools/review_registry.py``,
-#: ``tools/consolidation_registry.py``) offer. The write tools
-#: (``code_edit_node``, ``code_wrap_node``) stay excluded — reviewers
-#: do not modify the workspace through the code tools.
+#: The read-only Tree-sitter code tools: the four inspection tools
+#: that exclude the write tools (``code_edit_node``, ``code_wrap_node``).
 READONLY_CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                             CODE_SEARCH_DEF_SPEC, CODE_SEARCH_NODE_SPEC]
 
@@ -120,9 +114,6 @@ FEATURE_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_stop",
-    "feature_pipeline",
-    "pipeline_events",
-    "feature_rerun_pipeline",
     "feature_watch",
 })
 
@@ -134,8 +125,6 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_stop",
-    "feature_pipeline",
-    "feature_rerun_pipeline",
     "feature_watch",
 })
 

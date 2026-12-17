@@ -122,11 +122,6 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["transform"] = transform
             metadata["label"] = (
                 f"code_wrap_node {path} {qualified_name} ({transform})")
-        elif name == "propose_goal" and name in registered:
-            title = str(arguments.get("title") or "").strip()
-            metadata["title"] = title
-            metadata["label"] = ("propose_goal %s" % title) if title \
-                else "propose_goal"
         elif name == "progress_update" and name in registered:
             mode = str(arguments.get("mode") or "append")
             metadata["mode"] = mode

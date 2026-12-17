@@ -30,8 +30,6 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_stop",
-    "feature_pipeline",
-    "feature_rerun_pipeline",
     "feature_watch",
 })
 
@@ -39,7 +37,7 @@ FEATURE_CARD_TOOLS = frozenset({
 def feature_intent(name: str, arguments: dict) -> str:
     """Intent signature for one feature tool call.
 
-    Per-feature operations (read/update/delete/pipeline) collapse to
+    Per-feature operations (read/update/delete) collapse to
     ``feature:<feature_id>``: repeated calls against the same feature
     are the same intent regardless of the other arguments. Listing
     operations (list/create) collapse to
@@ -49,11 +47,6 @@ def feature_intent(name: str, arguments: dict) -> str:
     if name in FEATURE_CARD_TOOLS:
         feature_id = str(arguments.get("feature_id", "")).strip()
         return f"feature:{feature_id or 'unknown'}"
-    if name == "pipeline_events":
-        # The transcript is scoped to one run/step, not a feature id.
-        run_id = str(arguments.get("run_id", "")).strip()
-        step_id = str(arguments.get("step_id", "")).strip()
-        return f"pipeline_events:{run_id or 'unknown'}:{step_id or 'unknown'}"
     for key in ("status", "title"):
         value = str(arguments.get(key, "")).strip()
         if value:

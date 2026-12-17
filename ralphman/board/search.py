@@ -3,27 +3,14 @@
 
 The ``card_search`` FTS5 index (board database) covers card
 ``title``/``description``, the goal ``title``/``body`` of each card's
-goal database, the card's comment texts, feature ``title``/
-``description``, and feature pipeline data (step errors and proposal
-titles/bodies). FTS5 triggers cannot reach across databases, so the
+goal database, the card's comment texts, and feature ``title``/
+``description``. FTS5 triggers cannot reach across databases, so the
 index is maintained by explicit calls: :meth:`BoardStore.rebuild_search_index`
 for a full rebuild, and the per-card / per-feature hooks
 (:meth:`_index_card`, :meth:`_unindex_card`, :meth:`refresh_card_search`,
 :meth:`_index_feature`, :meth:`_unindex_feature`) invoked from
 create/update/delete and goal-text writes. A one-time bootstrap rebuilds
 the index on first store construction when it is empty but cards exist.
-
-Pipeline indexing cut: only the searchable text of a
-feature's pipeline is indexed — the ``error`` text of each
-``pipeline_steps`` row and the ``title``/``body`` of each
-``goal_proposals`` row (source ``pipeline``, feature id in
-``card_id``). The full ``pipeline_events`` transcript is deliberately
-NOT indexed: it is a high-volume machine event stream whose payloads
-would drown real matches in noise. The index rows are keyed by feature
-id, so they are rebuilt whenever the feature text changes
-(:meth:`refresh_feature_search`) and removed with the feature
-(:meth:`delete_feature`); pipeline writes themselves do not refresh the
-index — the next feature edit or full rebuild picks them up.
 """
 
 from __future__ import annotations
@@ -47,11 +34,9 @@ class SearchMixin:
         and, when its goal database exists and holds a goal row, one
         ``goal`` row (goal title + body), plus one ``comment`` row when
         the card has comments; every feature contributes one ``feature``
-        row (title + description) and one ``pipeline`` row when its
-        pipeline holds step errors or proposals. The rebuild is a single
-        transaction: delete all index rows, then re-insert from the
-        catalogue, the features table, the per-card goal databases, and
-        the pipeline tables.
+        row (title + description). The rebuild is a single transaction:
+        delete all index rows, then re-insert from the catalogue, the
+        features table, and the per-card goal databases.
         """
         cards = self.list_cards()
         features = self.list_features()
@@ -62,7 +47,6 @@ class SearchMixin:
                 self._index_comments(conn, card["id"])
             for feature in features:
                 self._index_feature(conn, feature)
-                self._index_pipeline(conn, feature)
             count = conn.execute(
                 "SELECT COUNT(*) FROM card_search").fetchone()[0]
         return int(count)
@@ -88,7 +72,7 @@ class SearchMixin:
         """Re-index one feature (call after its text was edited).
 
         Deletes the feature's existing index rows and re-inserts them
-        from the current feature record and pipeline data. A no-op for
+        from the current feature record. A no-op for
         an unknown feature id (the feature may have just been deleted).
         """
         try:
@@ -98,7 +82,6 @@ class SearchMixin:
         with self._board() as conn:
             self._unindex_feature(conn, feature_id)
             self._index_feature(conn, feature)
-            self._index_pipeline(conn, feature)
 
     def _bootstrap_search_index(self) -> None:
         """One-time bootstrap: rebuild the index if it is empty but cards exist.
@@ -190,42 +173,8 @@ class SearchMixin:
                 (feature["id"], text))
 
     @staticmethod
-    def _index_pipeline(conn: sqlite3.Connection, feature: dict) -> None:
-        """Insert one feature's ``pipeline`` index row inside the transaction.
-
-        The row joins the searchable text of the feature's pipeline:
-        the ``error`` text of every ``pipeline_steps`` row of every run
-        of the feature, plus the ``title``/``body`` of every
-        ``goal_proposals`` row. The full ``pipeline_events`` transcript
-        is deliberately excluded (high-volume machine noise — see the
-        module docstring). A feature whose pipeline holds no errors and
-        no proposals contributes no row.
-        """
-        feature_id = feature["id"]
-        errors = conn.execute(
-            "SELECT ps.error FROM pipeline_steps AS ps "
-            "JOIN pipeline_runs AS pr ON pr.id = ps.run_id "
-            "WHERE pr.feature_id = ? AND ps.error IS NOT NULL "
-            "AND TRIM(ps.error) != '' ORDER BY ps.id ASC",
-            (feature_id,)).fetchall()
-        proposals = conn.execute(
-            "SELECT title, body FROM goal_proposals "
-            "WHERE feature_id = ? ORDER BY id ASC", (feature_id,)).fetchall()
-        parts = [row[0] for row in errors]
-        for title, body in proposals:
-            parts.extend(part for part in (title, body)
-                         if part and part.strip())
-        text = " ".join(part for part in parts if part and part.strip())
-        if text:
-            conn.execute(
-                "INSERT INTO card_search (card_id, source, text) "
-                "VALUES (?, 'pipeline', ?)",
-                (feature_id, text))
-
-    @staticmethod
     def _unindex_feature(conn: sqlite3.Connection, feature_id: str) -> None:
         """Delete one feature's index rows inside the caller's transaction."""
         conn.execute(
-            "DELETE FROM card_search WHERE card_id = ? "
-            "AND source IN ('feature', 'pipeline')",
+            "DELETE FROM card_search WHERE card_id = ? AND source = 'feature'",
             (feature_id,))

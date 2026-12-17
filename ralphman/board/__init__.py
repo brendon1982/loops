@@ -20,8 +20,7 @@ responsibility group:
   scheme, history append helpers;
 * :mod:`~ralphman.board.cards` — card CRUD, movement/ordering, listing,
   loop-config seeding;
-* :mod:`~ralphman.board.features` — feature CRUD, card scoping, rollup,
-  review-pipeline storage;
+* :mod:`~ralphman.board.features` — feature CRUD, card scoping, rollup;
 * :mod:`~ralphman.board.tags` — card tagging;
 * :mod:`~ralphman.board.links` — directed card links;
 * :mod:`~ralphman.board.comments` — append-only card comments;
@@ -57,9 +56,8 @@ Design notes
   deleting a card removes its comment rows explicitly.
 * The ``card_search`` FTS5 index (board database) covers card
   ``title``/``description``, the goal ``title``/``body`` of each
-  card's goal database, the card's comment texts, feature
-  ``title``/``description``, and feature pipeline data (step errors
-  and proposal titles/bodies). FTS5
+  card's goal database, the card's comment texts, and feature
+  ``title``/``description``. FTS5
   triggers cannot reach across databases, so the index is maintained
   by explicit calls: :meth:`BoardStore.rebuild_search_index` for a
   full rebuild, and the per-card / per-feature hooks
@@ -68,18 +66,6 @@ Design notes
   :meth:`_unindex_feature`) invoked from create/update/delete and
   goal-text writes. A one-time bootstrap rebuilds the index on first
   store construction when it is empty but cards exist.
-* Pipeline indexing cut: only the searchable text of a
-  feature's pipeline is indexed — the ``error`` text of each
-  ``pipeline_steps`` row and the ``title``/``body`` of each
-  ``goal_proposals`` row (source ``pipeline``, feature id in
-  ``card_id``). The full ``pipeline_events`` transcript is
-  deliberately NOT indexed: it is a high-volume machine event stream
-  whose payloads would drown real matches in noise. The index rows
-  are keyed by feature id, so they are rebuilt whenever the feature
-  text changes (:meth:`refresh_feature_search`) and removed with the
-  feature (:meth:`delete_feature`); pipeline writes themselves do not
-  refresh the index — the next feature edit or full rebuild picks
-  them up.
 * Features are the feature-level work entities: a
   ``features`` table in the board database plus a nullable
   ``cards.feature_id`` scoping column. Feature status changes are

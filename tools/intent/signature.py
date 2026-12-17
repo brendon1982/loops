@@ -32,7 +32,7 @@ def intent_signature(name: str, arguments: dict,
         return shell_intent(command, shell_kind=shell_kind)
     if name.startswith("board_") or name.startswith("goal_"):
         return board_intent(name, arguments)
-    if name.startswith("feature_") or name == "pipeline_events":
+    if name.startswith("feature_"):
         return feature_intent(name, arguments)
     return f"other:{name}"
 
@@ -77,7 +77,7 @@ def operation_key(name: str, arguments: dict,
     if name == "run_command" or name == "search_file" \
             or name.startswith("board_") \
             or name.startswith("goal_") \
-            or name.startswith("feature_") or name == "pipeline_events":
+            or name.startswith("feature_"):
         return intent_signature(name, arguments, shell_kind=shell_kind)
     digest = hashlib.sha256(canonical_json(arguments).encode("utf-8")).hexdigest()
     return f"{name}:{digest[:16]}"
