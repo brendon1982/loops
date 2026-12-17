@@ -1,10 +1,19 @@
 # The Queued-Chat-Messages Lifecycle
 
 How a message sent while a chat is busy is stored, held, and eventually
-dispatched — based on `ralphman/chats/queued.py`,
+delivered — based on `ralphman/chats/queued.py`,
 `ralphman/chat_api.py` / `ralphman/chat_api_routes.py`,
-`ralphman/chat_api_turns.py`, `ralphman/queue_dispatch.py`, and
+`ralphman/chat_api_turns.py`, `ralphman/queue_dispatch.py`,
+`ralphman/chat_engine/turn.py`, and
 `ralphman/static/js/chat-queue.js`.
+
+A queued message has ONE lifecycle with two delivery paths. **Mid-turn
+injection** is the primary: a running turn picks the whole queue up at
+its injection boundaries (see below). The **end-of-turn batch drain**
+described in this doc is the FALLBACK for whatever injection could not
+take — enqueued during the final model call (no later boundary exists),
+enqueued after the last boundary, or deferred while the turn parks on a
+watch call.
 
 ```
  user sends while busy
@@ -16,8 +25,20 @@ dispatched — based on `ralphman/chats/queued.py`,
  └──────────────┘    └───────────────┬───────────────┘
                                      │ arming: one-shot manager hook
                                      │ registered per chat, deduped
+                                     │
+                                     │  ... a running turn may instead
+                                     │  INJECT the queue mid-turn at an
+                                     │  injection boundary (loop top,
+                                     │  after each complete tool batch;
+                                     │  skipped while watch-parked).
+                                     │  Injection and the end-of-turn
+                                     │  drain pop through the SAME
+                                     │  atomic store helper — a row
+                                     │  leaves the queue exactly once.
                                      ▼
                       turn ends (completed / cancelled / error)
+                      (end-of-turn drain = the FALLBACK for rows
+                       injection could not take)
                                      │
                                      ▼
                       _on_complete (dying worker thread)
@@ -72,6 +93,12 @@ Three operations back the whole feature:
   a row id.
 - `delete_queued(chat_id, message_id)` — idempotent delete; a stale id
   returns `False` rather than raising.
+- `drain_queued(chat_id)` — the shared delivery helper: pops the WHOLE
+  queue in insertion order under the store's per-chat lock. Both
+  delivery paths call it — the engine's injection boundaries (through
+  the injected `drain_queued` seam) and the end-of-turn dispatcher —
+  which is why a row can never be delivered twice: the pop is atomic
+  and the row is gone the moment either path takes it.
 
 Rows survive server restarts naturally (they are plain SQLite rows),
 but startup deliberately does **not** auto-dispatch them: after a
@@ -112,7 +139,40 @@ on the chat row in the side list.
   `get_chat_full` attaches `chat["queued"] = store.list_queued(chat_id)`
   so the UI strip renders on chat open without a second fetch.
 
-## Dispatch lifecycle
+## Mid-turn injection: the primary delivery path
+
+`ralphman/chat_engine/turn.py` receives two injected seams from the
+`_run_engine_turn` wiring: `drain_queued` (the store's shared
+`drain_queued` helper, bound to the chat) and `clear_stop_flag` (the
+manager's clear). At every **injection boundary** the engine pops the
+whole queue and delivers it mid-turn:
+
+- **Where:** exactly two points — the loop top (next to the cancel
+  check, before the model call) and after each COMPLETE tool batch
+  (all results persisted — the only well-formed moment after an
+  assistant message carrying tool calls). No other point touches the
+  queue: nothing is injected mid-batch between a call and its result.
+- **How:** each record is persisted as its own user message through the
+  engine's normal `_add` path (bus event + transcript), in insertion
+  order. The model's next call sees them as ordinary user messages.
+- **Stop flag:** an injected batch clears the chat-level stop flag
+  exactly ONCE for the whole batch — the same "the user has spoken"
+  rule the dispatch-time clear follows, never once per message.
+- **Watch parking:** both injection boundaries are skipped while the
+  history carries a dangling watch call (`_dangling_watch_calls`). The
+  queue stays intact for the resume turn, deferring exactly like the
+  end-of-turn dispatch does (see below). A message that arrives while
+  the chat is parked waits until the watch result lands and a turn
+  runs again — then whichever path fires first delivers it, once.
+
+## The end-of-turn drain: the fallback
+
+With injection live, the dispatch described below is the FALLBACK. A
+message enqueued during the final model call of a turn (a tool-less
+reply has no later boundary), after the last boundary, or while the
+watch guard defers both paths is picked up when the turn completes —
+the queue is normally empty at that point, and the chain stops on an
+empty queue.
 
 `ralphman/queue_dispatch.py` is the lifecycle half. Five fixed design
 decisions shape it:

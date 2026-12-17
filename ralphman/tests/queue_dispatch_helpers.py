@@ -78,16 +78,43 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         paths.chat_store = self.store
         self.manager = turn_manager_module.manager
         self._orig_turn = chat_api.chat_engine.run_chat_turn
+        # Every external boundary the turn worker can reach is faked:
+        # the engine seam above, the auto-classifier's model call
+        # (``chat_classifier._test_chat_fn``; with the seam left unset
+        # a default-title chat would publish a classify job whose
+        # consumer could reach the real API client), and the durable
+        # events log (the classify publish goes nowhere; a test that
+        # needs to observe jobs installs its own log, and every
+        # publish-capable base sets the log on every alias of the
+        # module the production code can bind).
+        # A raising fake, never None: with the seam unset the engine
+        # of classification falls back to the real API client.
+        def _no_classify_call(*args, **kwargs):
+            raise AssertionError("real classify model call attempted")
+
         self._orig_classify_fn = chat_classifier._test_chat_fn
-        chat_classifier._test_chat_fn = None
+        chat_classifier._test_chat_fn = _no_classify_call
+        self._orig_logs = {}
+        for module_name in ("events_log", "ralphman.events_log"):
+            module = sys.modules.get(module_name)
+            if module is not None and hasattr(module, "set_default_log"):
+                self._orig_logs[module_name] = module._default_log
+                module.set_default_log(None)
         self.seen = []  # user_text of every engine turn, in order
         self.seen_attachments = []  # user_attachments of each engine turn
 
     def tearDown(self):
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         chat_classifier._test_chat_fn = self._orig_classify_fn
+        for module_name, log in self._orig_logs.items():
+            sys.modules[module_name].set_default_log(log)
         self.manager.cancel_all()
         self.manager.wait_all(timeout=5.0)
+        # ``cancel_all()`` sets the module-level shutdown event, which
+        # the engine's cancel check consults; clear it here (after all
+        # workers have finished) so later tests' turns are not killed
+        # by this test's teardown.
+        turn_manager_module.shutdown_event.clear()
         self.manager._turns.clear()
         self.manager._completions.clear()
         self.manager._stop_store = None
@@ -157,6 +184,15 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         arm_queue_dispatch(chat_id)
 
     def _drained(self, chat_id):
+        """Wait for the completion hook's deferred dispatch to settle.
+
+        The hook re-arms BEFORE dispatching, so the armed set is the
+        authoritative "dispatch still pending" signal while the
+        dispatch thread runs; waiting on it (plus the queue actually
+        empty) avoids the false green of a not-yet-started dispatch.
+        """
+        from queue_dispatch import _armed
         return wait_until(
             lambda: not self.manager.is_running(chat_id)
+            and chat_id not in _armed
             and not self.store.list_queued(chat_id))
