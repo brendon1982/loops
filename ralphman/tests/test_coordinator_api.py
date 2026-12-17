@@ -46,6 +46,13 @@ from db_template import PathsTemplateMixin  # noqa: E402
 #: ``test_board_api.py`` for the reasoning).
 TEST_POLL_INTERVAL = 0.01
 
+#: ``paths`` slots that own background threads. ``system_start`` wires
+#: them all; every one must be stopped before the sandboxed temp dir is
+#: torn down, or its thread outlives the test and keeps touching the
+#: deleted database (see ``docs/scheduler-thread-leak.md``).
+_SYSTEM_SERVICES = ("watch_dispatcher", "chat_consumer",
+                    "card_link_consumer", "scheduler", "coordinator")
+
 
 def _request(url, method="GET", body=None):
     """Perform an HTTP request; returns (status, parsed_json_body)."""
@@ -106,10 +113,36 @@ class CoordinatorApiTest(PathsTemplateMixin, unittest.TestCase):
 
     def tearDown(self):
         events_log.set_default_log(None)
-        if paths.scheduler is not None:
-            paths.scheduler.stop()
-        if paths.coordinator is not None:
-            paths.coordinator.stop()
+        # ``system_stop`` deliberately leaves the watch dispatcher's
+        # consumer thread running (production keeps the process alive),
+        # so every thread-owning ``paths`` slot is stopped here —
+        # against this test's still-present sandbox db — before the
+        # snapshot below is restored and the temp dir is removed. The
+        # restore must NOT run first, or the live threads would be
+        # dropped from every teardown path and keep polling the rmtree'd
+        # temp dir (see ``docs/scheduler-thread-leak.md``).
+        for name in _SYSTEM_SERVICES:
+            service = getattr(paths, name)
+            if service is not None:
+                service.stop()
+        # Leak guard: ``stop()`` joins with a bounded grace period and
+        # then abandons the thread, so a service that ignored its stop
+        # event would keep polling the sandbox db after rmtree below —
+        # a failure only visible as a post-suite stderr traceback that
+        # no runner verdict catches. ``stop()`` already granted the
+        # grace window, so the extra join only catches threads that
+        # finished within it and did not clear their slot yet.
+        strays = []
+        for name in _SYSTEM_SERVICES:
+            service = getattr(paths, name)
+            thread = getattr(service, "_thread", None)
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=2.0)
+                if thread.is_alive():
+                    strays.append(thread.name)
+        self.assertFalse(
+            strays,
+            "service threads outlived their sandbox (%s)" % ", ".join(strays))
         for name, value in self._orig.items():
             setattr(paths, name, value)
         if paths.chat_store is not None:

@@ -45,6 +45,7 @@ from scheduler import Scheduler  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from event_wait_helpers import collect_events_until  # noqa: E402
+from thread_excepthook_helpers import recording_excepthook  # noqa: E402
 
 
 def _fid(store):
@@ -132,27 +133,29 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
             raise KeyboardInterrupt("lifecycle exploded")
 
         scheduler._apply_result = boom
-        scheduler.start()
-        try:
-            self.assertTrue(
-                _wait_until(
-                    lambda: self.store.get_card(card["id"])["column"] == "wip"),
-                "the card should be in flight")
-            # Wait until the scheduler thread has actually entered the
-            # worker (the cancel event is published there) — the card
-            # reaches wip before the worker starts, and stop_current()
-            # is a no-op when the cancel event is not yet set.
-            self.assertTrue(
-                _wait_until(lambda: scheduler._cancel_event is not None),
-                "the worker should be in flight")
-            scheduler.stop_current()
-            self.assertTrue(
-                _wait_until(
-                    lambda: not scheduler.is_running
-                    and self.store.get_card(card["id"])["column"] == "failed"),
-                "the card should be stamped failed and the thread dead")
-        finally:
-            scheduler.stop()
+        with recording_excepthook(self, "ralphman.scheduler",
+                                  "scheduler thread died"):
+            scheduler.start()
+            try:
+                self.assertTrue(
+                    _wait_until(
+                        lambda: self.store.get_card(card["id"])["column"] == "wip"),
+                    "the card should be in flight")
+                # Wait until the scheduler thread has actually entered the
+                # worker (the cancel event is published there) — the card
+                # reaches wip before the worker starts, and stop_current()
+                # is a no-op when the cancel event is not yet set.
+                self.assertTrue(
+                    _wait_until(lambda: scheduler._cancel_event is not None),
+                    "the worker should be in flight")
+                scheduler.stop_current()
+                self.assertTrue(
+                    _wait_until(
+                        lambda: not scheduler.is_running
+                        and self.store.get_card(card["id"])["column"] == "failed"),
+                    "the card should be stamped failed and the thread dead")
+            finally:
+                scheduler.stop()
 
         stamped = self.store.get_card(card["id"])
         self.assertEqual(stamped["exit_status"], "failed")
@@ -199,17 +202,19 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
         self.addCleanup(setattr, Scheduler, "_stamp_inflight_card",
                         original_stamp)
         with self.assertLogs("ralphman.scheduler", level="WARNING") as cap:
-            scheduler.start()
-            self.assertTrue(
-                _wait_until(
-                    lambda: self.store.get_card(card["id"])["column"] == "wip"),
-                "the card should be in flight")
-            self.assertTrue(
-                _wait_until(lambda: scheduler._cancel_event is not None),
-                "the worker should be in flight")
-            scheduler.stop_current()
-            self.assertTrue(_wait_until(lambda: not scheduler.is_running),
-                            "the scheduler thread should have died")
+            with recording_excepthook(self, "ralphman.scheduler",
+                                      "scheduler thread died"):
+                scheduler.start()
+                self.assertTrue(
+                    _wait_until(
+                        lambda: self.store.get_card(card["id"])["column"] == "wip"),
+                    "the card should be in flight")
+                self.assertTrue(
+                    _wait_until(lambda: scheduler._cancel_event is not None),
+                    "the worker should be in flight")
+                scheduler.stop_current()
+                self.assertTrue(_wait_until(lambda: not scheduler.is_running),
+                                "the scheduler thread should have died")
         joined = "\n".join(cap.output)
         # The guard's own error handling never crashed the process
         # further: the stamp failure is a warning, and the thread died
@@ -260,9 +265,11 @@ class SchedulerCrashStampTest(BoardTemplateMixin, unittest.TestCase):
 
         scheduler._next_todo_card = boom
         with self.assertLogs("ralphman.scheduler", level="CRITICAL") as cap:
-            scheduler.start()
-            self.assertTrue(_wait_until(lambda: not scheduler.is_running),
-                            "the scheduler thread should have died")
+            with recording_excepthook(self, "ralphman.scheduler",
+                                      "scheduler thread died"):
+                scheduler.start()
+                self.assertTrue(_wait_until(lambda: not scheduler.is_running),
+                                "the scheduler thread should have died")
         joined = "\n".join(cap.output)
         self.assertIn("scheduler thread died", joined)
         # The stamp ran but found no card in flight: nothing was moved.

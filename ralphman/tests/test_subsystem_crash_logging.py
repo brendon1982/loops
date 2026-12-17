@@ -67,6 +67,7 @@ from watch_dispatcher import WatchDispatcher  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from scheduler import Scheduler  # noqa: E402
+from thread_excepthook_helpers import recording_excepthook  # noqa: E402
 from threaded_service import ThreadedService  # noqa: E402
 
 
@@ -133,13 +134,15 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
             raise KeyboardInterrupt("lifecycle exploded")
 
         scheduler._apply_result = boom
-        scheduler.start()
-        try:
-            self.assertTrue(_wait_until(
-                lambda: not scheduler.is_running),
-                "the scheduler thread should have died")
-        finally:
-            scheduler.stop()
+        with recording_excepthook(self, "ralphman.scheduler",
+                                  "scheduler thread died"):
+            scheduler.start()
+            try:
+                self.assertTrue(_wait_until(
+                    lambda: not scheduler.is_running),
+                    "the scheduler thread should have died")
+            finally:
+                scheduler.stop()
         self.assertEqual(runner.calls, [card["id"]])
         # The crash guard stamps the in-flight card instead of
         # leaving it stranded in wip — it lands in failed with the
@@ -160,9 +163,11 @@ class SchedulerCrashTest(BoardTemplateMixin, unittest.TestCase):
 
         scheduler._apply_result = boom
         with self.assertLogs("ralphman.scheduler", level="CRITICAL") as cap:
-            scheduler.start()
-            self.assertTrue(_wait_until(
-                lambda: not scheduler.is_running))
+            with recording_excepthook(self, "ralphman.scheduler",
+                                      "scheduler thread died"):
+                scheduler.start()
+                self.assertTrue(_wait_until(
+                    lambda: not scheduler.is_running))
         joined = "\n".join(cap.output)
         self.assertIn("scheduler thread died", joined)
         self.assertIn(card["id"], joined)
@@ -376,9 +381,11 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
 
         coordinator.refresh_attention = boom
         with self.assertLogs("ralphman.coordinator", level="CRITICAL") as cap:
-            coordinator.start()
-            self.assertTrue(_wait_until(lambda: not coordinator.is_running),
-                            "the thread should have died")
+            with recording_excepthook(self, "ralphman.coordinator",
+                                      "coordinator thread died"):
+                coordinator.start()
+                self.assertTrue(_wait_until(lambda: not coordinator.is_running),
+                                "the thread should have died")
         joined = "\n".join(cap.output)
         self.assertIn("coordinator thread died", joined)
         self.assertIn("KeyboardInterrupt", joined)
