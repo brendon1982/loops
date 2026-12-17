@@ -202,14 +202,18 @@ describe("main.js wiring", () => {
     const chatsAtBoot = count("/api/chats");
     const featuresAtBoot = count("/api/board/features");
 
-    // Navigating to settings/chat/board refreshes them (onShow metadata).
+    // Navigating to settings/board refreshes them (onShow metadata).
     click("settings");
     await flush(); await flush();
     expect(count("/api/settings")).toBe(settingsAtBoot + 1);
 
+    // Navigating to chat does NOT refetch: the catalogue is fetched
+    // once per page load (initial refresh above) and later changes
+    // ride the "chats" channel events (chat_created / chat_deleted /
+    // chat_reordered / chat_updated handlers patch in place).
     click("chat");
     await flush(); await flush();
-    expect(count("/api/chats")).toBe(chatsAtBoot + 1);
+    expect(count("/api/chats")).toBe(chatsAtBoot);
 
     click("board");
     await flush(); await flush();

@@ -58,7 +58,38 @@ def list_chats() -> list[dict]:
 
 
 def create_chat(title: str = None) -> dict:
-    return paths.get_chat_store().create_chat(title)
+    """Create a chat and publish ``chat_created`` on the global channel.
+
+    The record ({chatId, title, position}) rides the global ``chats``
+    bus channel so every tab's catalogue can insert the row in place —
+    same delivery shape as ``chat_reordered`` (no per-chat publish: the
+    new chat has no open stream to update).
+
+    Publishing is best-effort: the row is committed by the store first,
+    and a failed publish is logged and swallowed so a broken bus can
+    never break the create itself.
+    """
+    chat = paths.get_chat_store().create_chat(title)
+    _publish_catalogue_event("chat_created", {
+        "chatId": chat["id"],
+        "title": chat["title"],
+        "position": chat["position"],
+    })
+    return chat
+
+
+def _publish_catalogue_event(event_type: str, payload: dict) -> None:
+    """Best-effort publish of one chat-catalogue event on ``chats``.
+
+    A failed publish must never break the mutation that produced the
+    event: the store write is already committed, and the bus can drop
+    slow subscribers anyway (the client reconciles on its next fetch).
+    """
+    try:
+        event_bus_module.bus.publish(CHATS_CHANNEL, event_type, payload)
+    except Exception:  # noqa: BLE001 - a catalogue event is a hint
+        logger.debug("failed to publish %s on the %r channel",
+                     event_type, CHATS_CHANNEL, exc_info=True)
 
 
 def get_chat(chat_id: str) -> dict:
@@ -295,6 +326,9 @@ def delete_chat(chat_id: str) -> None:
         logger.warning("watch subscription cancel failed for chat %s",
                        chat_id, exc_info=True)
     paths.get_chat_store().delete_chat(chat_id)
+    # The row is gone; tell every tab so its catalogue drops the entry
+    # (and the selection, when the deleted chat was the open one).
+    _publish_catalogue_event("chat_deleted", {"chatId": chat_id})
 
 
 def ask_agent_card_id(body: dict) -> str:

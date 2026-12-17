@@ -215,9 +215,22 @@ function createChatModule(deps) {
     stream.closeKey("chat:" + prev);
   }
 
+  // One initial fetch per page load: the catalogue is fetched once when
+  // the view first shows; later creations and deletions ride the global
+  // "chats" channel events (chat_created / chat_deleted) instead of a
+  // refetch on every show. refresh() stays available as an explicit
+  // entry point for the paths that genuinely mutate the catalogue.
+  let catalogueLoaded = false;
+
+  async function ensureLoaded() {
+    if (catalogueLoaded) return;
+    await refresh();
+  }
+
   async function refresh() {
     const data = await api.listChats();
     state.chats = data.chats;
+    catalogueLoaded = true;
     const prevSelection = state.selected;
     // The selected chat may have been deleted elsewhere; drop the selection.
     if (state.selected && !state.chats.some((c) => c.id === state.selected)) {
@@ -279,6 +292,7 @@ function createChatModule(deps) {
       renderMessages, renderList, refresh, markCompactedToolCalls,
       setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
+      dropSelectedChat: dropLocalChat, applyChatRecord: applyChatRecord,
     },
   });
 
@@ -288,6 +302,41 @@ function createChatModule(deps) {
   // lives in chat-list.js.
   function renderList() {
     list.renderList();
+  }
+
+  // Drop a chat from the catalogue in place (no refetch). When the
+  // dropped chat is the selected one, close its stream and reset the
+  // panels — the selected-deleted-elsewhere reconciliation that used to
+  // hide inside refresh()'s fetch, now driven by chat_deleted events and
+  // the delete path. Idempotent: an unknown id is a no-op.
+  function dropLocalChat(chatId) {
+    const index = state.chats.findIndex((c) => c.id === chatId);
+    if (index === -1) return;
+    state.chats.splice(index, 1);
+    const wasSelected = state.selected === chatId;
+    if (wasSelected) {
+      // Closing the stream before dropping the selection keeps a
+      // deleted chat's EventSource from lingering.
+      closePreviousChatStream(state.selected, null);
+      state.selected = null;
+    }
+    renderList();
+    if (wasSelected) syncPanels();
+  }
+
+  // Apply a chat record (id, title, position) to the catalogue in place:
+  // patch the existing entry or insert a new one, then re-sort and
+  // re-render. Idempotent by chat id, so the optimistic local apply and
+  // the server's chat_created event converge without a duplicate row.
+  function applyChatRecord(record) {
+    const chat = state.chats.find((c) => c.id === record.id);
+    if (chat) {
+      Object.assign(chat, record);
+    } else {
+      state.chats.push({ queuedCount: 0, ...record });
+    }
+    sortChats(state.chats);
+    renderList();
   }
 
   // chatTitle lives in chat-helpers.js (loaded before this file).
@@ -368,7 +417,10 @@ function createChatModule(deps) {
   async function create() {
     try {
       const chat = await api.createChat("New Chat");
-      await refresh();
+      // Optimistic in-place insert: this tab created the record and knows
+      // it, so no refetch. The server's chat_created event is idempotent
+      // against this local apply.
+      applyChatRecord(chat);
       await open(chat.id);
     } catch (err) {
       setMessage(err.message, "error");
@@ -380,13 +432,10 @@ function createChatModule(deps) {
     if (!ok) return;
     try {
       await api.deleteChat(id);
-      if (state.selected === id) {
-        // Deselecting the open chat: close its stream before dropping
-        // the selection so a deleted chat's EventSource does not linger.
-        closePreviousChatStream(state.selected, null);
-        state.selected = null;
-      }
-      await refresh();
+      // Optimistic in-place removal: this tab deleted the record. When
+      // it is the open chat, dropLocalChat closes its stream and resets
+      // the panels so no EventSource lingers.
+      dropLocalChat(id);
     } catch (err) {
       setMessage(err.message, "error");
     }
@@ -545,7 +594,7 @@ function createChatModule(deps) {
     streamModule.wireStream();
   }
 
-  return { refresh, renderList, renderMessages, open, create, remove, send,
+  return { refresh, ensureLoaded, renderList, renderMessages, open, create, remove, send,
            stop, wire, reconcile: streamModule.reconcile, state };
 }
 
@@ -554,6 +603,9 @@ function createChatModule(deps) {
 registerView("chat", createChatModule, {
   viewId: "chat-view",
   refresh: (mod) => mod.refresh(),
-  onShow: (mod) => mod.refresh(),
+  // One initial fetch per page load; later catalogue changes ride the
+  // "chats" channel events. refresh() stays the explicit entry point
+  // for the reorder snap-back path (and any other genuine refetch).
+  onShow: (mod) => mod.ensureLoaded(),
 });
 

@@ -32,7 +32,8 @@ const KNOWN_EVENTS = [
 // be renamed while a view is attached elsewhere (no chat selected, or a
 // board channel) — without the global copy the list only picked the
 // new title up on the next refresh (e.g. re-selecting the chat).
-const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated"];
+const CHAT_CHANNEL_EVENTS = ["chat_reordered", "chat_updated",
+  "chat_created", "chat_deleted"];
 
 // Event types the server publishes on board-scoped channels: card
 // lifecycle and scheduler status on "board", goal-DB event rows

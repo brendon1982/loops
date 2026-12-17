@@ -105,7 +105,7 @@ describe("Chat view", () => {
     };
   }
 
-  function setup(routes) {
+  async function setup(routes) {
     dom = buildDom(INDEX_HTML);
     ctx = loadClientModules();
     ctx.document = dom;
@@ -138,6 +138,13 @@ describe("Chat view", () => {
       stream: streamStub,
     });
     chat.wire();
+    // The view's one-time initial fetch (what the real registry's
+    // onShow drives): every test gets the catalogue pre-loaded, so a
+    // click-driven test sees the list a real page load would show.
+    // ensureLoaded is idempotent, so a later chat.refresh() in a test
+    // simply re-syncs; tests counting GET /api/chats include this
+    // initial fetch in their totals.
+    await chat.ensureLoaded();
   }
 
   function messageDivs() {
@@ -145,7 +152,7 @@ describe("Chat view", () => {
   }
 
   it("renders the chat catalogue in the list", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const items = dom.getElementById("chat-list").children;
     expect(items).toHaveLength(2);
@@ -154,7 +161,7 @@ describe("Chat view", () => {
   });
 
   it("renders each chat as a keyboard-focusable button inside its li", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const li = dom.getElementById("chat-list").children[0];
     const button = li.children[0];
@@ -164,7 +171,7 @@ describe("Chat view", () => {
   });
 
   it("renders the title and the date as separate lines in the item", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const li = dom.getElementById("chat-list").children[0];
     const button = li.children[0];
@@ -190,7 +197,7 @@ describe("Chat view", () => {
   });
 
   it("sets the full-name tooltip on each chat list item button", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const items = dom.getElementById("chat-list").children;
     // The tooltip lives on the whole item button (not just the title
@@ -203,7 +210,7 @@ describe("Chat view", () => {
   });
 
   it("opens a chat when its button is activated", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const button = dom.getElementById("chat-list").children[0].children[0];
     button.click();
@@ -213,7 +220,7 @@ describe("Chat view", () => {
   });
 
   it("marks the selected chat's li with the selected class", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -222,14 +229,14 @@ describe("Chat view", () => {
   });
 
   it("shows an empty-state message when there are no chats", async () => {
-    setup([{ method: "GET", url: "/api/chats", body: { chats: [] } }]);
+    await setup([{ method: "GET", url: "/api/chats", body: { chats: [] } }]);
     await chat.refresh();
     expect(dom.getElementById("chat-list").textContent)
       .toContain("No chats yet");
   });
 
   it("shows a centered 'Select a chat' message when no chat is open", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const empty = dom.getElementById("chat-empty");
     const thread = dom.getElementById("chat-thread");
@@ -239,7 +246,7 @@ describe("Chat view", () => {
   });
 
   it("hides the empty state and shows the thread when a chat is opened", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -248,7 +255,7 @@ describe("Chat view", () => {
   });
 
   it("disables the Delete Chat button when no chat is selected", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     expect(dom.getElementById("btn-delete-chat").disabled).toBeTruthy();
     dom.getElementById("chat-list").children[0].children[0].click();
@@ -257,7 +264,7 @@ describe("Chat view", () => {
   });
 
   it("disables the Delete Chat button again when the selection is cleared", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
@@ -277,7 +284,7 @@ describe("Chat view", () => {
   });
 
   it("returns to the empty state when the open chat is deleted", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
@@ -300,7 +307,7 @@ describe("Chat view", () => {
   });
 
   it("clears stale thread content when the open chat is deleted", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
@@ -330,10 +337,10 @@ describe("Chat view", () => {
     // The selected chat vanishes from the list (deleted elsewhere), so a
     // refresh must drop the selection and show the empty state again.
     let listCalls = 0;
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
-        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
+        return { chats: listCalls <= 2 ? CHATS : [CHATS[1]] };
       } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -347,10 +354,12 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
     expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
     expect(messageDivs()).toHaveLength(0);
+    // A dropped selection must not leave a lingering chat stream.
+    expect(streamStub.closedKeys).toContain("chat:c1");
   });
 
   it("cancelling the delete dialogue keeps the chat", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
@@ -374,22 +383,33 @@ describe("Chat view", () => {
   });
 
   it("has a New Chat button that creates and opens a chat", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: "/api/chats",
         status: 201, body: { id: "c3", title: "New Chat" } },
       { method: "GET", url: "/api/chats/c3",
         body: { id: "c3", title: "New Chat", messages: [] } },
     ]);
+    // The catalogue's one-time initial fetch stands in for the page
+    // load (what the registry's onShow drives); the click itself must
+    // not trigger a second catalogue fetch.
+    await chat.ensureLoaded();
     dom.getElementById("btn-new-chat").click();
     await flush();
     await flush();
     expect(chat.state.selected).toBe("c3");
     expect(dom.getElementById("chat-title").textContent).toBe("New Chat");
+    // The create is applied optimistically in place: the row joined
+    // the catalogue without a catalogue refetch (the only list GET is
+    // the initial one from the page-load fetch).
+    expect(chat.state.chats.map((c) => c.id)).toContain("c3");
+    const listGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
   });
 
   it("selecting a chat loads its messages oldest-to-newest", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const firstItem = dom.getElementById("chat-list").children[0];
     firstItem.children[0].click();
@@ -408,7 +428,7 @@ describe("Chat view", () => {
   });
 
   it("re-render keeps the same list item nodes for unchanged chats", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const before = [...dom.getElementById("chat-list").children];
     // A second refresh with the same catalogue: the keyed render must
@@ -421,15 +441,11 @@ describe("Chat view", () => {
   });
 
   it("adding and removing chats reconciles the list by id", async () => {
-    // The list route returns the post-delete catalogue after the first
-    // call; the detail route covers opening c1 before deleting it
-    // through the chat header (the fake fetch matches routes in order).
-    let listCalls = 0;
-    setup([
-      { method: "GET", url: "/api/chats", body: () => {
-        listCalls++;
-        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
-      } },
+    // The detail route covers opening c1 before deleting it through
+    // the chat header. The delete is optimistic, so the list route is
+    // never fetched a second time.
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
@@ -447,6 +463,8 @@ describe("Chat view", () => {
     const items = dom.getElementById("chat-list").children;
     expect(items).toHaveLength(1);
     expect(items[0]).toBe(secondItem);
+    // The optimistic delete applied in place without a refetch.
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2"]);
     // Adding a new chat: the new li is appended, the existing one is kept.
     chat.state.chats = [{ id: "c3", title: "Third", created: 500, updated: 600 },
       ...chat.state.chats];
@@ -458,19 +476,13 @@ describe("Chat view", () => {
   });
 
   it("deleting a chat through the header removes it", async () => {
-    // The fake fetch matches routes in order: opening the chat
-    // consumes the detail route, and the list route returns the
-    // post-delete catalogue after the refresh.
-    let listCalls = 0;
-    setup([
-      { method: "GET", url: "/api/chats", body: () => {
-        listCalls++;
-        return { chats: listCalls === 1 ? CHATS : [CHATS[1]] };
-      } },
+    // The delete applies optimistically: no second list fetch — the
+    // row leaves the catalogue from the DELETE response alone.
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
     ]);
-    await chat.refresh();
     const firstItem = dom.getElementById("chat-list").children[0];
     // Deleting happens from the chat header: open c1 first (which
     // fetches the chat detail), then click the header's Delete.
@@ -485,14 +497,18 @@ describe("Chat view", () => {
     await flush();
     expect(chat.state.chats).toHaveLength(1);
     expect(chat.state.chats[0].id).toBe("c2");
+    // The optimistic delete applied in place: no catalogue refetch
+    // happened (the only list GET is the initial page-load fetch).
+    const listGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
   });
 
   it("deleting the open chat clears the chat panel", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
-      { method: "GET", url: "/api/chats", body: { chats: [CHATS[1]] } },
     ]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
@@ -504,10 +520,13 @@ describe("Chat view", () => {
     await flush();
     expect(chat.state.selected).toBe(null);
     expect(messageDivs()).toHaveLength(0);
+    // The optimistic delete closes the deleted chat's stream so no
+    // EventSource lingers.
+    expect(streamStub.closedKeys).toContain("chat:c1");
   });
 
   it("sending a message posts it and shows the turn-running UI", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -535,7 +554,7 @@ describe("Chat view", () => {
   });
 
   it("surfaces the server's error message when the send POST fails", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -575,8 +594,8 @@ describe("Chat view", () => {
     return dom.getElementById("chat-queue-rows").children;
   }
 
-  function openC1WithQueue(queued, extraRoutes) {
-    return setup([
+  async function openC1WithQueue(queued, extraRoutes) {
+    return await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1",
         body: { ...CHAT_C1, queued } },
@@ -584,7 +603,7 @@ describe("Chat view", () => {
   }
 
   it("opens a chat with a non-empty queue showing the strip rows", async () => {
-    openC1WithQueue([
+    await openC1WithQueue([
       { id: 1, text: "first queued", created: 1 },
       { id: 2, text: "second queued", created: 2 },
     ]);
@@ -665,7 +684,7 @@ describe("Chat view", () => {
 
   it("the strip truncates long text and carries the full text in the title", async () => {
     const long = "x".repeat(300);
-    openC1WithQueue([{ id: 1, text: long, created: 1 }]);
+    await openC1WithQueue([{ id: 1, text: long, created: 1 }]);
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -778,7 +797,7 @@ describe("Chat view", () => {
                                      arguments: "{}" } }] },
       ]),
     };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
     ]);
@@ -797,7 +816,7 @@ describe("Chat view", () => {
 
   it("send() is a no-op while a watch is pending", async () => {
     const chatC1Pending = { ...CHAT_C1, watchPending: true };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -817,7 +836,7 @@ describe("Chat view", () => {
   });
 
   it("the waiting indicator is hidden and the composer enabled for a normal chat", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -829,7 +848,7 @@ describe("Chat view", () => {
 
   it("clears the watch-pending state when the selection is cleared", async () => {
     const chatC1Pending = { ...CHAT_C1, watchPending: true };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
       { method: "GET", url: "/api/chats/c2",
@@ -870,7 +889,7 @@ describe("Chat view", () => {
             + "condition will not be evaluated; you may continue." },
       ]),
     };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
       { method: "POST", url: /\/api\/chats\/c1\/cancel-watch$/,
@@ -903,7 +922,7 @@ describe("Chat view", () => {
 
   it("the Stop button is visible while a watch is pending without a running turn", async () => {
     const chatC1Pending = { ...CHAT_C1, watchPending: true };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
     ]);
@@ -916,7 +935,7 @@ describe("Chat view", () => {
 
   it("the Stop button is visible when the server reports stopFlagged", async () => {
     const chatC1Stopped = { ...CHAT_C1, stopFlagged: true };
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: chatC1Stopped },
     ]);
@@ -928,7 +947,7 @@ describe("Chat view", () => {
   });
 
   it("reconciles the stopFlagged flag on the reconnect event", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -957,7 +976,7 @@ describe("Chat view", () => {
   });
 
   it("reconciles the watch-pending flag on the reconnect event", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -989,7 +1008,7 @@ describe("Chat view", () => {
   });
 
   it("renders messages as stream events arrive, deduped by seq", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1019,7 +1038,7 @@ describe("Chat view", () => {
   });
 
   it("turn lifecycle events drive the Stop button and message line", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1059,7 +1078,7 @@ describe("Chat view", () => {
   });
 
   it("clears the thinking indicator when the turn completes", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1084,7 +1103,7 @@ describe("Chat view", () => {
   });
 
   it("keeps turn_error messages visible until the next user action", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1115,7 +1134,7 @@ describe("Chat view", () => {
   });
 
   it("reconciles messages and turn UI on the reconnect event", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1159,7 +1178,7 @@ describe("Chat view", () => {
   });
 
   it("reconnect with a running turn keeps the turn UI", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1192,7 +1211,7 @@ describe("Chat view", () => {
   });
 
   it("ignores reconnect events for other chats", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -1211,7 +1230,7 @@ describe("Chat view", () => {
   it("reconciles the context meter on the reconnect event", async () => {
     // After a dropped SSE connection the meter must reconcile
     // from the refetched record instead of keeping a stale value.
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -1240,7 +1259,7 @@ describe("Chat view", () => {
   it("hides the context meter on reconnect when the record has no usage", async () => {
     // A reconnect for a chat whose stored record carries no usage hides
     // the meter (same discipline as the chat-open path: no ghost values).
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -1260,7 +1279,7 @@ describe("Chat view", () => {
   });
 
   it("shows a system line for duplicate ladder events", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -1285,7 +1304,7 @@ describe("Chat view", () => {
   });
 
   it("the Stop button asks the server to cancel the running turn", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1308,7 +1327,7 @@ describe("Chat view", () => {
   });
 
   it("sending with no chat selected does nothing", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-input").value = "hello?";
     dom.getElementById("btn-send-chat").click();
@@ -1351,7 +1370,7 @@ describe("Chat view", () => {
   });
 
   it("renders tool-call messages as collapsed one-line bubbles", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1405,7 +1424,7 @@ describe("Chat view", () => {
     // A tool result stripped from the API view (carrying the
     // ``compacted`` flag from get_chat) stays in the transcript with a
     // one-line marker; unflagged tool results carry no marker.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1443,7 +1462,7 @@ describe("Chat view", () => {
     // ``compacted`` flag from get_chat) gets the same compacted
     // treatment as a stripped tool result; unflagged user messages
     // carry no marker.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1477,7 +1496,7 @@ describe("Chat view", () => {
     // The compaction_recorded event flags the matching
     // tool-result bubbles in place (no full re-render) and updates the
     // retained transcript, so a later full render stays consistent.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1531,7 +1550,7 @@ describe("Chat view", () => {
     // Edge case: the event arrives before any chat is opened
     // (state.selected is null). The guard must return cleanly — no
     // crash — and the cache must stay untouched.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
     ]);
     await chat.refresh();
@@ -1545,7 +1564,7 @@ describe("Chat view", () => {
   it("ignores compaction_recorded for a chat that is not selected", async () => {
     // Edge case: c1 is open, but the event names c2. The guard
     // filters by chatId only; the open chat's cache stays untouched.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1572,7 +1591,7 @@ describe("Chat view", () => {
     // Edge case: the event arrives BEFORE the tool bubble is
     // rendered (the message is still in flight). The cache flag is set
     // now, and the bubble carries the marker when it is appended later.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1606,7 +1625,7 @@ describe("Chat view", () => {
   });
 
   it("labels an assistant message with multiple tool calls only once", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1660,7 +1679,7 @@ describe("Chat view", () => {
   });
 
   it("expands and collapses a tool bubble on click", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1703,7 +1722,7 @@ describe("Chat view", () => {
   });
 
   it("renders tool bubbles arriving as live stream events", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -1736,7 +1755,7 @@ describe("Chat view", () => {
   });
 
   it("keeps expanded tool bubbles expanded across a reconnect re-render", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1795,7 +1814,7 @@ describe("Chat view", () => {
   });
 
   it("collapsing an expanded bubble is remembered across a reconnect", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1834,7 +1853,7 @@ describe("Chat view", () => {
         ] },
       { seq: 2, role: "tool", tool_call_id: "call_1", content: "f.txt" },
     ];
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -1869,7 +1888,7 @@ describe("Chat view", () => {
   });
 
   it("keeps the view pinned to the bottom while at the bottom", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -1893,7 +1912,7 @@ describe("Chat view", () => {
   });
 
   it("does not move the scroll position when the user scrolled up", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -1921,7 +1940,7 @@ describe("Chat view", () => {
     // after appendChild, the new message's own height (60px, taller than
     // the 40px bottom threshold) pushes the distance-from-bottom past
     // the threshold and the view silently unpins itself.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -1943,7 +1962,7 @@ describe("Chat view", () => {
   });
 
   it("scrolls to the bottom when opening a chat even if scrolled up", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -1965,7 +1984,7 @@ describe("Chat view", () => {
     // again (nav.onShow("chat") calls refresh()), the stream must be
     // re-attached to the selected chat so live updates resume without
     // switching chats.
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -1975,7 +1994,7 @@ describe("Chat view", () => {
   });
 
   it("refresh() does not re-attach the chat stream when no chat is selected", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     // syncPanels() moves the stream to the global "chats" channel when
     // the selection is cleared; a later refresh with no
@@ -1990,7 +2009,7 @@ describe("Chat view", () => {
     // dropped the subscriber): the UI thinks a turn is running, but the
     // server says it is not. The periodic reconcile must clear the
     // thinking indicator and re-enable Send.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "POST", url: /\/api\/chats\/c1\/messages$/,
@@ -2021,7 +2040,7 @@ describe("Chat view", () => {
   });
 
   it("the reconciliation net keeps the turn UI when the server says a turn is running", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       // The reconcile refetch reports the turn still running server-side.
       { method: "GET", url: "/api/chats/c1",
@@ -2047,7 +2066,7 @@ describe("Chat view", () => {
   });
 
   it("the reconciliation net does nothing when no turn is running", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -2066,7 +2085,7 @@ describe("Chat view", () => {
     // Deep-copy the fixtures: the chat_updated handler mutates the chat
     // records in state.chats, and the fetch mock hands out the very same
     // objects, so a shared fixture would leak the rename into later tests.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats",
         body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
@@ -2104,7 +2123,7 @@ describe("Chat view", () => {
     // text/...), so the handler throws exactly as it would in a browser.
     // This test captures the console.error the stream logs and asserts
     // the rename still landed in the DOM.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats",
         body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
@@ -2147,7 +2166,7 @@ describe("Chat view", () => {
 
   it("chat_updated updates the open chat's header title", async () => {
     // Deep-copied fixtures: see the previous test's comment.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats",
         body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
@@ -2167,7 +2186,7 @@ describe("Chat view", () => {
 
   it("chat_updated for another chat leaves the open header alone", async () => {
     // Deep-copied fixtures: see the first chat_updated test's comment.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats",
         body: { chats: chatsFixture().map((c) => ({ ...c })) } },
       { method: "GET", url: "/api/chats/c1",
@@ -2196,7 +2215,7 @@ describe("Chat view", () => {
   }
 
   it("renders the context meter from a context_usage event", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -2238,7 +2257,7 @@ describe("Chat view", () => {
     // wires the REAL createEventStream (with a fake EventSource) to the
     // chat module, so a frame delivered to the stream reaches
     // renderContextMeter through the production wiring.
-    setup();
+    await setup();
     const sources = [];
     ctx.EventSource = class FakeEventSource {
       constructor(url) {
@@ -2257,6 +2276,15 @@ describe("Chat view", () => {
       }
     };
     const stream = ctx.createEventStream({ api: ctx.api });
+    // The keyed renderer reuses child nodes by _domKey across renders,
+    // so this second module would otherwise inherit the first module's
+    // <li> nodes — whose click closures drive the FIRST module. Clear
+    // the list container so the second module builds fresh nodes with
+    // its own closures (test mechanics only; no assertion changes).
+    const listContainer = dom.getElementById("chat-list");
+    for (const child of [...listContainer.children]) {
+      listContainer.removeChild(child);
+    }
     chat = ctx.createChatModule({
       api: ctx.api, el: {
         chatList: dom.getElementById("chat-list"),
@@ -2300,7 +2328,7 @@ describe("Chat view", () => {
   });
 
   it("colours the context meter by threshold", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -2338,7 +2366,7 @@ describe("Chat view", () => {
     // The chat record carries the latest stored usage plus the
     // configured window (chat_api.get_chat), so the meter is correct
     // after a refresh or an SSE reconnect, not only after a live event.
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -2367,7 +2395,7 @@ describe("Chat view", () => {
   it("hides the context meter when usage is unknown", async () => {
     // A new chat (or an endpoint that omits usage) carries no
     // contextUsage: the meter stays hidden — no zeros, no "0%".
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -2380,7 +2408,7 @@ describe("Chat view", () => {
       contextWindow: 128000, percent: 33,
     });
     expect(contextMeter().hidden).toBeFalsy();
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2", body: {
@@ -2406,7 +2434,7 @@ describe("Chat view", () => {
   }
 
   it("renders a right-aligned token readout on the role line", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -2442,7 +2470,7 @@ describe("Chat view", () => {
   });
 
   it("renders no readout when usage is absent or malformed", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -2464,7 +2492,7 @@ describe("Chat view", () => {
   });
 
   it("omits the cached suffix when cached_tokens is zero", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,
@@ -2488,7 +2516,7 @@ describe("Chat view", () => {
   });
 
   it("renders the readout on live message events identically", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -2509,7 +2537,7 @@ describe("Chat view", () => {
   });
 
   it("shows API errors in the message line", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", status: 404,
         body: { error: "Chat not found" } },
@@ -2533,7 +2561,7 @@ describe("Chat view", () => {
   }
 
   it("chat list items are draggable", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     for (const li of chatItems()) {
       expect(li.draggable).toBe(true);
@@ -2541,7 +2569,7 @@ describe("Chat view", () => {
   });
 
   it("dragstart records the in-flight drag and sets effectAllowed", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const dataTransfer = {};
     const event = { dataTransfer, preventDefault() {} };
@@ -2555,7 +2583,7 @@ describe("Chat view", () => {
   });
 
   it("dragover over another item shows the drop indicator", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const list = dom.getElementById("chat-list");
     const [first, second] = chatItems();
@@ -2582,7 +2610,7 @@ describe("Chat view", () => {
   });
 
   it("dropping on another slot calls reorderChat once with a midpoint", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 2.5 } },
@@ -2613,7 +2641,7 @@ describe("Chat view", () => {
   });
 
   it("dropping between two chats uses the midpoint position", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 1.5 } },
@@ -2635,7 +2663,7 @@ describe("Chat view", () => {
   });
 
   it("dropping a chat back in its own slot makes no API call", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     const list = dom.getElementById("chat-list");
     const [first] = chatItems();
@@ -2660,7 +2688,7 @@ describe("Chat view", () => {
 
   it("a failed reorder shows the error and refreshes", async () => {
     let listCalls = 0;
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
         return { chats: chatsFixture() };
@@ -2668,7 +2696,6 @@ describe("Chat view", () => {
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         status: 400, body: { error: "Position must be a number." } },
     ]);
-    await chat.refresh();
     const list = dom.getElementById("chat-list");
     const [first, second] = chatItems();
     const dragEvent = { dataTransfer: {}, preventDefault() {} };
@@ -2690,7 +2717,7 @@ describe("Chat view", () => {
 
   it("a successful drop reorders the list optimistically without a refetch", async () => {
     let listCalls = 0;
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
         return { chats: chatsFixture() };
@@ -2698,7 +2725,6 @@ describe("Chat view", () => {
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 3 } },
     ]);
-    await chat.refresh();
     const list = dom.getElementById("chat-list");
     const [first, second] = chatItems();
     const dragEvent = { dataTransfer: {}, preventDefault() {} };
@@ -2730,7 +2756,7 @@ describe("Chat view", () => {
   });
 
   it("the optimistic update is idempotent with chat_reordered", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         body: { id: "c1", position: 3 } },
@@ -2765,7 +2791,7 @@ describe("Chat view", () => {
   });
 
   it("a failed reorder snaps the list back to the server order", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "POST", url: /\/api\/chats\/c1\/position$/,
         status: 400, body: { error: "Position must be a number." } },
@@ -2792,7 +2818,7 @@ describe("Chat view", () => {
   });
 
   it("chat_reordered reorders the list in place", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     // The server moved c2 before c1 and published the new position.
     streamStub.emit("chat_reordered", { chatId: "c2", position: 0.5 });
@@ -2806,7 +2832,7 @@ describe("Chat view", () => {
   // -- cross-tab delivery via the global "chats" channel -------------------
 
   it("attaches the global chats channel when no chat is selected", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     // No chat selected: the single EventSource must be attached to the
     // global "chats" channel so chat_reordered events from other tabs
@@ -2816,7 +2842,7 @@ describe("Chat view", () => {
   });
 
   it("chat_reordered on the global channel re-sorts the list", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     // The stream is attached to the global "chats" channel (no chat
     // selected) and another tab reordered c2: the event arrives on the
@@ -2830,12 +2856,106 @@ describe("Chat view", () => {
     expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c1"]);
   });
 
+  // -- catalogue events: chat_created / chat_deleted ------------------------
+  // Creation and deletion are push-driven on the global "chats"
+  // channel: the handlers patch state.chats in place (no refetch), and
+  // the initial GET /api/chats happens once per page load (ensureLoaded).
+
+  it("ensureLoaded fetches the catalogue once per page load", async () => {
+    await setup();
+    await chat.ensureLoaded();
+    await chat.ensureLoaded();
+    const listGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("chat_created inserts the chat in place without a refetch", async () => {
+    await setup();
+    // Another tab created a chat and published its record on the
+    // global "chats" channel: the row inserts in position order.
+    streamStub.emit("chat_created", {
+      chatId: "c0", title: "Zeroth", position: 0.5,
+    });
+    const items = chatItems();
+    expect(items).toHaveLength(3);
+    expect(items[0].dataset.chatId).toBe("c0");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c0", "c1", "c2"]);
+    const listGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
+  });
+
+  it("chat_created is ignored for a chat already in the catalogue", async () => {
+    await setup();
+    await chat.refresh();
+    // The creating tab applied the record optimistically; the server's
+    // event may still arrive — applying it again must not duplicate.
+    streamStub.emit("chat_created",
+      { chatId: "c1", title: "Renamed", position: 1 });
+    expect(chatItems()).toHaveLength(2);
+    expect(chat.state.chats.find((c) => c.id === "c1").title)
+      .toBe("First");
+  });
+
+  it("chat_deleted removes the row in place without a refetch", async () => {
+    await setup();
+    // Another tab deleted c1: its row leaves the list, no refetch.
+    streamStub.emit("chat_deleted", { chatId: "c1" });
+    const items = chatItems();
+    expect(items).toHaveLength(1);
+    expect(items[0].dataset.chatId).toBe("c2");
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2"]);
+    const listGets = fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
+  });
+
+  it("chat_deleted on the selected chat drops the selection and closes its stream", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    // The open chat was deleted elsewhere: the selection drops, the
+    // panels reset, and the chat's EventSource is closed (no lingering
+    // stream).
+    streamStub.emit("chat_deleted", { chatId: "c1" });
+    expect(chat.state.selected).toBe(null);
+    expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
+    expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+    expect(messageDivs()).toHaveLength(0);
+    expect(streamStub.closedKeys).toContain("chat:c1");
+    // The "chats" channel stream is never touched by a chat deletion.
+    expect(streamStub.closedKeys).not.toContain("channel:chats");
+  });
+
+  it("chat_deleted ignores an unknown chatId", async () => {
+    await setup();
+    await chat.refresh();
+    streamStub.emit("chat_deleted", { chatId: "nope" });
+    expect(chatItems()).toHaveLength(2);
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("chat_created / chat_deleted handlers guard a missing chatId", async () => {
+    await setup();
+    await chat.refresh();
+    streamStub.emit("chat_created", { title: "No id" });
+    streamStub.emit("chat_deleted", {});
+    expect(chatItems()).toHaveLength(2);
+  });
+
   it("selecting a chat keeps the chats channel live alongside the chat stream", async () => {
     // Multi-stream registry: attaching the chat stream is keyed by
     // chat:<id> and never touches the "chats" channel stream (and vice
     // versa). Both stay live so chat-list events (rename/reorder from
     // other tabs) keep reaching the list while a chat is open.
-    setup();
+    await setup();
     await chat.refresh();
     expect(streamStub.attachedChannels).toContain("chats");
     await chat.open("c1");
@@ -2852,7 +2972,7 @@ describe("Chat view", () => {
     // channel=board stream while the chat view is visible. The chat
     // view's attach() must not disturb it (no detach/reattach on view
     // switch — the registry keys every attachment independently).
-    setup();
+    await setup();
     await chat.refresh();
     // Stand in for the board view's permanent attachment.
     streamStub.attachChannel("board");
@@ -2877,7 +2997,7 @@ describe("Chat view", () => {
   // including REST calls.
 
   it("closing a chat switch closes only the previous chat key", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2",
@@ -2899,7 +3019,7 @@ describe("Chat view", () => {
   });
 
   it("re-selecting the same chat does not close its stream", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     ]);
@@ -2911,7 +3031,7 @@ describe("Chat view", () => {
   });
 
   it("deselecting the open chat closes its stream", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "DELETE", url: /\/api\/chats\/c1$/, body: { ok: true } },
@@ -2940,7 +3060,7 @@ describe("Chat view", () => {
     // drops the selection and must close the stale chat stream, so the
     // deleted chat's EventSource does not linger.
     let listCalls = 0;
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: () => {
         listCalls++;
         return { chats: listCalls === 1 ? chatsFixture() : [{ ...CHATS[1] }] };
@@ -2957,7 +3077,7 @@ describe("Chat view", () => {
   });
 
   it("a chat switch never closes the board or chats channel streams", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2",
@@ -2982,7 +3102,7 @@ describe("Chat view", () => {
     // through two chats opens one chat stream at a time and closes the
     // previous one's EventSource, so the connection count stays bounded
     // (the browser's ~6-per-origin cap is what the pile-up exhausted).
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
       { method: "GET", url: "/api/chats/c2",
@@ -3045,7 +3165,7 @@ describe("Chat view", () => {
   }
 
   it("renders assistant Markdown: headings, bold, fenced code, links", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -3069,7 +3189,7 @@ describe("Chat view", () => {
   });
 
   it("sanitizes assistant Markdown end-to-end: no script, no handlers", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -3084,7 +3204,7 @@ describe("Chat view", () => {
   });
 
   it("streaming: partial Markdown does not throw, final message renders fully", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -3118,7 +3238,7 @@ describe("Chat view", () => {
   });
 
   it("user messages stay plain text, not Markdown", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -3135,7 +3255,7 @@ describe("Chat view", () => {
   });
 
   it("tool results and tool-call prose keep their rendering paths", async () => {
-    setup();
+    await setup();
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
@@ -3186,7 +3306,7 @@ describe("Chat view", () => {
   }
 
   it("renders only the latest window of a long chat, pinned to the bottom", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3208,7 +3328,7 @@ describe("Chat view", () => {
   });
 
   it("prepends the previous chunk on scroll-up without moving the view", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3236,7 +3356,7 @@ describe("Chat view", () => {
   });
 
   it("repeated scroll-ups load chunks until the oldest message, then stop", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3268,7 +3388,7 @@ describe("Chat view", () => {
   });
 
   it("does not prepend while scrolled away from the top", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3286,7 +3406,7 @@ describe("Chat view", () => {
   });
 
   it("a live message while scrolled up appends without yanking the view", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3318,7 +3438,7 @@ describe("Chat view", () => {
   });
 
   it("a reconnect refetch resets the window to the latest messages", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
     ]);
@@ -3343,7 +3463,7 @@ describe("Chat view", () => {
   });
 
   it("switching chats mid-scroll-up leaves no stale chunks", async () => {
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: bigChatFixture(250) },
       { method: "GET", url: "/api/chats/c2", body: CHAT_C1 },
@@ -3379,7 +3499,7 @@ describe("Chat view", () => {
         ? { seq: i, role: "user", content: "question " + i }
         : { seq: i, role: "tool", content: "result " + i });
     }
-    setup([
+    await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: {
         id: "c1", title: "First", created: 100, updated: 200,

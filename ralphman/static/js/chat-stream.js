@@ -37,7 +37,8 @@ function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
-          markCompactedToolCalls, setStopFlagged, refreshQueue } = callbacks;
+          markCompactedToolCalls, setStopFlagged, refreshQueue,
+          dropSelectedChat, applyChatRecord } = callbacks;
 
   // -- event-stream wiring ------------------------------------------------
   // The stream is attached to the selected chat; every `message` event is
@@ -137,6 +138,38 @@ function createChatStreamModule(deps) {
       chat.position = position;
       sortChats(state.chats);
       renderList();
+    });
+    // Delete propagation: another tab deleted a chat. The row leaves
+    // the catalogue in place (no refetch); when the deleted chat is
+    // the open one, chat.js's dropSelectedChat closes its stream and
+    // resets the panels (the reconciliation that used to hide inside
+    // refresh()'s fetch now lives here).
+    stream.subscribe("chat_deleted", (payload) => {
+      const chatId = payload.chatId;
+      if (!chatId) return;
+      if (state.selected === chatId) {
+        if (dropSelectedChat) dropSelectedChat(chatId);
+        return;
+      }
+      const index = state.chats.findIndex((c) => c.id === chatId);
+      if (index === -1) return;
+      state.chats.splice(index, 1);
+      renderList();
+    });
+    // Create propagation: another tab created a chat and published its
+    // record. Insert it in place (same discipline as
+    // chat_reordered: sortChats + renderList). The apply is idempotent
+    // by chatId — the creating tab applied the record optimistically,
+    // and the server's event may still arrive on its own global-channel
+    // stream.
+    stream.subscribe("chat_created", (payload) => {
+      const chatId = payload.chatId;
+      if (!chatId || !payload.title) return;
+      if (state.chats.some((c) => c.id === chatId)) return;
+      if (applyChatRecord) {
+        applyChatRecord({ id: chatId, title: payload.title,
+                          position: payload.position });
+      }
     });
     // Compaction propagation: the compact tool recorded a
     // compaction and the server published the recorded tool_call_ids.
