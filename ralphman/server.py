@@ -446,6 +446,9 @@ def main():
     # Start the chat consumer: the consumer thread that runs
     # chat classification off the durable queue with bounded retries.
     scheduler_service.get_chat_consumer().start()
+    # Start the card-link consumer: the consumer thread that persists
+    # chat-card links for cards created with a chat id.
+    scheduler_service.get_card_link_consumer().start()
     # Consumer liveness watchdog: a dedicated thread that revives any
     # registered consumer whose thread died (the safety net for
     # everything the ack-hardened pass policy cannot cover). One pass

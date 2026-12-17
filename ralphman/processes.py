@@ -89,6 +89,9 @@ def _shutdown_all_once() -> None:
     if paths.chat_consumer is not None:
         paths.chat_consumer.stop(
             timeout=max(0.0, drain_deadline - clock.monotonic()))
+    if paths.card_link_consumer is not None:
+        paths.card_link_consumer.stop(
+            timeout=max(0.0, drain_deadline - clock.monotonic()))
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
     board_api._stop_card_poller()

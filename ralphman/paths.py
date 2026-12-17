@@ -96,6 +96,13 @@ watch_dispatcher = None
 # instance first.
 chat_consumer = None
 
+# The in-server card-link consumer: the consumer thread that reads
+# board creation events off the durable log and persists chat-card
+# links for cards created with a chat id. Built lazily by
+# scheduler_service.get_card_link_consumer(); configure() stops any
+# running instance first.
+card_link_consumer = None
+
 # The consumer liveness watchdog: the dedicated thread that revives
 # any registered consumer whose thread died. Built by
 # scheduler_service.start_watchdog(); configure() stops any running
@@ -218,6 +225,7 @@ def configure(root=None, instance=None, data_dir=None,
     global BOARD_DB_FILE, board_store, board_journal_mode
     global scheduler, coordinator, log_exporter
     global watch_dispatcher, chat_consumer
+    global card_link_consumer
     global health_bus, health_aggregator
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
@@ -272,6 +280,12 @@ def configure(root=None, instance=None, data_dir=None,
     if chat_consumer is not None:
         chat_consumer.stop()
     chat_consumer = None
+    # Stop the card-link consumer before repointing the chat store:
+    # it verifies chats against the store before writing links, and
+    # its consumer thread must not outlive the store it watches.
+    if card_link_consumer is not None:
+        card_link_consumer.stop()
+    card_link_consumer = None
     # Drop the health aggregator and its bus: they hold no threads and
     # no resources, but the snapshot must not outlive the bus it
     # subscribed to.

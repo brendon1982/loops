@@ -11,6 +11,7 @@ from __future__ import annotations
 import paths
 
 from .services import (
+    _start_card_link_consumer,
     _start_chat_consumer,
     _start_watch_dispatcher,
     get_coordinator,
@@ -128,6 +129,9 @@ def system_start() -> tuple[bool, str]:
     # The chat consumer's thread runs whenever the system runs
     # — chat classification is a durable queued job with retry.
     _start_chat_consumer()
+    # The card-link consumer's thread runs whenever the system runs
+    # — the chat-card link is a durable queued write with retry.
+    _start_card_link_consumer()
     import board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
@@ -160,6 +164,10 @@ def system_stop() -> tuple[bool, str]:
     if chat_consumer is not None and chat_consumer.is_running:
         chat_consumer.stop()
         messages.append("Chat consumer stopped.")
+    card_link_consumer = paths.card_link_consumer
+    if card_link_consumer is not None and card_link_consumer.is_running:
+        card_link_consumer.stop()
+        messages.append("Card-link consumer stopped.")
     # The dispatcher's sweep backstop lives in the
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is

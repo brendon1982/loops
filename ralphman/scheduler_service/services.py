@@ -16,6 +16,7 @@ import paths
 from .loop_runner import _run_card_loop
 
 try:
+    from ralphman import card_link_consumer as card_link_consumer_module
     from ralphman import chat_consumer as chat_consumer_module
     from ralphman import consumer_watchdog
     from ralphman import coordinator as coordinator_module
@@ -23,6 +24,7 @@ try:
     from ralphman import scheduler as scheduler_module
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import card_link_consumer as card_link_consumer_module
     import chat_consumer as chat_consumer_module
     # The watchdog registry lives in ``ralphman.consumer_watchdog``;
     # import it through the package name so the server path and the
@@ -147,6 +149,35 @@ def _start_chat_consumer() -> None:
     the consumer thread runs whenever the system runs.
     """
     get_chat_consumer().start()
+
+
+def get_card_link_consumer() -> card_link_consumer_module.CardLinkConsumer:
+    """Return the module-level CardLinkConsumer, constructing it lazily.
+
+    The consumer is the handoff: a daemon thread inside this process
+    reading board creation events off the durable log and persisting
+    the chat-card link for cards created with a chat id. It is built
+    against the module-level chat store (tests may replace
+    ``paths.chat_store`` before the first call, or replace
+    ``paths.card_link_consumer`` directly).
+    """
+    if paths.card_link_consumer is None:
+        # The consumer publishes its per-pass health heartbeat onto
+        # the health bus (built lazily alongside the aggregator).
+        get_health_aggregator()
+        paths.card_link_consumer = card_link_consumer_module.CardLinkConsumer(
+            paths.get_chat_store(), health_bus=paths.health_bus)
+    return paths.card_link_consumer
+
+
+def _start_card_link_consumer() -> None:
+    """Start the card-link consumer's thread (idempotent).
+
+    Called from ``system_start`` alongside the chat consumer: the
+    chat-card link is a durable queued write, so the consumer thread
+    runs whenever the system runs.
+    """
+    get_card_link_consumer().start()
 
 
 def get_watch_dispatcher() -> watch_dispatcher_module.WatchDispatcher:
