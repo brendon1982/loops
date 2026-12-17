@@ -154,10 +154,6 @@ class Scheduler:
         self.order_key = order_key
         self.on_card_done = on_card_done
         self.on_card_failed = on_card_failed
-        # Optional per-pass maintenance hook (e.g. the browser pool
-        # reaper); rate-limited inside the hook, called every pass on
-        # the scheduler thread and guarded so it never kills the loop.
-        self.maintenance_hook = None
         # Optional global-halt hook: when it reports the queue is
         # halted (any feature needs attention), the pick returns None
         # without consulting the per-card hooks.
@@ -187,6 +183,19 @@ class Scheduler:
         """The id of the card whose loop is currently running, if any."""
         with self._lock:
             return self._current_card_id
+
+    @property
+    def loop_busy(self) -> bool:
+        """True while a goal-loop card is in flight.
+
+        The scheduler thread is blocked in the worker join for the
+        whole duration, so per-pass publishers riding this thread go
+        silent while this is true — consumers (e.g. the browser
+        heartbeat payload) surface it to distinguish "busy" from
+        "wedged".
+        """
+        with self._lock:
+            return self._current_card_id is not None
 
     def start(self) -> None:
         """Start the scheduler thread. No-op when already running."""
@@ -267,7 +276,6 @@ class Scheduler:
                             break
                         continue
                     self._run_card(card)
-                    self._run_maintenance()
                 except Exception as exc:
                     # A raising pass publishes ``degraded`` and the
                     # loop keeps going; the per-pass heartbeat is what
@@ -295,17 +303,6 @@ class Scheduler:
     def _stamp_inflight_card(self, exc: BaseException) -> None:
         """Move the in-flight card to ``failed`` (see :mod:`scheduler_lifecycle`)."""
         stamp_inflight_card(self, exc)
-
-    def _run_maintenance(self) -> None:
-        """Run the per-pass maintenance hook; a raising hook never kills the loop."""
-        hook = self.maintenance_hook
-        if hook is None:
-            return
-        try:
-            hook()
-        except Exception:  # noqa: BLE001 - the scheduler must stay alive
-            logger.warning("scheduler: maintenance hook failed",
-                           exc_info=True)
 
 
     def _next_todo_card(self) -> dict | None:

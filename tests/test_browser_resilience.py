@@ -11,19 +11,23 @@ Covers the resilience behaviours added around the browser runtime:
   surfaces when a healthy retry is available;
 * the tool boundary maps the connection-dead error family to the
   prescribed retryable envelope, never a raw Playwright traceback;
-* the host seam (``BrowserHostMaintenance`` installed as the
-  scheduler's per-pass ``maintenance_hook``) drives the reapers
-  periodically — rate-limited on the injected clock — and publishes
-  the ``browser`` subsystem onto the health bus.
+* the browser subsystem's own driver (``BrowserHeartbeatTicker``, a
+  daemon thread of its own — never the scheduler thread, which a
+  goal loop starves) drives the reapers periodically — rate-limited
+  on the injected clock — and publishes the ``browser`` subsystem
+  onto the health bus.
 
-Fakes, the pool harness, and the dead-connection exception stand-ins
-live in ``browser_resilience_helpers.py``. Every external boundary is
-a fake: processes and the Playwright driver, time (the shared clock
-seam). No Playwright, browser, network, or filesystem access happens
-here (the health-snapshot half lives in ``test_browser_health.py``).
+Fakes and the pool harness live in ``browser_resilience_helpers.py``
+(the scheduler stand-in for the ticker tests, in
+``browser_heartbeat_helpers.py``). Every external boundary is a fake:
+processes and the Playwright driver, time (the shared clock seam).
+No Playwright, browser, network, or filesystem access happens here
+(the health-snapshot half lives in ``test_browser_health.py``).
 """
 
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -43,12 +47,15 @@ from ralphman.browser.connhealth import (  # noqa: E402
     is_connection_dead_error,
     process_alive,
 )
-from ralphman.browser.maintenance import BrowserHostMaintenance  # noqa: E402
+from ralphman.browser.heartbeat import BrowserHeartbeatTicker  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.browser.tools import BrowserTools  # noqa: E402
 from ralphman.browser.types import BROWSER_UNHEALTHY_ERROR  # noqa: E402
 from shared.testing import FakeClock  # noqa: E402
 
+from browser_heartbeat_helpers import (  # noqa: E402
+    BlockingLoopScheduler,
+)
 from browser_resilience_helpers import (  # noqa: E402
     ConnectionClosedError,
     FakePlaywright,
@@ -356,11 +363,11 @@ class ToolEnvelopeTests(unittest.TestCase):
         self.assertIn("navigation failed", failed.error)
 
 
-# -- host wiring: reaper driven by the scheduler's periodic pass ---------------
+# -- driver wiring: the ticker's own thread drives the reapers --------------------
 
 
 class MaintenanceTickTests(unittest.TestCase):
-    """The host hook rate-limits reaping on the injected clock."""
+    """The browser ticker rate-limits reaping on the injected clock."""
 
     def setUp(self) -> None:
         self._saved = (runtime._shared_pool, runtime._shared_manager,
@@ -384,20 +391,20 @@ class MaintenanceTickTests(unittest.TestCase):
     def test_tick_reaps_lapsed_leases_and_idle_processes(self):
         clock = FakeClock(start=1000.0)
         pool, manager = self._install(clock)
-        hook = BrowserHostMaintenance(clock=clock, interval=60.0)
+        hook = BrowserHeartbeatTicker(clock=clock, interval=60.0)
         lease = manager.acquire("chat-a")
         proc = pool.acquire_process(timeout=0.0)
         pool.release_process(proc)
-        hook()  # first tick runs immediately
+        hook.tick()  # first tick runs immediately
         self.assertEqual(hook.last_result.get("leases_reaped", -1), 0)
         self.assertEqual(hook.last_result.get("idle_reaped", -1), 0)
         # Lapse the lease and let the process go idle.
         clock.advance(11.0)
         clock.advance(31.0)
-        hook()  # rate-limited: not yet a minute since the last tick
+        hook.tick()  # rate-limited: not yet a minute since the last tick
         self.assertEqual(hook.last_result.get("idle_reaped", -1), 0)
         clock.advance(20.0)
-        hook()  # now past the interval: both reapers run
+        hook.tick()  # now past the interval: both reapers run
         self.assertGreaterEqual(hook.last_result["leases_reaped"], 1)
         self.assertGreaterEqual(hook.last_result["idle_reaped"], 1)
 
@@ -405,34 +412,87 @@ class MaintenanceTickTests(unittest.TestCase):
         clock = FakeClock(start=1000.0)
         runtime._shared_pool = None
         runtime._shared_manager = None
-        hook = BrowserHostMaintenance(clock=clock, interval=60.0)
-        hook()  # must not raise; nothing was built
+        hook = BrowserHeartbeatTicker(clock=clock, interval=60.0)
+        hook.tick()  # must not raise; nothing was built
         self.assertEqual(hook.last_result, {})
 
-    def test_scheduler_loop_calls_maintenance_hook(self):
-        """The scheduler's per-pass loop drives the hook, and a raising
-        hook never kills the loop."""
-        try:
-            from ralphman import scheduler as scheduler_module
-        except ImportError:  # running with ralphman/ itself on sys.path
-            import scheduler as scheduler_module
-
+    def test_ticker_thread_survives_a_raising_tick(self):
+        """The ticker loop keeps going when a tick raises — a dead
+        driver would present as a wedged subsystem with no publisher."""
+        clock = FakeClock(start=1000.0)
+        self._install(clock)
+        ticker = BrowserHeartbeatTicker(clock=clock, interval=60.0)
         calls = []
+        original = ticker.tick
 
-        class _Store:
-            def list_todos(self, **kwargs):
-                return []
+        def flaky():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("tick exploded")
+            original()
 
-        sched = scheduler_module.Scheduler(_Store(), lambda card, ev: None)
-        sched.maintenance_hook = lambda: calls.append(1)
-        sched._run_maintenance()
-        self.assertEqual(len(calls), 1)
+        ticker.tick = flaky
+        ticker.start()
+        try:
+            deadline = time.monotonic() + 2.0
+            while len(calls) < 2:
+                if time.monotonic() >= deadline:
+                    self.fail("ticker never ran a second tick")
+                time.sleep(0.005)
+            thread = ticker._thread
+            self.assertTrue(thread.is_alive())
+        finally:
+            ticker.stop()
+        self.assertFalse(thread.is_alive())
 
-        def boom():
-            raise RuntimeError("hook exploded")
+    def test_scheduler_thread_blocked_on_a_loop_keeps_the_ticker_published(self):
+        """With the scheduler thread blocked in a goal loop (the exact
+        starvation the old maintenance hook suffered), the ticker keeps
+        publishing: the heartbeat report's timestamp advances."""
+        clock = FakeClock(start=1000.0)
+        self._install(clock)
+        bus = self._bus()
+        release = threading.Event()
+        scheduler = BlockingLoopScheduler(release)
+        scheduler.start()
+        ticker = BrowserHeartbeatTicker(
+            clock=clock, interval=60.0, tick_interval=60.0,
+            health_bus=bus, scheduler=scheduler)
+        ticker.start()
+        try:
+            first = self._await_report(bus)
+            self.assertTrue(scheduler.loop_busy)
+            self.assertEqual(scheduler.current_card_id, "card-1")
+            # Republish while the scheduler thread stays blocked.
+            ticker.tick()
+            bus.wait_idle(timeout=2.0)
+            second = self._await_report(bus)
+            self.assertGreater(second.published_at, first.published_at)
+            self.assertTrue(second.data["scheduler_busy"])
+            self.assertEqual(second.data["current_card_id"], "card-1")
+        finally:
+            release.set()
+            scheduler.stop(timeout=2.0)
+            ticker.stop()
 
-        sched.maintenance_hook = boom
-        sched._run_maintenance()  # swallowed, logged — never raises
+    def _await_report(self, bus):
+        deadline = time.monotonic() + 2.0
+        report = None
+        while report is None:
+            report = bus.latest("browser")
+            if report is None and time.monotonic() >= deadline:
+                self.fail("browser heartbeat never reached the bus")
+            time.sleep(0.005)
+        return report
+
+    @staticmethod
+    def _bus():
+        try:
+            from ralphman.health.bus import HealthBus
+        except ImportError:
+            from health.bus import HealthBus
+        return HealthBus()
+
 
 
 if __name__ == "__main__":

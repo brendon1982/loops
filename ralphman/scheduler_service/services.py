@@ -65,35 +65,82 @@ def get_scheduler() -> scheduler_module.Scheduler:
         get_health_aggregator()
         paths.scheduler = scheduler_module.Scheduler(
             store, _run_card_loop, health_bus=paths.health_bus)
-    _wire_browser_maintenance(paths.scheduler)
     _wire_coordinator_hooks(paths.scheduler)
     return paths.scheduler
 
 
-def _wire_browser_maintenance(scheduler) -> None:
-    """Install the browser reaper tick as the scheduler's per-pass hook.
+# The module-level browser heartbeat ticker (singleton; None until
+# first start). Owns the only driver of the browser reapers and the
+# browser health heartbeat — see ralphman/browser/heartbeat.py.
+_browser_heartbeat = None
 
-    The hook runs on the scheduler thread inside the existing host
-    loop (no new thread): it rate-limits the pool/manager reaping to
-    the maintenance interval and publishes the browser subsystem's
-    health heartbeat onto the health bus. No browser state is built
-    here — the runtime stays lazy, built on first tool use.
+
+def start_browser_heartbeat():
+    """Start the module-level browser heartbeat ticker (idempotent).
+
+    The ticker is a daemon thread of its own (it must not ride the
+    scheduler thread — a goal loop starves anything hooked onto it):
+    it publishes the ``browser`` subsystem's health heartbeat every
+    tick, rate-limits the pool/manager reaping to the maintenance
+    interval, and surfaces the scheduler's liveness (``scheduler_busy``
+    / ``current_card_id``) in the payload. No browser state is built
+    here — the runtime stays lazy, built on first tool use. Returns
+    the ticker (test/inspection seam).
     """
-    if scheduler.maintenance_hook is not None:
-        return
-    try:
-        from ralphman.browser.maintenance import BrowserHostMaintenance
-    except ImportError:  # running with ralphman/ itself on sys.path
+    global _browser_heartbeat
+    if _browser_heartbeat is None:
+        get_health_aggregator()  # ensures paths.health_bus exists
         try:
-            from browser.maintenance import BrowserHostMaintenance
-        except ImportError:
-            import logging
-            logging.getLogger(__name__).warning(
-                "browser maintenance unavailable; skipping reaper wiring",
-                exc_info=True)
-            return
-    scheduler.maintenance_hook = BrowserHostMaintenance(
-        health_bus=paths.health_bus)
+            from ralphman.browser.heartbeat import BrowserHeartbeatTicker
+        except ImportError:  # running with ralphman/ itself on sys.path
+            try:
+                from browser.heartbeat import BrowserHeartbeatTicker
+            except ImportError:
+                import logging
+                logging.getLogger(__name__).warning(
+                    "browser heartbeat unavailable; skipping ticker wiring",
+                    exc_info=True)
+                return None
+        # The scheduler is resolved lazily inside the tick (the module
+        # level singleton may not exist yet at start time).
+        _browser_heartbeat = BrowserHeartbeatTicker(
+            health_bus=paths.health_bus,
+            scheduler=_BrowserHeartbeatSchedulerRef())
+    _browser_heartbeat.start()
+    return _browser_heartbeat
+
+
+def stop_browser_heartbeat(timeout: float = 2.0) -> None:
+    """Stop the browser heartbeat ticker and join its thread."""
+    global _browser_heartbeat
+    ticker = _browser_heartbeat
+    _browser_heartbeat = None
+    if ticker is not None:
+        ticker.stop(timeout=timeout)
+
+
+class _BrowserHeartbeatSchedulerRef:
+    """Late-bound scheduler for the heartbeat ticker.
+
+    The ticker may start before (or outlive) the scheduler singleton,
+    so the liveness reads resolve ``paths.scheduler`` per tick instead
+    of capturing an instance. Missing (or not-yet-built) scheduler
+    reports idle.
+    """
+
+    @property
+    def loop_busy(self) -> bool:
+        scheduler = paths.scheduler
+        if scheduler is None:
+            return False
+        return bool(getattr(scheduler, "loop_busy", False))
+
+    @property
+    def current_card_id(self):
+        scheduler = paths.scheduler
+        if scheduler is None:
+            return None
+        return getattr(scheduler, "current_card_id", None)
 
 
 def get_coordinator() -> coordinator_module.Coordinator:

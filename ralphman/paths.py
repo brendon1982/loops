@@ -286,6 +286,17 @@ def configure(root=None, instance=None, data_dir=None,
     if card_link_consumer is not None:
         card_link_consumer.stop()
     card_link_consumer = None
+    # Stop the browser heartbeat ticker before dropping the bus: it
+    # reads paths.scheduler lazily and publishes onto paths.health_bus,
+    # and its thread must not outlive the data dir it serves.
+    try:
+        import scheduler_service
+        scheduler_service.stop_browser_heartbeat()
+    except Exception:  # noqa: BLE001 - reconfigure must always succeed
+        import logging
+        logging.getLogger(__name__).debug(
+            "browser heartbeat stop during configure failed",
+            exc_info=True)
     # Drop the health aggregator and its bus: they hold no threads and
     # no resources, but the snapshot must not outlive the bus it
     # subscribed to.

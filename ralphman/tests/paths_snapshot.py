@@ -47,20 +47,33 @@ def _derive_path_attrs() -> tuple:
     """
     code = paths.configure.__code__
     params = set(code.co_varnames[:code.co_argcount])
-    # Names that are only *read* inside configure() (imported helpers,
-    # sibling modules) are not mutable state; keep them out of the
-    # snapshot so restoring never clobbers a test's own monkeypatch of
-    # e.g. ``paths.os``.
+    # Names that are not mutable ``paths`` state: imported helpers and
+    # sibling modules read inside configure(), builtin/local names
+    # resolved at runtime, and method names only invoked on other
+    # objects (``store.close()``, ``scheduler.stop()``). ``co_names``
+    # cannot tell an assignment target from a plain read, so anything
+    # not declared ``global`` must be excluded here; the derivation is
+    # cross-checked against the module's real attributes below so a
+    # misclassification fails loudly at import instead of in the tests.
     read_only = {
         "os", "path", "abspath", "dirname", "join", "makedirs",
         "loop_settings", "board_module", "ChatStore", "BoardStore",
         "SettingsStore", "instance_suffix",
-        # Method names only invoked on other objects inside configure()
-        # (``store.close()``, ``scheduler.stop()``, ``store.stop_hook``);
-        # they are never assigned as module attributes.
         "close", "stop", "stop_hook",
+        "__name__", "Exception", "debug", "getLogger",
+        "logging", "scheduler_service", "stop_browser_heartbeat",
     }
-    return tuple(sorted(set(code.co_names) - params - read_only))
+    derived = set(code.co_names) - params - read_only
+    # Every derived name must actually be a ``paths`` attribute that
+    # configure() may mutate; ``__name__`` is the sole builtin-like
+    # exception kept for parity with the module namespace.
+    phantom = {n for n in derived if not hasattr(paths, n)}
+    phantom -= {"__name__"}
+    if phantom:
+        raise RuntimeError(
+            "paths_snapshot derivation picked up non-attribute names: %s"
+            % sorted(phantom))
+    return tuple(sorted(derived))
 
 
 #: The canonical snapshot list: every mutable ``paths`` attribute.

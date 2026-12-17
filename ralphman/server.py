@@ -441,14 +441,16 @@ def main():
     # Start the chat consumer: the consumer thread that runs
     # chat classification off the durable queue with bounded retries.
     scheduler_service.get_chat_consumer().start()
-    # Start the card-link consumer: the consumer thread that persists
-    # chat-card links for cards created with a chat id.
+    # Start the card-link consumer: persists chat-card links for cards
+    # created with a chat id.
     scheduler_service.get_card_link_consumer().start()
-    # Consumer liveness watchdog: a dedicated thread that revives any
-    # registered consumer whose thread died (the safety net for
-    # everything the ack-hardened pass policy cannot cover). One pass
-    # runs immediately so a consumer that died during a previous
-    # shutdown race is revived now, not after the first interval.
+    # Browser heartbeat ticker (health publish + reaper): the browser
+    # subsystem's own driver thread, not the scheduler's per-pass hook.
+    scheduler_service.start_browser_heartbeat()
+    # Consumer liveness watchdog: revives any registered consumer whose
+    # thread died — the safety net the ack-hardened pass policy cannot
+    # cover. One immediate pass so a consumer that died during a
+    # previous shutdown race is revived now, not after an interval.
     scheduler_service.start_watchdog()
     scheduler_service.run_watchdog_pass()
     # Stuck-chat recovery: one bounded sweep right after the startup
@@ -476,8 +478,12 @@ def main():
         log.info("RalphMan shutting down.")
     finally:
         processes.shutdown_all()
-        # Browser teardown: release live leases and stop the shared
-        # pool. Best-effort — never let shutdown raise here.
+        # Browser teardown: stop the heartbeat ticker first, then
+        # release leases and stop the pool. Best-effort; never raise.
+        try:
+            scheduler_service.stop_browser_heartbeat()
+        except Exception:
+            log.debug("browser heartbeat stop failed", exc_info=True)
         try:
             from ralphman.browser.runtime import shutdown_browser
             shutdown_browser()

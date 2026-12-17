@@ -1,8 +1,8 @@
 """The ``browser`` subsystem in the health snapshot.
 
 Covers the host-facing half of the browser resilience work: the
-maintenance hook publishes the ``browser`` subsystem onto the health
-bus, and an aggregator fed by that bus carries it into the snapshot
+browser heartbeat ticker publishes the ``browser`` subsystem onto the
+health bus, and an aggregator fed by that bus carries it into the snapshot
 served by ``/api/health`` — with the informative payload keys and a
 ``degraded`` status surfacing while the pool is unhealthy (dead
 driver) or nothing has been built yet (lazy runtime).
@@ -27,7 +27,7 @@ if str(_RALPHMAN_DIR) not in sys.path:
     sys.path.insert(0, str(_RALPHMAN_DIR))
 
 from ralphman.browser import runtime  # noqa: E402
-from ralphman.browser.maintenance import BrowserHostMaintenance  # noqa: E402
+from ralphman.browser.heartbeat import BrowserHeartbeatTicker  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from tests.test_browser_resilience import (  # noqa: E402
     _counter_id_factory,
@@ -53,7 +53,7 @@ class HealthSnapshotTests(unittest.TestCase):
             from health.aggregator import HealthAggregator
         aggregator = HealthAggregator(bus)
         hook._health_bus = bus
-        hook()
+        hook.tick()
         # The bus may dispatch on a worker thread; give the aggregator
         # a moment to record the report.
         deadline = time.monotonic() + 2.0
@@ -75,24 +75,40 @@ class HealthSnapshotTests(unittest.TestCase):
         runtime._shared_pool = None
         runtime._shared_manager = None
         snapshot = self._snapshot(
-            BrowserHostMaintenance(clock=clock), self._bus())
+            BrowserHeartbeatTicker(clock=clock), self._bus())
         browser = snapshot["subsystems"]["browser"]
         self.assertEqual(browser["status"], "healthy")
         self.assertFalse(browser["data"]["degraded"])
         self.assertFalse(browser["data"]["built"])
+        self.assertFalse(browser["data"]["scheduler_busy"])
+        self.assertNotIn("current_card_id", browser["data"])
+
+    def test_unbuilt_payload_reports_scheduler_busy_context(self):
+        """``scheduler_busy`` is always present; ``current_card_id``
+        accompanies the busy flag so the payload says what the
+        scheduler is working on."""
+        clock = FakeClock(start=1000.0)
+        runtime._shared_pool = None
+        runtime._shared_manager = None
+        snapshot = self._snapshot(
+            BrowserHeartbeatTicker(clock=clock, scheduler=_FakeBusyScheduler()),
+            self._bus())
+        data = snapshot["subsystems"]["browser"]["data"]
+        self.assertTrue(data["scheduler_busy"])
+        self.assertEqual(data["current_card_id"], "card-7")
 
     def test_snapshot_payload_keys_and_healthy_status(self):
         clock = FakeClock(start=1000.0)
         pool, factory, _, _ = self._install_pool(clock)
         pool.acquire_process(timeout=0.0)
         snapshot = self._snapshot(
-            BrowserHostMaintenance(clock=clock), self._bus())
+            BrowserHeartbeatTicker(clock=clock), self._bus())
         browser = snapshot["subsystems"]["browser"]
         self.assertEqual(browser["status"], "healthy")
         data = browser["data"]
         for key in ("pool_size", "max_size", "active_leases",
                     "idle_ttl_seconds", "heal_count", "reap_count",
-                    "ttl_seconds", "degraded"):
+                    "ttl_seconds", "degraded", "scheduler_busy"):
             self.assertIn(key, data)
 
     def test_snapshot_degraded_when_driver_dead(self):
@@ -101,10 +117,36 @@ class HealthSnapshotTests(unittest.TestCase):
         pool.acquire_process(timeout=0.0)
         playwright.connected = False
         snapshot = self._snapshot(
-            BrowserHostMaintenance(clock=clock), self._bus())
+            BrowserHeartbeatTicker(clock=clock), self._bus())
         browser = snapshot["subsystems"]["browser"]
         self.assertEqual(browser["status"], "degraded")
         self.assertTrue(browser["data"]["degraded"])
+
+    def test_threaded_ticker_thread_publishes_without_a_scheduler(self):
+        """The ticker's own daemon thread (started/stopped) publishes
+        even with no scheduler ever built — idle liveness context."""
+        clock = FakeClock(start=1000.0)
+        pool, factory, _, _ = self._install_pool(clock)
+        bus = self._bus()
+        ticker = BrowserHeartbeatTicker(clock=clock, interval=60.0,
+                                        health_bus=bus)
+        ticker.start()
+        try:
+            report = self._await_report(bus)
+        finally:
+            ticker.stop()
+        self.assertFalse(report.data["scheduler_busy"])
+        self.assertNotIn("current_card_id", report.data)
+
+    def _await_report(self, bus):
+        deadline = time.monotonic() + 2.0
+        report = None
+        while report is None:
+            report = bus.latest("browser")
+            if report is None and time.monotonic() >= deadline:
+                self.fail("browser heartbeat never reached the bus")
+            time.sleep(0.005)
+        return report
 
     def _install_pool(self, clock):
         pool, factory, _, playwright = make_pool(clock=clock, max_size=2)
@@ -114,6 +156,13 @@ class HealthSnapshotTests(unittest.TestCase):
         )
         runtime.install_browser_runtime(pool, manager)
         return pool, factory, clock, playwright
+
+
+class _FakeBusyScheduler:
+    """The liveness surface of a scheduler mid-goal-loop."""
+
+    loop_busy = True
+    current_card_id = "card-7"
 
 
 if __name__ == "__main__":
