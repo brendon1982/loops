@@ -45,11 +45,13 @@
                 <textarea id="chat-input" rows="3"
                           placeholder="Type a message..."></textarea>
               </div>
-              <button id="btn-send-chat" class="icon-only"
-              title="Send message" aria-label="Send message"></button>
-              <button id="btn-stop-chat" class="danger icon-only" hidden
-                      title="Stop the running chat reply"
-                      aria-label="Stop the running chat reply"></button>
+              <div class="chat-composer-actions">
+                <button id="btn-stop-chat" class="danger icon-only" hidden
+                        title="Stop the running chat reply"
+                        aria-label="Stop the running chat reply"></button>
+                <button id="btn-send-chat" class="icon-only"
+                        title="Send message" aria-label="Send message"></button>
+              </div>
             </div>
             <div id="chat-drop-overlay" class="chat-drop-overlay" hidden>
               <span>Drop images to attach</span>

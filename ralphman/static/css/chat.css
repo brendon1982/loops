@@ -316,6 +316,21 @@
   align-items: flex-end;
 }
 
+/* The action-button cluster sits beside the input area, stacked in a
+   narrow column (Stop above Send) and bottom-aligned with the input's
+   bottom edge so nothing protrudes below the composer. While Stop is
+   hidden it collapses out of the flow entirely (shared [hidden] rule),
+   and because Send is the last item in the column and the column is
+   bottom-aligned, Send keeps the same position whether or not Stop
+   shows. */
+.chat-composer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
 /* -- image attachments (composer tray, chips, drop overlay, lightbox) -- */
 
 /* The pending tray: a horizontal strip of ~64px chips directly above
