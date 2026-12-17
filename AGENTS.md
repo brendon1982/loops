@@ -149,6 +149,36 @@ in this section applies regardless of which one you invoke.
   API. Per-module installation is required — see the parallel-runner
   rule above — but the guard itself is shared, not reimplemented.
 
+## Static analysis (ruff)
+
+- `ruff check .` runs as a gate inside the test runner, before any test
+  module: findings fail the suite verdict and the exit code. Fix the
+  code, not the config, unless the config itself is wrong.
+- `--no-ruff` skips the gate (diagnosis only). Do not use it to make a
+  run green; the gate exists so conventions are mechanically enforced,
+  not just documented here.
+- The rule set lives in `ruff.toml`. Every ignore there carries a
+  comment explaining why; read it before adding or removing an ignore.
+  The philosophy: enable only rules where every finding is a real bug
+  or a mechanical fix. Do not enable opinionated rewrite rules
+  (SIM, PTH, ARG, D) — they invite churn on working code.
+- **Never run a blanket `ruff check --fix .`.** Two rule classes are
+  unsafe in this repo and their auto-fixes break the suite:
+  - **I001 (import sorting) is disabled on purpose.** Test modules
+    mangle `sys.path` *between* import blocks; ruff's fixer moves
+    imports across those inserts and breaks the runs (verified).
+    Import order here is load-bearing — treat it as a human convention.
+  - **F401/F811 (unused imports) are disabled on purpose.** Many
+    imports exist purely for re-export so existing `from x import y`
+    call sites keep working; removing them breaks imports at runtime.
+    Review them by hand, never by sweep.
+- **C901 (complexity) is set to 60 as a deliberate ratchet**, not an
+  accident: the pre-gate baseline has three functions over the target
+  of 15 (59, 52, 31). The gate blocks any *new* function over 60 or
+  growth past 60. Lower the threshold toward 15 only alongside real
+  function splits of those three — never by editing the call sites to
+  look simpler.
+
 ## Database connections and migrations
 
 - **Never bypass the store's connection machinery.** Every read or
