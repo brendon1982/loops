@@ -121,6 +121,7 @@ function createBoardModule(deps) {
       currentCardId: null,
       currentFeatureId: null,
       coordinatorRunning: false,
+      halted: null,
     },
     dragging: null,        // { id, from } while a drag is in flight
     // Seq-keyed expansion state for collapsible event bubbles. Shared
@@ -439,6 +440,10 @@ function createBoardModule(deps) {
 
   // -- system controls ---------------------------------------------------------
 
+  // The cap on the feature title in the halted system-status line; the
+  // shared truncate helper keeps it on one line.
+  const TITLE_MAX = 60;
+
   // The single Start work / Stop work switch. What it starts/stops under
   // the hood (scheduler + coordinator) is transparent to the UI: the
   // button drives the system-level endpoints only.
@@ -447,11 +452,24 @@ function createBoardModule(deps) {
     if (el.btnSystemStart) el.btnSystemStart.disabled = running;
     if (el.btnSystemStop) el.btnSystemStop.disabled = !running;
     if (el.systemStatus) {
-      const current = state.system.currentCardId;
-      const card = current ? findGoalCard(current) : null;
-      el.systemStatus.textContent = running
-        ? "Working" + (card ? ": " + card.title : "")
-        : "Stopped";
+      // Line precedence: Stopped > Halted > Working. A halt (any
+      // feature needs attention) blocks NEW picks queue-wide; even if
+      // a loop is technically in flight, the halt is the actionable
+      // state, so it outranks "Working". The buttons still reflect
+      // the raw running flag.
+      const halted = state.system.halted;
+      let text;
+      if (!running) {
+        text = "Stopped";
+      } else if (halted) {
+        text = 'Halted: "' + truncate(halted.featureTitle, TITLE_MAX)
+          + '" needs attention';
+      } else {
+        const current = state.system.currentCardId;
+        const card = current ? findGoalCard(current) : null;
+        text = "Working" + (card ? ": " + card.title : "");
+      }
+      el.systemStatus.textContent = text;
       el.systemStatus.classList.toggle("running", running);
     }
   }
@@ -478,6 +496,11 @@ function createBoardModule(deps) {
         currentCardId: data.currentCardId || null,
         currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
         coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
+        // Only a running payload carries ``halted``; a minimal
+        // start/stop event omits it, so the last known halt is kept
+        // rather than cleared by a payload that never reported it.
+        halted: "halted" in data ? (data.halted || null)
+                                 : state.system.halted,
       };
     } catch (err) {
       // Keep the last known status; the board refresh will retry.
@@ -564,6 +587,10 @@ function createBoardModule(deps) {
           currentCardId: data.currentCardId || null,
           currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
           coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
+          // Keep the last known halt when the event omits the field
+          // (the minimal start/stop publishes do not report it).
+          halted: "halted" in data ? (data.halted || null)
+                                   : state.system.halted,
         };
         renderSystem();
       }

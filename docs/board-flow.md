@@ -72,7 +72,11 @@ and `ralphman/coordinator/`.
 - **The coordinator gates the scheduler** via injected hooks
   (`eligibility`, `order_key`) — a feature in `attention`, or with the
   `needs_attention` flag, blocks the whole queue (everything shares one
-  repo/branch).
+  repo/branch). The halt is made visible: the scheduler status payload
+  (GET `/api/scheduler/status` and the `scheduler_status` board event)
+  carries a `halted` field naming the lowest-position flagged feature,
+  and the board's system-status line renders it (`Halted: "<title>"
+  needs attention`) with precedence Stopped > Halted > Working.
 - **Crash safety**: startup recovery moves stranded `wip` cards to
   `failed` and remaps stranded legacy `reviewing` features (stranded
   by a version predating the pipeline removal) to `complete` (all

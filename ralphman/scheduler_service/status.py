@@ -31,17 +31,20 @@ def scheduler_status() -> dict:
 
     Also reports ``blockedCards``: the todo cards whose ``depends_on``
     links are not all satisfied, each with its unmet dependencies (so
-    the UI and tools can see why the scheduler is idle), and the
-    feature coordinator's state: ``coordinator`` with its ``running``
-    flag, and the consumer liveness watchdog's verdict: ``watchdog``
-    with its restart counters (so "consumer stalled" is visible
-    without reading logs).
+    the UI and tools can see why the scheduler is idle), the global
+    halt: ``halted`` names the feature the scheduler will not pick new
+    cards for until attention is resolved (null when nothing is
+    flagged), the feature coordinator's state: ``coordinator`` with its
+    ``running`` flag, and the consumer liveness watchdog's verdict:
+    ``watchdog`` with its restart counters (so "consumer stalled" is
+    visible without reading logs).
     """
     sched = get_scheduler()
     return {
         "running": sched.is_running,
         "currentCardId": sched.current_card_id,
         "blockedCards": _blocked_cards_payload(sched.store),
+        "halted": _halted_payload(sched.store),
         "coordinator": coordinator_status_payload(),
         "watchdog": consumer_watchdog.watchdog_status(),
     }
@@ -57,6 +60,31 @@ def coordinator_status_payload() -> dict:
     if coordinator is None:
         return {"running": False}
     return {"running": coordinator.is_running}
+
+
+def _halted_payload(store) -> dict | None:
+    """Name the feature halting the queue, or ``None`` when nothing is.
+
+    The halt condition mirrors the scheduler's eligibility gate (the
+    pick snapshot's ``queue_blocked`` rule): any feature in
+    ``attention`` status or with the ``needs_attention`` flag set
+    blocks the whole queue. When several features are flagged, the one
+    with the lowest position names the halt deterministically (the
+    same order the coordinator's FIFO pick key uses).
+
+    Degrades to ``None`` when the feature list cannot be read (the
+    status endpoint must never fail because of the halt scan).
+    """
+    try:
+        features = store.list_features()
+    except Exception:  # noqa: BLE001 - status must stay readable
+        return None
+    flagged = [f for f in features
+               if f["status"] == "attention" or f["needs_attention"]]
+    if not flagged:
+        return None
+    blocker = min(flagged, key=lambda f: (f["position"], f["id"]))
+    return {"featureId": blocker["id"], "featureTitle": blocker["title"]}
 
 
 def _blocked_cards_payload(store) -> list:

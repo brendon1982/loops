@@ -8,8 +8,8 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, INDEX_HTML, eventsPage,
-  bootBoard } = require("./board-fixtures.js");
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED,
+  INDEX_HTML, eventsPage, bootBoard } = require("./board-fixtures.js");
 
 describe("Board view: rendering, drag-and-drop, system controls", () => {
   let dom, ctx, board, confirmDialog, fetchMock, streamStub;
@@ -247,6 +247,39 @@ it("the stop button calls DELETE /api/system/stop", async () => {
   expect(calls("DELETE", "/api/system/stop")).toHaveLength(1);
   expect(dom.getElementById("system-status").textContent)
     .toContain("Stopped");
+});
+
+// -- halted system-status line ---------------------------------------------
+
+it("a halted payload renders the halt wording instead of Working", async () => {
+  setup([
+    { method: "GET", url: "/api/scheduler/status", body: SYSTEM_HALTED },
+  ]);
+  await board.refreshSystem();
+  // The halt outranks "Working" even though a loop is in flight
+  // (currentCardId is set and the system is running).
+  expect(dom.getElementById("system-status").textContent)
+    .toBe('Halted: "Attention feature 3" needs attention');
+});
+
+it("Stopped wins over the halted wording when the system is not running", async () => {
+  setup([
+    { method: "GET", url: "/api/scheduler/status",
+      body: Object.assign({}, SYSTEM_HALTED, { running: false }) },
+  ]);
+  await board.refreshSystem();
+  expect(dom.getElementById("system-status").textContent)
+    .toContain("Stopped");
+});
+
+it("a scheduler_status event carries the halted state live", async () => {
+  setup();
+  await board.refresh();
+  streamStub.emit("board", { type: "scheduler_status",
+    data: SYSTEM_HALTED });
+  await flush();
+  expect(dom.getElementById("system-status").textContent)
+    .toBe('Halted: "Attention feature 3" needs attention');
 });
 
 it("the running feature's Stop button calls the feature stop endpoint", async () => {

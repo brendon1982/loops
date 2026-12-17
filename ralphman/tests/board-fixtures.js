@@ -97,12 +97,20 @@ const FEATURE_HISTORY_ATTENTION = FEATURE_HISTORY.concat([
 ]);
 
 const SYSTEM_STOPPED = {
-  running: false, currentCardId: null, blockedCards: [],
+  running: false, currentCardId: null, blockedCards: [], halted: null,
   coordinator: { running: false, currentFeatureId: null },
 };
 
 const SYSTEM_RUNNING = {
+  running: true, currentCardId: "g3", blockedCards: [], halted: null,
+  coordinator: { running: true, currentFeatureId: "f2" },
+};
+
+// The same payload while the scheduler's global halt names a flagged
+// feature (the queue blocks NEW picks; a loop may still be in flight).
+const SYSTEM_HALTED = {
   running: true, currentCardId: "g3", blockedCards: [],
+  halted: { featureId: "f3", featureTitle: "Attention feature 3" },
   coordinator: { running: true, currentFeatureId: "f2" },
 };
 
@@ -247,6 +255,6 @@ module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS,
   EVENTS_DB: EVENTS, HISTORY,
   FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
-  SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage,
+  SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED, eventsPage,
   createStreamStub, createNavStub, bootBoard,
 };
