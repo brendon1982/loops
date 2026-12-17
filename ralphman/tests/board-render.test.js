@@ -489,6 +489,23 @@ it("a scheduler_status event updates the system controls", async () => {
     .toContain("Working");
 });
 
+it("the board registration fetches status once per refresh/show and registers no poll", async () => {
+  // The 5s system-status poll was dropped: pushed scheduler_status
+  // events on the board channel keep the indicator fresh. The registry
+  // meta must still call refreshSystem on boot/navigation (the one-shot
+  // initial-load path) and must not register any interval.
+  setup();
+  const entry = ctx.getViewRegistry().find((e) => e.name === "board");
+  expect(entry.meta.intervals).toBeUndefined();
+  expect(typeof entry.meta.refresh).toBe("function");
+  expect(typeof entry.meta.onShow).toBe("function");
+  const before = calls("GET", "/api/scheduler/status").length;
+  entry.meta.refresh(board);
+  entry.meta.onShow(board);
+  await flush();
+  expect(calls("GET", "/api/scheduler/status").length).toBe(before + 2);
+});
+
 // -- keyed rendering (dom.js renderList) ----------------------------------
 
 it("a re-render triggered by an SSE event preserves card node identity", async () => {

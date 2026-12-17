@@ -160,28 +160,25 @@ describe("main.js wiring", () => {
     expect(byName.health.meta.viewId).toBe("health-view");
   });
 
-  it("registers the periodic intervals declared by the metadata", () => {
+  it("registers only the chat module's internal interval, no registration intervals", () => {
     const { intervals } = boot();
-    // The exact set of intervals the app must start: board system
-    // status 5s (active only), plus the chat module's own 12s reconcile
-    // safety net (chat.js, not registration metadata). The runs view
-    // polls nothing: it follows the live runs channel instead.
+    // The exact set of intervals the app must start: no view registers
+    // any in its metadata (the board's 5s system-status poll was
+    // dropped -- pushed scheduler_status events keep it fresh --), and
+    // the chat module's own 12s reconcile safety net (chat.js, not
+    // registration metadata) remains. The runs view polls nothing:
+    // it follows the live runs channel instead.
     expect(intervals.map((i) => i.ms).sort((a, b) => a - b))
-      .toEqual([5000, 12000]);
-    // The whenActive intervals must not run while their view is hidden.
-    // Boot shows the chat view, so the board (5s) timer is the
-    // whenActive one; fire it and assert no extra fetch.
+      .toEqual([12000]);
+    // No registration-metadata intervals exist, so nothing can fire
+    // while a view is hidden; assert booting did not trigger stray
+    // background fetches beyond the chat reconcile timer (a no-op
+    // without a selected chat).
     const before = fetchMock.calls.length;
-    for (const { fn, ms } of intervals) {
-      if (ms === 5000) fn();
-    }
-    // (The 12s chat reconcile timer is a no-op without a selected chat.)
+    for (const { fn } of intervals) fn();
     // Give any in-flight requests a chance to land.
     return flush().then(() => flush()).then(() => {
-      // The whenActive timers were skipped because their views are
-      // hidden (the chat view is active at boot).
-      const extra = fetchMock.calls.slice(before);
-      const urls = extra.map((c) => c.url);
+      const urls = fetchMock.calls.slice(before).map((c) => c.url);
       expect(urls).not.toContain("/api/board/features");
       expect(urls).not.toContain("/api/scheduler/status");
       expect(urls).not.toContain("/api/runs");

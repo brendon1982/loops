@@ -574,8 +574,9 @@ function createBoardModule(deps) {
   }
 
   // Fetch the system status (scheduler + coordinator) and re-render the
-  // controls. Exposed so main.js can poll it while the board view is
-  // active.
+  // controls. Called once on boot and on navigation to the board view
+  // (registry meta); steady-state freshness comes from the board
+  // stream's scheduler_status events.
   async function refreshSystem() {
     try {
       const data = await api.schedulerStatus();
@@ -884,13 +885,14 @@ function createBoardModule(deps) {
 }
 
 // Registration (registry.js): the board view refreshes at boot and when
-// navigated to (board + system status); its system status stays fresh on a
-// 5s timer while the board view is shown.
+// navigated to (board + system status). No repeating poll: the board
+// stream subscription already applies pushed scheduler_status events,
+// so the one-shot status fetch here is only the initial-load path for
+// the window before the first event arrives. (A dropped scheduler_status
+// event leaves the indicator stale until the next board event -- a
+// deliberate tradeoff for the single-user single-surface app.)
 registerView("board", createBoardModule, {
   viewId: "board-view",
   refresh: (mod) => { mod.refresh(); mod.refreshSystem(); },
   onShow: (mod) => { mod.refresh(); mod.refreshSystem(); },
-  intervals: [
-    { ms: 5000, run: (mod) => mod.refreshSystem(), whenActive: true },
-  ],
 });
