@@ -33,7 +33,21 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 import chat_api  # noqa: E402
 import chat_classifier  # noqa: E402
@@ -98,14 +112,19 @@ class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
         chat_classifier._test_chat_fn = None
 
     def tearDown(self):
+        # Capture the store built by ``configure_paths()`` BEFORE the
+        # snapshot restore below overwrites the ``paths`` attributes:
+        # the restore swaps the temp store out, and a store that is
+        # never closed leaks its flush timer for the process lifetime.
+        store = paths.chat_store
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         chat_classifier._test_chat_fn = self._orig_classify_fn
         events_log.set_default_log(None)
         chat_api.turn_manager_module.manager._turns.clear()
         for name, value in self._orig.items():
             setattr(paths, name, value)
-        if paths.chat_store is not None:
-            paths.chat_store.close()
+        if store is not None:
+            store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     # -- helpers -----------------------------------------------------------

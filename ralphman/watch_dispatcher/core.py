@@ -173,6 +173,10 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         # drain and cleared by the wait-drain thread once the worker
         # has exited (see ``_spawn_wait_drain``).
         self._drain_wait: set = set()
+        # Spawned wait-drain threads (see ``_spawn_wait_drain`` in
+        # ``delivery.py``): recorded so ``stop()`` can bound-join them
+        # before the caller tears down the injected chat store.
+        self._drain_threads: set = set()
         # Chats with a completion hook registered (the hook delivers
         # queued notifications when the chat's turn ends). Keyed by
         # chat id, not turn id: the hook must be registered *before*
@@ -206,6 +210,10 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         on a consumer that ignores its stop event.
         """
         ThreadedService.stop(self, timeout)
+        # Bounded-join the wait-drain threads too: they write to the
+        # injected chat store, which the caller closes right after
+        # ``stop()`` returns.
+        self._join_drain_threads(timeout)
 
     def _on_starting(self) -> None:
         """Delivery replay, under the lock before the thread spawns.

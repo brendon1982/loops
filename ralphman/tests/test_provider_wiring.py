@@ -28,9 +28,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
 
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
+
+import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
+import paths  # noqa: E402
 from chats import ChatStore  # noqa: E402
 
 from ralphman.agent.runner import run_agent  # noqa: E402
@@ -263,11 +279,18 @@ class ChatClassifierProviderWiringTests(unittest.TestCase):
         self.store = None
         self._orig_seam = chat_classifier._test_chat_fn
         chat_classifier._test_chat_fn = None
+        # classify_chat renames through chat_api.rename_chat, which
+        # resolves the store via paths.get_chat_store(): point that at
+        # this test's own store so the success path never builds the
+        # live default store (a leaked flush timer + live data read).
+        self._saved_store = paths.chat_store
+        paths.chat_store = None  # set per-test once self.store exists
 
     def tearDown(self):
         chat_classifier._test_chat_fn = self._orig_seam
         if self.store is not None:
             self.store.close()
+        paths.chat_store = self._saved_store
         import shutil
         if self.tmpdir is not None:
             shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -276,6 +299,7 @@ class ChatClassifierProviderWiringTests(unittest.TestCase):
         import tempfile
         self.tmpdir = tempfile.mkdtemp()
         self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
+        paths.chat_store = self.store
         chat = self.store.create_chat("Untitled")
         self.store.add_message(chat["id"], "user", "hello")
         return chat_classifier.classify_chat(self.store, chat["id"],

@@ -24,6 +24,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ralphman"))
 
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
@@ -150,10 +164,11 @@ class CompactFnTests(PathsTemplateMixin, unittest.TestCase):
             self.store, self.chat_id)
 
     def tearDown(self):
+        store = self.paths.chat_store
         for name, value in self._orig.items():
             setattr(self.paths, name, value)
-        if self.paths.chat_store is not None:
-            self.paths.chat_store.close()
+        if store is not None:
+            store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()
@@ -263,10 +278,11 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
             self.store, self.chat_id)
 
     def tearDown(self):
+        store = self.paths.chat_store
         for name, value in self._orig.items():
             setattr(self.paths, name, value)
-        if self.paths.chat_store is not None:
-            self.paths.chat_store.close()
+        if store is not None:
+            store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()

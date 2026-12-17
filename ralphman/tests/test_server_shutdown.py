@@ -36,7 +36,21 @@ import threading
 import time
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 from server_helpers import (  # noqa: F401
     _PATH_ATTRS,
@@ -66,6 +80,12 @@ class SettingsEndpointTemplateTest(PathsTemplateMixin, unittest.TestCase):
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
 
     def tearDown(self):
+        # ``configure()`` built a chat store for the sandboxed data dir
+        # (incidental to the settings path); close it now before the
+        # temp dir goes away so its flush-timer thread cannot outlive
+        # the test.
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -108,6 +128,11 @@ class SettingsEndpointTest(unittest.TestCase):
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
 
     def tearDown(self):
+        # The final ``configure()`` left a live chat store behind; the
+        # repeated-configure sequence is the subject, so no one owns
+        # closing it — close it here before restoring the snapshot.
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -200,6 +225,11 @@ class ChatStoreShutdownTest(unittest.TestCase):
         processes._shutdown_done = False
 
     def tearDown(self):
+        # The second ``configure()`` built a replacement store that
+        # nothing else closes; close it before restoring the snapshot
+        # so its flush-timer thread cannot outlive the test.
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         processes._shutdown_done = self._orig_shutdown_done

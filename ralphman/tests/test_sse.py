@@ -21,7 +21,21 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 import events as event_bus_module  # noqa: E402
 import paths  # noqa: E402
@@ -88,6 +102,10 @@ class SSEHandlerTest(unittest.TestCase):
 
     def tearDown(self):
         sse.sse_shutdown.set()  # unblock any handler still looping
+        # Close our store BEFORE restoring the snapshot: the flush
+        # guard reports stores whose close() was never called, and
+        # restoring first would leave this one permanently unclosed.
+        self.store.close()
         paths.chat_store = self._saved_store
         sse.sse_shutdown = self._saved_shutdown  # restore, do not mutate
         sse.SSE_HEARTBEAT_SECONDS = self._saved_heartbeat

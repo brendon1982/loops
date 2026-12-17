@@ -86,6 +86,7 @@ from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 
 
 from waiting import wait_until as _wait_until  # noqa: E402
+from shared import chat_store_guard  # noqa: E402
 
 
 class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
@@ -162,6 +163,13 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         turn_manager_module.manager.wait_all(timeout=5.0)
         turn_manager_module.manager._turns.clear()
         turn_manager_module.manager._completions.clear()
+        # Late stragglers: the dispatcher and turn-worker threads can
+        # resolve the manager's stop store through
+        # ``paths.get_chat_store()`` (the production catalogue) while a
+        # drain is still finishing, after this test's store is about to
+        # close. Close any such store now so its flush thread cannot
+        # outlive the test — the guard still records the miss.
+        chat_store_guard.close_leaked_stores()
         turn_manager_module.manager._stop_store = self._orig_stop_store
         self.chat_store.close()
         for module in (events_log, coord_events_log, pipeline_events_log,

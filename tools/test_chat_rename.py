@@ -20,6 +20,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ralphman"))
 
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 from tools.chat_rename import TOOL_NAME, TOOL_SPEC, chat_rename
 from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.db_template import PathsTemplateMixin
@@ -106,10 +120,15 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
         self.chat_id = self.chat["id"]
 
     def tearDown(self):
+        # Capture the configured store BEFORE the snapshot restore
+        # overwrites ``paths``: the restore swaps the temp store out,
+        # and an unclosed store leaks its flush timer (the
+        # chat-store-flush guard fails the module otherwise).
+        store = self.paths.chat_store
         for name, value in self._orig.items():
             setattr(self.paths, name, value)
-        if self.paths.chat_store is not None:
-            self.paths.chat_store.close()
+        if store is not None:
+            store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()

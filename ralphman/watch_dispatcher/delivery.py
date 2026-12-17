@@ -19,13 +19,8 @@ import time
 
 from shared.clock import RealClock
 
-from ._common import HISTORY_ROWS, turn_manager_module
-
-#: The statuses a feature moves out of ``running`` for (the
-#: ``left_running`` terminal-ish set; mirrors the dispatcher's
-#: predicate). A fire with a status outside this set plus the
-#: needs-attention flag was triggered by the flag.
-_TERMINALISH_STATUSES = ("complete", "attention", "draft", "reviewing")
+from ._common import turn_manager_module
+from . import message_text
 
 try:
     from ralphman.chat_engine.context import _dangling_watch_calls
@@ -358,9 +353,45 @@ class DeliveryMixin:
             # can be delivered now.
             self._drain(chat_id)
 
-        threading.Thread(target=wait_and_drain,
-                         name="ralphman-watch-drain-%s" % chat_id,
-                         daemon=True).start()
+        thread = threading.Thread(target=wait_and_drain,
+                                  name="ralphman-watch-drain-%s" % chat_id,
+                                  daemon=True)
+        # Test seam: ``drain_thread_factory`` (set by a test base)
+        # replaces the thread object so shutdown can join the drain.
+        factory = getattr(self, "drain_thread_factory", None)
+        if factory is not None:
+            thread = factory(wait_and_drain, thread.name, thread.daemon)
+        with self._lock:
+            self._drain_threads.add(thread)
+        thread.start()
+
+    def _join_drain_threads(self, timeout: float = 0.0) -> int:
+        """Best-effort join of the spawned drain threads.
+
+        Returns the number of drain threads still alive after the
+        (bounded) joins. ``stop()`` calls this after the consumer
+        thread's bounded drain: a drain thread outliving shutdown
+        would keep writing to the chat store while the caller tears
+        it down. A drain still alive is logged, never raised —
+        shutdown must never block on it.
+        """
+        with self._lock:
+            threads = list(self._drain_threads)
+            self._drain_threads.clear()
+        still_alive = 0
+        for thread in threads:
+            if thread.is_alive():  # a never-started thread cannot be joined
+                thread.join(timeout)
+                if thread.is_alive():
+                    still_alive += 1
+        if still_alive:
+            log = self._log()
+            if log is not None:
+                log.warning(
+                    "watch dispatcher: %d drain thread(s) still running "
+                    "after shutdown; abandoning them (daemon threads, "
+                    "they exit on their own)", still_alive)
+        return still_alive
 
     # -- the notification tool result -------------------------------------------
 
@@ -368,16 +399,10 @@ class DeliveryMixin:
     def _fmt_ts(value) -> str:
         """Format a stored unix timestamp as UTC text ("" when absent).
 
-        Mirrors ``tools/feature_tools._fmt_time``: the dependency
-        direction forbids ``ralphman`` importing the chat-tools tree,
-        so the formatter is duplicated here rather than shared.
+        Delegates to :func:`~ralphman.watch_dispatcher.message_text.fmt_ts`
+        (the formatting lives in its own cohesive module).
         """
-        if value is None:
-            return ""
-        try:
-            return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
-        except (ValueError, OSError):
-            return str(value)
+        return message_text.fmt_ts(value)
 
     def _append_notification(self, sub: dict, target: dict) -> None:
         """Append the real tool result against the original watch call.
@@ -416,78 +441,20 @@ class DeliveryMixin:
     def _format_result(self, sub: dict, target: dict) -> str:
         """The bounded notification result (final record + history rows).
 
-        Mirrors the old ``goal_watch`` output shape: the final record
-        (the goal card / the feature) plus the last few history rows.
-        Every timestamp is UTC; the header line says so once.
+        The text shaping lives in
+        :mod:`~ralphman.watch_dispatcher.message_text`; this is the
+        mixin's store-bound entry point.
         """
-        lines = []
-        if sub["target_kind"] == "goal":
-            lines.append("Watch fired: goal %s reached '%s' "
-                         "(all times UTC)."
-                         % (sub["target_id"], target["column"]))
-            lines.append("Goal: %s" % target["title"])
-            lines.append("Column: %s" % target["column"])
-            if target.get("exit_status"):
-                lines.append("Exit status: %s" % target["exit_status"])
-            if target.get("error"):
-                lines.append("Error: %s" % target["error"])
-            self._append_time_line(lines, "Started", target.get("started_at"))
-            self._append_time_line(lines, "Finished", target.get("finished_at"))
-            self._append_time_line(lines, "Updated", target.get("updated"))
-            history = self._safe_history("card", sub["target_id"])
-        else:
-            lines.append("Watch fired: feature %s status is '%s' "
-                         "(all times UTC)."
-                         % (sub["target_id"], target["status"]))
-            lines.append("Feature: %s" % target["title"])
-            lines.append("Status: %s" % target["status"])
-            if target.get("needs_attention"):
-                lines.append("Needs attention: yes")
-                if target["status"] not in _TERMINALISH_STATUSES:
-                    lines.append(
-                        "Trigger: a goal of this feature failed "
-                        "(needs-attention flag set) while the "
-                        "feature is still '%s'." % target["status"])
-            self._append_time_line(lines, "Created", target.get("created"))
-            self._append_time_line(lines, "Updated", target.get("updated"))
-            history = self._safe_history("feature", sub["target_id"])
-        self._append_time_line(lines, "Watch registered",
-                               sub.get("created"))
-        if history:
-            lines.append("")
-            lines.append("Recent history:")
-            for row in history:
-                at = self._fmt_ts(row.get("created"))
-                suffix = " at=%s" % at if at else ""
-                lines.append("- %s -> %s (%s)%s"
-                             % (row.get("from_column") or "-",
-                                row.get("to_column") or "-",
-                                row.get("reason") or "-",
-                                suffix))
-        return "\n".join(lines)
+        return message_text.format_result(sub, target, self._safe_history)
 
     @staticmethod
     def _append_time_line(lines: list, label: str, value) -> None:
-        """Append a ``label: time`` line when the timestamp is present.
-
-        Every timestamp in the result is UTC; the header line states
-        that once so individual lines stay unlabelled.
-        """
-        text = DeliveryMixin._fmt_ts(value)
-        if not text:
-            return
-        lines.append("%s: %s" % (label, text))
+        """Append a ``label: time`` line when the timestamp is present."""
+        message_text.append_time_line(lines, label, value)
 
     def _safe_history(self, kind: str, target_id: str) -> list:
         """The last :data:`HISTORY_ROWS` history rows (best-effort)."""
-        try:
-            if kind == "card":
-                rows = self.store.card_history(target_id)
-            else:
-                rows = self.store.feature_history(target_id)
-        except Exception:  # noqa: BLE001 - history is decoration
-            return []
-        return rows[-HISTORY_ROWS:]
+        return message_text.safe_history(self.store, kind, target_id)
 
     def _log_drop(self, sub: dict, reason: str) -> None:
         """Log a dropped notification (chat deleted) silently."""

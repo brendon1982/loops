@@ -22,7 +22,21 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 import chat_api  # noqa: E402
 import chat_classifier  # noqa: E402
@@ -82,6 +96,13 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         from queue_dispatch import _armed
         _armed.clear()
         paths.chat_store = None
+        # Late stragglers: the manager teardown above (and any late
+        # worker thread) can construct a chat store through
+        # ``paths.get_chat_store()`` after this test's store is closed
+        # (``ChatTemplateMixin.tearDown``, which runs after this one).
+        # Close any such store now so its flush thread cannot outlive
+        # the test — the guard still records the miss.
+        chat_store_guard.close_leaked_stores()
         # (The store itself is closed and the per-test directory
         # removed by ``ChatTemplateMixin.tearDown``.)
 

@@ -30,7 +30,21 @@ import threading
 import unittest
 from unittest import mock
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 from server_helpers import (  # noqa: F401
     _PATH_ATTRS,
@@ -64,6 +78,13 @@ class ConfigureTest(unittest.TestCase):
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
 
     def tearDown(self):
+        # ``configure()`` closes the store it inherited from the
+        # previous configuration and builds a fresh one against the
+        # sandboxed data dir; the test never uses it, so close it now
+        # (before the temp dir goes away) instead of leaking its
+        # flush-timer thread.
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
@@ -214,6 +235,11 @@ class MainArgsTest(unittest.TestCase):
         root.setLevel(self._orig_level)
         logging_setup._configured = self._orig_configured
         threading.excepthook = self._orig_excepthook
+        # ``main()`` configures the server, which closes the inherited
+        # store and builds a fresh sandbox one; close it now so its
+        # flush-timer thread cannot outlive the test.
+        if paths.chat_store is not None:
+            paths.chat_store.close()
         for name, value in self._orig.items():
             setattr(paths, name, value)
         server.RalphManServer = self._orig_serve

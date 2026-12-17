@@ -33,8 +33,22 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
 from shared.testing import FakeClock  # noqa: E402
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 import events_log  # noqa: E402
 # The watchdog's stuck-chat sweep publishes through the dual-import
@@ -126,6 +140,12 @@ class WatchdogTestCase(PathsTemplateMixin, PathsSnapshotMixin,
         # before the registry is cleared: no leak across test classes.
         for service in self.services:
             service.stop(timeout=2.0)
+        # The watchdog's stuck-chat sweep resolves the chat store
+        # through ``paths.get_chat_store()``; any such lazily-built
+        # store is closed now (before the temp dir goes away) so its
+        # flush thread cannot outlive the test. The guard still
+        # records the miss.
+        chat_store_guard.close_leaked_stores()
         events_log.set_default_log(None)
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(None)

@@ -176,11 +176,15 @@ class ChatTemplateMixin:
     def setUpClass(cls):
         cls._template_tmpdir = tempfile.mkdtemp(prefix="ralphman-db-template-")
         cls._template_path = os.path.join(cls._template_tmpdir, "template.db")
-        ChatStore(cls._template_path,
-                  journal_mode=cls.template_journal_mode)
+        cls._template_store = ChatStore(cls._template_path,
+                                        journal_mode=cls.template_journal_mode)
 
     @classmethod
     def tearDownClass(cls):
+        # Close the template store: it carries a chat-store-flush timer
+        # thread that must not outlive the class (the chat-store-flush
+        # guard fails the module otherwise).
+        cls._template_store.close()
         shutil.rmtree(cls._template_tmpdir, ignore_errors=True)
 
     def setUp(self):

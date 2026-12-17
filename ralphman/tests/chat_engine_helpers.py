@@ -18,6 +18,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import chat_engine  # noqa: E402,F401  (re-exported for the test modules)
 from chats import ChatStore  # noqa: E402,F401  (re-exported for the test modules)
 
+try:
+    import paths  # sandboxable runtime paths (tests redirect the store)
+except ImportError:  # ralphman/ itself on sys.path (server layout)
+    import ralphman.paths as paths  # type: ignore
+
 SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",
@@ -36,6 +41,20 @@ SETTINGS = {
 #: fake chat functions and instant tool calls, so a small value keeps the
 #: suite fast without changing what is asserted.
 TEST_POLL_INTERVAL = 0.01
+
+
+def _patch_chat_store(module, store):
+    """Point ``module.get_chat_store`` at ``store`` for the duration.
+
+    Returns the started ``unittest.mock.patch`` object; the caller must
+    ``.stop()`` it in ``tearDown``.
+    """
+    import unittest.mock
+
+    patcher = unittest.mock.patch.object(module, "get_chat_store",
+                                         return_value=store)
+    patcher.start()
+    return patcher
 
 
 def fake_chat_fn(responses):
@@ -58,11 +77,17 @@ class ChatEngineTestCase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
+        # Some tool paths (e.g. the chat_rename helper in chat_api)
+        # resolve the store through ``paths.get_chat_store()``; without
+        # this they would construct a store against the *live* data
+        # dir (a leaked flush thread and a real-data read).
+        self._paths_patch = _patch_chat_store(paths, self.store)
         self.chat = self.store.create_chat("Engine")
         self.shell = ["sh", "-c"] if os.name != "nt" else ["cmd", "/c"]
         self.shell_kind = "posix" if os.name != "nt" else "cmd"
 
     def tearDown(self):
+        self._paths_patch.stop()
         self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 

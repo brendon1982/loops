@@ -20,7 +20,21 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
 
 import chat_api  # noqa: E402
 import events as event_bus_module  # noqa: E402
@@ -64,10 +78,15 @@ class ChatRenameTest(PathsTemplateMixin, unittest.TestCase):
         events_log.set_default_log(None)
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(None)
+        # Capture the configured store BEFORE the snapshot restore
+        # overwrites ``paths``: the restore swaps the temp store out,
+        # and an unclosed store leaks its flush timer (the
+        # chat-store-flush guard fails the module otherwise).
+        store = paths.chat_store
         for name, value in self._orig.items():
             setattr(paths, name, value)
-        if paths.chat_store is not None:
-            paths.chat_store.close()
+        if store is not None:
+            store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()

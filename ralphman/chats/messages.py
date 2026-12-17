@@ -211,6 +211,14 @@ class MessageOperations:
         exit. Only flushes when writes are actually pending, so an idle
         store costs nothing beyond the sleep.
         """
+        on_start = getattr(self, "_flush_timer_started_hook", None)
+        if on_start is not None:
+            try:
+                on_start()
+            except BaseException:
+                # The hook is a test-only guardrail observation point;
+                # a failure there must never kill the flush timer.
+                logger.warning("flush timer start hook failed", exc_info=True)
         while not self._closed:
             self._clock.sleep(min(0.05, self._flush_interval))
             if self._closed:
