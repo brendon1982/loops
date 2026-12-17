@@ -1,7 +1,6 @@
 """The eight browser tool specs and their dispatch/label helpers.
 
-Registered in every agent registry (chat, v2 loop, review — the
-consolidation registry inherits them through the review set). The
+Registered in every agent registry (chat, v2 loop). The
 browser package stays registry-agnostic: it receives an opaque
 ``session_id`` and enforces lease ownership; the mapping from each
 host's natural stable identity (chat id, goal id, feature/run

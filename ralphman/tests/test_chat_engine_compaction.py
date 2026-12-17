@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Compaction tests for the chat engine (ralphman/chat_engine.py): the
-context-pressure nudge (goal F4), the compact tool wiring (goals F2/C1),
-mid-turn compaction (goal F3), and the ``compaction_recorded``
-event.
+context-pressure nudge, the compact tool wiring, mid-turn
+compaction, and the ``compaction_recorded`` event.
 
-Split out of the former ``test_chat_engine.py`` (goal: split by area).
+Split out of the former ``test_chat_engine.py`` (split by area).
 Shared fixtures live in ``chat_engine_helpers.py``.
 """
 
@@ -42,7 +41,7 @@ from chat_engine_helpers import (  # noqa: E402
 
 class ChatEngineCompactionTest(ChatEngineTestCase):
 
-    # -- Goal F4: the context-pressure nudge -------------------------------
+    # -- The context-pressure nudge ----------------------------------------
 
     def _usage(self, prompt_tokens, completion_tokens=10):
         return {"prompt_tokens": prompt_tokens,
@@ -65,7 +64,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         self._turn(chat_fn, text="seed turn")
 
     def test_nudge_injected_when_percent_at_or_above_threshold(self):
-        # Goal F4: turn 1 leaves a tool result behind; in turn 2 the
+        # Turn 1 leaves a tool result behind; in turn 2 the
         # first model call reports 85% of the window, so the second call
         # must see the advisory nudge as a user message (the turn-1
         # result is compactable).
@@ -174,7 +173,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         self.assertIn("50%", nudges[0]["content"])
 
     def test_meter_recovers_after_compaction(self):
-        # Goal F4 item 4: after a mid-turn compaction the next model
+        # After a mid-turn compaction the next model
         # call's usage (and the context_usage event) reflects the
         # stripped conversation - the percent drops visibly.
         big = self._usage(100000)   # 78% of 128000
@@ -215,8 +214,8 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         self.assertLess(percents[-1], percents[0])
 
     def test_compact_tool_records_compaction_without_echoing_summary(self):
-        # Goal F2: a compact tool call on an earlier turn's tool result
-        # records the compaction (goal F1's store API); the result
+        # A compact tool call on an earlier turn's tool result records
+        # the compaction (via the store API); the result
         # carries only confirmation metadata (the summary survives in
         # the tool-call arguments); stored messages are never modified.
         # Turn 1: two read_file calls produce two tool results.
@@ -250,7 +249,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         chat_fn2, _ = fake_chat_fn(responses2)
         result = self._turn(chat_fn2, text="second turn")
         self.assertEqual(result["reply"], "compacted")
-        # The compaction is recorded via goal F1's API.
+        # The compaction is recorded via the store API.
         compactions = self.store.list_compactions(self.chat["id"])
         self.assertEqual(len(compactions), 1)
         self.assertEqual(compactions[0]["tool_call_ids"],
@@ -280,7 +279,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
             self.assertEqual(old["role"], new["role"])
 
     def test_compact_tool_refuses_when_nothing_compactable(self):
-        # Goal C1: with zero tool results stored, the compact call is
+        # With zero tool results stored, the compact call is
         # refused with an error result; nothing is recorded.
         responses = [
             {"content": "", "tool_calls": [{
@@ -335,7 +334,7 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         self.assertNotIn("the file was missing", compact_result["content"])
 
     def test_mid_turn_compaction_strips_the_next_model_call(self):
-        # Goal F3: a compact tool call mid-turn takes effect on the
+        # A compact tool call mid-turn takes effect on the
         # *next* model call in the same turn. The fake records every
         # call's message list; the third call must see the stripped
         # conversation (compacted tool result gone, summary anchored in

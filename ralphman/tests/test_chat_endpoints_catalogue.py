@@ -153,7 +153,7 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         })
 
     def test_get_chat_marks_compacted_tool_messages(self):
-        # Goal F3: tool results whose tool_call_id was compacted carry
+        # Tool results whose tool_call_id was compacted carry
         # a ``compacted`` flag so the UI can render a marker; the
         # stored transcript stays whole and unflagged messages are
         # untouched.

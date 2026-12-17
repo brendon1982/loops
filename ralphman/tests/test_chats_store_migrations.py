@@ -367,7 +367,7 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",
                                         "attachments"])
-                # Goal F1: migration 0003 added the compactions table;
+                # Migration 0003 added the compactions table;
                 # the messages table itself is untouched by it.
                 self.assertIsNotNone(_table_ddl(conn, "compactions"))
                 self.assertNotEqual(ddl_before, _table_ddl(conn, "messages"))

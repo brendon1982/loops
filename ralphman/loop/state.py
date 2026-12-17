@@ -42,12 +42,12 @@ class _RunState:
     steps: int = 0
     #: Per-iteration token total: the sum of ``completion_tokens``
     #: across every model call in the current iteration whose usage was
-    #: known (goal T2 — completion-only; prompt tokens are the running
+    #: known (completion-only; prompt tokens are the running
     #: context and are never summed). ``None`` when no call in the
     #: iteration reported usage. Passed to ``iteration_finish``.
     iteration_tokens: int | None = None
     #: The raw ``{"prompt_max", "completion"}`` accumulator behind
-    #: ``iteration_tokens`` (goal T2), kept so the shared helper can
+    #: ``iteration_tokens``, kept so the shared helper can
     #: fold in the peak prompt size even though only the completion
     #: sum is reported. ``None`` until the first usable call.
     _token_total: dict | None = None

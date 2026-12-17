@@ -1,13 +1,13 @@
-"""The `compact` tool: all-or-nothing compaction with a summary (goal C1).
+"""The `compact` tool: all-or-nothing compaction with a summary.
 
 The model calls ``compact(summary="...")`` with no id selection: the
 engine strips **all** prior tool results (every stored tool result not
-already compacted — the old keep-recent guard from goal F2 was removed:
-a compact may run at any point) and replaces everything stripped with
+already compacted — the old keep-recent guard was removed: a compact
+may run at any point) and replaces everything stripped with
 the summary. The tool never deletes
-or modifies stored messages: it records the compaction through goal
-F1's store API (``chats.ChatStore.record_compaction``). Goal F3 wires
-the API view to drop the recorded tool results; the summary rides in
+or modifies stored messages: it records the compaction through the
+store API (``chats.ChatStore.record_compaction``). The API view is
+wired to drop the recorded tool results; the summary rides in
 this tool's own result message, anchored at the right point in the
 conversation.
 
@@ -146,7 +146,7 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
     is the wired callable ``compact(summary) -> dict`` (the engine
     builds it from the turn's store: it collects every eligible
     tool-result id — all stored tool messages not already compacted —
-    and records the compaction through goal F1's API). Returns a small
+    and records the compaction through the store API). Returns a small
     confirmation result, or an ``error:`` string.
     """
     if chat_id is None or compact_fn is None:

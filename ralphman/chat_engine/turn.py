@@ -269,7 +269,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # Inject the current chat's title and id into the system
     # message so the agent knows its own name without any tool call.
     chat_context = resolve_chat_context(store, chat_id)
-    # Goal F3: the API view is built from the stored history minus the
+    # The API view is built from the stored history minus the
     # compacted tool results. The compaction list is loaded at turn
     # start and refreshed after every successful compact tool call so a
     # mid-turn compaction takes effect on the next model call.
@@ -279,7 +279,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         compactions=compactions, strip_compacted=True,
         workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
 
-    # Goal F4: context-pressure nudge state, driven by the shared
+    # The context-pressure nudge state is driven by the shared
     # nudge-decision helper: it tracks the last known percent (from the
     # most recent model call that carried usable usage), enforces the
     # ``compactAtPercent`` threshold, and keeps the nudge to at most

@@ -51,8 +51,8 @@ What is **not** acceptable:
 - Historical provenance that carries meaning must be expressed without
   a number: describe *what* happened and *why it matters*, not which
   work item produced it.
-- This convention applies to new code; existing references are being
-  removed by a dedicated cleanup effort.
+- This convention applies to new code; the rule is enforced
+  repo-wide by the guardrail test.
 
 ## Pure-refactor discipline
 

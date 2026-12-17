@@ -42,7 +42,7 @@ from chats_helpers import (  # noqa: E402
 
 
 class CompactionStorageTest(ChatTemplateMixin, unittest.TestCase):
-    """Goal F1: compaction storage — migration, record/list round-trips."""
+    """Compaction storage — migration, record/list round-trips."""
 
     # setUp/tearDown come from the shared template harness.
 

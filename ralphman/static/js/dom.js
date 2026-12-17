@@ -119,7 +119,7 @@ function renderList(container, items, keyFn, buildItem) {
 // items live in SEVERAL containers and `containerOf(item)` says which one
 // each item belongs in (e.g. board.js's status columns).
 //
-// Design note (goal H4): this is a variant, not a `containerOf` option on
+// Design note: this is a variant, not a `containerOf` option on
 // renderList, because the pool semantics differ — renderList's pool is
 // exactly one container's children, while renderListInto's pool is the
 // union of all `containers`' children. Sharing the algorithm via an

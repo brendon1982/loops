@@ -113,9 +113,9 @@ ALLOWLIST = {
     # record; a second store instance on the same file is re-read to
     # assert the prompt section comes from the store.
     "ralphman/loop/tests/test_engine_progress_store.py",
-    # Registry wiring test: a throwaway ``ProgressStore`` on the temp
-    # workspace is wired into the review registry to prove the
-    # ``progress_update`` dispatch path executes against it.
+    # Registry wiring tests: the chat and loop registries are exercised
+    # against a temp workspace via the dispatch helpers (no real
+    # stores; ``progress_update`` coverage is name-level).
     "tools/test_tools_registries.py",
     # This guard itself: its docstring and needle patterns mention the
     # scanned calls.

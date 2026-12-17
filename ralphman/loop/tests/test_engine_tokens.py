@@ -55,7 +55,7 @@ class TestUsageInModelMessage(EngineTestBase):
 
 class TestIterationTokenTotals(EngineTestBase):
     """``iteration_finish`` receives the iteration's summed completion
-    tokens (goal T2 — completion-only; prompt tokens are the running
+    tokens (completion-only; prompt tokens are the running
     context, re-sent on every call, and are never summed)."""
 
     USAGE_A = {"prompt_tokens": 100, "completion_tokens": 20,
@@ -143,7 +143,7 @@ class TestIterationTokenTotals(EngineTestBase):
         self.assertEqual(sink.iterations[1]["tokens"], 20)
 
     def test_growing_prompt_is_not_summed(self):
-        # Goal T2 regression: the prompt grows monotonically within an
+        # Regression: the prompt grows monotonically within an
         # iteration (every call re-sends the whole conversation). The
         # old arithmetic summed prompt+completion per call and inflated
         # the total by an order of magnitude; the recorded total must

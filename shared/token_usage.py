@@ -1,4 +1,4 @@
-"""Shared token-usage arithmetic for iteration totals (goal T1).
+"""Shared token-usage arithmetic for iteration totals.
 
 The loop engine, the agent runner, and the Logs screen each used to
 compute "iteration token totals" independently, and all three

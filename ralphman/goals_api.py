@@ -77,7 +77,7 @@ def list_runs() -> list[dict]:
 def _iteration_tokens(run_dir: str, iteration: int) -> int | None:
     """Sum the assistant events' completion tokens for one iteration.
 
-    Completion-only (goal T3, matching the engine's T2 semantics): the
+    Completion-only (matching the engine's iteration-total semantics): the
     sum goes through the shared :func:`shared.token_usage.accumulate`
     helper and reports only ``completion`` — prompt tokens are the
     running context, re-sent on every call, and are never summed. This

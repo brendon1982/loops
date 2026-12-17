@@ -1,4 +1,4 @@
-"""Tests for the split chat/loop/review tool registries."""
+"""Tests for the split chat/loop tool registries."""
 
 import sys
 import tempfile

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Engine ↔ Logs-screen token consistency (goal T3).
+"""Engine ↔ Logs-screen token consistency.
 
 The loop engine records each iteration's summed completion tokens into
-the goal DB's ``iterations.tokens`` (goal T2), and the Logs screen
+the goal DB's ``iterations.tokens``, and the Logs screen
 recomputes the same number from the exported ``iter-NN.jsonl`` assistant
-events (goal T3). Both must go through the shared
+events. Both must go through the shared
 ``shared.token_usage`` helper and agree for the same iteration.
 
 These tests run the real loop engine against a fake chat with known
@@ -129,7 +129,7 @@ class EngineLogsTokenConsistencyTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(run["iteration_tokens"], {"1": 70})
 
     def test_growing_prompt_agrees_and_is_not_summed(self):
-        # Goal T3 regression: the prompt grows monotonically within the
+        # Regression: the prompt grows monotonically within the
         # iteration. Both numbers must be the completion sum (120), not
         # the prompt-inclusive sum (7940).
         card, sink, result = self.run_engine_into_card([

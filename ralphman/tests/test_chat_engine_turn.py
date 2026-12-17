@@ -224,7 +224,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertIn("RalphMan chat", calls["messages"][0]["content"])
 
     def test_system_prompt_mentions_the_compact_tool(self):
-        # Goal F4 item 2: the system message carries the compact-tool
+        # The system message carries the compact-tool
         # note so the model knows the tool exists (user-initiated path).
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn)

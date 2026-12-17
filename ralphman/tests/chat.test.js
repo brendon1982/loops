@@ -1369,7 +1369,7 @@ describe("Chat view", () => {
   });
 
   it("renders a compacted marker on a compacted tool result bubble", async () => {
-    // Goal F3: a tool result stripped from the API view (carrying the
+    // A tool result stripped from the API view (carrying the
     // ``compacted`` flag from get_chat) stays in the transcript with a
     // one-line marker; unflagged tool results carry no marker.
     setup([

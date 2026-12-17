@@ -84,7 +84,7 @@ function createChatMessagesModule(deps) {
   }
 
   // Apply the compacted treatment to one tool-result bubble: the
-  // marker class plus a one-line "compacted" label (goal F3: the result
+  // marker class plus a one-line "compacted" label (the result
   // was stripped from the API view, the model sees a summary instead;
   // the transcript stays whole). Idempotent: a repeated
   // delivery never adds a second marker.

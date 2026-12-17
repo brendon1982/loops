@@ -1,8 +1,8 @@
-"""Unit tests for the `compact` tool (goal C1: all-or-nothing).
+"""Unit tests for the `compact` tool (all-or-nothing).
 
 The model calls ``compact(summary="...")`` with no id selection: the
 engine strips all prior tool results (every stored tool result not
-already compacted — the old keep-recent guard from goal F2 was removed)
+already compacted — the old keep-recent guard was removed)
 and replaces everything stripped with the summary. The engine-built
 callable (``chat_engine._make_compact_fn``) collects the eligible ids
 and records the compaction; it refuses with a ``ValueError`` when

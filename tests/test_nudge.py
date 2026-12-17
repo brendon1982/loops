@@ -26,7 +26,7 @@ FULL_TOOLS = [
     "code_edit_node", "code_wrap_node",
 ]
 
-#: The read-only review registry's tool set.
+#: A read-only tool subset used to exercise section filtering.
 READONLY_TOOLS = [
     "run_command", "read_file", "search_file",
     "code_outline", "code_symbol_at", "code_search_def", "code_search_node",

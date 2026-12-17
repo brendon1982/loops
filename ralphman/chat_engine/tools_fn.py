@@ -57,14 +57,14 @@ def _make_chat_rename_fn(store, chat_id: str):
 
 
 def _make_compact_fn(store, chat_id: str):
-    """Build the ``compact_fn`` callable for one chat turn (goal C1).
+    """Build the ``compact_fn`` callable for one chat turn.
 
     The callable ``compact(summary) -> dict`` is all-or-nothing: it
     collects every eligible tool-result id (every stored tool message
-    not already compacted — the old keep-recent guard from goal F2 was
-    removed: a compact may run at any point, the only refusal is when
+    not already compacted — the old keep-recent guard was removed: a
+    compact may run at any point, the only refusal is when
     there are zero tool results to strip) and records the compaction
-    through goal F1's store API (``ChatStore.record_compaction``). It
+    through the store API (``ChatStore.record_compaction``). It
     never deletes or modifies stored messages. Raises ``ValueError``
     when nothing is compactable (the tool turns exceptions into
     ``error:`` results); on success returns the stored record plus a
@@ -82,8 +82,8 @@ def _make_compact_fn(store, chat_id: str):
                          if m.get("role") == "tool"
                          and m.get("tool_call_id")]
         # Every stored tool result is eligible — a compact may run at
-        # any point in time (the old keep-recent guard from goal F2 was
-        # removed). Ids already compacted are skipped (re-recording
+        # any point in time (the old keep-recent guard was removed).
+        # Ids already compacted are skipped (re-recording
         # them would be a no-op at best). Distinct ids are collected in
         # chronological order; the same id can legitimately appear in
         # consecutive results (e.g. a watch placeholder) and is then
@@ -103,7 +103,7 @@ def _make_compact_fn(store, chat_id: str):
             raise ValueError(
                 "nothing to compact: every older tool result is already "
                 "compacted.")
-        # Success: record via goal F1's API and estimate the characters
+        # Success: record via the store API and estimate the characters
         # the stripped results carried (for the confirmation message).
         stripped_chars = sum(
             len(str(m.get("content") or ""))
@@ -150,9 +150,9 @@ def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
     """Return the tool-call ids the compact tool could strip right now.
 
     Mirrors the compact tool's eligibility rule: every stored tool
-    result is compactable (the old keep-recent guard from goal F2 was
-    removed — a compact may run at any point). Ids already compacted
-    (goal F1's records) are excluded. Distinct ids are returned in
+    result is compactable (the old keep-recent guard was removed — a
+    compact may run at any point). Ids already compacted (the recorded
+    compactions) are excluded. Distinct ids are returned in
     chronological order.
     """
     already = stripped_tool_call_ids(compactions)
@@ -168,7 +168,7 @@ def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
 
 
 def _compact_nudge_text(percent: int) -> str:
-    """The nudge wording for one percent value (goal F4)."""
+    """The nudge wording for one percent value."""
     return COMPACT_NUDGE_TEXT.format(percent=percent)
 
 

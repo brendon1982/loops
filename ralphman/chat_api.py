@@ -108,7 +108,7 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     running, a watch is pending, or the stop flag is set) — the flag is
     the durable half of that state and survives a restart.
 
-    ``compacted`` flags on tool messages (Goal F3): the API view drops
+    ``compacted`` flags on tool messages: the API view drops
     compacted tool results, but the UI must still show them — flagged
     instead of vanished. The stored transcript stays whole.
     """
@@ -124,11 +124,11 @@ def _mark_compacted_messages(store, chat_id: str,
     """Set ``compacted=True`` on messages the API view stripped.
 
     Two rules, both derived from the chat's recorded compactions
-    (goal F1's store API); when the lookup fails (unreadable table) no
+    (the compaction store API); when the lookup fails (unreadable table) no
     message is flagged rather than breaking the chat view:
 
-    1. Tool messages whose ``tool_call_id`` is in the compacted set
-       (goal F3): the API view drops compacted tool results, but the UI
+    1. Tool messages whose ``tool_call_id`` is in the compacted set:
+       the API view drops compacted tool results, but the UI
        must still show them - flagged instead of vanished.
     2. User messages whose image parts were stripped from the API view
        (the image strip rule in ``build_chat_messages``): every user

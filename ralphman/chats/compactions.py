@@ -3,7 +3,7 @@
 
 Mixed into :class:`~ralphman.chats.store.ChatStore` via inheritance:
 :meth:`CompactionOperations.record_compaction` and
-:meth:`CompactionOperations.list_compactions` (goal F1). Behaviour is
+:meth:`CompactionOperations.list_compactions`. Behaviour is
 unchanged from the former single-module ``ralphman/chats.py``.
 """
 
@@ -17,7 +17,7 @@ from .base import _compaction_from_row
 
 class CompactionOperations:
 
-    # -- compactions (goal F1) ---------------------------------------------
+    # -- compactions -------------------------------------------------------
 
     def record_compaction(self, chat_id: str, tool_call_ids, summary: str) -> dict:
         """Record one compaction: the stripped tool-call ids plus summary.

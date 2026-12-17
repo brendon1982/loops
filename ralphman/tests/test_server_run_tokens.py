@@ -25,7 +25,7 @@ from server_helpers import (  # noqa: F401
 class ReadRunTokensTest(unittest.TestCase):
     """goals_api.read_run exposes per-iteration token totals.
 
-    The totals are completion-only (goal T3): summed from the exported
+    The totals are completion-only: summed from the exported
     assistant events' usage through the shared token_usage helper, so
     they match the engine-recorded ``iterations.tokens`` for the same
     iteration. Runs recorded before usage existed report ``None`` so
@@ -76,7 +76,7 @@ class ReadRunTokensTest(unittest.TestCase):
         self.assertEqual(run["iteration_tokens"], {"1": 30, "2": 5})
 
     def test_growing_prompt_is_not_summed(self):
-        # Goal T3 regression: prompt tokens are the running context,
+        # Regression: prompt tokens are the running context,
         # re-sent on every call. The old arithmetic summed
         # total_tokens (= prompt + completion) per call and inflated
         # the total by an order of magnitude; the recomputed total must

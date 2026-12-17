@@ -67,8 +67,8 @@ class EventSink(Protocol):
         """Record the final status of iteration ``number``.
 
         ``tokens`` is the iteration's summed ``completion_tokens``
-        across its model calls (goal T2 — completion-only; prompt
-        tokens are the running context and are never summed), or
+        across its model calls (completion-only; prompt tokens are the
+        running context and are never summed), or
         ``None`` when no call reported usage.
         """
         ...
@@ -114,7 +114,7 @@ class MemorySink:
                          steps: int | None = None,
                          tokens: int | None = None) -> None:
         """Record the iteration's finish; ``tokens`` is the summed
-        completion tokens across the iteration's calls (goal T2), or
+        completion tokens across the iteration's calls, or
         ``None`` when no call reported usage."""
         with self._lock:
             for row in reversed(self.iterations):
@@ -216,7 +216,7 @@ class SqliteEventSink:
                          steps: int | None = None,
                          tokens: int | None = None) -> None:
         """Persist the iteration's finish; ``tokens`` is the summed
-        completion tokens across the iteration's calls (goal T2), or
+        completion tokens across the iteration's calls, or
         ``None`` when no call reported usage."""
         self._write([(
             "UPDATE iterations SET status = ?, finished = ?, "

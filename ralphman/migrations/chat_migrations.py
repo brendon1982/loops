@@ -118,13 +118,13 @@ def _add_usage_column(conn):
 
 @migrations.migration(3, "create compactions table")
 def _create_compactions_table(conn):
-    # Goal F1: the storage layer for chat compaction. One row per
+    # The storage layer for chat compaction. One row per
     # recorded compaction: the tool-call ids whose results were stripped
     # from the API view (JSON array text) and the summary the model
     # wrote. The table lives in the per-chat database, so it is
     # chat-scoped implicitly (no chat_id column). Nullable columns and
     # no backfill: existing messages are untouched, and the table starts
-    # empty. The compact tool (goal F2) writes rows via
+    # empty. The compact tool writes rows via
     # ``ChatStore.record_compaction``.
     conn.execute(
         """CREATE TABLE IF NOT EXISTS compactions (

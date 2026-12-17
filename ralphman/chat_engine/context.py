@@ -40,7 +40,7 @@ except ImportError:
 
 CHAT_SYSTEM_PROMPT = _DEFAULTS["chatSystemPrompt"]
 
-#: The compact-tool note (goal F4), appended to the system prompt after
+#: The compact-tool note, appended to the system prompt after
 #: the configured/default prompt so the model always knows the compact
 #: tool exists - even when ``chatSystemPrompt`` is user-configured.
 COMPACT_TOOL_NOTE = (
@@ -97,7 +97,7 @@ BOARD_GUIDANCE_NOTE = (
     "sees nothing but the card."
 )
 
-#: The context-pressure nudge (goal F4). Injected as a user-style message
+#: The context-pressure nudge. Injected as a user-style message
 #: when the last known context usage reaches ``compactAtPercent`` of the
 #: window and something is compactable. Advisory only: the model decides
 #: whether to call the compact tool; the engine never force-compacts.
@@ -265,9 +265,9 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     appended here (between the nudge and the guidance section); the
     same caller rules apply - no specs, no board note.
 
-    ``compactions`` (goal F1) is the optional list of recorded compactions
-    (see :meth:`chats.ChatStore.list_compactions`). Goal F3 turned the
-    identification into behaviour; goal C2 simplified it for
+    ``compactions`` is the optional list of recorded compactions
+    (see :meth:`chats.ChatStore.list_compactions`). Stripping the
+    identification into behaviour was later simplified for
     all-or-nothing compaction: with ``strip_compacted`` on (the default)
     tool messages whose ``tool_call_id`` is in the compacted set are
     dropped from the API view, and the assistant messages whose
@@ -283,13 +283,13 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     the whole message is omitted from the API list. The stored rows are
     never touched - only the API view.
 
-    Group rules (goal C2):
+    Group rules:
 
     1. A stripped tool result's message is omitted from the API list.
     2. An assistant message whose ``tool_calls`` entries all point at
        stripped results loses those entries; when the array empties and
        the message's content is empty, the whole message is omitted.
-       With all-or-nothing compaction (goal C1) this is the common
+       With all-or-nothing compaction this is the common
        case: one compaction covers every eligible group, so the
        "partially stripped" case does not arise in practice. The
        array is still edited down defensively when a recorded
@@ -305,7 +305,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
        its assistant message intact by construction.
     """
     system = chat_system_prompt(settings)
-    # Goal F4: the compact-tool note rides on every system message, even
+    # The compact-tool note rides on every system message, even
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
@@ -335,7 +335,8 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     compacted = (stripped_tool_call_ids(compactions)
                  if strip_compacted and compactions else set())
     if not compacted:
-        # No compactions: the plain path, unchanged from before goal F3.
+        # No compactions: the plain path, unchanged from the
+        # pre-stripping behavior.
         for message in history:
             entry = {"role": message["role"],
                      "content": _api_content(message)}

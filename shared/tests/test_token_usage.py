@@ -1,4 +1,4 @@
-"""Tests for :mod:`shared.token_usage` (goal T1).
+"""Tests for :mod:`shared.token_usage`.
 
 Covers normalisation of a single call's usage dict, the
 skip-don't-zero ``None`` convention for missing/malformed/non-numeric

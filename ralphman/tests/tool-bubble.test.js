@@ -3,7 +3,7 @@
 // Tests for the shared helpers in static/js/tool-bubble.js. The
 // <tool-bubble> element itself is exercised through the chat/runs view
 // tests; this file covers the pure shared formatters, starting with
-// parseUsage (goal H3).
+// parseUsage.
 
 const { describe, it, expect, run } = require("./harness.js");
 const { loadClientModules } = require("./load.js");

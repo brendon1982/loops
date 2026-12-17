@@ -34,10 +34,10 @@ import chat_engine  # noqa: E402
 
 
 class BuildChatMessagesCompactionTest(unittest.TestCase):
-    """Goal F1/F3: the builder strips compacted tool results.
+    """The builder strips compacted tool results.
 
-    Goal F1 added the identification (``compactions`` in, flag off);
-    goal F3 flipped the wiring: stripping is on by default, the
+    The identification (``compactions`` in, flag off) came first; the
+    wiring was later flipped: stripping is on by default, the
     compacted tool messages are dropped from the API view, and the
     assistant ``tool_calls`` arrays are edited to stay group-consistent.
     """
@@ -95,7 +95,7 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
         self.assertEqual(built, self._baseline())
 
     def test_partially_stripped_array_edits_down_to_survivors(self):
-        # Defensive path (goal C2): all-or-nothing compaction never
+        # Defensive path: all-or-nothing compaction never
         # records a partial group, but if a recorded compaction covers
         # only some of an assistant message's calls, the array is
         # edited down to the survivor and the message stays (its
@@ -155,7 +155,7 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
         self.assertEqual(assistants[1]["content"], "done")
 
     def test_two_accumulated_compactions_both_apply(self):
-        # Compactions accumulate (goal C2: in practice one all-or-nothing
+        # Compactions accumulate (in practice one all-or-nothing
         # compaction covers everything eligible, but the builder still
         # applies every recorded compaction); each recorded compaction
         # applies to the API view.
@@ -192,7 +192,7 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
              {"role": "assistant", "content": "done"}])
 
     def test_all_or_nothing_compaction_strips_everything(self):
-        # Goal C2: one compaction recording every eligible id strips
+        # One compaction recording every eligible id strips
         # all those tool messages and their (empty-content) assistant
         # messages - no orphan entries anywhere. The keep-recent guard
         # is gone: the most recent group is compactable too.
@@ -218,7 +218,7 @@ class BuildChatMessagesCompactionTest(unittest.TestCase):
              "tool_call_id": "call_3"},
             {"role": "assistant", "content": "done"},
         ]
-        # The compact tool records every eligible id at once (goal C1):
+        # The compact tool records every eligible id at once:
         # everything, including the most recent group.
         compactions = [{"id": 1,
                         "tool_call_ids": ["call_1", "call_2", "call_3"],

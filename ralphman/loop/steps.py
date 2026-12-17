@@ -146,7 +146,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             "usage": usage,
         })
 
-        # Accumulate the per-iteration token total (goal T2):
+        # Accumulate the per-iteration token total:
         # completion tokens only — prompt tokens are the running
         # context, re-sent on every call, and are never summed.
         # Calls whose usage is missing or malformed are skipped
