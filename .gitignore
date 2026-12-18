@@ -7,3 +7,4 @@ dist/
 .dup-lint/
 .failed-test-runs/
 ralphman/ralphman-launch.log*
+ralphman-launch.log*
