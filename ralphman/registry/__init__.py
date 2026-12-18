@@ -15,16 +15,27 @@ either spelling::
     registry.RegistryStore(path)
 
 The store lives in :mod:`~ralphman.registry.store`; the HTTP routes
-live in :mod:`~ralphman.registry.routes`; the schema migrations live in
+live in :mod:`~ralphman.registry.routes`; instance supervision (launch /
+status / stop of the workspace server processes) lives in
+:mod:`~ralphman.registry.launch`; the schema migrations live in
 :mod:`ralphman.migrations.registry_migrations`.
 """
 
+from .launch import (
+    STOP_GRACE_SECONDS,
+    LaunchManager,
+    build_launch_command,
+    spawn_detached,
+)
 from .routes import (
+    get_launch_manager,
     get_registry_store,
     handle_registry_delete,
     handle_registry_get,
     handle_registry_post,
     handle_registry_put,
+    handle_workspace_instance_get,
+    handle_workspace_instance_post,
 )
 from .store import (
     DEFAULT_DB_FILENAME,
@@ -37,16 +48,23 @@ from .store import (
 )
 
 __all__ = [
+    "build_launch_command",
     "DEFAULT_DB_FILENAME",
     "DuplicateEntryError",
+    "get_launch_manager",
     "get_registry_store",
     "handle_registry_delete",
     "handle_registry_get",
     "handle_registry_post",
     "handle_registry_put",
+    "handle_workspace_instance_get",
+    "handle_workspace_instance_post",
+    "LaunchManager",
     "MAX_PORT",
     "MIN_PORT",
     "RegistryError",
     "RegistryStore",
+    "spawn_detached",
+    "STOP_GRACE_SECONDS",
     "WorkspaceNotFoundError",
 ]

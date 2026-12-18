@@ -236,13 +236,11 @@ class RegistryStore:
         registry entry forgets the workspace; it never deletes the
         workspace's board/chat/goal data.
 
-        Seam for the launch manager (instance supervision): deletion
-        must be refused while the workspace's server instance is
-        running, but the control plane does not know about running
-        instances yet. When the launch manager lands, wire its
-        "is this instance running?" probe into this method (or the
-        route layer above it) and answer 409 while it says yes. Until
-        then there is nothing to ask.
+        The running-instance refusal lives in the route layer above
+        (``registry.routes.handle_registry_delete``): the store must
+        stay free of supervision concerns, and the refusal is a
+        request-level 409, not a validation error. This method only
+        deletes.
 
         Raises:
             WorkspaceNotFoundError: if the id does not exist.

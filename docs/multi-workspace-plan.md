@@ -174,7 +174,9 @@ main instance on day one — it manages only instances it launches.
 Supervision work lands here per `workspace-isolation.md`: detached
 process groups per instance, per-instance launcher logs in the
 `ralphman-launch.log` format, the shared `pid_is_alive` probe as house
-standard.
+standard. (The launch/supervision machinery — detached spawn,
+`pid_is_alive` liveness, launcher logs, start/stop/status endpoints,
+and delete-refusal while an instance runs — has landed as described.)
 
 ### Phase 3 — Data-hierarchy code changes
 

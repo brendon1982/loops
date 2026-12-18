@@ -115,6 +115,16 @@ registry_store = None
 # production default — keeps WAL; tests configure() with e.g. "OFF".
 registry_journal_mode = None
 
+# The instance launch manager: supervision over the workspace server
+# processes this control plane launched (launch / status / stop / pid
+# liveness). Built lazily by registry.routes.get_launch_manager() so
+# merely importing this module never spawns anything; configure()
+# drops the slot because a reconfigured data dir is a new control-plane
+# context — the manager keeps no persistent state (running-ness is
+# derived from the pid liveness probe), so dropping it never orphans a
+# process, it only forgets the handles (the instances keep running).
+launch_manager = None
+
 # The consumer liveness watchdog: the dedicated thread that revives
 # any registered consumer whose thread died. Built by
 # scheduler_service.start_watchdog(); configure() stops any running
@@ -235,6 +245,7 @@ def configure(root=None, instance=None, data_dir=None,
     global CHAT_DB_FILE, chat_store, chat_journal_mode
     global settings_store
     global registry_store, registry_journal_mode
+    global launch_manager
     global BOARD_DB_FILE, board_store, board_journal_mode
     global scheduler, coordinator, log_exporter
     global watch_dispatcher, chat_consumer
@@ -320,6 +331,10 @@ def configure(root=None, instance=None, data_dir=None,
     # gets its own store on next access (lazy construction).
     registry_store = None
     registry_journal_mode = journal_mode
+    # Drop the launch manager before repointing the data dir: its
+    # launcher logs live inside the data dir, so the new target gets a
+    # fresh manager on next access (lazy construction).
+    launch_manager = None
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
     # No board store is built here: get_board_store() constructs it
     # lazily on first use (migrating at that point), so configure()

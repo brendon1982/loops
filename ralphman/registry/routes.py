@@ -6,24 +6,27 @@ server router delegates path matching here, and this module maps store
 exceptions onto status codes —
 
 * :class:`WorkspaceNotFoundError` → 404;
-* :class:`DuplicateEntryError` → 409 (the entry collides with another);
+* :class:`DuplicateEntryError` → 409 (the entry collides with another,
+  or the entry's instance is running and must be stopped first);
 * :class:`RegistryError` / malformed JSON / bad types → 400.
 
 The store is resolved through ``get_registry_store()`` on every request,
 so reconfiguring the data dir (``paths.configure()``) is honoured — the
 same resolution discipline the board/chat routes follow.
 
-Delete seam: deleting an entry while its server instance is running
-must be refused, but the control plane has no launch manager yet (the
-registry is registry-only by design). When instance supervision lands,
-wire its running-check here (or into the store's ``delete_entry``) and
-answer 409; see ``RegistryStore.delete_entry``.
+Instance supervision lives in :mod:`~ralphman.registry.launch` and is
+exposed under ``/api/workspaces/<id>/start|stop|status``. Deleting an
+entry while its instance is running is refused with 409: the launch
+manager's running-check gates the delete (see ``handle_registry_delete``).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from urllib.parse import unquote
+
+logger = logging.getLogger(__name__)
 
 # Plain import, like every other route module: the handler is served
 # from ``server.py``, whose ``paths`` binding is always the top-level
@@ -41,16 +44,42 @@ from .store import (
 
 __all__ = [
     "get_registry_store",
+    "get_launch_manager",
     "handle_registry_get",
     "handle_registry_post",
     "handle_registry_put",
     "handle_registry_delete",
+    "handle_workspace_instance_get",
+    "handle_workspace_instance_post",
 ]
+
+#: URL prefixes of the instance-supervision sub-routes.
+_STATUS_SUBPATH = "/status"
+_START_SUBPATH = "/start"
+_STOP_SUBPATH = "/stop"
 
 #: Fields a create/update body may carry. ``id``, ``created`` and
 #: ``updated`` are store-owned and never accepted from a request body.
 _UPDATABLE_FIELDS = ("name", "workspace_directory", "data_dir",
                      "worktree_root", "port")
+
+
+def get_launch_manager():
+    """Return the module-level LaunchManager, constructing it on first use.
+
+    Lazy construction keeps ``import registry`` free of side effects:
+    nothing is spawned until an instance is actually started. Tests may
+    replace ``paths.launch_manager`` directly (e.g. with a manager
+    built on a fake spawner); this function honours that. Like the
+    registry store, ``paths.configure()`` drops the slot so a
+    reconfigured data dir gets a fresh manager.
+    """
+    manager = getattr(paths, "launch_manager", None)
+    if manager is None:
+        from .launch import LaunchManager
+        manager = LaunchManager()
+        paths.launch_manager = manager
+    return manager
 
 
 def get_registry_store() -> RegistryStore:
@@ -152,15 +181,97 @@ def handle_registry_put(handler, path: str, parsed) -> None:
         return handler._send_error_json(str(exc), 400)
 
 
+def _split_instance_subpath(path: str):
+    """Split ``/api/workspaces/<id>/<sub>`` into (id, subpath).
+
+    ``subpath`` is empty when the path names only the entry — the
+    CRUD routes use that form; the instance routes use the sub-paths
+    ``start`` / ``stop`` / ``status``.
+    """
+    remainder = unquote(path[len("/api/workspaces/"):])
+    if "/" in remainder:
+        workspace_id, subpath = remainder.split("/", 1)
+        return workspace_id, "/" + subpath
+    return remainder, ""
+
+
 def handle_registry_delete(handler, path: str, parsed) -> None:
-    """Serve DELETE /api/workspaces/<id> (forget one entry)."""
+    """Serve DELETE /api/workspaces/<id> (forget one entry).
+
+    Refused with 409 while the entry's instance is running: the launch
+    manager's running-check gates the delete so a workspace this
+    control plane is serving can never be forgotten out from under it.
+    Only instances this control plane launched count — an externally
+    started server on the entry's port does not block deletion.
+    """
     store = get_registry_store()
-    workspace_id = unquote(path[len("/api/workspaces/"):])
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath:
+        return handler._send_error_json("Not found", 404)
     try:
-        # Seam: the future launch manager must refuse deletion while the
-        # workspace's instance is running (answer 409 then). The
-        # registry is registry-only until then — nothing to ask.
-        store.delete_entry(workspace_id)
-        return handler._send_json({"ok": True})
+        entry = store.get_entry(workspace_id)
     except WorkspaceNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)
+    manager = get_launch_manager()
+    if manager.is_running(workspace_id):
+        return handler._send_error_json(
+            "Cannot delete workspace %r while its instance is running "
+            "(pid held by the launch manager). Stop it first."
+            % entry["name"], 409)
+    try:
+        store.delete_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        # Lost a race against a concurrent delete; same 404 as above.
+        return handler._send_error_json(str(exc), 404)
+    return handler._send_json({"ok": True})
+
+
+def handle_workspace_instance_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/workspaces/<id>/status (one instance's status)."""
+    store = get_registry_store()
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath != _STATUS_SUBPATH:
+        return handler._send_error_json("Not found", 404)
+    try:
+        entry = store.get_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    manager = get_launch_manager()
+    return handler._send_json(manager.status(entry))
+
+
+def handle_workspace_instance_post(handler, path: str, parsed) -> None:
+    """Serve POST /api/workspaces/<id>/start and /stop (supervision)."""
+    store = get_registry_store()
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath not in (_START_SUBPATH, _STOP_SUBPATH):
+        return handler._send_error_json("Not found", 404)
+    try:
+        entry = store.get_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    manager = get_launch_manager()
+    try:
+        if subpath == _START_SUBPATH:
+            result = manager.launch(entry)
+        else:
+            result = manager.stop(entry)
+    except RuntimeError as exc:
+        # A launch that cannot spawn (spawn failure, already running):
+        # 409 with the manager's message; the instance state is
+        # unchanged.
+        return handler._send_error_json(str(exc), 409)
+    except OSError as exc:
+        logger.warning("instance %s spawn failed", entry["name"],
+                       exc_info=True)
+        return handler._send_error_json(
+            "Failed to launch instance %r: %s" % (entry["name"], exc),
+            409)
+    if subpath == _STOP_SUBPATH:
+        return handler._send_json(result)
+    # Start: the manager raises on a failed spawn, so a returned
+    # result means the process was spawned; "stopped" here would mean
+    # the process died between spawn and the status probe — report it
+    # as a 500 with the manager's status payload rather than hiding it.
+    return handler._send_json(result,
+                              200 if result["status"] == "running" else 500)

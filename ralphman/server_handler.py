@@ -38,6 +38,21 @@ import sse
 MAX_FILE_SIZE = goals_api.MAX_FILE_SIZE
 
 
+def _is_instance_subpath(path: str) -> bool:
+    """Whether a ``/api/workspaces/...`` path targets an instance route.
+
+    The instance-supervision sub-paths (``<id>/start``, ``<id>/stop``,
+    ``<id>/status``) belong to the launch manager's routes; the plain
+    entry paths belong to the registry CRUD routes.
+    """
+    prefix = "/api/workspaces/"
+    if not path.startswith(prefix):
+        return False
+    remainder = path[len(prefix):]
+    return "/" in remainder and remainder.split("/", 1)[1] in (
+        "start", "stop", "status")
+
+
 # --------------------------------------------------------------------------
 # Loop settings helpers
 # --------------------------------------------------------------------------
@@ -185,6 +200,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
         if path == "/api/workspaces" or path.startswith("/api/workspaces/"):
+            if _is_instance_subpath(path):
+                return registry_routes.handle_workspace_instance_get(
+                    self, path, parsed)
             return registry_routes.handle_registry_get(self, path, parsed)
         if path == "/api/chats" or path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_get(self, path, parsed)
@@ -282,6 +300,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/workspaces":
             return registry_routes.handle_registry_post(self, parsed.path,
                                                         parsed)
+        if _is_instance_subpath(parsed.path):
+            return registry_routes.handle_workspace_instance_post(
+                self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
