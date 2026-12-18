@@ -103,6 +103,18 @@ chat_consumer = None
 # running instance first.
 card_link_consumer = None
 
+# Control-plane workspace registry: the registry store (CRUD over the
+# machine's known workspaces). Built lazily by
+# registry.routes.get_registry_store() so merely importing this module
+# never touches the data directory. The control plane owns NO
+# board/chat/goal data; the registry is its only persistent surface.
+registry_store = None
+
+# Test-only journal-mode seam for the registry store (see
+# tools/sqlite_conn.py), forwarded at lazy construction. None — the
+# production default — keeps WAL; tests configure() with e.g. "OFF".
+registry_journal_mode = None
+
 # The consumer liveness watchdog: the dedicated thread that revives
 # any registered consumer whose thread died. Built by
 # scheduler_service.start_watchdog(); configure() stops any running
@@ -222,6 +234,7 @@ def configure(root=None, instance=None, data_dir=None,
     global SERVER_LOG
     global CHAT_DB_FILE, chat_store, chat_journal_mode
     global settings_store
+    global registry_store, registry_journal_mode
     global BOARD_DB_FILE, board_store, board_journal_mode
     global scheduler, coordinator, log_exporter
     global watch_dispatcher, chat_consumer
@@ -302,6 +315,11 @@ def configure(root=None, instance=None, data_dir=None,
     # subscribed to.
     health_aggregator = None
     health_bus = None
+    # Drop the registry store before repointing the data dir: the
+    # registry database lives inside the data dir, so the new target
+    # gets its own store on next access (lazy construction).
+    registry_store = None
+    registry_journal_mode = journal_mode
     BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
     # No board store is built here: get_board_store() constructs it
     # lazily on first use (migrating at that point), so configure()

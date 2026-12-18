@@ -27,6 +27,9 @@ Layout
   watch subscriptions — and the ``BOARD_SCHEMA`` definition), and
   :mod:`ralphman.migrations.goal_migrations` (the ``"goal"`` schema —
   the per-card goal database — and the ``GOAL_SCHEMA`` definition).
+* :mod:`ralphman.migrations.registry_migrations` — the
+  ``"workspace-registry"`` schema (the control plane's workspace
+  registry database).
 
 Import surface
 --------------
@@ -101,6 +104,12 @@ from .helpers import (
 # each registers its schema at import time.
 from . import board_core_migrations, board_schema_migrations, goal_migrations
 from . import board_migrations, chat_migrations
+
+# The control plane's workspace registry schema (the ``"workspace-registry"
+# schema) registers itself at import. It is imported from here rather than
+# aliased under a bare name: the registry store imports it package-style,
+# and there is no bare-import call site for it.
+from . import registry_migrations  # noqa: F401  (registers its schema)
 
 # --------------------------------------------------------------------------
 # Bare-import fallback (server runs with ralphman/ itself on sys.path).

@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""The workspace registry store: CRUD over the control plane's registry.
+
+One SQLite database (the registry file under the control plane's data
+dir — never inside any workspace's data location) holding one row per
+registry entry. All access goes through this store so every database
+is brought up to date by the migrations machinery before any read or
+write (``ralphman/migrations/registry_migrations.py`` registers the
+schema); raw connections in feature code are forbidden.
+
+Validation rules (raised as :class:`RegistryError` subclasses, mapped
+to HTTP 400/409 by the route layer):
+
+* ``name`` must be a non-empty string, unique across entries;
+* ``workspace_directory`` must be an existing absolute path;
+* ``data_dir`` must be an absolute path and must not collide with
+  another entry's (a workspace's data location is strictly distinct
+  from every other entry's);
+* ``worktree_root`` is optional; empty means the worktree feature is
+  disabled for this workspace. When set it must be an absolute path;
+* ``port`` must be an integer in the valid TCP range.
+
+Timestamps come from the clock seam (``clock.now()``); tests inject a
+``FakeClock`` instead of asserting on real wall-clock values.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import uuid
+
+try:
+    from shared.clock import Clock, RealClock
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from shared.clock import Clock, RealClock
+
+try:
+    from ralphman.migrations import registry_migrations
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import migrations
+    registry_migrations = migrations.registry_migrations
+
+try:
+    from tools import sqlite_conn
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    # The workspace root is not on sys.path in server mode; add it so
+    # ``tools`` (which must stay importable without ralphman/) resolves.
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tools import sqlite_conn
+
+#: The default registry database file name inside the data dir.
+DEFAULT_DB_FILENAME = "registry.db"
+
+#: Valid TCP port range.
+MIN_PORT = 1
+MAX_PORT = 65535
+
+#: Registry entry ids are uuid4 hex (like card ids); anything else on a
+#: lookup path is treated as "not found".
+_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+_COLUMNS = ("id", "name", "workspace_directory", "data_dir",
+            "worktree_root", "port", "created", "updated")
+
+
+class RegistryError(ValueError):
+    """A registry entry failed validation (mapped to HTTP 400)."""
+
+
+class DuplicateEntryError(RegistryError):
+    """The entry collides with another entry (name or data dir).
+
+    Subclassed separately so the route layer can answer 409 instead of
+    the plain 400 the other validation failures map to.
+    """
+
+
+class WorkspaceNotFoundError(Exception):
+    """Raised when a registry entry id does not exist."""
+
+
+def _row_to_dict(row: sqlite3.Row) -> dict:
+    return {name: row[name] for name in _COLUMNS}
+
+
+def _validate_id(workspace_id: str) -> str:
+    """Validate an entry id; raises WorkspaceNotFoundError if malformed."""
+    workspace_id = (workspace_id or "").strip()
+    if not _ID_RE.match(workspace_id):
+        raise WorkspaceNotFoundError("Workspace not found: %s" % workspace_id)
+    return workspace_id
+
+
+class RegistryStore:
+    """CRUD store over the control plane's workspace registry.
+
+    ``path`` is the registry database file; the parent directory is
+    created on first write. ``journal_mode`` is the test-only seam
+    every other store in this codebase carries (see
+    ``tools/sqlite_conn.py``); production never passes it. ``clock``
+    is the injectable timestamp source (the clock seam).
+    """
+
+    def __init__(self, path: str, journal_mode: str = None, clock=None):
+        self.path = path
+        self.journal_mode = journal_mode
+        self._clock = clock if clock is not None else RealClock()
+        self._migrate()
+
+    # -- connection / migration ------------------------------------------
+
+    def _migrate(self) -> None:
+        """Bring the registry database up to date via migrations."""
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        from ralphman import migrations as _migrations
+        conn = _migrations.connect(self.path, journal_mode=self.journal_mode)
+        try:
+            registry_migrations.WORKSPACE_REGISTRY_SCHEMA.migrate(conn)
+        finally:
+            conn.close()
+
+    def _db(self):
+        """Context manager yielding a registry connection, always closed.
+
+        Delegates to :func:`tools.sqlite_conn.connection` — the shared
+        factory (WAL + synchronous=NORMAL, commit on success, rollback
+        on exception, always close). Migrations ran at construction, so
+        a connection from here always sees the current schema.
+        """
+        return sqlite_conn.connection(self.path, journal_mode=self.journal_mode)
+
+    # -- reads -------------------------------------------------------------
+
+    def list_entries(self) -> list:
+        """Return every registry entry, ordered by name."""
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT * FROM workspaces ORDER BY name COLLATE NOCASE"
+            ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def get_entry(self, workspace_id: str) -> dict:
+        """Return one registry entry by id.
+
+        Raises:
+            WorkspaceNotFoundError: if the id does not exist.
+        """
+        workspace_id = _validate_id(workspace_id)
+        with self._db() as conn:
+            row = conn.execute(
+                "SELECT * FROM workspaces WHERE id = ?",
+                (workspace_id,)).fetchone()
+        if row is None:
+            raise WorkspaceNotFoundError(
+                "Workspace not found: %s" % workspace_id)
+        return _row_to_dict(row)
+
+    # -- writes -------------------------------------------------------------
+
+    def create_entry(self, name, workspace_directory, data_dir,
+                     worktree_root=None, port=None) -> dict:
+        """Validate and insert one registry entry; returns the record.
+
+        Raises:
+            RegistryError: on any validation failure (see module
+                docstring), including name/data_dir collisions
+                (:class:`DuplicateEntryError`).
+        """
+        values = self._validate(name, workspace_directory, data_dir,
+                                worktree_root, port, exclude_id=None)
+        entry_id = uuid.uuid4().hex
+        now = self._clock.now()
+        try:
+            with self._db() as conn:
+                conn.execute(
+                    "INSERT INTO workspaces (id, name, workspace_directory, "
+                    "data_dir, worktree_root, port, created, updated) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (entry_id, values["name"], values["workspace_directory"],
+                     values["data_dir"], values["worktree_root"],
+                     values["port"], now, now))
+        except sqlite3.IntegrityError as exc:
+            # The store-level pre-write checks normally catch this;
+            # the unique indexes are the backstop for a raced writer.
+            raise DuplicateEntryError(
+                "A workspace with that name or data dir already exists.") from exc
+        return self.get_entry(entry_id)
+
+    def update_entry(self, workspace_id: str, name=None,
+                     workspace_directory=None, data_dir=None,
+                     worktree_root=None, port=None) -> dict:
+        """Apply the supplied fields to one entry; returns the record.
+
+        ``None`` means "leave this field unchanged" for every field.
+        ``worktree_root=""`` (empty string) explicitly disables the
+        worktree feature — it is a value, not "unchanged".
+
+        Raises:
+            WorkspaceNotFoundError: if the id does not exist.
+            RegistryError / DuplicateEntryError: on validation failure.
+        """
+        workspace_id = _validate_id(workspace_id)
+        existing = self.get_entry(workspace_id)
+        merged = {
+            "name": existing["name"] if name is None else name,
+            "workspace_directory": (existing["workspace_directory"]
+                                    if workspace_directory is None
+                                    else workspace_directory),
+            "data_dir": existing["data_dir"] if data_dir is None else data_dir,
+            "worktree_root": (existing["worktree_root"] if worktree_root
+                              is None else worktree_root),
+            "port": existing["port"] if port is None else port,
+        }
+        values = self._validate(merged["name"], merged["workspace_directory"],
+                                merged["data_dir"], merged["worktree_root"],
+                                merged["port"], exclude_id=workspace_id)
+        with self._db() as conn:
+            conn.execute(
+                "UPDATE workspaces SET name = ?, workspace_directory = ?, "
+                "data_dir = ?, worktree_root = ?, port = ?, updated = ? "
+                "WHERE id = ?",
+                (values["name"], values["workspace_directory"],
+                 values["data_dir"], values["worktree_root"],
+                 values["port"], self._clock.now(), workspace_id))
+        return self.get_entry(workspace_id)
+
+    def delete_entry(self, workspace_id: str) -> None:
+        """Remove one registry entry by id.
+
+        The workspace's data location is NOT touched — deleting the
+        registry entry forgets the workspace; it never deletes the
+        workspace's board/chat/goal data.
+
+        Seam for the launch manager (instance supervision): deletion
+        must be refused while the workspace's server instance is
+        running, but the control plane does not know about running
+        instances yet. When the launch manager lands, wire its
+        "is this instance running?" probe into this method (or the
+        route layer above it) and answer 409 while it says yes. Until
+        then there is nothing to ask.
+
+        Raises:
+            WorkspaceNotFoundError: if the id does not exist.
+        """
+        workspace_id = _validate_id(workspace_id)
+        with self._db() as conn:
+            cursor = conn.execute(
+                "DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+            if cursor.rowcount == 0:
+                raise WorkspaceNotFoundError(
+                    "Workspace not found: %s" % workspace_id)
+
+    # -- validation ---------------------------------------------------------
+
+    def _validate(self, name, workspace_directory, data_dir, worktree_root,
+                  port, exclude_id=None) -> dict:
+        """Validate one entry's fields; returns the normalised values.
+
+        ``exclude_id`` lets the uniqueness checks ignore one entry (the
+        entry being updated, so keeping its own name/data dir is fine).
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise RegistryError("name must be a non-empty string.")
+        name = name.strip()
+        workspace_directory = self._validate_path(
+            workspace_directory, "workspace_directory")
+        data_dir = self._validate_path(data_dir, "data_dir")
+        if worktree_root is not None:
+            if not isinstance(worktree_root, str):
+                raise RegistryError("worktree_root must be a string.")
+            if worktree_root.strip():
+                worktree_root = self._validate_path(
+                    worktree_root, "worktree_root")
+            else:
+                worktree_root = ""
+        else:
+            worktree_root = ""
+        if not isinstance(port, int) or isinstance(port, bool):
+            raise RegistryError("port must be an integer.")
+        if not (MIN_PORT <= port <= MAX_PORT):
+            raise RegistryError(
+                "port must be between %d and %d." % (MIN_PORT, MAX_PORT))
+        self._check_unique(name, data_dir, exclude_id=exclude_id)
+        return {
+            "name": name,
+            "workspace_directory": workspace_directory,
+            "data_dir": data_dir,
+            "worktree_root": worktree_root,
+            "port": port,
+        }
+
+    @staticmethod
+    def _validate_path(value, field: str) -> str:
+        """Validate an absolute-path field; returns the normalised path.
+
+        ``os.path.abspath`` would silently accept relative paths, so
+        ``os.path.isabs`` is checked first — the registry stores the
+        path exactly as validated, and a relative path here would make
+        every consumer's resolution ambiguous.
+        """
+        if not isinstance(value, str) or not value.strip():
+            raise RegistryError("%s must be a non-empty string." % field)
+        value = value.strip()
+        if not os.path.isabs(value):
+            raise RegistryError(
+                "%s must be an absolute path, got: %s" % (field, value))
+        return os.path.normpath(value)
+
+    def _check_unique(self, name, data_dir, exclude_id=None) -> None:
+        """Reject a name or data_dir already used by another entry."""
+        with self._db() as conn:
+            rows = conn.execute(
+                "SELECT id, name, data_dir FROM workspaces").fetchall()
+        for row in rows:
+            if exclude_id is not None and row["id"] == exclude_id:
+                continue
+            if row["name"].lower() == name.lower():
+                raise DuplicateEntryError(
+                    "A workspace named %r already exists." % name)
+            # Same data location under another entry: a workspace's data
+            # dir has exactly one owner (one writer per data dir).
+            if os.path.normcase(row["data_dir"]) == os.path.normcase(data_dir):
+                raise DuplicateEntryError(
+                    "Another workspace already uses the data dir: %s"
+                    % data_dir)

@@ -22,6 +22,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from server_helpers import (  # noqa: F401
     TEST_POLL_INTERVAL,
+    chat_api_routes,
     server,
 )
 
@@ -79,7 +80,10 @@ class RequestErrorLoggingTest(unittest.TestCase):
                 raise sqlite3.OperationalError(
                     "no such table: queued_messages")
 
-            with mock.patch.object(server.chat_api_routes,
+            # Patch the route module itself (the handler resolves it
+            # through ``server_handler``); the patch lands on the
+            # shared module object either way.
+            with mock.patch.object(chat_api_routes,
                                    "handle_chats_get", side_effect=boom):
                 with mock.patch.object(
                         logging.getLogger("ralphman.server.request"),

@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""HTTP handler and server class for the RalphMan web UI.
+
+Moved out of ``server.py`` so that module stays a thin entry point:
+``server`` re-exports ``RalphManServer`` / ``RalphManHandler`` (plus the
+loop-settings helpers defined here) and keeps ``main()`` and the
+shutdown backstops. The handler itself is a pure router — every route
+delegates to a focused module (paths, scheduler_service, board_api,
+sse, chat_api_routes, goals_api, registry.routes, index_render) and
+only static-file assembly and the settings helpers live here.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+import board_api
+import chat_api
+import chat_api_routes
+import events_api
+import goals_api
+import health_api
+import index_render
+import paths
+import registry.routes as registry_routes
+import scheduler_service
+import static_files
+import status_api
+import sse
+
+#: Generic request-body cap; ``_read_body`` doubles it. Routes that
+#: legitimately carry larger payloads (the chat messages route, which
+#: accepts base64 image attachments) pass an explicit ``max_bytes``.
+MAX_FILE_SIZE = goals_api.MAX_FILE_SIZE
+
+
+# --------------------------------------------------------------------------
+# Loop settings helpers
+# --------------------------------------------------------------------------
+
+def get_settings() -> dict:
+    """Return the current loop settings (defaults merged in)."""
+    return chat_api.get_settings()
+
+
+def save_settings(data) -> dict:
+    """Validate and save loop settings.
+
+    Changes apply to the next loop: the loop re-reads the settings file
+    when it starts, so saving while a loop runs is allowed.
+    """
+    return paths.get_settings_store().save(data)
+
+
+# --------------------------------------------------------------------------
+# HTTP handler
+# --------------------------------------------------------------------------
+
+class RalphManServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that logs unhandled request errors.
+
+    The stdlib default ``handle_error`` only ``print()``s a traceback
+    to stderr, so an exception escaping a route handler (one the
+    handler does not map to a status code) leaves no record in
+    ``server.log`` once the console window is gone. This override
+    turns the same event into a log record with full traceback — the
+    file carries it, the console mirrors it — including the request
+    line the handler stashed on the server while it was in flight.
+
+    The server remembers the address it bound to (``bound_host`` /
+    ``bound_port``) so ``/api/status`` can report it.
+    """
+
+    #: The in-flight request description, set by the handler; None
+    #: when no request is being processed.
+    _current_request = None
+
+    def handle_error(self, request, client_address):
+        logger = logging.getLogger("ralphman.server.request")
+        which = self._current_request or "(unknown request)"
+        logger.error("unhandled exception serving %s from %s",
+                     which, client_address, exc_info=True)
+
+
+class RalphManHandler(BaseHTTPRequestHandler):
+    server_version = "RalphMan/1.0"
+
+    # -- helpers -----------------------------------------------------------
+
+    def log_message(self, fmt, *args):  # keep console quiet
+        pass
+
+    def parse_request(self):
+        """Stash the parsed request line so handle_error can name it.
+
+        ``parse_request`` is where the stdlib sets ``self.command`` and
+        ``self.path`` from the request line; capturing them here (the
+        only point both exist) lets :meth:`RalphManServer.handle_error`
+        report WHICH request crashed. The stash is cleared when the
+        request completes normally (see ``handle_one_request``).
+        """
+        result = super().parse_request()
+        if result and getattr(self, "command", None):
+            self.server._current_request = "%s %s" % (
+                self.command, self.path)
+        return result
+
+    def handle_one_request(self):
+        """Clear the request stash once a request completes normally.
+
+        The stash is reset only on normal completion: on the error
+        path the exception escapes to ThreadingMixIn, which calls
+        ``handle_error`` AFTER this frame unwinds — a finally-clear
+        would wipe the stash before ``handle_error`` reads it, and
+        every failure would report "(unknown request)". A stale stash
+        is harmless: ``parse_request`` overwrites it on the next
+        request.
+        """
+        result = super().handle_one_request()
+        self.server._current_request = None
+        return result
+
+    def _send_json(self, obj, status=200):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_error_json(self, message, status=400):
+        self._send_json({"error": message}, status)
+
+    def _read_body(self, max_bytes: int = None) -> bytes:
+        """Read the request body, capped at ``max_bytes``.
+
+        The default cap is the generic one (twice ``MAX_FILE_SIZE``);
+        routes that legitimately carry larger payloads (the chat
+        messages route, which accepts base64 image attachments) pass an
+        explicit ``max_bytes``.
+        """
+        if max_bytes is None:
+            max_bytes = MAX_FILE_SIZE * 2
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > max_bytes:
+            # Drain the body before raising: closing the connection with
+            # unread request data pending makes Windows reset the socket,
+            # which destroys the error response the client is waiting for.
+            remaining = length
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            raise ValueError("Request body too large.")
+        return self.rfile.read(length)
+
+    # -- static files ------------------------------------------------------
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/settings":
+            try:
+                return self._send_json({"settings": get_settings()})
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 500)
+        if path == "/api/events":
+            return self._serve_sse()
+        if path == "/api/events/queue" or path == "/api/events/dead-letter":
+            return events_api.handle_events_get(self, path, parsed)
+        if path == "/api/board" or path == "/api/board/history" \
+                or path.startswith("/api/board/cards/") \
+                or path == "/api/board/features" \
+                or path.startswith("/api/board/features/"):
+            return board_api.handle_board_get(self, path, parsed)
+        if path == "/api/health":
+            return health_api.handle_health_get(self, path, parsed)
+        if path == "/api/status":
+            return self._send_json(status_api.instance_status(self.server))
+        if path == "/api/scheduler/status":
+            return self._send_json(scheduler_service.scheduler_status())
+        if path == "/api/workspaces" or path.startswith("/api/workspaces/"):
+            return registry_routes.handle_registry_get(self, path, parsed)
+        if path == "/api/chats" or path.startswith("/api/chats/"):
+            return chat_api_routes.handle_chats_get(self, path, parsed)
+        if path == "/api/runs" or path.startswith("/api/runs/"):
+            return goals_api.handle_runs_get(self, path, parsed)
+        if path == "/" or path == "/index.html":
+            return self._serve_index()
+        return self._serve_static(path.lstrip("/"), None)
+
+    def _serve_index(self):
+        """Serve the assembled index page (skeleton + partials)."""
+        return self._serve_assembled("index.html", "partials")
+
+    def _serve_assembled(self, skeleton, partials_subdir):
+        """Serve an assembled page: skeleton template + partials."""
+        try:
+            data = index_render._render_index(skeleton, partials_subdir)
+        except (OSError, ValueError) as exc:
+            message = ("Index render failed: %s" % exc).encode("utf-8")
+            self.send_response(500)
+            self._simple_headers("text/plain; charset=utf-8", len(message))
+            self.wfile.write(message)
+            return
+        self.send_response(200)
+        # The page must not be served from a stale browser cache.
+        self._simple_headers("text/html; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def _simple_headers(self, content_type, length):
+        """Send Content-Type + Content-Length + no-cache, then headers."""
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+
+    def _serve_static(self, rel_path, content_type):
+        safe = os.path.normpath(rel_path).replace("\\", "/")
+        if safe.startswith("..") or safe.startswith("/"):
+            return self._send_error_json("Not found", 404)
+        full = os.path.join(paths.STATIC_DIR, safe)
+        if not os.path.isfile(full):
+            return self._send_error_json("Not found", 404)
+        if content_type is None:
+            content_type = static_files.guess_type(full)
+        try:
+            with open(full, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return self._send_error_json("Not found", 404)
+        self.send_response(200)
+        # Static assets (CSS/JS/HTML) must not be served from a stale
+        # browser cache after fixes ship.
+        self._simple_headers(content_type, len(data))
+        self.wfile.write(data)
+
+    # -- Server-Sent Events --------------------------------------------------
+
+    def _serve_sse(self):
+        """Stream events over Server-Sent Events (delegates to sse.serve_sse)."""
+        return sse.serve_sse(self)
+
+    def _validate_sse_channel(self, channel: str) -> bool:
+        """Validate a board-scoped SSE channel name (delegates to sse)."""
+        return sse.validate_sse_channel(self, channel)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/settings":
+            try:
+                body = json.loads(self._read_body() or b"{}")
+                saved = save_settings(body)
+                return self._send_json({"ok": True, "settings": saved})
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 400)
+        if parsed.path == "/api/board/cards" \
+                or parsed.path.startswith("/api/board/cards/") \
+                or parsed.path == "/api/board/features" \
+                or parsed.path.startswith("/api/board/features/"):
+            return board_api.handle_board_post(self, parsed.path, parsed)
+        if parsed.path == "/api/scheduler/start":
+            ok, message = scheduler_service.scheduler_start()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/coordinator/start":
+            ok, message = scheduler_service.coordinator_start()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/system/start":
+            ok, message = scheduler_service.system_start()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/chats" \
+                or parsed.path.startswith("/api/chats/"):
+            return chat_api_routes.handle_chats_post(self, parsed.path, parsed)
+        if parsed.path == "/api/workspaces":
+            return registry_routes.handle_registry_post(self, parsed.path,
+                                                        parsed)
+        return self._send_error_json("Not found", 404)
+
+    def do_PUT(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/board/features/"):
+            return board_api.handle_feature_put(self, parsed.path, parsed)
+        if parsed.path.startswith("/api/board/cards/"):
+            return board_api.handle_board_put(self, parsed.path, parsed)
+        if parsed.path.startswith("/api/workspaces/"):
+            return registry_routes.handle_registry_put(self, parsed.path,
+                                                       parsed)
+        return self._send_error_json("Not found", 404)
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/scheduler/stop":
+            ok, message = scheduler_service.scheduler_stop()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/coordinator/stop":
+            ok, message = scheduler_service.coordinator_stop()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path == "/api/system/stop":
+            ok, message = scheduler_service.system_stop()
+            return self._send_json({"ok": ok, "message": message},
+                                   200 if ok else 409)
+        if parsed.path.startswith("/api/board/features/"):
+            return board_api.handle_feature_delete(self, parsed.path, parsed)
+        if parsed.path.startswith("/api/board/cards/"):
+            return board_api.handle_board_delete(self, parsed.path, parsed)
+        if parsed.path.startswith("/api/chats/"):
+            return chat_api_routes.handle_chats_delete(self, parsed.path, parsed)
+        if parsed.path.startswith("/api/workspaces/"):
+            return registry_routes.handle_registry_delete(self, parsed.path,
+                                                          parsed)
+        return self._send_error_json("Not found", 404)
