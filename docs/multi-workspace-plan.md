@@ -205,10 +205,14 @@ Node folder + runtime + launcher):
   holds ruff, semgrep, mypy, and pytest. `requirements.txt` remains as
   a thin runtime-only compatibility shim pointing at pyproject.toml.
   Install with `pip install .` / `pip install ".[dev]"`.
-- **Path-model self-containment**: the artifact resolves its own
-  root/static/data without borrowing the source checkout's layout —
-  *just enough to launch self-contained now*. The full relative-path
-  migration is deferred to a later phase.
+- **Path-model self-containment** (landed): `paths.py` derives
+  APP_DIR/STATIC_DIR/DATA_DIR/ROOT_DIR from its own `__file__`, and
+  `configure()` recomputes STATIC_DIR alongside APP_DIR, so a copied
+  tree resolves static/data/runs inside itself rather than borrowing
+  the source checkout's layout. Verified by cold-subprocess tests over
+  a synthetic tree and (when built) `dist/`. The full relative-path
+  migration of persisted board paths (`cards.goal_db` etc.) is
+  deferred to a later phase.
 - **Dual-launch model**: launch from `dist/` (the normal path) or from
   source (the disaster-recovery fallback). A shared data folder is
   acceptable because only one instance is ever launched; a lock

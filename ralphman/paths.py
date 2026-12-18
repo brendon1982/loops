@@ -38,7 +38,11 @@ DATA_DIR = os.path.join(APP_DIR, "data")
 # The server's structured log file: written by the
 # RotatingFileHandler installed in ``logging_setup.setup_logging()``.
 # ``configure()`` recomputes it alongside the other data-dir files.
-SERVER_LOG = os.path.join(DATA_DIR, "server.log")
+# Computed with the default (no-instance) suffix so the import-time
+# value matches what configure() would recompute with no arguments;
+# SERVER_LOG is resolved at call time by logging_setup.setup_logging().
+SERVER_LOG = os.path.join(DATA_DIR,
+                          "server%s.log" % loop_settings.instance_suffix(None))
 
 # Instance name: None means the default (unsuffixed) file names.
 INSTANCE = None
@@ -240,7 +244,7 @@ def configure(root=None, instance=None, data_dir=None,
     point), so configuring a workspace never touches the board database.
     """
     global DATA_DIR
-    global ROOT_DIR, RUNS_DIR, INSTANCE
+    global STATIC_DIR, ROOT_DIR, RUNS_DIR, INSTANCE
     global SERVER_LOG
     global CHAT_DB_FILE, chat_store, chat_journal_mode
     global settings_store
@@ -251,6 +255,11 @@ def configure(root=None, instance=None, data_dir=None,
     global watch_dispatcher, chat_consumer
     global card_link_consumer
     global health_bus, health_aggregator
+    # Recompute the location-derived constants from APP_DIR so they
+    # always follow it (in production APP_DIR never changes, so this is
+    # a no-op; a relocated tree gets consistent values from the first
+    # configure() call onwards).
+    STATIC_DIR = os.path.join(APP_DIR, "static")
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")

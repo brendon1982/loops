@@ -78,6 +78,11 @@ ALLOWLIST = {
     # ``paths.configure()`` (bare and reconfigured) is the subject
     # under test: CLI/server startup configuration semantics.
     "ralphman/tests/test_server_configure.py",
+    # ``paths.configure()`` is the subject under test: the cold-start
+    # probes relocate a synthetic tree and assert configure() re-derives
+    # static/data/runs under the relocated APP_DIR instead of the
+    # source checkout's layout.
+    "ralphman/tests/test_server_cold_start.py",
     # Reconfiguration is the subject: instance switching and drain-on-
     # shutdown behaviour require real ``paths.configure()`` runs.
     "ralphman/tests/test_server_shutdown.py",
