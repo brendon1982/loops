@@ -17,10 +17,30 @@ the suite stays green while the split goals land.
   lines, split it instead (see AGENTS.md, "File size limit").
 """
 
+import os
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def resolve_scan_root() -> Path:
+    """The tree the guardrail walks: ``RALPH_SCAN_ROOT`` when it names an
+    existing directory, else the checkout root.
+
+    Mirrors ``ralphman.source_root.resolve_scan_root`` (the single
+    scan-root notion), read directly from the environment because this
+    test is stdlib-only and runs before any package import: a
+    worktree-mode caller points the env var at the active worktree so
+    the guardrail checks that tree instead of walking the checkout copy
+    alongside it.
+    """
+    scan_root = (os.environ.get("RALPH_SCAN_ROOT") or "").strip()
+    if scan_root and os.path.isdir(scan_root):
+        # Resolve so the reported paths are stable (a relative env value
+        # or a junction would otherwise make relative_to() below fail).
+        return Path(os.path.realpath(scan_root))
+    return REPO_ROOT
 
 MAX_LINES = 500
 
@@ -41,9 +61,9 @@ EXCLUDED_DIRS = {
 ALLOWLIST = set()
 
 
-def iter_python_files():
-    """Yield every Python file under the repo root, skipping excluded dirs."""
-    for path in REPO_ROOT.rglob("*.py"):
+def iter_python_files(root):
+    """Yield every Python file under *root*, skipping excluded dirs."""
+    for path in root.rglob("*.py"):
         if any(part in EXCLUDED_DIRS for part in path.parts):
             continue
         yield path
@@ -56,9 +76,10 @@ def count_lines(path):
 
 class FileSizeGuardrailTests(unittest.TestCase):
     def test_no_python_file_exceeds_limit(self):
+        root = resolve_scan_root()
         offenders = []
-        for path in iter_python_files():
-            rel = path.relative_to(REPO_ROOT).as_posix()
+        for path in iter_python_files(root):
+            rel = path.relative_to(root).as_posix()
             if rel in ALLOWLIST:
                 continue
             lines = count_lines(path)

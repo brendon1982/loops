@@ -161,6 +161,24 @@ def _run_one(task):
             _count_tests(output))
 
 
+def resolve_scan_root() -> str:
+    """Tree the static gates walk: ``RALPH_SCAN_ROOT`` (an existing
+    directory) ?? ``RALPH_SOURCE_ROOT`` ?? this checkout's root.
+
+    Same rule as ``ralphman.source_root.resolve_scan_root``, reimplemented
+    here without a repo import. Worktree mode scans the active tree
+    instead of double-walking the checkout copy; with neither env var
+    the gates walk the checkout as before.
+    """
+    env = (os.environ.get("RALPH_SCAN_ROOT") or "").strip()
+    if env and os.path.isdir(env):
+        return os.path.abspath(env)
+    source = (os.environ.get("RALPH_SOURCE_ROOT") or "").strip()
+    if source and os.path.isdir(source):
+        return os.path.abspath(source)
+    return ROOT
+
+
 def run_parallel(tasks, n):
     """Run ``tasks`` across ``n`` worker processes; returns results list."""
     shards = shard(tasks, n)
@@ -332,9 +350,11 @@ def main():
     semgrep_ok = True
     semgrep_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
     if not args.no_ruff:
+        # Each gate resolves the scan root independently (semgrep via
+        # its wrapper, ruff here) — see :func:`resolve_scan_root`.
         ruff_argv = [sys.executable, "-m", "ruff", "check", "."]
         try:
-            ruff_proc = subprocess.run(ruff_argv, cwd=ROOT,
+            ruff_proc = subprocess.run(ruff_argv, cwd=resolve_scan_root(),
                                        capture_output=True, text=True)
         except OSError as exc:
             # A missing tool is a setup problem, not a code problem:

@@ -20,7 +20,11 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
-from shared.prompts import DEFAULT_PROMPT, workspace_note  # noqa: E402
+from shared.prompts import (  # noqa: E402
+    DEFAULT_PROMPT,
+    worktree_note,
+    workspace_note,
+)
 from shared.prompt_files import guidance_sections
 from tools.code.descriptions import supported_languages_text
 from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
@@ -122,6 +126,7 @@ def build_system_prompt(
     started: float | None = None,
     now: float | None = None,
     comments: list[dict] | None = None,
+    worktree: bool = False,
 ) -> str:
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
@@ -149,6 +154,13 @@ def build_system_prompt(
     # against this workspace directory, and the model must know its
     # absolute location without a ``pwd`` probe.
     parts.append(workspace_note(workspace))
+    # The worktree clause rides on top of the base instruction text when
+    # the loop runs in a feature worktree (the scheduler decides from the
+    # card's feature row): commit locally, never merge or push. It is
+    # appended, not folded into the base, so a stale or customised base
+    # prompt still carries the rule.
+    if worktree:
+        parts.append(worktree_note())
     if nudge:
         parts.append(nudge)
     # The compact-tool note rides on every system prompt too (same

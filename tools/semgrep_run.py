@@ -20,11 +20,33 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-#: Local rule set (each rule file documents its convention).
+#: Local rule set (each rule file documents its convention). Always
+#: loaded from the checkout this wrapper lives in, never from the scan
+#: root: the rules are part of the gate itself.
 RULES_DIR = os.path.join(ROOT, ".semgrep", "rules")
 
-#: Fixture tree the rule tests run against.
+#: Fixture tree the rule tests run against (same reasoning as RULES_DIR).
 FIXTURES_DIR = os.path.join(ROOT, ".semgrep", "tests")
+
+
+def resolve_scan_root() -> str:
+    """The tree the repo scan walks: ``RALPH_SCAN_ROOT`` when it names an
+    existing directory, else the resolved source checkout.
+
+    Mirrors ``ralphman.source_root.resolve_scan_root`` (the single
+    scan-root notion shared with dup_lint, the ruff gate, and the
+    file-size guardrail), reimplemented here without a repo import:
+    the wrapper deliberately runs its child with every workspace path
+    stripped from ``sys.path``, so it must not depend on the repo
+    package being importable.
+    """
+    scan_root = (os.environ.get("RALPH_SCAN_ROOT") or "").strip()
+    if scan_root and os.path.isdir(scan_root):
+        return os.path.abspath(scan_root)
+    env_root = (os.environ.get("RALPH_SOURCE_ROOT") or "").strip()
+    if env_root and os.path.isdir(env_root):
+        return os.path.abspath(env_root)
+    return ROOT
 
 
 def run_semgrep(argv):
@@ -42,16 +64,20 @@ def run_semgrep(argv):
     return 0
 
 
-def build_scan_args(extra):
+def build_scan_args(extra, scan_root=None):
+    """Semgrep argv for the repo scan. *scan_root* (default: the
+    resolved scan root) is the tree walked; the rule config always
+    comes from the checkout's ``.semgrep/rules``.
+    """
     return (["scan",
              "--config", RULES_DIR,
              "--metrics=off",
              "--quiet",
-             ROOT] + extra)
+             scan_root or resolve_scan_root()] + extra)
 
 
 
-def format_findings(raw):
+def format_findings(raw, scan_root=None):
     """Turn semgrep's JSON output into a short, readable report.
 
     The raw JSON includes the full scanned-file list and timing
@@ -67,10 +93,22 @@ def format_findings(raw):
     results = data.get("results", [])
     if not results:
         return ""
+    # Findings are reported relative to the scanned tree (which is the
+    # scan root, not necessarily this checkout — see resolve_scan_root).
+    # Windows paths are case-insensitive and the scan root may reach
+    # here in any casing, so strip the prefix case-insensitively
+    # (normcase is identity on POSIX, where the comparison stays exact).
+    strip_prefix = os.path.normcase(
+        os.path.abspath(scan_root or resolve_scan_root())) + os.sep
     lines = ["%d semgrep finding(s):" % len(results)]
     for r in results:
         rule = r.get("check_id", "?").split(".")[-1]
-        path = r.get("path", "?").replace(ROOT + os.sep, "")
+        path = r.get("path", "?")
+        norm_path = os.path.normcase(path)
+        if norm_path.startswith(strip_prefix):
+            path = path[len(strip_prefix):]
+        elif norm_path.startswith(os.path.normcase(ROOT + os.sep)):
+            path = path[len(ROOT) + 1:]
         start = r.get("start", {}).get("line", "?")
         message = (r.get("extra", {}).get("message", "") or "").strip()
         code = (r.get("extra", {}).get("lines", "") or "").strip()
@@ -144,8 +182,9 @@ def run_scan():
     fd, json_path = tempfile.mkstemp(suffix=".json", prefix="semgrep-")
     os.close(fd)
     try:
+        scan_root = resolve_scan_root()
         rc = run_semgrep_isolated(
-            build_scan_args(["--json-output=" + json_path]))
+            build_scan_args(["--json-output=" + json_path], scan_root))
         with open(json_path, encoding="utf-8") as fh:
             raw = fh.read()
     finally:
@@ -153,7 +192,7 @@ def run_scan():
             os.unlink(json_path)
         except OSError:
             pass
-    report = format_findings(raw)
+    report = format_findings(raw, scan_root)
     if report:
         print(report, flush=True)
         return 1

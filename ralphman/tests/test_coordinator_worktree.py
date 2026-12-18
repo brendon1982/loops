@@ -366,5 +366,47 @@ class LoopRunnerWorkspaceTest(CoordinatorTestBase):
             os.path.abspath(paths.ROOT_DIR))
 
 
+class ResolveFeatureWorktreeTest(CoordinatorTestBase):
+    """``resolve_feature_worktree``: the worktree flag for the prompt.
+
+    The scheduler passes ``worktree=True`` to the loop engine exactly
+    when this returns a path, so the system prompt carries the
+    worktree clause (commit locally, never merge or push) only for
+    feature-worktree runs.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self._orig_store = paths.board_store
+        paths.board_store = self.store
+
+    def tearDown(self):
+        paths.board_store = self._orig_store
+        super().tearDown()
+
+    def test_feature_with_worktree_returns_the_path(self):
+        feature = self.make_feature()
+        worktree = os.path.join(self.tmpdir, "wt", "feature-y")
+        self.store.update_feature(feature["id"], worktree_path=worktree)
+        card = self.make_card(feature["id"])
+        self.assertEqual(loop_runner.resolve_feature_worktree(card),
+                         worktree)
+
+    def test_feature_without_worktree_returns_none(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"])
+        self.assertIsNone(loop_runner.resolve_feature_worktree(card))
+
+    def test_featureless_card_returns_none(self):
+        self.assertIsNone(loop_runner.resolve_feature_worktree({"id": "c1"}))
+
+    def test_vanished_feature_returns_none(self):
+        # A vanished feature row is logged, never fatal: the loop
+        # falls back to the source checkout WITHOUT the clause.
+        card = {"id": "c2",
+                "feature_id": "0123456789abcdef0123456789abcdef"}
+        self.assertIsNone(loop_runner.resolve_feature_worktree(card))
+
+
 if __name__ == "__main__":
     unittest.main()

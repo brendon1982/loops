@@ -60,6 +60,28 @@ def workspace_note(workspace_dir) -> str:
             "%s (absolute)." % os.path.abspath(str(workspace_dir)))
 
 
+#: Worktree-mode clause: appended to the system prompt when the loop
+#: runs in a feature worktree (Phase 5 feature-branch workflow). The
+#: loop commits locally in its worktree; merging and pushing are
+#: human/merge-agent decisions, never the loop's.
+WORKTREE_CLAUSE = (
+    "You are on a feature branch in a worktree \u2014 commit locally, "
+    "never merge or push."
+)
+
+
+def worktree_note() -> str:
+    """The feature-worktree clause for the loop system prompt.
+
+    Appended on top of the base instruction text (the resolved
+    ``loopPrompt`` / :data:`DEFAULT_PROMPT`) when the loop's workspace
+    is a feature worktree, so the rule holds even for a stale or
+    customised base prompt. Kept out of the base text itself: the base
+    must not claim worktree mode for plain single-workspace runs.
+    """
+    return WORKTREE_CLAUSE
+
+
 def progress_message(steps: int) -> str:
     """Instruction for the dedicated end-of-iteration progress phase."""
     return f"""The working steps for this iteration are done. You now have a dedicated

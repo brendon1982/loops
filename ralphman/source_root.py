@@ -84,5 +84,31 @@ def resolve_worktree_root(explicit: str | None = None) -> str:
     return os.path.join(resolve_source_root(), ".worktrees")
 
 
-__all__ = ["SOURCE_ROOT_ENV", "resolve_source_root", "resolve_source_base",
-           "resolve_worktree_root"]
+#: Environment variable standalone scanner tools (dup_lint, the file-size
+#: guardrail test, the ruff/semgrep gates) read to scan a specific tree
+#: (an active worktree) instead of the default source checkout.
+SCAN_ROOT_ENV = "RALPH_SCAN_ROOT"
+
+
+def resolve_scan_root() -> str:
+    """The directory the repo scanners (ruff/semgrep/dup-lint/guardrail)
+    scan: ``RALPH_SCAN_ROOT`` when it names an existing directory, else
+    the resolved source checkout (:func:`resolve_source_root`).
+
+    The single resolution point for "the tree the scanners walk": a
+    worktree-mode caller points the env var at the active worktree and
+    every scanner follows it; without the env var the scanners walk the
+    source checkout exactly as before. Scanning is driven by this
+    explicit base, never by each scanner's own idea of "the repo root",
+    so the scanners never double-walk the worktree copy alongside the
+    checkout.
+    """
+    scan_root = (os.environ.get(SCAN_ROOT_ENV) or "").strip()
+    if scan_root and os.path.isdir(scan_root):
+        return os.path.abspath(scan_root)
+    return resolve_source_root()
+
+
+__all__ = ["SOURCE_ROOT_ENV", "SCAN_ROOT_ENV", "resolve_source_root",
+           "resolve_source_base", "resolve_worktree_root",
+           "resolve_scan_root"]

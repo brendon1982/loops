@@ -134,6 +134,31 @@ def _build_loop_settings() -> _loop_settings.Settings:
     )
 
 
+def resolve_feature_worktree(card: dict) -> str | None:
+    """The card's feature's ``worktree_path``, or ``None``.
+
+    ``None`` when the card has no feature, the feature row cannot be
+    loaded (logged, never fatal), or the feature has no worktree yet.
+    A non-empty value means the loop runs on a feature branch in a
+    worktree and the system prompt must carry the worktree clause.
+    """
+    feature_id = card.get("feature_id")
+    if not feature_id:
+        return None
+    try:
+        feature = paths.get_board_store().get_feature(feature_id)
+    except Exception:  # noqa: BLE001 - a vanished feature must not
+        # fail the loop; fall back to the source checkout.
+        import logging
+        logging.getLogger(__name__).warning(
+            "loop_runner: could not load feature %s for card %s; "
+            "falling back to the source checkout",
+            feature_id, card.get("id"), exc_info=True)
+        return None
+    worktree_path = (feature or {}).get("worktree_path")
+    return worktree_path or None
+
+
 def resolve_workspace_directory(card: dict) -> str:
     """The workspace directory the loop for *card* runs in.
 
@@ -143,21 +168,9 @@ def resolve_workspace_directory(card: dict) -> str:
     back to the source checkout — the loop must never fail on a
     missing feature row.
     """
-    feature_id = card.get("feature_id")
-    if feature_id:
-        try:
-            feature = paths.get_board_store().get_feature(feature_id)
-        except Exception:  # noqa: BLE001 - a vanished feature must not
-            # fail the loop; fall back to the source checkout.
-            import logging
-            logging.getLogger(__name__).warning(
-                "loop_runner: could not load feature %s for card %s; "
-                "falling back to the source checkout",
-                feature_id, card.get("id"), exc_info=True)
-        else:
-            worktree_path = feature.get("worktree_path")
-            if worktree_path:
-                return worktree_path
+    worktree_path = resolve_feature_worktree(card)
+    if worktree_path:
+        return worktree_path
     from source_root import resolve_source_base
     return resolve_source_base()
 
@@ -207,6 +220,10 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         progress_store=progress_store,
         comments_provider=comments_provider,
         session_id=None if card.get("id") is None else str(card["id"]),
+        # A feature with a worktree means the loop runs on a feature
+        # branch: the system prompt carries the worktree clause
+        # (commit locally, never merge or push).
+        worktree=resolve_feature_worktree(card) is not None,
     )
 
 

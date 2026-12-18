@@ -101,6 +101,7 @@ def run_loop(
     progress_store: ProgressStore | None = None,
     comments_provider=None,
     session_id: str | None = None,
+    worktree: bool = False,
 ) -> LoopResult:
     """Run the loop until completion, failure, or cancellation.
 
@@ -121,6 +122,11 @@ def run_loop(
     settings / default. When empty or None, the v2 default prompt text
     (:data:`shared.prompts.DEFAULT_PROMPT`) is used. The v2 path never
     reads ``PROMPT.md``.
+
+    ``worktree`` marks a feature-worktree run (the scheduler decides
+    from the card's feature row): the system prompt then carries the
+    worktree clause (commit locally, never merge or push) on top of the
+    instruction text.
 
     ``progress_store`` (optional, goal C) is the :class:`ProgressStore`
     the loop's progress record lives in: the system prompt's progress
@@ -205,6 +211,7 @@ def run_loop(
                 started=state.started,
                 now=state.now(),
                 comments=comments,
+                worktree=worktree,
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,

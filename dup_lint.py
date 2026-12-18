@@ -37,6 +37,11 @@ disk. Exit code is 0 by default (findings are data, not failure);
 
 Usage:
   python dup_lint.py [root] [--min-tokens N] [--min-members N]
+
+Without a positional root the scan root resolves through
+``ralphman.source_root.resolve_scan_root`` (``RALPH_SCAN_ROOT`` ?? the
+resolved source checkout), so an active worktree can be scanned
+without the linter also walking the checkout copy.
   python dup_lint.py --json
   python dup_lint.py --out DIR
 """
@@ -45,6 +50,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -186,9 +192,36 @@ def write_outputs(out_dir: Path, groups: list[dict], stats: dict) -> None:
     (out_dir / "SUMMARY.md").write_text("\n".join(lines), encoding="utf8")
 
 
+def resolve_default_root() -> Path:
+    """The root dup_lint scans when no positional root is given.
+
+    Resolved through ``ralphman.source_root.resolve_scan_root`` (the
+    single scan-root notion: ``RALPH_SCAN_ROOT`` ?? the resolved source
+    checkout), so a worktree-mode caller can point the env var at the
+    active worktree. Falls back to the checkout root (this file's
+    directory) when the repo package is not importable (e.g. dup_lint
+    copied standalone) — same tree the ``.`` default walked before.
+    """
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    try:
+        from ralphman.source_root import resolve_scan_root
+    except ImportError:
+        import logging
+        logging.getLogger(__name__).debug(
+            "dup_lint: ralphman package not importable; falling back to "
+            "the checkout root as scan root",
+            exc_info=True)
+        return Path(__file__).resolve().parent
+    return Path(resolve_scan_root())
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("root", nargs="?", default=".")
+    ap.add_argument("root", nargs="?", default=None,
+                    help="root to scan (default: the resolved scan root — "
+                         "RALPH_SCAN_ROOT ?? the source checkout)")
     ap.add_argument("--min-tokens", type=int, default=MIN_TOKENS_DEFAULT)
     ap.add_argument("--min-members", type=int, default=MIN_MEMBERS_DEFAULT)
     ap.add_argument("--out", default=None,
@@ -200,7 +233,8 @@ def main(argv=None) -> int:
                     help="exit non-zero when duplicate groups are found")
     args = ap.parse_args(argv)
 
-    root = Path(args.root).resolve()
+    root = (Path(args.root).resolve() if args.root
+            else resolve_default_root().resolve())
     files = collect_files(root)
 
     parsers = {suffix: handler.make_parser()

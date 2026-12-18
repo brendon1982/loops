@@ -13,6 +13,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+# Fail-fast network guard: block non-loopback egress for this module.
+from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+
 import dup_lint as ds
 
 

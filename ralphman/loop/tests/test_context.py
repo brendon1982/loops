@@ -15,6 +15,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", ".."))
 
+from shared.prompts import DEFAULT_PROMPT, WORKTREE_CLAUSE  # noqa: E402
 from ralphman.loop.context import build_system_prompt  # noqa: E402
 
 GOAL = "Goal: do the thing."
@@ -269,6 +270,71 @@ class WorkspaceNoteTest(unittest.TestCase):
             self.assertIn(os.path.abspath(other), prompt)
         finally:
             shutil.rmtree(other, ignore_errors=True)
+
+
+class WorktreeClauseTest(unittest.TestCase):
+    """The worktree clause rides on top of the base instruction text.
+
+    The clause is appended by the builder when the loop runs in a
+    feature worktree — never folded into ``DEFAULT_PROMPT`` — so a
+    stale or customised base prompt still carries the rule and no
+    stale-refresh registration of an old default is needed (the base
+    text does not change).
+    """
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-context-test-")
+        self.workspace = Path(self.tmpdir)
+        (self.workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
+        (self.workspace / "PROGRESS.md").write_text(
+            "(PROGRESS.md is missing or empty)\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def build(self, **overrides):
+        kwargs = dict(
+            workspace=self.workspace,
+            goal_path=self.workspace / "GOAL.md",
+            progress_path=self.workspace / "PROGRESS.md",
+            goal_override=GOAL,
+            shell_label="test-shell",
+            instructions="BASE INSTRUCTIONS MARKER",
+        )
+        kwargs.update(overrides)
+        return build_system_prompt(**kwargs)
+
+    def test_clause_absent_by_default(self):
+        prompt = self.build()
+        self.assertNotIn(WORKTREE_CLAUSE, prompt)
+
+    def test_clause_absent_when_worktree_false(self):
+        prompt = self.build(worktree=False)
+        self.assertNotIn(WORKTREE_CLAUSE, prompt)
+
+    def test_clause_present_when_worktree_true(self):
+        prompt = self.build(worktree=True)
+        self.assertIn(WORKTREE_CLAUSE, prompt)
+        self.assertIn("feature branch in a worktree", prompt)
+        self.assertIn("never merge or push", prompt)
+
+    def test_clause_follows_the_base_prompt_and_workspace_note(self):
+        # Append pattern: the clause must ride AFTER the base text and
+        # the workspace note, so neither can hide it.
+        prompt = self.build(worktree=True)
+        self.assertLess(prompt.index("BASE INSTRUCTIONS MARKER"),
+                        prompt.index(WORKTREE_CLAUSE))
+        self.assertLess(prompt.index("workspace directory"),
+                        prompt.index(WORKTREE_CLAUSE))
+
+    def test_clause_not_part_of_the_default_base_prompt(self):
+        # The base must not claim worktree mode for plain
+        # single-workspace runs, and because the base text does not
+        # change, no stale-refresh registration of the old default is
+        # needed (see the stale_prompts mechanism: it replaces stored
+        # rows whose text matches a registered stale default verbatim).
+        self.assertNotIn(WORKTREE_CLAUSE, DEFAULT_PROMPT)
+        self.assertNotIn("worktree", DEFAULT_PROMPT.lower())
 
 
 if __name__ == "__main__":
