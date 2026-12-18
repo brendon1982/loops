@@ -193,6 +193,10 @@ class DistArtifactPathTest(unittest.TestCase):
             os.makedirs(app_dir)
             shutil.copy(os.path.join(self.DIST_RALPHMAN_DIR, "paths.py"),
                         app_dir)
+            # ``paths`` imports ``source_root`` beside it (the worktree
+            # resolution seam); the synthetic tree must carry it too.
+            shutil.copy(os.path.join(self.DIST_RALPHMAN_DIR,
+                                     "source_root.py"), app_dir)
             for pkg in ("settings", "chats", "board", "migrations"):
                 shutil.copytree(
                     os.path.join(self.DIST_RALPHMAN_DIR, pkg),
