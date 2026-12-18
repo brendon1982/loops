@@ -172,8 +172,12 @@ manual copy, and the shared source data folder means there is no
 physical relocation of a live checkout's data to script. Retained
 concepts for a later "full distribution" phase:
 
-- Persisted paths become workspace-relative (notably `cards.goal_db`);
-  `.ralph`/log/lock paths derive from the data location (decision 10).
+- Persisted paths become workspace-relative. `cards.goal_db` is
+  already relocation-resilient via resolve-at-read: the stored column
+  is a hint, and the canonical path is derived from the card id under
+  the current data dir (see `01-decisions.md`). `.ralph`/log/lock
+  paths derive from the data location (decision 10); the same treatment
+  for `features.worktree_path` and `chats.scoped_root` remains open.
 - Any migration is built and tested against a snapshot of the live
   board.db, not a fresh dir — fresh DBs run migrations from 0 and pass
   silently (the trap AGENTS.md calls out).

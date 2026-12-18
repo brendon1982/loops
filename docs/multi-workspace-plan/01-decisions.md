@@ -79,10 +79,12 @@ appears only in user-facing strings.
 - Stores (`BoardStore`, `ChatStore`, `SettingsStore`) are already
   path-parameterized — per-workspace data is a routing problem, not a
   store rewrite.
-- `board.db` persists **absolute** `goal_db` paths per card. Moving the
-  data dir physically would break the live board without a prior
-  relative-path migration (deferred; the distribution model sidesteps
-  the urgency).
+- `board.db` persists **absolute** `goal_db` paths per card, but
+  readers no longer depend on them: `board.resolve_goal_db` derives
+  the canonical path from the card id under the current data dir and
+  lets it win when the stored hint is stale (debug-log on mismatch).
+  Relocating the data dir with its files therefore keeps every card's
+  goal DB reachable without rewriting stored rows.
 - The chat engine's `workspace` is already a per-turn parameter
   (`chat_api_turns.py` → `run_chat_turn`); every tool threads it. Chat
   scoping is a hardcoded-value problem, not an architectural one.
