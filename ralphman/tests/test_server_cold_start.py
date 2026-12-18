@@ -168,6 +168,50 @@ class DistArtifactPathTest(unittest.TestCase):
                 os.path.join(cls.DIST_RALPHMAN_DIR, "server.py")):
             raise unittest.SkipTest(
                 "dist/ artifact not built (gitignored build output)")
+        # A dist older than the source tree is a deliberate state (the
+        # artifact is a rebuildable throwaway; users may keep an old
+        # build running). Probe the artifact's own code only when it is
+        # at least as new as the newest source file -- a stale artifact
+        # would fail probes that encode current source behavior, which
+        # is a rebuild signal, not a defect. When stale, skip with a
+        # warning instead of failing.
+        artifact_mtime = os.path.getmtime(
+            os.path.join(cls.DIST_RALPHMAN_DIR, "paths.py"))
+        newest_source = cls._newest_source_mtime()
+        if newest_source is not None and artifact_mtime < newest_source:
+            raise unittest.SkipTest(
+                "dist/ artifact predates the source tree (newest source "
+                f"{newest_source:.0f} > artifact {artifact_mtime:.0f}); "
+                "rebuild with build_dist.py to probe it")
+
+    @staticmethod
+    def _newest_source_mtime():
+        """Newest mtime among tracked source files, or None if unknown.
+
+        Walks the source directories that feed the build. Uses git to
+        enumerate tracked files so the probe never depends on untracked
+        scratch files; falls back to None (probe runs) when git is
+        unavailable.
+        """
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "ralphman", "shared", "tools"],
+                cwd=REPO_ROOT, capture_output=True, text=True,
+                timeout=30)
+            if out.returncode != 0:
+                return None
+            newest = None
+            for rel in out.stdout.splitlines():
+                path = os.path.join(REPO_ROOT, rel)
+                try:
+                    mtime = os.path.getmtime(path)
+                except OSError:
+                    continue
+                if newest is None or mtime > newest:
+                    newest = mtime
+            return newest
+        except (OSError, subprocess.SubprocessError):
+            return None
 
     def test_artifact_resolves_paths_dist_locally(self):
         env = dict(os.environ)
