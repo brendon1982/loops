@@ -73,6 +73,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     settings = state.settings
     duplicate_states: dict[str, DuplicateState] = {}
     thresholds = DuplicateThresholds(
+        enabled=settings.duplicate_detection_enabled,
         warn_at=settings.duplicate_warn_at,
         block_at=settings.duplicate_block_at,
         stop_at=settings.duplicate_stop_at,

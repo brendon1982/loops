@@ -46,6 +46,7 @@ const SETTINGS = {
   codeEditNodeMaxReplacements: 50,
   interval: 1,
   verbose: true,
+  duplicateDetectionEnabled: true,
   chatSystemPrompt: "You are a helpful assistant.",
   chatDuplicateStopAt: 8,
   chatImageMaxSizeMB: 10,
@@ -98,6 +99,8 @@ describe("Settings view", () => {
       settingCodeEditNodeMaxReplacements: dom.getElementById("setting-code-edit-node-max-replacements"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
+      settingDuplicateDetectionEnabled:
+        dom.getElementById("setting-duplicate-detection-enabled"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
@@ -180,7 +183,8 @@ describe("Settings view", () => {
     const fieldIds = [
       "setting-model", "setting-base-url", "setting-max-tokens",
       "setting-max-iterations", "setting-max-steps", "setting-interval",
-      "setting-verbose", "setting-progress-steps",
+      "setting-verbose", "setting-duplicate-detection-enabled",
+      "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
       "setting-max-output", "setting-max-write-size",
       "setting-max-edit-hunks", "setting-read-image-max-size-mb",
@@ -198,7 +202,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(35);
+    expect(fieldIds).toHaveLength(36);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -215,7 +219,8 @@ describe("Settings view", () => {
     const fieldIds = [
       "setting-model", "setting-base-url", "setting-max-tokens",
       "setting-max-iterations", "setting-max-steps", "setting-interval",
-      "setting-verbose", "setting-progress-steps",
+      "setting-verbose", "setting-duplicate-detection-enabled",
+      "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
       "setting-max-output", "setting-max-write-size",
       "setting-max-edit-hunks", "setting-read-image-max-size-mb",
@@ -233,7 +238,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(35);
+    expect(fieldIds).toHaveLength(36);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -350,6 +355,19 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.loopPrompt).toBe("Trim me.");
+  });
+
+  it("sends duplicateDetectionEnabled in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingDuplicateDetectionEnabled.checked = false;
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.duplicateDetectionEnabled).toBe(false);
   });
 
   it("rejects an empty loop prompt", async () => {

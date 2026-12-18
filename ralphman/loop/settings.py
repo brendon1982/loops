@@ -70,6 +70,11 @@ class Settings:
     #: one iteration before the iteration ends with ``no_action``.
     max_truncated_tool_call_retries: int = 2
     interval: float = 0.0
+    #: Master on/off for the duplicate ladder in one loop iteration
+    #: (``duplicateDetectionEnabled``); when false repeated identical
+    #: tool calls are never warned about, blocked, reflected on, or
+    #: treated as stuck.
+    duplicate_detection_enabled: bool = True
     duplicate_warn_at: int = DUPLICATE_WARN_AT
     duplicate_block_at: int = DUPLICATE_BLOCK_AT
     duplicate_stop_at: int = DUPLICATE_STOP_AT

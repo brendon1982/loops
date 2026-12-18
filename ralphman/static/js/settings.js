@@ -51,6 +51,8 @@ function createSettingsModule(deps) {
       "setting-code-edit-node-max-replacements"),
     settingInterval: byId("setting-interval"),
     settingVerbose: byId("setting-verbose"),
+    settingDuplicateDetectionEnabled: byId(
+      "setting-duplicate-detection-enabled"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
     settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
     settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
@@ -109,6 +111,8 @@ function createSettingsModule(deps) {
       "codeEditNodeMaxReplacements", "number"],
     ["settingInterval", "interval", "number"],
     ["settingVerbose", "verbose", "bool"],
+    ["settingDuplicateDetectionEnabled",
+      "duplicateDetectionEnabled", "bool"],
     ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
     ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
     ["settingChatImageMaxSizeMB", "chatImageMaxSizeMB", "number"],
@@ -170,6 +174,8 @@ function createSettingsModule(deps) {
       String(settings.codeEditNodeMaxReplacements);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.checked = Boolean(settings.verbose);
+    el.settingDuplicateDetectionEnabled.checked =
+      Boolean(settings.duplicateDetectionEnabled);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
@@ -265,6 +271,7 @@ function createSettingsModule(deps) {
         el.settingCodeEditNodeMaxReplacements.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.checked,
+      duplicateDetectionEnabled: el.settingDuplicateDetectionEnabled.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),

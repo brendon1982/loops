@@ -79,7 +79,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
 
-    for field in ("codeToolsEnabled", "codeToolsDryRunDefault"):
+    for field in ("codeToolsEnabled", "codeToolsDryRunDefault",
+                  "duplicateDetectionEnabled"):
         value = data.get(field, result[field])
         if not isinstance(value, bool):
             raise ValueError("%s must be true or false." % field)

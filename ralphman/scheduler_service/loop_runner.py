@@ -128,6 +128,8 @@ def _build_loop_settings() -> _loop_settings.Settings:
         progress_limit=int(data["progressPromptLimit"]),
         prompt_files=list(data["promptFiles"]),
         prompt_file_limit=int(data["promptFileLimit"]),
+        duplicate_detection_enabled=bool(
+            data["duplicateDetectionEnabled"]),
         project_guidance_hint=data["projectGuidanceHint"],
         interval=float(data["interval"]),
         board_path=paths.BOARD_DB_FILE,

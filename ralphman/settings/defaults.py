@@ -126,6 +126,11 @@ DEFAULTS = {
     "codeSearchNodeMaxResults": 20,
     "codeToolsDryRunDefault": False,
     "codeEditNodeMaxReplacements": 50,
+    # Duplicate ladder: master on/off for the loop's repeated-call
+    # detection. When false a loop iteration emits no duplicate warning,
+    # no block, no reflection, and never reports the run as stuck because
+    # of repeated identical calls.
+    "duplicateDetectionEnabled": True,
     # Workspace-scoped language plugins: list of file extensions
     # (e.g. [".py", ".js"]) the ``code_*`` tools may use in this workspace.
     # ``None`` (default) means every registered plugin is available.

@@ -147,6 +147,32 @@ class TestEventSequence(EngineTestBase):
         progress = (self.workspace / "PROGRESS.md").read_text(encoding="utf-8")
         self.assertIn("## Stuck", progress)
 
+    def test_duplicate_ladder_disabled_emits_nothing(self):
+        sink = MemorySink()
+        # Same repeated read_file call, but the kill switch is off: no
+        # warning, no block, no stuck result, no duplicate events.
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
+        ] * 6)
+        result = run_loop(
+            GOAL, self.workspace, sink,
+            self.settings(duplicate_detection_enabled=False), chat=chat)
+        kinds = sink.kinds(1)
+        self.assertNotIn("duplicate_warning", kinds)
+        self.assertNotIn("duplicate_blocked", kinds)
+        self.assertNotIn("stuck", kinds)
+        # No duplicate event of any kind was emitted.
+        for event in sink.events:
+            self.assertNotIn("duplicate", event["kind"])
+        # Every call executed normally (step_limit ends the iteration).
+        self.assertEqual(sum(1 for k in kinds if k == "tool_result"), 6)
+        self.assertIn("step_limit", kinds)
+        self.assertEqual(result.status, "failed")  # step_limit per iteration
+        # No stuck note was appended to PROGRESS.md.
+        progress = (self.workspace / "PROGRESS.md").read_text(encoding="utf-8")
+        self.assertNotIn("## Stuck", progress)
+
     def test_error_in_chat_returns_failed(self):
         sink = MemorySink()
 

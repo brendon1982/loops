@@ -164,6 +164,11 @@ class ValidateSettingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             loop_settings.validate_settings({"verbose": "yes"})
 
+    def test_duplicate_detection_enabled_must_be_bool(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"duplicateDetectionEnabled": "yes"})
+
     def test_chat_system_prompt_defaults_to_the_builtin(self):
         result = loop_settings.validate_settings({})
         self.assertIn("RalphMan chat", result["chatSystemPrompt"])

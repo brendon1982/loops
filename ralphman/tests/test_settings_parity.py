@@ -101,6 +101,8 @@ class ChannelParityTest(unittest.TestCase):
             "--code-edit-node-max-replacements",
             "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS"),
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
+        "duplicate_detection_enabled": ("duplicateDetectionEnabled", None,
+                                         None),
     }
 
     def test_every_expected_field_exists_in_all_channels(self):
