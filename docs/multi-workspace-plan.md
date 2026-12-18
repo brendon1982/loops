@@ -217,6 +217,46 @@ Node folder + runtime + launcher):
   source (the disaster-recovery fallback). A shared data folder is
   acceptable because only one instance is ever launched; a lock
   conflict errors loudly, which is the desired signal of a mistake.
+- **Dual-launch validation** (landed): both paths were exercised
+  end-to-end against isolated data dirs on scratch ports (every
+  spawned server killed by PID afterwards; live user servers on
+  :8000/:8080 untouched):
+  - **`dist/` launch** — `dist/ralphman.cmd --host 127.0.0.1 --port <p>`
+    started the artifact via its bundled venv, bound the port, served
+    the UI (`/` 200) and all referenced static assets (`css/base.css`,
+    `js/api.js`, vendored marked/purify) with 200. `/api/status`
+    reported `workspace_directory` = `dist/` and `data_directory` =
+    `dist/ralphman/data`, and the run wrote only inside
+    `dist/ralphman/data/` (board.db, goals/, chats/, server.lock/log/pid)
+    — the source checkout's `data/` was not touched. A direct
+    `dist/.venv/Scripts/python.exe dist/ralphman/server.py` launch with
+    an explicit `--data-dir <tmp>` behaved identically.
+  - **Source launch (recovery path)** — `python ralphman/server.py
+    --port <p> --data-dir <tmp>` from the source root served the UI and
+    assets; `/api/status` reported the source root as workspace
+    directory. It ran concurrently with a dist launch and with the live
+    :8000 server without interference.
+  - **Lock conflict** — a second start pointed at the same data dir
+    exited immediately with RC=1 and the actionable refusal (holder
+    PID, lock path, suggested `--data-dir`/`--instance`), while the
+    holder kept serving. Because the source and dist default data dirs
+    are distinct by construction, dual-launch cannot collide by
+    default; the lock is the safety net for an explicit shared
+    `--data-dir`.
+  - **Source stays editable while `dist/` exists** — the build and the
+    dist launch never modified the source tree (`git status` clean;
+    `dist/` is gitignored); editing source requires no rebuild to
+    remain a valid launch path.
+  - **Manual step (user-side)**: the build is code-only by design — the
+    user copies the data folder into `dist/` manually. Validation ran
+    against fresh/minimal data dirs to prove launch mechanics; with the
+    copied data folder the same dist launch serves the populated board.
+  - Friction notes: UI assets are referenced without a `/static/`
+    prefix (app convention — probe with the URL as served, not the
+    directory name); `dist/.ralph` (RUNS_DIR) materializes only on
+    loop runs, not on plain server boot; the dist/-local probe tests
+    skip when `dist/` is absent, so re-run this manual validation after
+    a rebuild.
 
 A frozen single-executable (PyInstaller/Nuitka) is deliberately
 *rejected* for the seed: the runtime deps include compiled C extensions
