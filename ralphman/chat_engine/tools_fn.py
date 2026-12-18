@@ -2,7 +2,8 @@
 """Chat engine tool-callable factories and compaction helpers.
 
 Holds the factories that build the per-turn tool callables
-(:func:`_make_chat_rename_fn`, :func:`_make_compact_fn`) and the
+(:func:`_make_chat_rename_fn`, :func:`_make_workspace_scope_fn`,
+:func:`_make_compact_fn`) and the
 compaction/context-usage helpers they and :mod:`ralphman.chat_engine.turn`
 rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
 :func:`_resolve_compact_at_percent`, :func:`_resolve_compact_summary_cap`,
@@ -54,6 +55,22 @@ def _make_chat_rename_fn(store, chat_id: str):
         return chat
 
     return rename
+
+
+def _make_workspace_scope_fn(store, chat_id: str):
+    """Build the ``workspace_scope_fn`` callable for one chat turn.
+
+    The callable ``set_scope(scoped_root) -> dict`` writes the chat's
+    ``scoped_root`` catalogue column through the store's own connect
+    path (migrations included). ``None`` resets the scope to the
+    server default. The tool itself only WRITES the column; making
+    turns respect the scope is the engine's separate concern, and the
+    board/goal tools stay server-scoped regardless.
+    """
+    def set_scope(scoped_root):
+        return store.set_scoped_root(chat_id, scoped_root)
+
+    return set_scope
 
 
 def _make_compact_fn(store, chat_id: str):

@@ -46,6 +46,7 @@ from .tools_fn import (
     _load_compactions,
     _make_chat_rename_fn,
     _make_compact_fn,
+    _make_workspace_scope_fn,
     _resolve_compact_summary_cap,
 )
 
@@ -189,12 +190,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # subscription row so delivery replay can find the result).
         # ``compact_fn``: built per turn from this store, it collects
         # every eligible tool-result id and records the compaction.
+        # ``workspace_scope_fn``: built per turn from this store, it
+        # writes the chat's ``scoped_root`` column (set_workspace_scope).
         # The tools ignore the kwargs they do not use.
         kwargs = {
             "chat_id": chat_id,
             "tool_call_id": call_id,
             "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
             "compact_fn": _make_compact_fn(store, chat_id),
+            "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
         }
         # ``compact_summary_max_chars``: an explicit kwarg wins; without
         # one the cap is resolved from this turn's ``compactSummaryMaxChars``

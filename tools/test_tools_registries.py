@@ -62,6 +62,7 @@ class RegistrySplitTests(unittest.TestCase):
              "feature_create", "feature_list", "feature_read",
              "feature_update", "feature_delete", "feature_stop",
              "feature_watch", "chat_rename",
+             "set_workspace_scope",
              "compact"] + BROWSER_NAMES,
         )
 

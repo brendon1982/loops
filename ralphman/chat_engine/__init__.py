@@ -8,7 +8,8 @@ The former single module ``ralphman/chat_engine.py`` was split into:
   :func:`stripped_tool_call_ids`, :func:`build_chat_messages`,
   :class:`TurnCancelled`, and the watch/context-resolution helpers;
 * :mod:`ralphman.chat_engine.tools_fn` — the per-turn tool-callable
-  factories (:func:`_make_chat_rename_fn`, :func:`_make_compact_fn`) and
+  factories (:func:`_make_chat_rename_fn`, :func:`_make_workspace_scope_fn`,
+:func:`_make_compact_fn`) and
   the compaction/context-usage helpers;
 * :mod:`ralphman.chat_engine.turn` — :func:`run_chat_turn`.
 
@@ -43,6 +44,7 @@ from .tools_fn import (
     _load_compactions,
     _make_chat_rename_fn,
     _make_compact_fn,
+    _make_workspace_scope_fn,
     _resolve_compact_at_percent,
 )
 from .turn import run_chat_turn
@@ -64,6 +66,7 @@ __all__ = [
     "_load_compactions",
     "_make_chat_rename_fn",
     "_make_compact_fn",
+    "_make_workspace_scope_fn",
     "_resolve_compact_at_percent",
     "api_key_from_env",
     "build_chat_messages",
