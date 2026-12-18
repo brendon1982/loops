@@ -17,7 +17,7 @@ import sys
 
 # The workspace root (parent of ``ralphman/``) holds the ``shared/``
 # package; make it importable when the module is loaded directly.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 

@@ -8,9 +8,19 @@ falling back to :data:`shared.prompts.DEFAULT_PROMPT` when empty.
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
-from shared.prompts import DEFAULT_PROMPT, workspace_note
+# The workspace directory root (parent of ``ralphman/``) holds the
+# ``shared/`` and ``tools/`` packages; make it importable when this
+# module is loaded cold (no earlier import has warmed ``sys.path``).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from shared.prompts import DEFAULT_PROMPT, workspace_note  # noqa: E402
 from shared.prompt_files import guidance_sections
 from tools.code.descriptions import supported_languages_text
 from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
