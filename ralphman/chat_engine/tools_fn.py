@@ -77,6 +77,25 @@ def _make_workspace_scope_fn(store, chat_id: str):
     return set_scope
 
 
+def _server_board_path():
+    """Resolve the server board DB path at call time.
+
+    The board/goal tools must stay server-scoped regardless of the
+    chat's file scope: without an explicit ``board_path`` kwarg the
+    dispatcher would resolve the default board path against the
+    turn's (possibly scoped) workspace instead of the server data
+    dir. Read lazily (``import paths`` inside the function) so a
+    reconfigured data dir is honored; returns ``None`` if the module
+    is unavailable, leaving the dispatcher's default resolution in
+    place.
+    """
+    try:
+        import paths
+        return paths.BOARD_DB_FILE
+    except Exception:  # noqa: BLE001 - fall back to dispatcher default
+        return None
+
+
 def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
                       compact_summary_max_chars=None, poll_interval=None,
                       kill_grace_timeout=None, taskkill_timeout=None,
@@ -111,6 +130,7 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
         "compact_fn": _make_compact_fn(store, chat_id),
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
+        "board_path": _server_board_path(),
     }
     # ``compact_summary_max_chars``: an explicit kwarg wins; without
     # one the cap is resolved from this turn's ``compactSummaryMaxChars``

@@ -13,6 +13,7 @@ Run with:  python -m unittest ralphman.tests.test_chat_engine_tools -v
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -41,6 +42,7 @@ from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,
 )
+import paths  # noqa: E402  (the server board path the tools receive)
 
 
 def _fid(store):
@@ -161,9 +163,10 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # ``query_limit`` must reach execute_tool as the board_query
         # default row cap: seed 5 cards, run a turn with query_limit=2,
         # and assert the tool result reports limit=2 and truncation.
+        # The seeded board is the sandboxed SERVER board path (the one
+        # the dispatched tools receive), not a workspace-relative one.
         from ralphman.board import BoardStore
-        board_path = os.path.join(self.tmpdir, "ralphman", "data",
-                                  "board.db")
+        board_path = paths.BOARD_DB_FILE
         board = BoardStore(board_path=board_path)
         for i in range(5):
             board.create_card("Card %d" % i, feature_id=_fid(board))
@@ -193,9 +196,10 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # ``search_limit`` must reach execute_tool as the board_search
         # default card cap: seed 5 matching cards, run a turn with
         # search_limit=2, and assert the tool result reports limit=2.
+        # The seeded board is the sandboxed SERVER board path (the one
+        # the dispatched tools receive), not a workspace-relative one.
         from ralphman.board import BoardStore
-        board_path = os.path.join(self.tmpdir, "ralphman", "data",
-                                  "board.db")
+        board_path = paths.BOARD_DB_FILE
         board = BoardStore(board_path=board_path)
         for i in range(5):
             board.create_card("Widget %d" % i,
@@ -219,6 +223,40 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
                       tool_messages[0]["content"])
         self.assertIn("... truncated: more matches exist (limit=2)",
                       tool_messages[0]["content"])
+
+    def test_board_tools_stay_server_scoped_while_chat_is_scoped(self):
+        # A chat scoped to another directory must not drag the board
+        # tools with it: board dispatch receives the server board path
+        # explicitly, so a board_query against the server board (seeded
+        # via the sandboxed server path) still sees the seeded rows
+        # even though the turn's file roots are elsewhere.
+        import shutil
+        from ralphman.board import BoardStore
+        board = BoardStore(board_path=paths.BOARD_DB_FILE)
+        board.create_card("Server-scoped card", feature_id=_fid(board))
+        scoped_dir = tempfile.mkdtemp()
+        try:
+            self.store.set_scoped_root(self.chat["id"], scoped_dir)
+            responses = [
+                {"content": "", "tool_calls": [{
+                    "id": "call1",
+                    "type": "function",
+                    "function": {"name": "board_query",
+                                 "arguments": json.dumps({
+                                     "db": "board",
+                                     "sql": "SELECT title FROM cards"})},
+                }]},
+                {"content": "done"},
+            ]
+            chat_fn, _ = fake_chat_fn(responses)
+            result = self._turn(chat_fn)
+            self.assertEqual(result["reply"], "done")
+            tool_messages = [m for m in self.store.list_messages(self.chat["id"])
+                             if m["role"] == "tool"]
+            self.assertEqual(len(tool_messages), 1)
+            self.assertIn("Server-scoped card", tool_messages[0]["content"])
+        finally:
+            shutil.rmtree(scoped_dir, ignore_errors=True)
 
     def test_distinct_tool_rounds_are_not_limited(self):
         # The chat must not cap the number of tool-call rounds: a turn with
