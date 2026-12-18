@@ -66,15 +66,37 @@ LOOP_TOOL_NAME = "compact"
 MAX_SUMMARY_CHARS = 8000
 
 
+#: The description must match the engine's real strip rules exactly, or
+#: the model compacts blind: every un-compacted tool result goes (no
+#: keep-recent), the assistant messages that issued those calls go with
+#: them unless they carry text content, and image parts from all
+#: but the newest attachment-bearing user message are stripped from the
+#: API view (see ``ralphman/chat_engine/context.py`` and
+#: ``ralphman/chat_engine/tools_fn.py``). Because the dropped material
+#: is gone from context, the summary must be self-contained, and
+#: compacting early is safer than compacting late. The engine appends
+#: its own one-line note about the stripped images to the stored
+#: summary, so the description never asks the model to mention them.
 TOOL_SPEC = {
     "type": "function",
     "function": {
         "name": TOOL_NAME,
         "description": (
-            "Compact the conversation: drop all prior tool results "
-            "from future context and replace them with your summary. "
-            "Nothing is deleted from storage; the stripped results "
-            "are simply hidden from later context."
+            "Compact the conversation context. Nothing is deleted from "
+            "storage: the user still sees the full transcript in the "
+            "UI. But in every future model call, ALL prior tool "
+            "results are dropped (all-or-nothing; there is no "
+            "keep-recent), along with the assistant messages that "
+            "issued those calls (unless they carry text content, "
+            "which survives), and image parts of older user messages "
+            "(only the newest message with images keeps its images). "
+            "Your summary replaces everything dropped, "
+            "so it must be self-contained: write into it anything you "
+            "may still need later - file paths, decisions, test "
+            "results, the current state of the work, errors - because "
+            "after compaction that material is gone from context. "
+            "Compact early rather than late: the sooner you do it, "
+            "the less context you lose."
         ),
         "parameters": {
             "type": "object",
@@ -82,9 +104,14 @@ TOOL_SPEC = {
                 "summary": {
                     "type": "string",
                     "description": (
-                        "A short summary (a few KB max) of what the "
-                        "stripped results contained; it replaces them "
-                        "in later context."
+                        "A self-contained summary (at most 8000 "
+                        "characters) of everything dropped by this "
+                        "compaction that you may still need later: "
+                        "file paths, decisions, test results, the "
+                        "current state of the work, errors. It "
+                        "replaces the dropped results in later "
+                        "context, so anything missing from it is gone "
+                        "for good."
                     ),
                 },
             },
