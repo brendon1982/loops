@@ -132,6 +132,11 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["title"] = title
             metadata["label"] = (f'chat_rename "{title}"') if title \
                 else "chat_rename"
+        elif name == "set_workspace_scope" and name in registered:
+            path = str(arguments.get("path") or "").strip()
+            metadata["path"] = path
+            metadata["label"] = (f'set_workspace_scope "{path}"') if path \
+                else "set_workspace_scope (reset)"
         elif name == "compact" and name in registered:
             metadata["label"] = "compact"
         elif name in BROWSER_TOOLS and name in registered:

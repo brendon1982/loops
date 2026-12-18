@@ -44,9 +44,7 @@ from .tools_fn import (
     _compactable_tool_call_ids,
     _emit_context_usage,
     _load_compactions,
-    _make_chat_rename_fn,
-    _make_compact_fn,
-    _resolve_compact_summary_cap,
+    _make_tool_kwargs,
 )
 
 from shared.context_pressure import NudgeDecision
@@ -86,8 +84,50 @@ def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
     if isinstance(arguments, dict):
         payload["target"] = (arguments.get("goal_id")
                              or arguments.get("feature_id") or "?")
-        payload["until"] = arguments.get("until") or "?"
+        payload["until"] = (arguments.get("until") or "?")
     return payload
+
+
+def _resolve_turn_workspace(store, chat_id: str, workspace) -> Path:
+    """The turn's effective workspace: the chat's scope when it holds.
+
+    The chat's ``scoped_root`` is re-read through the store at every
+    turn start — the same freshness pattern as the guidance section —
+    so a scope swap takes effect on the NEXT turn without a restart
+    (``set_workspace_scope`` only writes the column; mid-turn tool
+    calls keep the scope this turn resolved with).
+
+    ``NULL`` scope (or no ``get_scoped_root`` seam) keeps ``workspace``
+    exactly as passed — the caller's server default. A non-NULL scope
+    replaces it ONLY while the directory still exists; a stale path
+    degrades gracefully back to the server default, logged at debug
+    (a missing directory must never crash the turn).
+
+    The scope is not a sandbox: it moves the roots the file/code tools
+    and ``run_command`` resolve against (requirement 2 — the effective
+    scope flows through the SAME workspace parameter), while board/goal
+    tools resolve their own server-side paths and are unaffected.
+    """
+    path = Path(workspace)
+    getter = getattr(store, "get_scoped_root", None)
+    if getter is None:
+        return path
+    try:
+        scoped_root = getter(chat_id)
+    except Exception:  # noqa: BLE001 - scope read must never break a turn
+        logger.debug("scoped_root read failed for chat %s; using %s",
+                     chat_id, path, exc_info=True)
+        return path
+    if not scoped_root:
+        return path
+    candidate = Path(scoped_root)
+    if candidate.is_dir():
+        return candidate
+    logger.debug(
+        "chat %s scope %s no longer exists; falling back to %s",
+        chat_id, scoped_root, path)
+    return path
+
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str, command_timeout: float,
@@ -165,63 +205,37 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from functools import partial
 
     from shared import api_router
-    workspace = Path(workspace)
+    # The turn's effective workspace: the chat's ``scoped_root`` when
+    # set and still existing, else the caller-passed server default.
+    # Re-read every turn (see ``_resolve_turn_workspace``); everything
+    # downstream (workspace note, batch executor, dispatch) flows from
+    # this single parameter — no second workspace channel exists.
+    workspace = _resolve_turn_workspace(store, chat_id, workspace)
     from tools.chat_registry import tools_for
     from shared.duplicates import DuplicateThresholds
     from shared.provider_capabilities import capabilities_for
     from shared.prompts import chat_reflection_message
 
-    def _tool_kwargs(call_id):
-        """Per-call extra kwargs for ``execute_tool``.
-
-        ``call_id`` is the id of the call being executed — the batch
-        executor passes it in (the watch tools dispatch against it).
-
-        The tool callables built per turn from this turn's store
-        (rename, compact) plus the optional execution limits — every
-        entry is only forwarded when a value was supplied; the tools
-        ignore the kwargs they do not use.
-        """
-        # ``chat_id`` + ``chat_rename_fn``: rename context — the rename
-        # callable is built from this turn's store so it publishes
-        # ``chat_updated`` like every other rename path. The watch
-        # tools dispatch against ``tool_call_id`` (recorded on the
-        # subscription row so delivery replay can find the result).
-        # ``compact_fn``: built per turn from this store, it collects
-        # every eligible tool-result id and records the compaction.
-        # The tools ignore the kwargs they do not use.
-        kwargs = {
-            "chat_id": chat_id,
-            "tool_call_id": call_id,
-            "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
-            "compact_fn": _make_compact_fn(store, chat_id),
-        }
-        # ``compact_summary_max_chars``: an explicit kwarg wins; without
-        # one the cap is resolved from this turn's ``compactSummaryMaxChars``
-        # setting (tolerant: missing/invalid resolves to ``None``), which
-        # keeps the compact tool module's default cap.
-        optional = {
-            "compact_summary_max_chars": (
-                compact_summary_max_chars
-                if compact_summary_max_chars is not None
-                else _resolve_compact_summary_cap(settings)),
-            "poll_interval": poll_interval,
-            "kill_grace_timeout": kill_grace_timeout,
-            "taskkill_timeout": taskkill_timeout,
-            "max_write_size": max_write_size,
-            "max_hunks": max_edit_hunks,
-            "read_image_max_size": read_image_max_size,
-            "query_limit": query_limit,
-            "search_limit": search_limit,
-            "search_skip_dirs": search_skip_dirs,
-            "search_context_lines": search_context_lines,
-            "search_max_matches": search_max_matches,
-            "search_line_max_chars": search_line_max_chars,
-        }
-        for key, value in optional.items():
-            if value is not None:
-                kwargs[key] = value
-        return kwargs
+    # The per-call tool-kwargs builder lives in :mod:`tools_fn` next to
+    # the callable factories it wires; bind this turn's store, chat,
+    # settings, and execution limits so the batch executor only passes
+    # the call id.
+    _tool_kwargs = partial(
+        _make_tool_kwargs,
+        store=store, chat_id=chat_id, settings=settings,
+        compact_summary_max_chars=compact_summary_max_chars,
+        poll_interval=poll_interval,
+        kill_grace_timeout=kill_grace_timeout,
+        taskkill_timeout=taskkill_timeout,
+        max_write_size=max_write_size,
+        max_hunks=max_edit_hunks,
+        read_image_max_size=read_image_max_size,
+        query_limit=query_limit,
+        search_limit=search_limit,
+        search_skip_dirs=search_skip_dirs,
+        search_context_lines=search_context_lines,
+        search_max_matches=search_max_matches,
+        search_line_max_chars=search_line_max_chars)
 
     if chat_fn is None:
         # Provider-aware dispatch: the ``provider`` setting selects the

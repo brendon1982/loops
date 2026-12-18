@@ -2,7 +2,9 @@
 """Chat engine tool-callable factories and compaction helpers.
 
 Holds the factories that build the per-turn tool callables
-(:func:`_make_chat_rename_fn`, :func:`_make_compact_fn`) and the
+(:func:`_make_chat_rename_fn`, :func:`_make_workspace_scope_fn`,
+:func:`_make_compact_fn`), the per-call ``execute_tool`` kwargs
+builder (:func:`_make_tool_kwargs`), and the
 compaction/context-usage helpers they and :mod:`ralphman.chat_engine.turn`
 rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
 :func:`_resolve_compact_at_percent`, :func:`_resolve_compact_summary_cap`,
@@ -54,6 +56,108 @@ def _make_chat_rename_fn(store, chat_id: str):
         return chat
 
     return rename
+
+
+def _make_workspace_scope_fn(store, chat_id: str):
+    """Build the ``workspace_scope_fn`` callable for one chat turn.
+
+    The callable ``set_scope(scoped_root) -> dict`` writes the chat's
+    ``scoped_root`` catalogue column through the store's own connect
+    path (migrations included). ``None`` resets the scope to the
+    server default. The tool only WRITES the column; the engine
+    re-resolves the scope at every turn start
+    (``turn._resolve_turn_workspace``), so a swap takes effect on the
+    NEXT turn — later tool calls in the SAME turn keep the scope the
+    turn began with. The board/goal tools stay server-scoped
+    regardless.
+    """
+    def set_scope(scoped_root):
+        return store.set_scoped_root(chat_id, scoped_root)
+
+    return set_scope
+
+
+def _server_board_path():
+    """Resolve the server board DB path at call time.
+
+    The board/goal tools must stay server-scoped regardless of the
+    chat's file scope: without an explicit ``board_path`` kwarg the
+    dispatcher would resolve the default board path against the
+    turn's (possibly scoped) workspace instead of the server data
+    dir. Read lazily (``import paths`` inside the function) so a
+    reconfigured data dir is honored; returns ``None`` if the module
+    is unavailable, leaving the dispatcher's default resolution in
+    place.
+    """
+    try:
+        import paths
+        return paths.BOARD_DB_FILE
+    except Exception:  # noqa: BLE001 - fall back to dispatcher default
+        return None
+
+
+def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
+                      compact_summary_max_chars=None, poll_interval=None,
+                      kill_grace_timeout=None, taskkill_timeout=None,
+                      max_write_size=None, max_hunks=None,
+                      read_image_max_size=None, query_limit=None,
+                      search_limit=None, search_skip_dirs=None,
+                      search_context_lines=None, search_max_matches=None,
+                      search_line_max_chars=None) -> dict:
+    """Per-call extra kwargs for ``execute_tool`` (one tool call).
+
+    ``call_id`` is the id of the call being executed — the batch
+    executor passes it in (the watch tools dispatch against it).
+
+    The tool callables built per turn from this turn's store
+    (rename, compact, workspace scope) plus the optional execution
+    limits — every entry is only forwarded when a value was supplied;
+    the tools ignore the kwargs they do not use.
+    """
+    # ``chat_id`` + ``chat_rename_fn``: rename context — the rename
+    # callable is built from this turn's store so it publishes
+    # ``chat_updated`` like every other rename path. The watch tools
+    # dispatch against ``tool_call_id`` (recorded on the subscription
+    # row so delivery replay can find the result). ``compact_fn``:
+    # built per turn from this store, it collects every eligible
+    # tool-result id and records the compaction. ``workspace_scope_fn``:
+    # built per turn from this store, it writes the chat's
+    # ``scoped_root`` column (set_workspace_scope). The tools ignore
+    # the kwargs they do not use.
+    kwargs = {
+        "chat_id": chat_id,
+        "tool_call_id": call_id,
+        "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
+        "compact_fn": _make_compact_fn(store, chat_id),
+        "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
+        "board_path": _server_board_path(),
+    }
+    # ``compact_summary_max_chars``: an explicit kwarg wins; without
+    # one the cap is resolved from this turn's ``compactSummaryMaxChars``
+    # setting (tolerant: missing/invalid resolves to ``None``), which
+    # keeps the compact tool module's default cap.
+    optional = {
+        "compact_summary_max_chars": (
+            compact_summary_max_chars
+            if compact_summary_max_chars is not None
+            else _resolve_compact_summary_cap(settings)),
+        "poll_interval": poll_interval,
+        "kill_grace_timeout": kill_grace_timeout,
+        "taskkill_timeout": taskkill_timeout,
+        "max_write_size": max_write_size,
+        "max_hunks": max_hunks,
+        "read_image_max_size": read_image_max_size,
+        "query_limit": query_limit,
+        "search_limit": search_limit,
+        "search_skip_dirs": search_skip_dirs,
+        "search_context_lines": search_context_lines,
+        "search_max_matches": search_max_matches,
+        "search_line_max_chars": search_line_max_chars,
+    }
+    for key, value in optional.items():
+        if value is not None:
+            kwargs[key] = value
+    return kwargs
 
 
 def _make_compact_fn(store, chat_id: str):

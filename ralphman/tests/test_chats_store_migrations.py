@@ -35,6 +35,7 @@ def tearDownModule():
 from chats_helpers import (  # noqa: E402
     OLD_CATALOGUE_DDL,
     OLD_MESSAGES_DDL,
+    ChatNotFoundError,
     ChatStore,
     ChatTemplateMixin,
     _table_ddl,
@@ -52,6 +53,81 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
     # ``self.store`` the opened store (closed on teardown).
 
     # -- migrations ----------------------------------------------------------
+
+    def test_v5_catalogue_gains_scoped_root_column(self):
+        """A user_version-5 catalogue upgrades with the scoped_root column.
+
+        The step-up path: start from a catalogue stamped at the previous
+        version (a fresh-DB test would run all migrations from 0 and
+        pass silently on a missing registration), verify the nullable
+        ``scoped_root`` column exists with NULL for existing rows (no
+        backfill), and that the store reads and writes it through its
+        own connect path.
+        """
+        self.store.close()
+        remove_db_files(self.catalogue)
+        # Build the catalogue exactly as migration 5 left it: the
+        # card-links and stop-flag tables exist, scoped_root does not,
+        # user_version = 5.
+        conn = inspect_connect(self.catalogue)
+        try:
+            conn.execute("""CREATE TABLE chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                classified INTEGER NOT NULL DEFAULT 0,
+                position REAL
+            )""")
+            conn.execute("""CREATE TABLE chat_stop_flags (
+                chat_id TEXT PRIMARY KEY,
+                created REAL NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE chat_card_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id TEXT NOT NULL,
+                card_id TEXT NOT NULL,
+                card_kind TEXT NOT NULL,
+                created REAL NOT NULL,
+                UNIQUE (chat_id, card_id, card_kind)
+            )""")
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position) VALUES ('c1', 'Existing', 1.0, 1.0, 1.0)")
+            conn.execute("PRAGMA user_version = 5")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue)
+        try:
+            schema = get_schema("chats")
+            conn = inspect_connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn), 6)
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
+                # ALTER TABLE ADD COLUMN appends, so scoped_root sits last.
+                self.assertEqual(cols, ["id", "title", "created", "updated",
+                                        "classified", "position",
+                                        "scoped_root"])
+                # Existing rows keep NULL: no backfill, no data loss.
+                raw = conn.execute(
+                    "SELECT title, scoped_root FROM chats WHERE id='c1'").fetchone()
+                self.assertEqual(raw[0], "Existing")
+                self.assertIsNone(raw[1])
+            finally:
+                conn.close()
+            # The store reads the NULL default through its own connect path.
+            self.assertIsNone(store.get_scoped_root("c1"))
+            # Writing the scope round-trips; clearing with None restores
+            # the server-default behavior.
+            store.set_scoped_root("c1", "/work/alpha")
+            self.assertEqual(store.get_scoped_root("c1"), "/work/alpha")
+            store.set_scoped_root("c1", None)
+            self.assertIsNone(store.get_scoped_root("c1"))
+            # An unknown chat is not silently accepted.
+            with self.assertRaises(ChatNotFoundError):
+                store.get_scoped_root("nope")
+        finally:
+            store.close()
 
     def test_fresh_store_databases_are_at_latest_version(self):
         """A fresh ChatStore produces databases at the latest schema version."""
@@ -112,11 +188,13 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
                 # Migration 0002 added the classified column and
-                # migration 0003 the position column; the rest of the
-                # schema is unchanged.
+                # migration 0003 the position column; the later
+                # migrations add no chats columns besides
+                # ``scoped_root``, which sits last.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
                 self.assertEqual(cols, ["id", "title", "created", "updated",
-                                        "classified", "position"])
+                                        "classified", "position",
+                                        "scoped_root"])
                 self.assertNotEqual(ddl_before, _table_ddl(conn, "chats"))
                 row = conn.execute(
                     "SELECT title, classified FROM chats WHERE id='old1'").fetchone()
@@ -165,8 +243,8 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 # Migration 3 added position; the catalogue migrates on
                 # to the latest version (4 adds chat_stop_flags, 5 adds
-                # chat_card_links) in the same run.
-                self.assertEqual(schema.current_version(conn), 5)
+                # chat_card_links, 6 adds scoped_root) in the same run.
+                self.assertEqual(schema.current_version(conn), 6)
                 rows = conn.execute(
                     "SELECT id, position FROM chats "
                     "ORDER BY position ASC").fetchall()
@@ -217,8 +295,8 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 # Migration 4 added chat_stop_flags; the catalogue
                 # migrates on to the latest version (5 adds
-                # chat_card_links) in the same run.
-                self.assertEqual(schema.current_version(conn), 5)
+                # chat_card_links, 6 adds scoped_root) in the same run.
+                self.assertEqual(schema.current_version(conn), 6)
                 self.assertIsNotNone(_table_ddl(conn, "chat_stop_flags"))
                 # The pre-existing row survived the migration untouched.
                 row = conn.execute(

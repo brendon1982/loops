@@ -23,6 +23,25 @@ try:
 except ImportError:  # ralphman/ itself on sys.path (server layout)
     import ralphman.paths as paths  # type: ignore
 
+
+def sandbox_board_file(testcase):
+    """Redirect ``paths.BOARD_DB_FILE`` into the test's tmpdir.
+
+    Board tools dispatched from chat turns receive the server board
+    path explicitly (so they stay server-scoped regardless of the
+    chat's file scope); tests that seed a board for a turn must point
+    that path at their throwaway dir. Returns a stop callable the
+    caller must invoke in ``tearDown``.
+    """
+    original = paths.BOARD_DB_FILE
+    sandboxed = os.path.join(testcase.tmpdir, "server-board.db")
+    paths.BOARD_DB_FILE = sandboxed
+
+    def restore():
+        paths.BOARD_DB_FILE = original
+
+    return restore
+
 SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",
@@ -82,12 +101,17 @@ class ChatEngineTestCase(unittest.TestCase):
         # this they would construct a store against the *live* data
         # dir (a leaked flush thread and a real-data read).
         self._paths_patch = _patch_chat_store(paths, self.store)
+        # Board tools dispatched from turns get the server board path;
+        # sandbox it into the tmpdir so no test can reach the live
+        # data dir through that kwarg.
+        self._restore_board_file = sandbox_board_file(self)
         self.chat = self.store.create_chat("Engine")
         self.shell = ["sh", "-c"] if os.name != "nt" else ["cmd", "/c"]
         self.shell_kind = "posix" if os.name != "nt" else "cmd"
 
     def tearDown(self):
         self._paths_patch.stop()
+        self._restore_board_file()
         self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 

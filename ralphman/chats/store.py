@@ -2,11 +2,10 @@
 """The :class:`ChatStore` abstraction over chat persistence.
 
 Catalogue operations (list/create/get/rename/delete/reorder, the
-classification guard) live here; per-chat message and compaction
-operations live in :mod:`ralphman.chats.messages` and
-:mod:`ralphman.chats.compactions`, and queued-message operations in
-:mod:`ralphman.chats.queued`; all are mixed into :class:`ChatStore`
-via inheritance. The public surface is unchanged: ``ChatStore`` still
+classification guard) live here; the per-area operation modules
+(``messages``, ``compactions``, ``queued``, ``workspace_scope``,
+``stop_flags``, ``card_links``) are mixed into :class:`ChatStore` via
+inheritance. The public surface is unchanged: ``ChatStore`` still
 exposes list_chats/create_chat/get_chat/delete_chat/add_message/...
 exactly as the former single-module ``ralphman/chats.py`` did.
 """
@@ -36,18 +35,18 @@ from .compactions import CompactionOperations
 from .messages import MessageOperations
 from .queued import QueuedMessageOperations
 from .stop_flags import StopFlagOperations
+from .workspace_scope import WorkspaceScopeOperations
 
 
 class ChatStore(MessageOperations, CompactionOperations,
                 StopFlagOperations, QueuedMessageOperations,
-                CardLinkOperations):
+                CardLinkOperations, WorkspaceScopeOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
     the server relies on; alternative backends can implement the same
     methods and be dropped in.
     """
-
 
     def __init__(self, catalogue_path: str = None, directory: str = None,
                  journal_mode: str = None, flush_interval: float = None,
@@ -251,9 +250,9 @@ class ChatStore(MessageOperations, CompactionOperations,
     def list_chats(self) -> list[dict]:
         """Return all chats in display order (by position, then id).
 
-        The internal ``classified`` flag (the auto-classifier guard, goal
-        2) is deliberately not exposed: the catalogue is a UI contract.
-        ``position`` is part of that contract: the UI orders
+        The internal ``classified`` flag (the auto-classifier guard) and
+        ``scoped_root`` are deliberately not exposed: the catalogue is a
+        UI contract. ``position`` is part of that contract: the UI orders
         and reorders chats by it.
         """
         with self._catalogue() as conn:
@@ -292,10 +291,15 @@ class ChatStore(MessageOperations, CompactionOperations,
                 "updated": now, "position": position}
 
     def get_chat(self, chat_id: str) -> dict:
-        """Return the catalogue record for a chat or raise ChatNotFoundError."""
+        """Return the catalogue record for a chat or raise ChatNotFoundError.
+
+        Includes ``scoped_root``; it stays out of :meth:`list_chats`
+        (the UI contract).
+        """
         with self._catalogue() as conn:
             row = conn.execute(
-                "SELECT id, title, created, updated, position FROM chats "
+                "SELECT id, title, created, updated, position, scoped_root "
+                "FROM chats "
                 "WHERE id = ?",
                 (chat_id,),
             ).fetchone()
@@ -434,9 +438,8 @@ class ChatStore(MessageOperations, CompactionOperations,
     def _close_chat_connections(self, chat_id: str) -> None:
         """Close every cached connection to the chat's database.
 
-        Connections are cached per chat so repeated operations reuse them;
-        before deleting a chat's file they must be closed, otherwise the
-        file stays locked and cannot be removed.
+        Connections are cached per chat; before deleting a chat's file
+        they must be closed, otherwise the file stays locked.
         """
         with self._chat_conn_lock:
             conn = self._chat_connections.pop(chat_id, None)
@@ -452,11 +455,8 @@ class ChatStore(MessageOperations, CompactionOperations,
     def close(self) -> None:
         """Close every cached connection held by the store.
 
-        Cached per-chat connections are only closed when a chat is deleted;
-        otherwise they stay open for the lifetime of the store and trigger
-        ``ResourceWarning: unclosed database`` when the store is discarded
-        (e.g. at the end of a test). Call this when the store is no longer
-        needed.
+        Otherwise they stay open for the store's lifetime and trigger
+        ``ResourceWarning: unclosed database`` when it is discarded.
 
         After this call the store is marked closed: any later use raises
         :class:`ChatStoreClosedError` instead of touching closed
@@ -491,8 +491,7 @@ class ChatStore(MessageOperations, CompactionOperations,
     def close_chat(self, chat_id: str) -> None:
         """Close any cached connection to a chat's database.
 
-        After this call the chat's database file is no longer locked by the
-        store and can be removed or moved.
+        The file is then no longer locked and can be removed or moved.
         """
         self._close_chat_connections(chat_id)
 
