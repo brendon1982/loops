@@ -109,6 +109,51 @@ existing flags and surfaces the friction the control plane must solve.
 (The worktree has no data dir of its own — data is gitignored — so
 `--data-dir` points elsewhere.)
 
+#### Phase 0 findings (exercised 2026-12-18)
+
+Worktree `../ralphman-worktrees/platform` on branch `platform-dev`
+(based on master) booted a second server with `--data-dir`
+`C:/systems/tmp/platform-dev-data` alongside the live main-checkout
+server. Verified: worktree checkout complete with `ralphman/data/`
+absent; server serves its UI on a distinct port; chat/tool turns run
+with cwd `C:/systems/ralphman-worktrees/platform` (confirmed via an
+in-chat `pwd` probe); chat data landed only in the fresh data dir;
+`data_dir_lock` did not fire; no `.ralph/` or `ralphman/data/` created
+inside the worktree. The worktree server was killed after the exercise.
+
+Friction the control plane (Phase 2) must solve:
+
+1. **Port allocation is manual.** The default port 8000 collides with
+   an already-running instance; the only guard is `--port` at launch.
+   The registry should assign/own ports (or the server should fail with
+   a clear "port in use" message rather than a bare bind error).
+2. **Workspace root is implicit.** `paths.ROOT_DIR` derives from the
+   file location of `paths.py`, so a worktree server silently scopes
+   to its worktree — correct behavior, but nothing names or displays
+   the workspace directory in the UI or API. Users of N instances need
+   the workspace root surfaced (title, `/api/board` metadata) so they
+   can tell instances apart and confirm scoping.
+3. **Data dir is invisible at runtime.** The lock file is held open and
+   the pid file exists, but no endpoint reports which data dir an
+   instance is using. The registry should record it and the instance
+   status API should echo it.
+4. **Chat tool prompts do not state the workspace root.** A chat agent
+   asked for its working directory answered `/workspace` (a prompt
+   placeholder) until forced to run `pwd`. The loop/chat prompt should
+   state the absolute workspace root, matching settled decision 6.
+5. **`.ralph/` run-dir location follows the code checkout,** not the
+   data dir (`RUNS_DIR = ROOT_DIR/.ralph`). Multiple instances from
+   distinct worktrees are fine, but two instances sharing one checkout
+   would share `.ralph/`. Worth a decision in Phase 3.
+6. **Instance naming is decoupled from `--instance`.** The worktree
+   server ran without `--instance` and still isolated cleanly given a
+   distinct `--data-dir`; the control plane should set `--instance`
+   anyway so logs/settings filenames identify the workspace.
+
+Nothing in the existing flag surface (`--host`, `--port`, `--root`,
+`--instance`, `--data-dir`) blocked the two-server topology; no
+production code changes were needed.
+
 ### Phase 1 — Terminology pass
 
 Apply the vocabulary table across docstrings, comments, `AGENTS.md`,
