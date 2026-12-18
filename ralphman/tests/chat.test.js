@@ -3676,6 +3676,206 @@ describe("Chat view", () => {
       (c) => c.tagName === "TOOL-BUBBLE");
     expect(rebuilt.expanded).toBeTruthy();
   });
+
+  // -- Watch-pending banner and stick-to-bottom scroll ----------------------
+  // The chat is parked on a watch (chat parks on a watch of a feature or
+  // goal): the engine publishes watch_parked and setWatchPending(true)
+  // shows the waiting banner. With a bottom-pinned transcript the view
+  // jumps UP and stays unpinned. These tests reproduce the break.
+  //
+  // Root cause (verified against view-chat.html + chat.css):
+  //   - the scroll container is #chat-messages (.chat-messages carries
+  //     overflow-y: auto); the stick-to-bottom decision re-runs only in
+  //     appendMessage (chat-messages.js);
+  //   - the banner #chat-watch-pending is a SIBLING of #chat-messages
+  //     inside .chat-scroll, a fixed-height flex column (flex: 1;
+  //     min-height: 0), and #chat-messages is itself flex: 1;
+  //     min-height: 0. Showing the banner therefore SHRINKS
+  //     #chat-messages's clientHeight by the banner's box height while
+  //     scrollTop is untouched — a pure layout shift no script causes.
+  //   - no re-pin exists for that shift: no ResizeObserver on the
+  //     container, no hook in setWatchPending/updateComposerEnabled.
+  //     The pinned view rides the banner's height above the bottom;
+  //     once the displacement exceeds SCROLL_BOTTOM_THRESHOLD the view
+  //     is also logically unpinned, so the next streamed message is
+  //     not followed either.
+  //
+  // The harness's fake DOM ignores CSS (no automatic reflow), so the
+  // test applies the browser's layout delta by hand at the moment the
+  // banner toggles: clientHeight changes by the banner's box height.
+  describe("watch-pending banner does not unpin a bottom-pinned view", () => {
+    // Layout the fake DOM would never compute on its own (it ignores
+    // CSS), so the wrapper applies it by hand:
+    //   - AREA_HEIGHT: the container's clientHeight with the banner
+    //     hidden.
+    //   - BANNER_HEIGHT: the banner's box height when shown. .chat-
+    //     watch-pending is padding 6px+6px + 1px border top+bottom +
+    //     the 0.8rem line box (~15px), plus the Cancel-watch button
+    //     that pairs with it (un-hidden by the same toggle). Its text
+    //     wraps on a narrow chat column, so the line + button stack:
+    //     ~30px of content + 12px padding + 2px border ≈ 44px. That
+    //     exceeds SCROLL_BOTTOM_THRESHOLD (40px), which is what makes
+    //     the break visible: the pinned view is not merely nudged up,
+    //     it is pushed OUT of the "at the bottom" band, so the next
+    //     streamed message is not followed either.
+    //   - The banner sits OUTSIDE the scroll container (#chat-
+    //     messages), a sibling inside .chat-scroll; .chat-scroll is a
+    //     fixed-height flex column and the container is flex: 1;
+    //     min-height: 0, so showing the banner shrinks the
+    //     container's clientHeight by the banner's box height while
+    //     scrollTop is untouched — a pure layout shift no script
+    //     causes. The wrapper is the seam the production fix must
+    //     hook: re-pin whenever the banner's visibility (and thus the
+    //     container's height) changes.
+    const AREA_HEIGHT = 100;
+    const BANNER_HEIGHT = 44;
+    // A 300px-tall transcript in a 100px window: pinned at scrollTop
+    // 200. Bubbles are 60px each so appends grow scrollHeight by 60.
+    function pinToBottom(area) {
+      area._childHeight = 60;
+      area.clientHeight = AREA_HEIGHT;
+      area.scrollHeight = 300;
+      area.scrollTop = 200;
+    }
+
+    // The banner's hidden-attribute toggle, wrapped with the layout
+    // consequence a real browser computes at the exact moment the
+    // attribute flips: clientHeight changes by the banner's box
+    // height; scrollHeight and scrollTop are untouched.
+    function withBannerLayout(banner, area, fn) {
+      const before = banner.hidden;
+      fn();
+      if (banner.hidden !== before) {
+        area.clientHeight = banner.hidden
+          ? AREA_HEIGHT
+          : AREA_HEIGHT - BANNER_HEIGHT;
+      }
+    }
+
+    async function setupPinnedChat() {
+      await setup([
+        { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+        { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      ]);
+      await chat.refresh();
+      dom.getElementById("chat-list").children[0].children[0].click();
+      await flush();
+      const area = dom.getElementById("chat-messages");
+      pinToBottom(area);
+      return area;
+    }
+
+    it("keeps the view pinned to the bottom when the banner appears on watch_parked", async () => {
+      const area = await setupPinnedChat();
+      expect(ctx.isAtBottom(area)).toBeTruthy();
+      const banner = dom.getElementById("chat-watch-pending");
+      // The production path: the engine parks the turn on a watch and
+      // publishes watch_parked; setWatchPending(true) shows the banner.
+      // The emit runs inside the layout wrapper so the container-height
+      // delta lands at the exact moment the attribute flips — which is
+      // when a browser recomputes the flex layout.
+      withBannerLayout(banner, area, () => {
+        streamStub.emit("watch_parked", {
+          chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+        });
+      });
+      expect(banner.hidden).toBeFalsy();
+      // The view must remain at the bottom of the (now shorter)
+      // container. The current code has no re-pin for the layout
+      // shift: scrollTop stays 200 while the bottom moved to 256, so
+      // the view is left BANNER_HEIGHT px above the bottom — visually
+      // jumped up, and (because 44 > 40) logically OUT of the at-
+      // bottom band as well.
+      const distanceFromBottom = area.scrollHeight - area.scrollTop
+        - area.clientHeight;
+      if (distanceFromBottom !== 0) {
+        throw new Error(
+          "watch-pending banner unpinned the bottom-pinned view: distance "
+          + "from bottom is " + distanceFromBottom + "px after the banner "
+          + "appeared (threshold " + ctx.SCROLL_BOTTOM_THRESHOLD
+          + "px); no code re-pins on the banner's layout shift");
+      }
+    });
+
+    it("keeps the view pinned when the banner appears on chat open with a parked chat", async () => {
+      // The same break on the other production entry point: opening a
+      // chat whose server record carries watchPending=true shows the
+      // banner through open()'s setWatchPending(chat.watchPending),
+      // right after renderMessages's land-at-bottom.
+      await setup([
+        { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+        { method: "GET", url: "/api/chats/c1", body: {
+          ...CHAT_C1, watchPending: true,
+        } },
+      ]);
+      await chat.refresh();
+      const banner = dom.getElementById("chat-watch-pending");
+      const area = dom.getElementById("chat-messages");
+      // The open click drives the real path: open() fetches the
+      // record, renderMessages lands the view at the bottom, and
+      // setWatchPending(chat.watchPending) shows the banner.
+      dom.getElementById("chat-list").children[0].children[0].click();
+      await flush();
+      // First assert the production trigger: the open path really
+      // shows the banner for a parked record.
+      expect(banner.hidden).toBeFalsy();
+      // The fake DOM does not run flex layout, so apply by hand what
+      // the browser computes once the banner is visible: the
+      // container's clientHeight shrinks by the banner's box height
+      // while scrollTop is untouched. Start from a browser-
+      // consistent pinned view (renderMessages left the view at the
+      // bottom; the fake DOM's scrollBottom does not clamp, so
+      // normalize to the real-browser pinned position first).
+      area._childHeight = 60;
+      area.clientHeight = AREA_HEIGHT;
+      area.scrollHeight = 300;
+      area.scrollTop = 300 - AREA_HEIGHT;
+      area.clientHeight = AREA_HEIGHT - BANNER_HEIGHT;
+      // No code re-pins for the banner's layout shift, so the pinned
+      // view is left BANNER_HEIGHT px above the bottom — visually
+      // jumped up and (44 > 40) logically unpinned.
+      const distanceFromBottom = area.scrollHeight - area.scrollTop
+        - area.clientHeight;
+      if (distanceFromBottom !== 0) {
+        throw new Error(
+          "opening a parked chat unpinned the bottom-pinned view: "
+          + "distance from bottom is " + distanceFromBottom + "px after "
+          + "the banner appeared (threshold "
+          + ctx.SCROLL_BOTTOM_THRESHOLD + "px)");
+      }
+    });
+
+    it("follows the next streamed message after the banner appeared", async () => {
+      const area = await setupPinnedChat();
+      const banner = dom.getElementById("chat-watch-pending");
+      // Banner appears on watch_parked, with its layout delta applied
+      // at the toggle moment (see the wrapper comment above).
+      withBannerLayout(banner, area, () => {
+        streamStub.emit("watch_parked", {
+          chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+        });
+      });
+      // The chat can still emit while parked (tool progress lands as
+      // message events). A view that was pinned before the banner
+      // appeared must still be followed.
+      streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+        content: "progress while parked" });
+      await flush();
+      // appendMessage re-pins only when isAtBottom was true at append
+      // time. The banner's displacement (44px) exceeds the 40px
+      // threshold, so the view was logically unpinned and the append
+      // does NOT re-pin — the view never returns to the bottom, the
+      // visible symptom of the break. (Even with a correct re-pin on
+      // the banner toggle, this assertion pins the contract.)
+      if (area.scrollTop !== area.scrollHeight) {
+        throw new Error(
+          "streamed message not followed after the watch-pending banner "
+          + "appeared: scrollTop is " + area.scrollTop + ", bottom is "
+          + area.scrollHeight + " (the banner's layout shift unpinned "
+          + "the view and no re-pin restored it)");
+      }
+    });
+  });
 });
 
 run();

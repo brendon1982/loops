@@ -122,7 +122,7 @@ function loadClientModules() {
   vm.runInContext(
     "Object.assign(__exports, { api, h, renderList, renderListInto, clear, setTemplate, byId, " +
     "isNode, logClientError, icon, " +
-    "domSetMessage, isAtBottom, scrollBottom, textNode, renderEmpty, makeToggle, setHidden, " +
+    "domSetMessage, isAtBottom, scrollBottom, SCROLL_BOTTOM_THRESHOLD, textNode, renderEmpty, makeToggle, setHidden, " +
     "createConfirmElement, ToolBubbleElement, " +
     "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
     "renderMarkdown, marked, DOMPurify, " +
