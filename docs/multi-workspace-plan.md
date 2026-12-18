@@ -301,6 +301,25 @@ exclusions (file-size guardrail walker, dup-lint, semgrep roots, ruff)
 driven by the configured `worktree_root`. Prompt update: "you are on a
 feature branch in a worktree — commit locally, never merge or push."
 
+**Dist/source seam (added after Phase 3-pre).** The server can now run
+from the `dist/` artifact while the live data lives under the source
+checkout (the bridge launcher `ralphman-shared-data.cmd`). In that
+configuration `paths.ROOT_DIR` resolves to the *dist* folder (parent of
+`dist/ralphman`), so a loop started from a dist-launched server would
+edit the throwaway build copy. Two consequences for Phase 5:
+
+- The **worktree base is always the source checkout**, never the dist
+  artifact. Feature worktrees are created from the real repo, so the
+  dist/source distinction stops mattering for loop work: a loop works
+  in a worktree of source regardless of where the server was launched.
+- The loop-runner resolution must therefore establish "the real source
+  checkout" as the base directory, not blindly trust `paths.ROOT_DIR`
+  (which is dist-relative when running from the artifact). This is the
+  durable fix; the interim stopgap is that the bridge launcher passes
+  `--root <source checkout>` so `ROOT_DIR` points at source even when
+  the code runs from dist (commit 992f554). Phase 5 supersedes that
+  stopgap by making the base explicit in the worktree/feature model.
+
 Note: Phase 5 does not strictly depend on Phases 3/4 — the
 absolute-board-path invariant already holds. It can run against the
 current single-workspace setup and be parameterized by registry entry
