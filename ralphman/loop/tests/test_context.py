@@ -225,5 +225,51 @@ class UserCommentsSectionTest(unittest.TestCase):
         self.assertIn("- no ts", prompt)
 
 
+class WorkspaceNoteTest(unittest.TestCase):
+    """The system prompt states the absolute workspace directory."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-context-test-")
+        self.workspace = Path(self.tmpdir)
+        (self.workspace / "GOAL.md").write_text(GOAL, encoding="utf-8")
+        (self.workspace / "PROGRESS.md").write_text(
+            "(PROGRESS.md is missing or empty)\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def build(self, **overrides):
+        kwargs = dict(
+            workspace=self.workspace,
+            goal_path=self.workspace / "GOAL.md",
+            progress_path=self.workspace / "PROGRESS.md",
+            goal_override=GOAL,
+            shell_label="test-shell",
+            instructions="BASE INSTRUCTIONS MARKER",
+        )
+        kwargs.update(overrides)
+        return build_system_prompt(**kwargs)
+
+    def test_note_states_the_absolute_workspace_directory(self):
+        prompt = self.build()
+        self.assertIn("workspace directory", prompt)
+        self.assertIn(os.path.abspath(self.tmpdir), prompt)
+
+    def test_note_follows_the_base_prompt(self):
+        # The note rides on every system prompt (append pattern), so
+        # stale stored instruction text cannot hide it.
+        prompt = self.build()
+        self.assertLess(prompt.index("BASE INSTRUCTIONS MARKER"),
+                        prompt.index("workspace directory"))
+
+    def test_note_uses_the_workspace_argument_not_cwd(self):
+        other = Path(tempfile.mkdtemp(prefix="ralphman-loop-context-other-"))
+        try:
+            prompt = self.build(workspace=other)
+            self.assertIn(os.path.abspath(other), prompt)
+        finally:
+            shutil.rmtree(other, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

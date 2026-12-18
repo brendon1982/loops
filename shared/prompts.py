@@ -46,6 +46,20 @@ Rules:
 """
 
 
+def workspace_note(workspace_dir) -> str:
+    """One-line note stating the server's absolute workspace directory.
+
+    Loops and chats render this note into their system prompt so the
+    model always knows the absolute directory it runs against without
+    a ``pwd`` probe. ``workspace_dir`` is resolved to an absolute path
+    here (str or path-like in, absolute str out).
+    """
+    import os
+
+    return ("The server runs against the workspace directory "
+            "%s (absolute)." % os.path.abspath(str(workspace_dir)))
+
+
 def progress_message(steps: int) -> str:
     """Instruction for the dedicated end-of-iteration progress phase."""
     return f"""The working steps for this iteration are done. You now have a dedicated

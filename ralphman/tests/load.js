@@ -112,7 +112,7 @@ function loadClientModules() {
   for (const file of ["api.js", "dom.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
-                      "board-feature-dialog.js",
+                      "board-feature-dialog.js", "instance-indicator.js",
                       "board.js",
                       "runs.js", "events-view.js", "health-view.js",
                       "settings.js"]) {
@@ -130,7 +130,7 @@ function loadClientModules() {
     "buildLogEventNode, logNoteText, logEventLabel, logEventBody, " +
     "createNavModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, createChatAttachmentsModule, createChatQueueModule, " +
     "createBoardModule, createBoardActionMenuModule, createRunsModule, createEventsViewModule, createHealthViewModule, createSettingsModule, " +
-    "registerView, getViewRegistry });",
+    "registerView, getViewRegistry, createInstanceIndicatorModule });",
     context);
   return Object.assign(context, context.__exports);
 }

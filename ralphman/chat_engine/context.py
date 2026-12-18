@@ -21,6 +21,7 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
+from shared.prompts import workspace_note  # noqa: E402
 from shared.prompt_files import guidance_sections  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
 from tools.core.registry_names import has_board_tool  # noqa: E402
@@ -205,6 +206,20 @@ def newest_attachment_seq(history: list[dict]):
     return newest
 
 
+def build_workspace_note(workspace=None) -> str | None:
+    """Return the workspace-directory note, or ``None`` when unresolved
+    (``workspace`` defaults to ``paths.ROOT_DIR``; no paths module or
+    empty value means no note).
+    """
+    if workspace is None:
+        try:
+            import paths
+            workspace = paths.ROOT_DIR
+        except Exception:  # noqa: BLE001 - no paths module: no note
+            return None
+    return workspace_note(workspace) if workspace else None
+
+
 def build_guidance_section(settings: dict = None,
                            workspace=None) -> str | None:
     """Return the ``## Project guidance`` section, or ``None`` when empty.
@@ -309,6 +324,11 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
+    # The workspace-directory note rides on every system message too
+    # (same append pattern) so the model knows the absolute location.
+    workspace_note_text = build_workspace_note(workspace)
+    if workspace_note_text:
+        system = system + "\n\n" + workspace_note_text
     # The tool-precedence nudge rides on every system message too,
     # generated from the registry's actual tool specs (same append
     # pattern as the compact note).

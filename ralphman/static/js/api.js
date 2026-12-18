@@ -16,6 +16,9 @@ const api = {
     }
     return data;
   },
+  // Instance identity (workspace directory, data dir, instance, port):
+  // the header indicator reads it once at boot.
+  status() { return api.request("GET", "/api/status"); },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listChats() { return api.request("GET", "/api/chats"); },

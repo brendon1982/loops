@@ -12,6 +12,19 @@ header {
   border-bottom: 1px solid var(--border);
 }
 
+/* Instance identity indicator (header right): names the workspace
+   directory (and instance, when set) this server instance serves, so
+   users running N instances can tell them apart. */
+.instance-indicator {
+  margin-left: auto;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .app {
   display: flex;
   flex: 1;

@@ -85,6 +85,13 @@
     }
   }
 
+  // Instance identity indicator: fetch the server's status once and
+  // name the workspace directory (and instance) in the header, so N
+  // side-by-side instances are distinguishable. The indicator resolves
+  // its own element (shared chrome, not a registered view), so this is
+  // the only DOM lookup here beyond the confirm dialog and nav.
+  createInstanceIndicatorModule({ api }).refresh();
+
   // Close the event stream when the page is hidden so the server's SSE
   // handler thread notices the dead connection and exits.
   window.addEventListener("pagehide", () => stream.close());

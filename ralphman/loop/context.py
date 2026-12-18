@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shared.prompts import DEFAULT_PROMPT
+from shared.prompts import DEFAULT_PROMPT, workspace_note
 from shared.prompt_files import guidance_sections
 from tools.code.descriptions import supported_languages_text
 from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
@@ -134,6 +134,11 @@ def build_system_prompt(
                                   supported_languages_text())
 
     parts = [base.strip()]
+    # The workspace-directory note rides on every system prompt (same
+    # append pattern as the compact note): the run always executes
+    # against this workspace directory, and the model must know its
+    # absolute location without a ``pwd`` probe.
+    parts.append(workspace_note(workspace))
     if nudge:
         parts.append(nudge)
     # The compact-tool note rides on every system prompt too (same

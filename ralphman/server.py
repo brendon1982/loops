@@ -44,6 +44,8 @@ import logging_setup
 import paths
 import processes
 import scheduler_service
+import static_files
+import status_api
 import data_dir_lock
 import sse
 
@@ -88,6 +90,9 @@ class RalphManServer(ThreadingHTTPServer):
     turns the same event into a log record with full traceback — the
     file carries it, the console mirrors it — including the request
     line the handler stashed on the server while it was in flight.
+
+    The server remembers the address it bound to (``bound_host`` /
+    ``bound_port``) so ``/api/status`` can report it.
     """
 
     #: The in-flight request description, set by the handler; None
@@ -195,6 +200,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_board_get(self, path, parsed)
         if path == "/api/health":
             return health_api.handle_health_get(self, path, parsed)
+        if path == "/api/status":
+            return self._send_json(status_api.instance_status(self.server))
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
         if path == "/api/chats" or path.startswith("/api/chats/"):
@@ -214,19 +221,22 @@ class RalphManHandler(BaseHTTPRequestHandler):
         try:
             data = index_render._render_index(skeleton, partials_subdir)
         except (OSError, ValueError) as exc:
+            message = ("Index render failed: %s" % exc).encode("utf-8")
             self.send_response(500)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(("Index render failed: %s" % exc).encode("utf-8"))
+            self._simple_headers("text/plain; charset=utf-8", len(message))
+            self.wfile.write(message)
             return
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
         # The page must not be served from a stale browser cache.
+        self._simple_headers("text/html; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def _simple_headers(self, content_type, length):
+        """Send Content-Type + Content-Length + no-cache, then headers."""
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(data)
 
     def _serve_static(self, rel_path, content_type):
         safe = os.path.normpath(rel_path).replace("\\", "/")
@@ -236,19 +246,16 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if not os.path.isfile(full):
             return self._send_error_json("Not found", 404)
         if content_type is None:
-            content_type = _guess_type(full)
+            content_type = static_files.guess_type(full)
         try:
             with open(full, "rb") as fh:
                 data = fh.read()
         except OSError:
             return self._send_error_json("Not found", 404)
         self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
         # Static assets (CSS/JS/HTML) must not be served from a stale
         # browser cache after fixes ship.
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
+        self._simple_headers(content_type, len(data))
         self.wfile.write(data)
 
     # -- Server-Sent Events --------------------------------------------------
@@ -323,19 +330,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
         return self._send_error_json("Not found", 404)
 
 
-def _guess_type(path: str) -> str:
-    ext = os.path.splitext(path)[1].lower()
-    return {
-        ".html": "text/html; charset=utf-8",
-        ".css": "text/css; charset=utf-8",
-        ".js": "application/javascript; charset=utf-8",
-        ".json": "application/json; charset=utf-8",
-        ".svg": "image/svg+xml",
-        ".png": "image/png",
-        ".ico": "image/x-icon",
-    }.get(ext, "application/octet-stream")
-
-
 # --------------------------------------------------------------------------
 # Entry point
 # --------------------------------------------------------------------------
@@ -384,6 +378,31 @@ def _close_log_handlers() -> None:
                 "log handler close failed", exc_info=True)
 
 
+def _start_subsystems():
+    """Run startup recovery and start every background subsystem.
+
+    Recovery first: wip cards are classified against liveness
+    evidence (only dead ones fail), and features stranded in retired
+    statuses are remapped. Then the consumers (log exporter, watch
+    dispatcher, chat consumer, card-link consumer), the browser
+    heartbeat ticker, the liveness watchdog — with one immediate pass
+    (reviving anything that died in a previous shutdown race) plus
+    the stuck-chat sweep it would otherwise defer — and finally the
+    health aggregator so ``/api/health`` always has a snapshot.
+    """
+    scheduler_service.get_scheduler().recover()
+    scheduler_service.get_coordinator().recover()
+    scheduler_service.get_log_exporter().start()
+    scheduler_service.get_watch_dispatcher().start()
+    scheduler_service.get_chat_consumer().start()
+    scheduler_service.get_card_link_consumer().start()
+    scheduler_service.start_browser_heartbeat()
+    scheduler_service.start_watchdog()
+    scheduler_service.run_watchdog_pass()
+    scheduler_service.run_stuck_chat_sweep()
+    scheduler_service.get_health_aggregator()
+
+
 def main():
     parser = argparse.ArgumentParser(description="RalphMan web UI")
     parser.add_argument("--host", default="127.0.0.1")
@@ -425,51 +444,25 @@ def main():
     logging_setup.install_excepthook()
     log = logging.getLogger("ralphman.server")
 
-    # Crash recovery: wip cards are classified against liveness
-    # evidence; only dead ones fail, the rest get a deferred re-check.
-    scheduler_service.get_scheduler().recover()
-    # Coordinator crash recovery: features stranded in retired
-    # statuses died stranded with the previous server process; they
-    # are remapped (back to running, or complete if all cards are done).
-    scheduler_service.get_coordinator().recover()
-    # Start the log exporter alongside the scheduler: it mirrors goal
-    # database events out to the .ralph tree in the background.
-    scheduler_service.get_log_exporter().start()
-    # Start the watch dispatcher: the consumer thread that
-    # evaluates pending watch subscriptions and fires them per chat.
-    scheduler_service.get_watch_dispatcher().start()
-    # Start the chat consumer: the consumer thread that runs
-    # chat classification off the durable queue with bounded retries.
-    scheduler_service.get_chat_consumer().start()
-    # Start the card-link consumer: persists chat-card links for cards
-    # created with a chat id.
-    scheduler_service.get_card_link_consumer().start()
-    # Browser heartbeat ticker (health publish + reaper): the browser
-    # subsystem's own driver thread, not the scheduler's per-pass hook.
-    scheduler_service.start_browser_heartbeat()
-    # Consumer liveness watchdog: revives any registered consumer whose
-    # thread died — the safety net the ack-hardened pass policy cannot
-    # cover. One immediate pass so a consumer that died during a
-    # previous shutdown race is revived now, not after an interval.
-    scheduler_service.start_watchdog()
-    scheduler_service.run_watchdog_pass()
-    # Stuck-chat recovery: one bounded sweep right after the startup
-    # watchdog pass — a chat claimed by a consumer that died in a
-    # previous run (claimed-but-untitled, or unclaimed with a lost
-    # publish) is released and re-enqueued for the live consumer.
-    # The watchdog's timer pass runs the same sweep every interval.
-    scheduler_service.run_stuck_chat_sweep()
-    # Health aggregator: subscribes to the health bus and keeps the
-    # latest report per subsystem in memory. Built at startup so the
-    # /api/health endpoint always has a snapshot to serve (empty until
-    # subsystems start publishing).
-    scheduler_service.get_health_aggregator()
+    _start_subsystems()
     # Tests that drive main() without binding a real socket swap
     # ``server.RalphManServer`` with a fake (see test_server_configure
     # / test_logging_isolation); the bare name below resolves against
     # the module globals at call time, so the swap is honoured.
     RalphManServer.daemon_threads = True
-    server = RalphManServer((args.host, args.port), RalphManHandler)
+    # The listen port may be taken by another instance: fail fast with
+    # an actionable message instead of a bare bind traceback. Nothing
+    # was started yet, so only the data-dir lock needs releasing.
+    try:
+        server = RalphManServer((args.host, args.port), RalphManHandler)
+    except OSError:
+        print(status_api.port_in_use_message(args.host, args.port),
+              file=sys.stderr)
+        data_dir_lock.release_data_dir_lock(dir_lock)
+        _close_log_handlers()
+        return 1
+    # Remember the bound address: /api/status reports it.
+    server.bound_host, server.bound_port = args.host, args.port
     install_shutdown_handlers()
     log.info("RalphMan serving on http://%s:%d", args.host, args.port)
     try:
