@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 import uuid
 
@@ -14,6 +15,7 @@ from ._common import (
     CardNotFoundError,
     goal_db_path,
     publish_created,
+    resolve_goal_db,
 )
 
 
@@ -234,8 +236,11 @@ class CardsMixin:
             conn.execute("DELETE FROM card_comments WHERE card_id = ?",
                          (card_id,))
             self._unindex_card(conn, card_id)
-        path = card.get("goal_db") or goal_db_path(card_id, self.directory)
-        self._remove_file(path)
+        # The stored hint may be stale (data dir relocated); resolve it
+        # before deleting so the canonical location is removed too.
+        path = resolve_goal_db(card.get("goal_db"), card_id)
+        if path and os.path.isfile(path):
+            self._remove_file(path)
 
     # -- movement and ordering ----------------------------------------------
 

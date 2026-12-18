@@ -103,6 +103,7 @@ from ._common import (  # noqa: F401  (re-exported public names)
     FeatureNotFoundError,
     goal_db_path,
     publish_created,
+    resolve_goal_db,
 )
 from .cards import CardsMixin
 from .comments import CommentsMixin
@@ -126,6 +127,7 @@ __all__ = [
     "FeatureNotFoundError",
     "goal_db_path",
     "publish_created",
+    "resolve_goal_db",
 ]
 
 

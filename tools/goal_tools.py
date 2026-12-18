@@ -62,6 +62,7 @@ from tools.goal_support import _fmt_history_rows
 from tools.goal_support import _fmt_link_rows
 from tools.goal_support import _fmt_time
 from tools.goal_support import _positive_int
+from ralphman.board import resolve_goal_db
 from tools.goal_stop_support import stop_goal_loop
 from tools.goal_support import read_goal_text
 from tools.goal_support import write_goal_text
@@ -117,6 +118,16 @@ def goal_list(store, column: str = None, search: str = None,
     return "\n".join(lines)
 
 
+def _resolve_goal_db(goal: dict) -> str:
+    """Resolve a card row's stored ``goal_db`` hint to its live path.
+
+    Cards are read from the catalogue, so a stored absolute path may be
+    stale after a data-directory relocation; the canonical location is
+    derived from the card id instead.
+    """
+    return resolve_goal_db(goal.get("goal_db"), goal.get("id"))
+
+
 def _resolve_goal(store, goal_id: str = None, title: str = None):
     """Resolve (goal, error). goal_id wins over title; title must be unique."""
     goal_id = str(goal_id).strip() if goal_id else ""
@@ -152,7 +163,7 @@ def goal_read(store, goal_id: str = None, title: str = None,
     if error:
         return error
 
-    text = read_goal_text(goal.get("goal_db"))
+    text = read_goal_text(_resolve_goal_db(goal))
     try:
         history = store.card_history(goal["id"])
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
@@ -279,10 +290,11 @@ def goal_update(store, goal_id: str, title: str = None,
     # Rewrite the goal row when any goal field is given, or when the goal
     # title changed (the goal text title follows the goal title by default).
     if goal_title is not None or body is not None or title is not None:
-        text = read_goal_text(goal.get("goal_db"))
+        goal_db = _resolve_goal_db(goal)
+        text = read_goal_text(goal_db)
         try:
             write_goal_text(
-                goal["goal_db"],
+                goal_db,
                 goal_title if goal_title is not None
                 else (goal["title"] if title is not None else text["title"]),
                 body if body is not None else text["body"],
@@ -290,7 +302,7 @@ def goal_update(store, goal_id: str, title: str = None,
         except Exception as exc:  # noqa: BLE001 — degrade to a tool result
             return _error(exc)
 
-    text = read_goal_text(goal.get("goal_db"))
+    text = read_goal_text(_resolve_goal_db(goal))
     lines = ["updated goal:", _fmt_goal_record(goal), "", "goal:"]
     lines.append("  title: %s" % text["title"])
     lines.append("  body: %s" % (text["body"] or "(empty)"))

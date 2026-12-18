@@ -49,6 +49,7 @@ import json
 import os
 import sqlite3
 
+from ralphman.board import resolve_goal_db
 from tools import sqlite_conn
 
 #: Default and maximum number of rows returned per call.
@@ -236,7 +237,7 @@ def _resolve_db_path(store, db: str):
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return None, "error: no goal %s: %s: %s" % (
             goal_id, type(exc).__name__, exc)
-    goal_db = goal.get("goal_db")
+    goal_db = resolve_goal_db(goal.get("goal_db"), goal_id)
     if not goal_db or not os.path.isfile(goal_db):
         # Never echo the database path in tool results.
         return None, "error: no goal database for goal %s" % goal_id

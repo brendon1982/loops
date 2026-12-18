@@ -18,6 +18,7 @@ from __future__ import annotations
 import sqlite3
 
 from ._common import (
+    resolve_goal_db,
     CardNotFoundError,
     FeatureNotFoundError,
     _read_goal_row,
@@ -121,7 +122,8 @@ class SearchMixin:
                 "INSERT INTO card_search (card_id, source, text) "
                 "VALUES (?, 'card', ?)",
                 (card["id"], card_text))
-        goal = _read_goal_row(card.get("goal_db"))
+        goal = _read_goal_row(
+            resolve_goal_db(card.get("goal_db"), card.get("id")))
         if goal is not None:
             goal_text = " ".join(
                 part for part in goal if part and part.strip())

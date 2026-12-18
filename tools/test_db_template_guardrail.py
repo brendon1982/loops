@@ -75,6 +75,11 @@ ALLOWLIST = {
     # helpers must record and restore every value it mutates, so the
     # module deliberately configures without a harness.
     "ralphman/tests/test_paths_snapshot.py",
+    # Data-dir relocation is the subject: the test moves a data dir it
+    # built itself (absolute ``goal_db`` rows must travel with it), so
+    # both the ``BoardStore`` construction and ``paths.configure()``
+    # are the behavior under test, not incidental setup.
+    "ralphman/tests/test_board_goal_db_relocation.py",
     # ``paths.configure()`` (bare and reconfigured) is the subject
     # under test: CLI/server startup configuration semantics.
     "ralphman/tests/test_server_configure.py",

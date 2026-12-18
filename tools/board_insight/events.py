@@ -11,6 +11,7 @@ from tools.board_insight.support import MAX_PAYLOAD_CHARS
 from tools.board_insight.support import _bounded_int
 from tools.board_insight.support import _connect_readonly
 from tools.board_insight.support import _non_negative_int
+from ralphman.board import resolve_goal_db
 from tools.goal_tools import _fmt_time
 
 
@@ -60,7 +61,7 @@ def goal_events(store, goal_id: str, iteration: int = None,
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 
-    goal_db = goal.get("goal_db")
+    goal_db = resolve_goal_db(goal.get("goal_db"), goal_id)
     if not goal_db or not os.path.isfile(goal_db):
         # Never echo the database path in tool results.
         return "error: no goal database for goal %s" % goal_id

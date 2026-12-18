@@ -186,12 +186,13 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     resolved from the card's feature (:func:`resolve_workspace_directory`).
     Returns a :class:`ralphman.loop.engine.LoopResult`.
     """
+    from ralphman.board import resolve_goal_db
     from ralphman.loop.engine import run_loop
     from ralphman.loop.progress_store import ProgressStore
     from ralphman.loop.sinks import SqliteEventSink
     from tools import sqlite_conn
 
-    goal_db = card.get("goal_db")
+    goal_db = resolve_goal_db(card.get("goal_db"), card.get("id"))
     if not goal_db or not os.path.isfile(goal_db):
         from ralphman.loop.engine import LoopResult
         return LoopResult("failed", error="goal database not found: %s"

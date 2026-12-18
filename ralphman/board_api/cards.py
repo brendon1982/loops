@@ -175,8 +175,10 @@ def get_board_card(card_id: str) -> dict:
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)  # raises CardNotFoundError -> 404
-    card["goal"] = _read_goal_text(card["goal_db"])
-    card["progress"] = _read_goal_progress(card["goal_db"])
+    goal_db = board_module.resolve_goal_db(
+        card.get("goal_db"), card_id) or board_module.goal_db_path(card_id)
+    card["goal"] = _read_goal_text(goal_db)
+    card["progress"] = _read_goal_progress(goal_db)
     return card
 
 
@@ -200,9 +202,11 @@ def update_board_card(card_id: str, title: str = None,
     if goal_text is not None:
         # The goal row's title follows the card's (possibly just edited)
         # title; the goal text is the body, stored verbatim.
-        _write_goal_text(card["goal_db"], card["title"], goal_text,
+        goal_db = board_module.resolve_goal_db(
+            card.get("goal_db"), card_id) or board_module.goal_db_path(card_id)
+        _write_goal_text(goal_db, card["title"], goal_text,
                          card_id=card_id)
-        card["goal"] = _read_goal_text(card["goal_db"])
+        card["goal"] = _read_goal_text(goal_db)
     _publish_board("card_updated", {"card": card})
     return card
 
@@ -302,7 +306,9 @@ def card_iterations(card_id: str) -> list[dict]:
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)  # raises CardNotFoundError -> 404
-    return _read_goal_iterations(card.get("goal_db"))
+    goal_db = board_module.resolve_goal_db(
+        card.get("goal_db"), card_id) or board_module.goal_db_path(card_id)
+    return _read_goal_iterations(goal_db)
 
 
 def card_history(card_id: str) -> list[dict]:

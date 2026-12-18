@@ -180,7 +180,8 @@ class LivenessChecker:
             logger.debug("recovery: goal event evidence lookup failed "
                          "for card %s", card_id, exc_info=True)
             return None
-        path = card.get("goal_db") or board_module.goal_db_path(card_id)
+        path = board_module.resolve_goal_db(
+            card.get("goal_db"), card_id) or board_module.goal_db_path(card_id)
         if not path or not os.path.isfile(path):
             return None
         try:

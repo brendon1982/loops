@@ -52,6 +52,7 @@ from datetime import datetime
 
 try:
     import events as event_bus_module
+    from ralphman.board import resolve_goal_db
     from ralphman.log_exporter_config import build_config
     from ralphman.migrations import board_migrations
     from ralphman.migrations import registry as _migrations
@@ -64,6 +65,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
     import events as event_bus_module
+    from board import resolve_goal_db
     from log_exporter_config import build_config
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
@@ -202,7 +204,7 @@ class LogExporter(ThreadedService):
         }
         try:
             for card in self.store.list_cards():
-                goal_db = card.get("goal_db")
+                goal_db = resolve_goal_db(card.get("goal_db"), card.get("id"))
                 if not goal_db or not os.path.isfile(goal_db):
                     continue
                 conn = _migrations.connect(goal_db, timeout=30)
@@ -247,7 +249,7 @@ class LogExporter(ThreadedService):
         """
         exported = 0
         for card in self.store.list_cards():
-            goal_db = card.get("goal_db")
+            goal_db = resolve_goal_db(card.get("goal_db"), card.get("id"))
             if not goal_db or not os.path.isfile(goal_db):
                 continue
             try:
@@ -301,7 +303,7 @@ class LogExporter(ThreadedService):
         highest = None
         try:
             for card in self.store.list_cards():
-                goal_db = card.get("goal_db")
+                goal_db = resolve_goal_db(card.get("goal_db"), card.get("id"))
                 if not goal_db or not os.path.isfile(goal_db):
                     continue
                 conn = _migrations.connect(goal_db, timeout=30)

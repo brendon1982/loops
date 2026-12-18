@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 
+from ralphman.board import resolve_goal_db
 from tools.board_insight.support import DAY_SECONDS
 from tools.board_insight.support import _connect_readonly
 from tools.goal_tools import COLUMNS
@@ -76,7 +77,8 @@ def board_stats(store, since_days=None) -> str:
         lines.append("finished goals: 0 (no completion/failure rate)")
 
     # Median and mean iteration count per done goal.
-    counts = [_iteration_count(card.get("goal_db"))
+    counts = [_iteration_count(resolve_goal_db(card.get("goal_db"),
+                                              card.get("id")))
               for card in grouped.get("done", [])]
     if counts:
         mean = sum(counts) / len(counts)

@@ -15,8 +15,10 @@ import paths
 from ._common import sqlite_conn
 
 try:
+    from ralphman.board import resolve_goal_db
     from ralphman.log_events import canonical_event_row
 except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from board import resolve_goal_db
     from log_events import canonical_event_row
 
 
@@ -116,7 +118,7 @@ def _read_goal_events(card_id: str, after_seq: int = 0,
     """Read event rows past ``after_seq`` from the card's goal DB."""
     store = paths.get_board_store()
     card = store.get_card(card_id)
-    goal_db = card.get("goal_db")
+    goal_db = resolve_goal_db(card.get("goal_db"), card_id)
     if not goal_db or not os.path.isfile(goal_db):
         return []
     conn = _connect_goal_db(goal_db)

@@ -10,18 +10,25 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import sys
 
 try:
     from tools import sqlite_conn
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     # The workspace root is not on sys.path in server mode; add it so
     # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools import sqlite_conn
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 BOARD_DB = os.path.join(DATA_DIR, "board.db")
+
+#: ``paths`` module objects whose ``DATA_DIR`` the canonical goal-DB
+#: locations follow, in preference order. Bare and package-qualified
+#: ``paths`` are distinct module objects with separate ``DATA_DIR``
+#: globals (server mode vs. ralphman/-on-sys.path mode); whichever the
+#: process actually configured wins (see :func:`goal_db_path`).
+_DATA_DIR_CANDIDATES = ("paths", "ralphman.paths")
 
 #: The five allowed columns, in board order.
 COLUMNS = ("backlog", "todo", "wip", "done", "failed")
@@ -67,6 +74,31 @@ _FEATURE_FIELDS = (
     "created", "updated",
 )
 
+_logger = logging.getLogger("ralphman.board")
+
+
+def resolve_goal_db(goal_db, card_id: str = None) -> str | None:
+    """Resolve a stored ``cards.goal_db`` hint to a live goal database path.
+
+    The canonical location of a goal database is derivable from the card
+    id (``goals/goal-<card_id>.db`` under the current data dir), so the
+    stored column is a hint, not the authority: when the hint no longer
+    exists but the canonical path does (the data directory moved with
+    its files), the canonical path wins and a debug record notes the
+    mismatch. Returns the resolved path, or ``None`` when there is no
+    hint and no canonical guess (no card id). Callers keep their own
+    file-existence checks for the "no goal DB" case.
+    """
+    derived = goal_db_path(card_id) if card_id else None
+    if goal_db and not os.path.isfile(goal_db):
+        if derived and os.path.isfile(derived):
+            _logger.debug(
+                "goal db hint %r stale; resolved to canonical %r "
+                "(data dir relocated?)", goal_db, derived)
+            return derived
+    return goal_db
+
+
 
 def _read_goal_row(goal_db) -> tuple | None:
     """Return the goal row's (title, body) or None when unavailable.
@@ -108,12 +140,26 @@ def goal_db_path(card_id: str, directory: str = None) -> str:
     """Return the per-goal database path for a card id.
 
     Per-goal databases live in a ``goals`` subfolder of the data folder.
+    The data folder is resolved through ``paths.DATA_DIR`` at call time,
+    so a relocated data directory (``paths.configure(data_dir=...)``)
+    moves the canonical goal-DB locations with it; the ``DATA_DIR``
+    constant pinned at import time is only a fallback.
     """
-    directory = directory or os.path.join(DATA_DIR, "goals")
+    if directory is None:
+        # Pick whichever ``paths`` module object is already imported in
+        # this process (they are distinct copies in server mode: bare
+        # vs. package-qualified); ``configure(data_dir=...)`` may have
+        # been applied to either. ``_DATA_DIR_CANDIDATES`` preserves
+        # that preference order; the import-failure fallback constant is
+        # only the last resort.
+        for module_name in _DATA_DIR_CANDIDATES:
+            module = sys.modules.get(module_name)
+            if module is not None and getattr(module, "DATA_DIR", None):
+                directory = os.path.join(module.DATA_DIR, "goals")
+                break
+        else:
+            directory = os.path.join(DATA_DIR, "goals")
     return os.path.join(directory, "goal-%s.db" % card_id)
-
-
-_logger = logging.getLogger("ralphman.board")
 
 
 def publish_created(event_type: str, payload: dict, chat_id: str = None) -> None:
