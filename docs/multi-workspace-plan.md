@@ -320,6 +320,18 @@ edit the throwaway build copy. Two consequences for Phase 5:
   the code runs from dist (commit 992f554). Phase 5 supersedes that
   stopgap by making the base explicit in the worktree/feature model.
 
+**Current verified state (transitional setup complete).** The bridge
+launcher is proven live: the server runs from `dist/` with `--root`
+pointing at the source checkout and `--data-dir` at the shared source
+data folder, and loops resolve the workspace to source. Two operational
+notes for anyone reading cold: (1) the launcher's argument passing had a
+cmd quoting bug (trailing backslash in `%~dp0` quote-escaped and glued
+`--data-dir`/`--port` into `--root`) fixed in commit b233103; (2) a
+dist/source launch shows **two** python `server.py` processes by design
+— the launcher's wrapper process (thin parent) spawns the real listening
+server as a child in its own process group. Neither is a stray. The
+source checkout remains the disaster-recovery launch path.
+
 Note: Phase 5 does not strictly depend on Phases 3/4 — the
 absolute-board-path invariant already holds. It can run against the
 current single-workspace setup and be parameterized by registry entry
