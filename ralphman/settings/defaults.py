@@ -168,6 +168,11 @@ DEFAULTS = {
         "The current chat's title is provided in the system context; "
         "use the chat_rename tool to rename it when the user asks."
     ),
+    # Duplicate ladder: master on/off for chat turns' repeated-call
+    # detection. When false a chat turn emits no duplicate warning, no
+    # block, no reflection message, and never stops with the duplicate
+    # stop reply.
+    "chatDuplicateDetectionEnabled": True,
     "chatDuplicateStopAt": 8,
     # Maximum decoded size (in megabytes) of a single image attachment
     # accepted on the chat send route. Base64 transport inflates the

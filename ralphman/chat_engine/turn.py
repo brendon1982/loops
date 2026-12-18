@@ -94,6 +94,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   max_output: int, api_key: str = None,
                   chat_fn=None, emit=None, should_cancel=None,
                   duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT,
+                  duplicate_detection_enabled: bool = True,
                   max_tokens: int = None,
                   poll_interval: float = None,
                   kill_grace_timeout: float = None,
@@ -133,7 +134,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     Repeated identical tool calls within one turn are detected by the
     duplicate ladder (warn at 2, block at 3, stop at ``duplicate_stop_at``,
     default 8). Duplicate state is per-turn only: the same command in a
-    later turn is never blocked.
+    later turn is never blocked. ``duplicate_detection_enabled`` is the
+    kill switch: when False the ladder never trips, so the turn emits no
+    duplicate warning, block, reflection, or stop reply.
 
     ``user_messages`` is the batch-delivery seam: a list of
     ``{"text": str, "attachments": list|None}`` dicts persisted as
@@ -228,6 +231,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                           provider=settings.get("provider"))
 
     thresholds = DuplicateThresholds(
+        enabled=duplicate_detection_enabled,
         warn_at=CHAT_DUPLICATE_WARN_AT,
         block_at=CHAT_DUPLICATE_BLOCK_AT,
         stop_at=int(duplicate_stop_at),

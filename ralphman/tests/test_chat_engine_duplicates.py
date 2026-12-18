@@ -205,6 +205,44 @@ class ChatEngineDuplicateLadderTest(ChatEngineTestCase):
         self.assertEqual(result["reply"], chat_engine.STOPPED_DUPLICATE_REPLY)
         self.assertEqual(calls["count"], 8)
 
+    def test_disabled_kill_switch_suppresses_ladder_entirely(self):
+        # With duplicate_detection_enabled=False the ladder never trips:
+        # repeated identical calls run every time, producing no warning,
+        # no block, no reflection message, no stop reply, and no
+        # duplicate events; the turn runs to its normal end.
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call%d" % i,
+                "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing.txt"}'},
+            }]} for i in range(4)
+        ] + [{"content": "done"}]
+        chat_fn, calls = fake_chat_fn(responses)
+        events = []
+        result = self._turn(
+            chat_fn,
+            duplicate_detection_enabled=False,
+            emit=lambda event_type, payload: events.append((event_type,
+                                                            payload)),
+        )
+        self.assertEqual(result["reply"], "done")
+        self.assertEqual(calls["count"], 5)
+        tool_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 4)
+        for message in tool_messages:
+            self.assertNotIn("warning:", message["content"])
+            self.assertNotIn("error: duplicate command blocked",
+                             message["content"])
+        event_types = [e[0] for e in events]
+        self.assertNotIn("duplicate_warning", event_types)
+        self.assertNotIn("duplicate_blocked", event_types)
+        # No reflection message was injected: only the one user message.
+        user_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "user"]
+        self.assertEqual(len(user_messages), 1)
+
     def test_model_recovers_after_reflection(self):
         # After a block and reflection the model may recover: distinct
         # calls afterwards run normally and the turn completes.

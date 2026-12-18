@@ -53,6 +53,8 @@ function createSettingsModule(deps) {
     settingVerbose: byId("setting-verbose"),
     settingDuplicateDetectionEnabled: byId(
       "setting-duplicate-detection-enabled"),
+    settingChatDuplicateDetectionEnabled: byId(
+      "setting-chat-duplicate-detection-enabled"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
     settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
     settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
@@ -114,6 +116,8 @@ function createSettingsModule(deps) {
     ["settingDuplicateDetectionEnabled",
       "duplicateDetectionEnabled", "bool"],
     ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
+    ["settingChatDuplicateDetectionEnabled",
+      "chatDuplicateDetectionEnabled", "bool"],
     ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
     ["settingChatImageMaxSizeMB", "chatImageMaxSizeMB", "number"],
     ["settingLoopPrompt", "loopPrompt", "text"],
@@ -177,6 +181,8 @@ function createSettingsModule(deps) {
     el.settingDuplicateDetectionEnabled.checked =
       Boolean(settings.duplicateDetectionEnabled);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
+    el.settingChatDuplicateDetectionEnabled.checked =
+      Boolean(settings.chatDuplicateDetectionEnabled);
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
@@ -273,6 +279,8 @@ function createSettingsModule(deps) {
       verbose: el.settingVerbose.checked,
       duplicateDetectionEnabled: el.settingDuplicateDetectionEnabled.checked,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
+      chatDuplicateDetectionEnabled:
+        el.settingChatDuplicateDetectionEnabled.checked,
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),

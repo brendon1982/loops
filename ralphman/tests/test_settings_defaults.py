@@ -126,6 +126,11 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertIs(defaults["duplicateDetectionEnabled"], True)
 
+    def test_chat_duplicate_detection_enabled_default(self):
+        """The chat duplicate-detection kill switch defaults to enabled."""
+        defaults = loop_settings.default_settings()
+        self.assertIs(defaults["chatDuplicateDetectionEnabled"], True)
+
     def test_context_window_default(self):
         """The context window defaults to 128000 tokens."""
         defaults = loop_settings.default_settings()

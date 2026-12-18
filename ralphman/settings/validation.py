@@ -80,7 +80,8 @@ def validate_settings(data) -> dict:
     result["verbose"] = verbose
 
     for field in ("codeToolsEnabled", "codeToolsDryRunDefault",
-                  "duplicateDetectionEnabled"):
+                  "duplicateDetectionEnabled",
+                  "chatDuplicateDetectionEnabled"):
         value = data.get(field, result[field])
         if not isinstance(value, bool):
             raise ValueError("%s must be true or false." % field)

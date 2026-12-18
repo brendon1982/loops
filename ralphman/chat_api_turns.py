@@ -71,6 +71,8 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         search_max_matches=int(settings["searchMaxMatches"]),
         search_line_max_chars=int(settings["searchLineMaxChars"]),
         duplicate_stop_at=int(settings.get("chatDuplicateStopAt", 8)),
+        duplicate_detection_enabled=bool(
+            settings.get("chatDuplicateDetectionEnabled", True)),
         # The compact tool's summary cap (``compactSummaryMaxChars``) is
         # resolved by the engine from ``settings`` itself (tolerant: a
         # missing/invalid value keeps the tool module's default cap).

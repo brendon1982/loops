@@ -47,6 +47,7 @@ const SETTINGS = {
   interval: 1,
   verbose: true,
   duplicateDetectionEnabled: true,
+  chatDuplicateDetectionEnabled: true,
   chatSystemPrompt: "You are a helpful assistant.",
   chatDuplicateStopAt: 8,
   chatImageMaxSizeMB: 10,
@@ -101,6 +102,8 @@ describe("Settings view", () => {
       settingVerbose: dom.getElementById("setting-verbose"),
       settingDuplicateDetectionEnabled:
         dom.getElementById("setting-duplicate-detection-enabled"),
+      settingChatDuplicateDetectionEnabled:
+        dom.getElementById("setting-chat-duplicate-detection-enabled"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
@@ -190,7 +193,9 @@ describe("Settings view", () => {
       "setting-max-edit-hunks", "setting-read-image-max-size-mb",
       "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
-      "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-chat-system-prompt",
+      "setting-chat-duplicate-detection-enabled",
+      "setting-chat-duplicate-stop-at",
       "setting-chat-image-max-size-mb",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
@@ -202,7 +207,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(36);
+    expect(fieldIds).toHaveLength(37);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -226,7 +231,9 @@ describe("Settings view", () => {
       "setting-max-edit-hunks", "setting-read-image-max-size-mb",
       "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
-      "setting-chat-system-prompt", "setting-chat-duplicate-stop-at",
+      "setting-chat-system-prompt",
+      "setting-chat-duplicate-detection-enabled",
+      "setting-chat-duplicate-stop-at",
       "setting-chat-image-max-size-mb",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
@@ -238,7 +245,7 @@ describe("Settings view", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
     ];
-    expect(fieldIds).toHaveLength(36);
+    expect(fieldIds).toHaveLength(37);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -485,6 +492,19 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.chatDuplicateStopAt).toBe(12);
+  });
+
+  it("sends chatDuplicateDetectionEnabled in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingChatDuplicateDetectionEnabled.checked = false;
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.chatDuplicateDetectionEnabled).toBe(false);
   });
 
   it("sends chatImageMaxSizeMB in the save payload", async () => {
