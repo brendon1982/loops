@@ -147,16 +147,30 @@ def run_semgrep_isolated(argv):
     stdlib is visible.
     """
     import subprocess
-    # Drop every sys.path entry under the workspace root (the repo
-    # bootstrap adds dist/, dist/tools/, ... via PYTHONPATH); otherwise
-    # dist/tools/code shadows the stdlib ``code`` module. PYTHONPATH
-    # carries the remaining search path to the child.
-    root_norm = os.path.normcase(ROOT)
-    child_path = [p for p in sys.path
-                  if not os.path.normcase(os.path.abspath(p or os.getcwd()))
-                  .startswith(root_norm)]
+    # Drop sys.path entries that shadow stdlib modules: the repo
+    # bootstrap adds dist/, dist/tools/, ... via PYTHONPATH and
+    # dist/tools/code shadows the stdlib ``code`` module (glom imports
+    # stdlib pdb, which imports code). The shadow can be ANY ``code``
+    # directory on sys.path/PYTHONPATH, not only one under this
+    # checkout's root, so filter by the shadowing module name rather
+    # than by workspace root. PYTHONPATH carries the remaining search
+    # path to the child.
+    def _shadows_stdlib_code(entry: str) -> bool:
+        if not entry:
+            return False
+        return os.path.isdir(os.path.join(entry, "code"))
+
+    child_path = [p for p in sys.path if not _shadows_stdlib_code(p)]
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(child_path)
+    existing_pp = [p for p in (os.environ.get("PYTHONPATH") or "").split(os.pathsep) if p]
+    seen = set()
+    filtered_pp = []
+    for p in child_path + existing_pp:
+        norm = os.path.normcase(os.path.abspath(p))
+        if norm not in seen and not _shadows_stdlib_code(p):
+            seen.add(norm)
+            filtered_pp.append(p)
+    env["PYTHONPATH"] = os.pathsep.join(filtered_pp)
     cmd = [sys.executable, os.path.join(ROOT, "tools", "_semgrep_child.py")] \
         + argv
     return subprocess.call(cmd, cwd=ROOT, env=env)
