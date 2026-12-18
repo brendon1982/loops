@@ -59,6 +59,10 @@ import chat_engine  # noqa: E402
 import paths  # noqa: E402
 import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
+from paths_snapshot import (  # noqa: E402
+    restore_paths,
+    snapshot_paths,
+)
 from tools import watch_support  # noqa: E402
 
 SETTINGS = {
@@ -108,6 +112,7 @@ class EngineResumeTest(unittest.TestCase):
     """The engine-level resume path: history ending in a tool pair."""
 
     def setUp(self):
+        self._paths_saved = snapshot_paths()
         self.tmpdir = tempfile.mkdtemp()
         from chats import ChatStore
         self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
@@ -117,6 +122,7 @@ class EngineResumeTest(unittest.TestCase):
 
     def tearDown(self):
         self.store.close()
+        restore_paths(self._paths_saved)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _turn(self, chat_fn, **overrides):
@@ -171,6 +177,7 @@ class ApiResumeTest(unittest.TestCase):
     """``chat_api.resume_chat_turn``: the dispatcher's entry point."""
 
     def setUp(self):
+        self._paths_saved = snapshot_paths()
         self.tmpdir = tempfile.mkdtemp()
         paths.configure(root=self.tmpdir,
                         data_dir=os.path.join(self.tmpdir, "data"),
@@ -188,6 +195,7 @@ class ApiResumeTest(unittest.TestCase):
         turn_manager_module.manager._completions.clear()
         if paths.chat_store is not None:
             paths.chat_store.close()
+        restore_paths(self._paths_saved)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_resume_turn_runs_engine_over_persisted_history(self):
@@ -231,6 +239,7 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
 
     def setUp(self):
         super().setUp()
+        self._paths_saved = snapshot_paths()
         self.tmpdir = tempfile.mkdtemp()
         paths.configure(root=self.tmpdir,
                         data_dir=os.path.join(self.tmpdir, "data"),
@@ -248,9 +257,14 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         board_dir = os.path.join(self.tmpdir, "ralphman", "data")
         os.makedirs(board_dir, exist_ok=True)
         self.engine_workspace = self.tmpdir
-        self.store = BoardStore(
-            os.path.join(board_dir, "board.db"), journal_mode="OFF")
+        board_db = os.path.join(board_dir, "board.db")
+        self.store = BoardStore(board_db, journal_mode="OFF")
         paths.board_store = self.store
+        # Chat-tool dispatch also passes the server board path
+        # explicitly (so board tools stay server-scoped under a chat's
+        # file scope); point that path at this test's board too, or the
+        # registration lands in a database the test never asserts on.
+        paths.BOARD_DB_FILE = board_db
         self._orig_turn = chat_api.chat_engine.run_chat_turn
         self._orig_classify_fn = chat_classifier._test_chat_fn
         chat_classifier._test_chat_fn = None
@@ -265,6 +279,11 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         turn_manager_module.manager._completions.clear()
         if paths.chat_store is not None:
             paths.chat_store.close()
+        # Restore every paths global this test overrode (configure(),
+        # BOARD_DB_FILE, board_store). Restore directly rather than via
+        # configure(): a rebuild would lazily recreate a store against
+        # the dir about to be deleted and leak its flush thread.
+        restore_paths(self._paths_saved)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         super().tearDown()
 
